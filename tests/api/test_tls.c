@@ -918,6 +918,481 @@ int test_tls13_write_after_blocked_send(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE)
+#define TEST_BLOCKED_TICKETS
+
+#if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(WOLFSSL_NO_CLIENT_CERT_ERROR)
+#define TEST_TICKET_CERT_REQUEST
+#endif
+
+#ifdef WOLFSSL_TLS13_TICKET_BEFORE_FINISHED
+#define TEST_FIRST_TICKET_STATE TLS13_ACCEPT_FINISHED_SENT
+#else
+#define TEST_FIRST_TICKET_STATE TLS13_ACCEPT_FINISHED_DONE
+#endif
+
+static int block_ticket_sends;
+
+/* Blocks the first send of a session ticket. */
+static int block_ticket_write_cb(WOLFSSL* ssl, char* data, int sz, void* ctx)
+{
+    if (ssl->options.acceptState == TEST_FIRST_TICKET_STATE &&
+            block_ticket_sends > 0) {
+        block_ticket_sends--;
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    }
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+#endif
+
+/* The client gets every session ticket due when sending the first blocked. */
+int test_tls13_blocked_session_tickets(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_BLOCKED_TICKETS
+    static const struct {
+        method_provider client;
+        method_provider server;
+        int write;
+        int keyUpdate;
+        int certRequest;
+        int resume;
+        word16 mtu;
+    } cases[] = {
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0, 0, 0, 0,
+            0 },
+    #ifndef WOLFSSL_TLS13_TICKET_BEFORE_FINISHED
+        /* wolfSSL_write() sends the blocked ticket. */
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 1, 0, 0, 0,
+            0 },
+        /* wolfSSL_update_keys() sends the blocked ticket. */
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0, 1, 0, 0,
+            0 },
+    #ifdef TEST_TICKET_CERT_REQUEST
+        /* wolfSSL_request_certificate() sends the blocked ticket. */
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0, 0, 1, 0,
+            0 },
+    #endif
+    #endif
+        /* A resumed session gets one ticket. */
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0, 0, 0, 1,
+            0 },
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+        /* The first fragment of the ticket blocks. */
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0, 0, 0, 0,
+            200 },
+    #endif
+    };
+    size_t i;
+    int j;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        char msg[] = "ticket";
+        char buf[sizeof(msg)];
+        WOLFSSL_SESSION* session = NULL;
+        int err = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            cases[i].client, cases[i].server), 0);
+        if (cases[i].resume) {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), -1);
+            ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+            wolfSSL_free(ssl_c);
+            wolfSSL_free(ssl_s);
+            ssl_c = NULL;
+            ssl_s = NULL;
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                &ssl_s, cases[i].client, cases[i].server), 0);
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+            wolfSSL_SESSION_free(session);
+        }
+    #ifdef TEST_TICKET_CERT_REQUEST
+        if (cases[i].certRequest)
+            ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+    #endif
+        if (EXPECT_SUCCESS())
+            ssl_s->options.maxTicketTls13 = 3;
+    #if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+        defined(HAVE_MEMCACHED)
+        if (EXPECT_SUCCESS())
+            wolfSSL_CTX_clear_mode(ctx_s, WOLFSSL_MODE_AUTO_RETRY);
+    #endif
+        wolfSSL_SSLSetIOSend(ssl_s, block_ticket_write_cb);
+        block_ticket_sends = 1;
+        for (j = 0; j < 10 && block_ticket_sends > 0 && EXPECT_SUCCESS(); j++) {
+            (void)wolfSSL_connect(ssl_c);
+        #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+            if (cases[i].mtu != 0 && ssl_s->options.acceptState >=
+                    TLS13_ACCEPT_FINISHED_SENT) {
+                ExpectIntEQ(wolfSSL_dtls_set_mtu(ssl_s, cases[i].mtu),
+                    WOLFSSL_SUCCESS);
+            }
+        #endif
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            err = wolfSSL_get_error(ssl_s, -1);
+        }
+        ExpectIntEQ(err, WOLFSSL_ERROR_WANT_WRITE);
+
+        if (cases[i].keyUpdate)
+            ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+    #ifdef TEST_TICKET_CERT_REQUEST
+        if (cases[i].certRequest)
+            ExpectIntEQ(wolfSSL_request_certificate(ssl_s), WOLFSSL_SUCCESS);
+    #endif
+        if (cases[i].write) {
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+                (int)sizeof(msg));
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+        /* The nonce counts the tickets from 0. */
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_c->msgsReceived.got_session_ticket, 1);
+            ExpectIntEQ(ssl_c->session->ticketNonce.data[0],
+                cases[i].resume ? 0 : 2);
+        }
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), cases[i].resume);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_BLOCKED_TICKETS) && \
+    !defined(WOLFSSL_TLS13_TICKET_BEFORE_FINISHED)
+#define TEST_TICKET_RETRY
+
+static int fail_ticket_enc_cb(WOLFSSL* ssl,
+    byte key_name[WOLFSSL_TICKET_NAME_SZ], byte iv[WOLFSSL_TICKET_IV_SZ],
+    byte mac[WOLFSSL_TICKET_MAC_SZ], int enc, byte* ticket, int inLen,
+    int* outLen, void* userCtx)
+{
+    (void)ssl;
+    (void)key_name;
+    (void)iv;
+    (void)mac;
+    (void)enc;
+    (void)ticket;
+    (void)inLen;
+    (void)outLen;
+    (void)userCtx;
+    return WOLFSSL_TICKET_RET_FATAL;
+}
+
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_EARLY_DATA)
+static int flush_read_early_data(WOLFSSL* ssl)
+{
+    char buf[8];
+    int n;
+
+    if (wolfSSL_read_early_data(ssl, buf, (int)sizeof(buf), &n) != 0)
+        return WOLFSSL_FATAL_ERROR;
+    return WOLFSSL_SUCCESS;
+}
+#endif
+#endif
+
+/* The client gets its session ticket when creating it fails at first and
+ * another message blocks before the next wolfSSL_accept(). */
+int test_tls13_session_ticket_retry(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TICKET_RETRY
+    static const struct {
+        method_provider client;
+        method_provider server;
+        int certRequest;
+    } cases[] = {
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 0 },
+    #ifdef TEST_TICKET_CERT_REQUEST
+        { wolfTLSv1_3_client_method, wolfTLSv1_3_server_method, 1 },
+    #endif
+    #ifdef WOLFSSL_DTLS13
+        { wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method, 0 },
+    #endif
+    };
+    size_t i;
+    int j;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        SessionTicketEncCb encCb = NULL;
+        char msg[] = "ticket";
+        char buf[sizeof(msg)];
+        int err = WOLFSSL_ERROR_WANT_READ;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            cases[i].client, cases[i].server), 0);
+    #ifdef TEST_TICKET_CERT_REQUEST
+        if (cases[i].certRequest)
+            ExpectIntEQ(wolfSSL_allow_post_handshake_auth(ssl_c), 0);
+    #endif
+        if (EXPECT_SUCCESS()) {
+            ssl_s->options.maxTicketTls13 = 1;
+            encCb = ctx_s->ticketEncCb;
+        }
+        ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, fail_ticket_enc_cb),
+            WOLFSSL_SUCCESS);
+        for (j = 0; j < 10 && err == WOLFSSL_ERROR_WANT_READ &&
+                EXPECT_SUCCESS(); j++) {
+            (void)wolfSSL_connect(ssl_c);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            err = wolfSSL_get_error(ssl_s, -1);
+        }
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_s->options.acceptState, TEST_FIRST_TICKET_STATE);
+        }
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, encCb),
+            WOLFSSL_SUCCESS);
+
+        test_memio_simulate_want_write(&test_ctx, 0, 1);
+    #ifdef TEST_TICKET_CERT_REQUEST
+        if (cases[i].certRequest) {
+            ExpectIntEQ(wolfSSL_request_certificate(ssl_s),
+                WOLFSSL_ERROR_WANT_WRITE);
+        }
+        else
+    #endif
+        {
+            ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_ERROR_WANT_WRITE);
+        }
+        test_memio_simulate_want_write(&test_ctx, 0, 0);
+        ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+            (int)sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_c->msgsReceived.got_session_ticket, 1);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The client gets one session ticket when a retransmission comes between the
+ * blocked or failed ticket and the next wolfSSL_accept(). */
+int test_dtls13_ticket_retransmit(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TICKET_RETRY) && defined(WOLFSSL_DTLS13)
+    static const struct {
+        int failed;
+        int blocks;
+        int write;
+        int (*flush)(WOLFSSL* ssl);
+    } cases[] = {
+        { 0, 0, 1, NULL },
+        { 0, 1, 0, NULL },
+        { 0, 1, 1, NULL },
+        { 0, 1, 1, wolfSSL_dtls13_do_scheduled_work },
+        { 1, 1, 1, NULL },
+        { 1, 1, 1, wolfSSL_dtls13_do_scheduled_work },
+    #ifdef WOLFSSL_EARLY_DATA
+        { 0, 1, 1, flush_read_early_data },
+        { 1, 1, 1, flush_read_early_data },
+    #endif
+    };
+    size_t i;
+    int j;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        SessionTicketEncCb encCb = NULL;
+        char msg[] = "ticket";
+        char buf[sizeof(msg)];
+        int failed = cases[i].failed;
+        int blocks = cases[i].blocks;
+        int err = WOLFSSL_ERROR_WANT_READ;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        if (EXPECT_SUCCESS()) {
+            ssl_s->options.maxTicketTls13 = 1;
+            encCb = ctx_s->ticketEncCb;
+        }
+        if (failed) {
+            ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, fail_ticket_enc_cb),
+                WOLFSSL_SUCCESS);
+        }
+        wolfSSL_SSLSetIOSend(ssl_s, block_ticket_write_cb);
+        block_ticket_sends = !failed;
+        for (j = 0; j < 10 && err == WOLFSSL_ERROR_WANT_READ &&
+                EXPECT_SUCCESS(); j++) {
+            (void)wolfSSL_connect(ssl_c);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            err = wolfSSL_get_error(ssl_s, -1);
+        }
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, encCb),
+            WOLFSSL_SUCCESS);
+        /* A failed ticket leaves nothing to retransmit. */
+        if (failed)
+            ExpectIntEQ(wolfSSL_update_keys(ssl_s), WOLFSSL_SUCCESS);
+
+        block_ticket_sends = blocks;
+        if (EXPECT_SUCCESS()) {
+            ssl_s->dtls13FastTimeout = 0;
+            ssl_s->dtls13Rtx.lastRtx = 0;
+        }
+        ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s),
+            blocks ? (int)WOLFSSL_FATAL_ERROR : (int)WOLFSSL_SUCCESS);
+        ExpectIntEQ(block_ticket_sends, 0);
+        if (cases[i].flush != NULL) {
+            block_ticket_sends = failed;
+            ExpectIntEQ(cases[i].flush(ssl_s),
+                failed ? (int)WOLFSSL_FATAL_ERROR : (int)WOLFSSL_SUCCESS);
+            ExpectIntEQ(block_ticket_sends, 0);
+        }
+
+        if (cases[i].write) {
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+        }
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        if (!cases[i].write) {
+            ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+        }
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)),
+            (int)sizeof(msg));
+        ExpectBufEQ(buf, msg, sizeof(msg));
+        ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+        /* The nonce counts the tickets from 0, including the failed one. */
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(ssl_c->msgsReceived.got_session_ticket, 1);
+            ExpectIntEQ(ssl_c->session->ticketNonce.data[0], failed);
+        }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_TICKET_RETRY) && defined(WOLFSSL_DTLS13)
+#define TEST_TICKET_BLOCKED_ACK
+
+static int block_ack_sends;
+
+/* Also blocks the ACK of the client's Finished. */
+static int block_ack_write_cb(WOLFSSL* ssl, char* data, int sz, void* ctx)
+{
+    if (ssl->options.acceptState == TLS13_PRE_TICKET_SENT &&
+            block_ack_sends > 0) {
+        block_ack_sends--;
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    }
+    return block_ticket_write_cb(ssl, data, sz, ctx);
+}
+#endif
+
+/* The client gets one session ticket when the ACK of its Finished blocks,
+ * wolfSSL_write() sends the ACK, and then the ticket blocks. */
+int test_dtls13_ticket_after_blocked_ack(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TICKET_BLOCKED_ACK
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    char msg[] = "ticket";
+    char buf[sizeof(msg)];
+    int err = WOLFSSL_ERROR_WANT_READ;
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    if (EXPECT_SUCCESS())
+        ssl_s->options.maxTicketTls13 = 1;
+    wolfSSL_SSLSetIOSend(ssl_s, block_ack_write_cb);
+    block_ack_sends = 1;
+    block_ticket_sends = 1;
+    for (i = 0; i < 10 && err == WOLFSSL_ERROR_WANT_READ && EXPECT_SUCCESS();
+            i++) {
+        (void)wolfSSL_connect(ssl_c);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        err = wolfSSL_get_error(ssl_s, -1);
+    }
+    ExpectIntEQ(err, WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(block_ack_sends, 0);
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(ssl_s->dtls13SendingAckOrRtx, 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    ExpectIntEQ(block_ticket_sends, 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), (int)sizeof(msg));
+    ExpectBufEQ(buf, msg, sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, (int)sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    /* The nonce counts the tickets from 0. */
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_c->msgsReceived.got_session_ticket, 1);
+        ExpectIntEQ(ssl_c->session->ticketNonce.data[0], 0);
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SECURE_RENEGOTIATION) && \
     defined(HAVE_SERVER_RENEGOTIATION_INFO)

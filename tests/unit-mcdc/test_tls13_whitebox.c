@@ -2414,8 +2414,8 @@ static void wb_server_change_cipher_guards(void) { }
 static void wb_buffered_handshake_resume(void)
 {
     enum { TLS_CLIENT, TLS_SERVER, DTLS_CLIENT, DTLS_SERVER };
-    enum { FLIGHT, FRAGMENT, BUILDING, DTLS_FRAGMENTS, DTLS_ACK, SUSPENDED,
-           STEP_FAILED };
+    enum { FLIGHT, FRAGMENT, BUILDING, DTLS_FRAGMENTS, DTLS_ACK,
+           FLIGHT_AND_ACK, SUSPENDED, STEP_FAILED };
     static const struct {
         int peer;
         int state;
@@ -2441,7 +2441,12 @@ static void wb_buffered_handshake_resume(void)
             TLS13_ACCEPT_FINISHED_SENT },
         { TLS_SERVER, TLS13_ACCEPT_FINISHED_SENT, FLIGHT,
             TLS13_PRE_TICKET_SENT },
+    #ifdef HAVE_SESSION_TICKET
+        { TLS_SERVER, TLS13_ACCEPT_FINISHED_DONE, FLIGHT,
+            TLS13_ACCEPT_FINISHED_DONE },
+    #else
         { TLS_SERVER, TLS13_ACCEPT_FINISHED_DONE, FLIGHT, TLS13_TICKET_SENT },
+    #endif
         { TLS_SERVER, TLS13_CERT_SENT, FRAGMENT, TLS13_CERT_SENT },
         { TLS_SERVER, TLS13_CERT_SENT, BUILDING, TLS13_CERT_SENT },
         { TLS_SERVER, TLS13_CERT_SENT, STEP_FAILED, TLS13_CERT_SENT },
@@ -2458,9 +2463,12 @@ static void wb_buffered_handshake_resume(void)
         { DTLS_CLIENT, FIRST_REPLY_THIRD, FLIGHT, FIRST_REPLY_FOURTH },
         { DTLS_CLIENT, FIRST_REPLY_FOURTH, DTLS_FRAGMENTS, FIRST_REPLY_FOURTH },
         { DTLS_CLIENT, FIRST_REPLY_FOURTH, DTLS_ACK, FIRST_REPLY_FOURTH },
+        { DTLS_CLIENT, FIRST_REPLY_FOURTH, FLIGHT_AND_ACK, WAIT_FINISHED_ACK },
         { DTLS_SERVER, TLS13_CERT_SENT, FLIGHT, TLS13_CERT_VERIFY_SENT },
         { DTLS_SERVER, TLS13_CERT_SENT, DTLS_FRAGMENTS, TLS13_CERT_SENT },
         { DTLS_SERVER, TLS13_CERT_SENT, DTLS_ACK, TLS13_CERT_SENT },
+        { DTLS_SERVER, TLS13_CERT_SENT, FLIGHT_AND_ACK,
+            TLS13_CERT_VERIFY_SENT },
     #endif
     };
     WOLFSSL_CTX* dtlsCtx = NULL;
@@ -2503,7 +2511,8 @@ static void wb_buffered_handshake_resume(void)
         ssl->options.buildingMsg = (cases[i].output == BUILDING);
 #ifdef WOLFSSL_DTLS13
         ssl->dtls13SendingFragments = (cases[i].output == DTLS_FRAGMENTS);
-        ssl->dtls13SendingAckOrRtx = (cases[i].output == DTLS_ACK);
+        ssl->dtls13SendingAckOrRtx = (cases[i].output == DTLS_ACK ||
+            cases[i].output == FLIGHT_AND_ACK);
 #endif
 #ifdef WOLFSSL_HAVE_HS_SUSPEND
         if (suspended) {
@@ -2518,7 +2527,8 @@ static void wb_buffered_handshake_resume(void)
 #endif
         *GetOutputBuffer(ssl) = 0;
         ssl->buffers.outputBuffer.length = 1;
-        ssl->options.sendBlocked = (cases[i].output != STEP_FAILED);
+        ssl->options.sendBlocked = (cases[i].output != STEP_FAILED &&
+            cases[i].output != DTLS_ACK);
         wolfSSL_SSLSetIOSend(ssl, wb_change_cipher_send);
         wolfSSL_SetIOWriteCtx(ssl, &io);
         wb_retry_ssl = ssl;
@@ -2534,6 +2544,14 @@ static void wb_buffered_handshake_resume(void)
                 ssl->error, io.bytesSent);
             wb_fail = 1;
         }
+    #ifdef HAVE_SESSION_TICKET
+        if (ssl->options.ticketsSent != (unsigned int)(server &&
+                cases[i].state == TLS13_ACCEPT_FINISHED_DONE)) {
+            printf("  [wb] buffered flight row %u: %u tickets counted\n",
+                (unsigned)i, ssl->options.ticketsSent);
+            wb_fail = 1;
+        }
+    #endif
         wolfSSL_free(ssl);
     }
     wolfSSL_CTX_free(dtlsCtx);

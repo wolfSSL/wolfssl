@@ -14616,13 +14616,7 @@ int Tls13KeyUpdateLimitReached(WOLFSSL* ssl)
                             TLS13_KEY_UPDATE_MAX_LO32));
 }
 
-/* handle generation TLS v1.3 key_update (24) */
-/* Send the TLS v1.3 KeyUpdate message.
- *
- * ssl  The SSL/TLS object.
- * returns 0 on success, otherwise failure.
- */
-int SendTls13KeyUpdate(WOLFSSL* ssl)
+static int SendTls13KeyUpdateMsg(WOLFSSL* ssl)
 {
     byte*  input;
     byte*  output;
@@ -14745,6 +14739,24 @@ int SendTls13KeyUpdate(WOLFSSL* ssl)
 
     WOLFSSL_LEAVE("SendTls13KeyUpdate", ret);
     WOLFSSL_END(WC_FUNC_KEY_UPDATE_SEND);
+
+    return ret;
+}
+
+/* handle generation TLS v1.3 key_update (24) */
+/* Send the TLS v1.3 KeyUpdate message.
+ *
+ * ssl  The SSL/TLS object.
+ * returns 0 on success, otherwise failure.
+ */
+int SendTls13KeyUpdate(WOLFSSL* ssl)
+{
+    int  ret;
+    byte sendBlocked = ssl->options.sendBlocked;
+
+    ret = SendTls13KeyUpdateMsg(ssl);
+    /* A KeyUpdate isn't a step of connect or accept. */
+    ssl->options.sendBlocked = sendBlocked;
 
     return ret;
 }
@@ -17212,8 +17224,7 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
 
 #ifdef WOLFSSL_DTLS13
     if (ssl->options.dtls)
-        advanceState = advanceState && !ssl->dtls13SendingFragments
-            && !ssl->dtls13SendingAckOrRtx;
+        advanceState = advanceState && !ssl->dtls13SendingFragments;
 #endif /* WOLFSSL_DTLS13 */
 
     if ((ssl->buffers.outputBuffer.length > 0 || ssl->options.sendBlocked)
@@ -18114,6 +18125,7 @@ int wolfSSL_request_certificate(WOLFSSL* ssl)
     int         ret;
 #ifndef NO_WOLFSSL_SERVER
     CertReqCtx* certReqCtx;
+    byte        sendBlocked;
 #endif
 
     if (ssl == NULL || !IsAtLeastTLSv1_3(ssl->version))
@@ -18155,10 +18167,13 @@ int wolfSSL_request_certificate(WOLFSSL* ssl)
     ssl->options.havePeerCert = 0;
     ssl->options.havePeerVerify = 0;
 
+    sendBlocked = ssl->options.sendBlocked;
     ret = SendTls13CertificateRequest(ssl, &certReqCtx->ctx, certReqCtx->len);
     /* Nothing follows a post-handshake request, so flush it even if grouped. */
     if (ret == 0 && ssl->options.groupMessages)
         ret = SendBuffered(ssl);
+    /* This request isn't a step of accept. */
+    ssl->options.sendBlocked = sendBlocked;
     if (ret == WC_NO_ERR_TRACE(WANT_WRITE))
         ret = WOLFSSL_ERROR_WANT_WRITE;
     else if (ret == 0)
@@ -18432,6 +18447,19 @@ static int SendTls13ServerChangeCipher(WOLFSSL* ssl, int flush)
     return ret;
 }
 
+/* Moves on from the state whose message was sent. The state that sends session
+ * tickets checks itself whether more are due. */
+static void Tls13AdvanceAcceptState(WOLFSSL* ssl)
+{
+#ifdef HAVE_SESSION_TICKET
+    if (ssl->options.acceptState == TLS13_ACCEPT_FINISHED_DONE) {
+        ssl->options.ticketsSent++;
+        return;
+    }
+#endif
+    ssl->options.acceptState++;
+}
+
 /* The server accepting a connection from a client.
  * The protocol version is expecting to be TLS v1.3.
  * If the client downgrades, and older versions of the protocol are compiled
@@ -18601,15 +18629,14 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
 
 #ifdef WOLFSSL_DTLS13
         if (ssl->options.dtls)
-            advanceState = advanceState && !ssl->dtls13SendingFragments
-                && !ssl->dtls13SendingAckOrRtx;
+            advanceState = advanceState && !ssl->dtls13SendingFragments;
 #endif /* WOLFSSL_DTLS13 */
 
         ret = SendLeftOutput(ssl, &blocked);
         if (ret == 0) {
             if (ssl->fragOffset == 0 && !ssl->options.buildingMsg) {
                 if (advanceState && blocked) {
-                    ssl->options.acceptState++;
+                    Tls13AdvanceAcceptState(ssl);
                     WOLFSSL_MSG("accept state: "
                                 "Advanced from last buffered fragment send");
 #ifdef WOLFSSL_ASYNC_IO
@@ -18647,7 +18674,7 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
         }
 
         /* we sent all the fragments. Advance state. */
-        ssl->options.acceptState++;
+        Tls13AdvanceAcceptState(ssl);
     }
 #endif /* WOLFSSL_DTLS13 */
 
@@ -18890,11 +18917,11 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
                     !ssl->options.noTicketTls13 &&
                     ssl->ctx->ticketEncCb != NULL &&
                     ssl->options.maxTicketTls13 > 0) {
+                ssl->options.ticketsSent = 1;
                 if ((ssl->error = SendTls13NewSessionTicket(ssl)) != 0) {
                     WOLFSSL_ERROR(ssl->error);
                     return WOLFSSL_FATAL_ERROR;
                 }
-                ssl->options.ticketsSent = 1;
             }
     #endif
 #endif /* HAVE_SESSION_TICKET */
@@ -18955,7 +18982,9 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
                 return WOLFSSL_FATAL_ERROR;
             }
 #ifdef HAVE_SESSION_TICKET
-            while (ssl->options.ticketsSent < ssl->options.maxTicketTls13) {
+            /* only one session ticket is sent on session resumption */
+            while (ssl->options.ticketsSent < ssl->options.maxTicketTls13 &&
+                    (!ssl->options.resuming || ssl->options.ticketsSent == 0)) {
                 if (!ssl->options.noTicketTls13 && ssl->ctx->ticketEncCb
                         != NULL) {
                     if ((ssl->error = SendTls13NewSessionTicket(ssl)) != 0) {
@@ -18964,11 +18993,6 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
                     }
                 }
                 ssl->options.ticketsSent++;
-
-                /* only one session ticket is sent on session resumption */
-                if (ssl->options.resuming) {
-                    break;
-                }
             }
 #endif /* HAVE_SESSION_TICKET */
             ssl->options.acceptState = TLS13_TICKET_SENT;
@@ -19360,7 +19384,7 @@ int wolfSSL_read_early_data(WOLFSSL* ssl, void* data, int sz, int* outSz)
 #ifdef WOLFSSL_DTLS13
     else if (ssl->buffers.outputBuffer.length > 0 &&
         ssl->options.dtls && ssl->dtls13SendingAckOrRtx) {
-        ret = SendBuffered(ssl);
+        ret = SendOutputBuffer(ssl);
         if (ret == 0) {
             ssl->dtls13SendingAckOrRtx = 0;
         }

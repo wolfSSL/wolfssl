@@ -117,11 +117,19 @@ static int wb_connect_flush(WOLFSSL* ssl)
     ssl->options.dtls = 1;
     ssl->dtls13SendingAckOrRtx = 1;
     ssl->buffers.outputBuffer.length = 1;
-    ssl->options.sendBlocked = 1;
+    ssl->options.sendBlocked = 0;
     if (wolfssl_connect_flush(ssl) != 0 ||
         ssl->options.connectState != CONNECT_BEGIN ||
         ssl->dtls13SendingAckOrRtx != 0)
         return 1;
+    ssl->dtls13SendingAckOrRtx = 1;
+    ssl->buffers.outputBuffer.length = 1;
+    ssl->options.sendBlocked = 1;
+    if (wolfssl_connect_flush(ssl) != 0 ||
+        ssl->options.connectState != CONNECT_BEGIN + 1 ||
+        ssl->dtls13SendingAckOrRtx != 0)
+        return 1;
+    ssl->options.connectState = CONNECT_BEGIN;
 #endif
     ssl->buffers.outputBuffer.length = 1;
     ssl->options.sendBlocked = 0;

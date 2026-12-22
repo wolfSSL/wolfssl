@@ -128,15 +128,6 @@ static int wolfssl_connect_flush(WOLFSSL* ssl)
          ((ssl->options.connectState >= FIRST_REPLY_DONE) &&
           (ssl->options.connectState <= FIRST_REPLY_FOURTH))));
 
-    #ifdef WOLFSSL_DTLS13
-    /* A DTLS 1.3 ACK or retransmit is not a step of the handshake, so
-     * finishing one does not move the state on. */
-    if ((ssl->options.dtls) && (IsAtLeastTLSv1_3(ssl->version))) {
-        advanceState = (byte)((advanceState) &&
-            (!ssl->dtls13SendingAckOrRtx));
-    }
-    #endif /* WOLFSSL_DTLS13 */
-
     if (((ssl->buffers.outputBuffer.length > 0) || ssl->options.sendBlocked)
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
         /* do not send buffered or advance state if the last error

@@ -14343,8 +14343,8 @@ void ShrinkInputBuffer(WOLFSSL* ssl, int forcedFree)
     ssl->buffers.inputBuffer.length = (word32)usedLength;
 }
 
-/* Application data is sent with this so that it leaves sendBlocked alone. */
-static int SendOutputBuffer(WOLFSSL* ssl)
+/* Sends like SendBuffered() but leaves sendBlocked alone. */
+int SendOutputBuffer(WOLFSSL* ssl)
 {
     int retryLimit = WOLFSSL_MODE_AUTO_RETRY_ATTEMPTS;
 
@@ -33375,6 +33375,9 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             }
             return (ssl->error = error);
         }
+    #ifdef WOLFSSL_DTLS13
+        ssl->dtls13SendingAckOrRtx = 0;
+    #endif
     }
 
     ret = RetrySendAlert(ssl);

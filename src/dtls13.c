@@ -1731,7 +1731,7 @@ static void Dtls13RtxMoveToEndOfList(WOLFSSL* ssl, Dtls13RtxRecord** prevNext,
     Dtls13RtxAddRecord(&ssl->dtls13Rtx, r);
 }
 
-static int Dtls13RtxSendBuffered(WOLFSSL* ssl)
+static int Dtls13RtxSendRecords(WOLFSSL* ssl)
 {
     word16 headerLength;
     Dtls13RtxRecord *r, **prevNext;
@@ -1825,6 +1825,18 @@ static int Dtls13RtxSendBuffered(WOLFSSL* ssl)
     }
 
     return 0;
+}
+
+static int Dtls13RtxSendBuffered(WOLFSSL* ssl)
+{
+    int  ret;
+    byte sendBlocked = ssl->options.sendBlocked;
+
+    ret = Dtls13RtxSendRecords(ssl);
+    /* A retransmission isn't a step of connect or accept. */
+    ssl->options.sendBlocked = sendBlocked;
+
+    return ret;
 }
 
 static int Dtls13AcceptFragmented(WOLFSSL *ssl, enum HandShakeType type)
@@ -3932,7 +3944,7 @@ int DoDtls13Ack(WOLFSSL* ssl, const byte* input, word32 inputSize,
     return 0;
 }
 
-int SendDtls13Ack(WOLFSSL* ssl)
+static int SendDtls13AckMsg(WOLFSSL* ssl)
 {
     word32 outputSize;
     int headerSize;
@@ -4003,6 +4015,18 @@ int SendDtls13Ack(WOLFSSL* ssl)
     Dtls13RtxFlushAcks(ssl);
 
     return SendBuffered(ssl);
+}
+
+int SendDtls13Ack(WOLFSSL* ssl)
+{
+    int  ret;
+    byte sendBlocked = ssl->options.sendBlocked;
+
+    ret = SendDtls13AckMsg(ssl);
+    /* An ACK isn't a step of connect or accept. */
+    ssl->options.sendBlocked = sendBlocked;
+
+    return ret;
 }
 
 static int Dtls13RtxRecordMatchesReqCtx(Dtls13RtxRecord* r, byte* ctx,
