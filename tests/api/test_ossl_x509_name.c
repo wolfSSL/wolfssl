@@ -176,6 +176,17 @@ int test_wolfSSL_X509_NAME(void)
     ExpectIntEQ(X509_check_issued(NULL, x509),
         WOLFSSL_X509_V_ERR_SUBJECT_ISSUER_MISMATCH);
     ExpectIntEQ(X509_check_issued(x509, x509), WOLFSSL_X509_V_OK);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && !defined(NO_SKID)
+    if (x509 != NULL && x509->authKeyId != NULL && x509->subjKeyId != NULL) {
+        word32 len = x509->authKeyIdSz;
+
+        /* Matching names alone are insufficient when both IDs are present. */
+        x509->authKeyIdSz = len ? len - 1 : 1;
+        ExpectIntEQ(X509_check_issued(x509, x509),
+            WOLFSSL_X509_V_ERR_SUBJECT_ISSUER_MISMATCH);
+        x509->authKeyIdSz = len;
+    }
+#endif
     ExpectIntEQ(X509_NAME_cmp(NULL, NULL), -2);
     ExpectIntEQ(X509_NAME_cmp(NULL, b), -2);
     ExpectIntEQ(X509_NAME_cmp(a, NULL), -2);

@@ -41,6 +41,21 @@
 #endif
 #endif
 
+#if defined(OPENSSL_EXTRA) && !defined(NO_BIO) && !defined(WOLFCRYPT_ONLY) && \
+    !defined(NO_CERTS) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(NO_FILESYSTEM) && defined(XFTELL)
+    #define WB_X509_TELL
+    static int wb_fail_tell;
+    static long wb_x509_tell(XFILE file)
+    {
+        if (wb_fail_tell)
+            return -1L;
+        return XFTELL(file);
+    }
+    #undef XFTELL
+    #define XFTELL(file) wb_x509_tell(file)
+#endif
+
 #include <src/ssl.c>
 
 #include <stdio.h>
@@ -127,6 +142,84 @@ static int wb_name_constraints(void)
     return failed;
 }
 #endif
+
+static int wb_extension_inputs(WOLFSSL_X509* cert)
+{
+    const byte empty[] = { 0x30, 0x00 };
+    WOLFSSL_X509_NAME* name = wolfSSL_X509_get_subject_name(cert);
+    char host[] = "example.org";
+    DNS_entry dns;
+    WOLFSSL_STACK* sk;
+    int failed = 0;
+
+    /* A presence flag alone cannot supply an extension value. */
+    cert->subjAltNameSet = 1;
+    CHECK(wolfSSL_X509_get_ext_d2i(cert, ALT_NAMES_OID, NULL, NULL) == NULL);
+    XMEMSET(&dns, 0, sizeof(dns));
+    dns.name = host;
+    dns.len = sizeof(host) - 1;
+    dns.type = WOLFSSL_GEN_DNS;
+    cert->altNames = &dns;
+    sk = (WOLFSSL_STACK*)wolfSSL_X509_get_ext_d2i(cert, ALT_NAMES_OID,
+        NULL, NULL);
+    CHECK(sk != NULL && wolfSSL_sk_num(sk) == 1);
+    wolfSSL_sk_GENERAL_NAME_pop_free(sk, wolfSSL_GENERAL_NAME_free);
+    cert->altNames = NULL;
+    cert->subjAltNameSet = 0;
+    cert->authInfoSet = 1;
+    CHECK(wolfSSL_X509_get_ext_d2i(cert, AUTH_INFO_OID, NULL, NULL) == NULL);
+    cert->authInfo = (byte*)host;
+    cert->authInfoSz = sizeof(host) - 1;
+    sk = (WOLFSSL_STACK*)wolfSSL_X509_get_ext_d2i(cert, AUTH_INFO_OID,
+        NULL, NULL);
+    CHECK(sk != NULL && wolfSSL_sk_num(sk) == 1);
+    wolfSSL_sk_ASN1_OBJECT_pop_free(sk, wolfSSL_ASN1_OBJECT_free);
+    cert->authInfo = NULL;
+    cert->authInfoSz = 0;
+    cert->authInfoSet = 0;
+
+#if defined(WOLFSSL_SEP) && defined(WOLFSSL_CERT_EXT)
+    /* SEP supplies a further object after the certificate policy stack. */
+    cert->certPoliciesNb = 1;
+    cert->certPolicySet = 1;
+    sk = (WOLFSSL_STACK*)wolfSSL_X509_get_ext_d2i(cert, CERT_POLICY_OID,
+        NULL, NULL);
+    CHECK(sk != NULL && wolfSSL_sk_num(sk) == 2);
+    wolfSSL_sk_ASN1_OBJECT_pop_free(sk, wolfSSL_ASN1_OBJECT_free);
+    cert->certPoliciesNb = 0;
+    cert->certPolicySet = 0;
+#endif
+#ifdef WB_X509_TELL
+    {
+        WOLFSSL_X509* loaded;
+        wb_fail_tell = 1;
+        loaded = wolfSSL_X509_load_certificate_file("certs/ca-cert.der",
+            WOLFSSL_FILETYPE_ASN1);
+        wb_fail_tell = 0;
+        CHECK(loaded == NULL);
+        wolfSSL_X509_free(loaded);
+    }
+#endif
+
+    /* The public decoders pass only their own object selector. */
+    CHECK(d2i_X509orX509REQ(NULL, empty, sizeof(empty), 0, 0, NULL,
+        NULL) == NULL);
+    CHECK(d2i_X509orX509REQ(NULL, empty, sizeof(empty), 1, 0, NULL,
+        NULL) == NULL);
+    CHECK(d2i_X509orX509REQ(NULL, empty, sizeof(empty), 2, 0, NULL,
+        NULL) == NULL);
+
+    /* A stale count must not allow the lookup to walk past the array. */
+    if (name == NULL)
+        return 1;
+    name->entrySz = MAX_NAME_ENTRIES + 1;
+    CHECK(wolfSSL_X509_NAME_get_index_by_NID(name, WC_NID_commonName,
+        MAX_NAME_ENTRIES - 1) == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    CHECK(wolfSSL_X509_NAME_get_index_by_NID(name, WC_NID_commonName,
+        MAX_NAME_ENTRIES - 2) == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    name->entrySz = 0;
+    return failed;
+}
 
 static int wb_aia(WOLFSSL_X509* cert)
 {
@@ -424,6 +517,7 @@ int main(void)
 #ifndef IGNORE_NAME_CONSTRAINTS
         failed |= wb_name_constraints();
 #endif
+        failed |= wb_extension_inputs(cert);
         failed |= wb_aia(cert);
 #ifdef XSNPRINTF
         failed |= wb_x509_print(cert);

@@ -127,6 +127,7 @@ static int g_checks;
 #ifdef WB_SESSION_LOCK_FAILURES
 static int wb_fail_read_lock;
 static int wb_fail_write_lock;
+static WOLFSSL_SESSION* wb_evict;
 static int wb_fail_client_lock;
 
 static int wb_cache_rd_lock(wolfSSL_RwLock* lock)
@@ -138,9 +139,17 @@ static int wb_cache_rd_lock(wolfSSL_RwLock* lock)
 
 static int wb_cache_wr_lock(wolfSSL_RwLock* lock)
 {
+    int ret;
     if (wb_fail_write_lock)
         return BAD_MUTEX_E;
-    return wc_LockRwLock_Wr(lock);
+    ret = wc_LockRwLock_Wr(lock);
+    if (ret == 0 && wb_evict != NULL) {
+        /* Model another writer evicting this entry during a lock upgrade.
+         * Do the eviction under the real row lock, before the next search. */
+        EvictSessionFromCache(wb_evict);
+        wb_evict = NULL;
+    }
+    return ret;
 }
 
 static int wb_client_lock(wolfSSL_Mutex* lock)
@@ -194,6 +203,14 @@ static int wb_session_ticket_copy(void)
         goto done;
     }
     XMEMSET(ticket, 0x6a, sizeof(ticket));
+    /* A fresh session can be copied without an allocated ticket. */
+    input->ticket = NULL;
+    copy = wolfSSL_SESSION_dup(input);
+    input->ticket = input->staticTicket;
+    if (copy == NULL || copy->ticketLen != 0)
+        failed = 1;
+    wolfSSL_SESSION_free(copy);
+    copy = NULL;
     if (SetSessionTicket(input, ticket, length) != 0) {
         failed = 1;
         goto done;
@@ -551,6 +568,32 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
             WOLFSSL_CLIENT_END, 0, &clientEntry) != 0 ||
         clientEntry == NULL)
         goto done;
+#if defined(WB_SESSION_LOCK_FAILURES) && defined(OPENSSL_EXTRA)
+    {
+        int ret;
+        wb_fail_write_lock = 1;
+        ret = wolfSSL_SSL_CTX_remove_session(ctx, source);
+        wb_fail_write_lock = 0;
+        /* A failed removal must leave the entry available below. */
+        if (ret != 0)
+            goto done;
+    }
+#endif
+    {
+        /* A stale client index must be rejected before the row is read. */
+        ClientSession saved = *clientEntry;
+
+        clientEntry->serverRow = SESSION_ROWS;
+        cached = wolfSSL_GetSessionClient(ssl, serverId, sizeof(serverId));
+        *clientEntry = saved;
+        if (cached != NULL)
+            goto done;
+        clientEntry->serverIdx = SESSIONS_PER_ROW;
+        cached = wolfSSL_GetSessionClient(ssl, serverId, sizeof(serverId));
+        *clientEntry = saved;
+        if (cached != NULL)
+            goto done;
+    }
     if (TlsSessionCacheGetAndRdLock(id, &locked, &row,
             WOLFSSL_CLIENT_END) != 0 || locked == NULL)
         goto done;
@@ -586,6 +629,11 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
     XMEMCPY(ssl->session->altSessionID, id, sizeof(id));
     XMEMSET(ssl->session->sessionID, 0x32, ID_LEN);
     ssl->session->sessionIDSz = 1;
+#ifdef HAVE_SESSION_TICKET
+    /* Require temporary ticket storage on the first successful lookup. */
+    if (destination->ticketLenAlloc == 0)
+        destination->ticket = NULL;
+#endif
     if (GetSessionFromCache(ssl, destination, 0) != WOLFSSL_SUCCESS ||
             XMEMCMP(destination->masterSecret, source->masterSecret,
                 SECRET_LEN) != 0 ||
@@ -613,18 +661,38 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
         }
         ssl->arrays = arrays;
         SetupSession(ssl);
+#ifdef WOLFSSL_SESSION_ID_CTX
+        ssl->sessionCtx[0] = 0x53;
+        ssl->sessionCtxSz = 1;
+        SetupSession(ssl);
+        if (ssl->session->sessionCtxSz != 1 ||
+                ssl->session->sessionCtx[0] != 0x53)
+            goto done;
+        ssl->sessionCtxSz = ID_LEN;
+        SetupSession(ssl);
+        if (ssl->session->sessionCtxSz != 1)
+            goto done;
+        ssl->sessionCtxSz = 0;
+        ssl->session->sessionCtxSz = 0;
+#endif
     }
+    /* The alternate ID precedes the bytes copied by wolfSSL_DupSession. */
+    cached->haveAltSessionID = 1;
+    XMEMCPY(cached->altSessionID, id, ID_LEN);
     ssl->options.side = WOLFSSL_SERVER_END;
     if (wolfSSL_SetSession(ssl, cached) != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
         goto done;
     ssl->options.side = WOLFSSL_NEITHER_END;
     if (wolfSSL_SetSession(ssl, cached) != WOLFSSL_SUCCESS ||
-        !ssl->options.resuming)
+        !ssl->options.resuming || !ssl->session->haveAltSessionID ||
+        XMEMCMP(ssl->session->altSessionID, id, ID_LEN) != 0)
         goto done;
+    cached->haveAltSessionID = 0;
     ssl->options.side = WOLFSSL_CLIENT_END;
     if (wolfSSL_SetSession(ssl, ssl->session) != WOLFSSL_SUCCESS ||
         !ssl->options.resuming)
         goto done;
+    ssl->session->haveAltSessionID = 0;
 
 #ifdef HAVE_SESSION_TICKET
     {
@@ -659,11 +727,26 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
         goto done;
 #ifdef WB_SESSION_LOCK_FAILURES
     {
+        WOLFSSL_SESSION* slot = NULL;
         int ret;
         wb_fail_write_lock = 1;
         ret = GetSessionFromCache(ssl, ssl->session, 0);
         wb_fail_write_lock = 0;
         if (ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
+            goto done;
+
+        if (TlsSessionCacheGetAndWrLock(id, &slot, &row,
+                WOLFSSL_CLIENT_END) != 0 || slot == NULL)
+            goto done;
+        TlsSessionCacheUnlockRow(row);
+        wb_evict = slot;
+        ret = GetSessionFromCache(ssl, ssl->session, 0);
+        if (wb_evict != NULL || ret != WC_NO_ERR_TRACE(WOLFSSL_FAILURE)) {
+            wb_evict = NULL;
+            goto done;
+        }
+        if (AddSessionToCache(ctx, source, id, sizeof(id), NULL,
+                WOLFSSL_CLIENT_END, 0, &clientEntry) != 0)
             goto done;
     }
 #endif
@@ -682,6 +765,13 @@ static int wb_internal_cache_roundtrip(WOLFSSL_CTX* ctx)
     if (AddSessionToCache(ctx, source, id, sizeof(id), NULL,
             WOLFSSL_CLIENT_END, 0, NULL) != 0)
         goto done;
+#if defined(WB_SESSION_LOCK_FAILURES) && defined(OPENSSL_EXTRA)
+    if (wolfSSL_SSL_CTX_remove_session(ctx, source) != 1 ||
+        wolfSSL_SSL_CTX_remove_session(ctx, source) != 0 ||
+        AddSessionToCache(ctx, source, id, sizeof(id), NULL,
+            WOLFSSL_CLIENT_END, 0, NULL) != 0)
+        goto done;
+#endif
     wolfSSL_CTX_flush_sessions(ctx, (long)source->bornOn + 1);
     if (GetSessionFromCache(ssl, ssl->session, 0) !=
         WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
@@ -772,6 +862,32 @@ static int wb_internal_cache_nonce(WOLFSSL_CTX* ctx)
         output->ticketNonce.len != sizeof(nonce) ||
         XMEMCMP(output->ticketNonce.data, nonce, sizeof(nonce)) != 0)
         goto done;
+
+    /* The source still owns a buffer but its shorter nonce fits inline. */
+    source->ticketNonce.dataStatic[0] = nonce[0];
+    source->ticketNonce.len = 1;
+    if (AddSessionToCache(ctx, source, id, sizeof(id), NULL,
+            WOLFSSL_CLIENT_END, 0, NULL) != 0 ||
+        GetSessionFromCache(ssl, output, 0) != WOLFSSL_SUCCESS ||
+        output->ticketNonce.len != 1 || output->ticketNonce.data == NULL ||
+        output->ticketNonce.data[0] != nonce[0])
+        goto done;
+
+    /* With inline storage the cache does not preallocate. The locked copy
+     * must reject a length that would require allocation. */
+    {
+        byte* owned = source->ticketNonce.data;
+        ClientSession* entry = NULL;
+        int ret;
+
+        source->ticketNonce.data = source->ticketNonce.dataStatic;
+        source->ticketNonce.len = sizeof(nonce);
+        ret = AddSessionToCache(ctx, source, id, sizeof(id), NULL,
+            WOLFSSL_CLIENT_END, 0, &entry);
+        source->ticketNonce.data = owned;
+        if (ret != 1 || entry != NULL)
+            goto done;
+    }
 
     wolfSSL_CTX_flush_sessions(ctx, (long)source->bornOn + source->timeout + 1);
     failed = 0;
