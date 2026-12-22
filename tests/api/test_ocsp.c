@@ -1373,7 +1373,8 @@ int test_ocsp_responder_keyhash_binding(void)
 
 #if defined(HAVE_OCSP) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) &&     \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(WOLFSSL_NO_TLS12) &&  \
-    defined(OPENSSL_ALL) && !defined(WOLFSSL_SMALL_CERT_VERIFY)
+    defined(OPENSSL_ALL) && !defined(WOLFSSL_SMALL_CERT_VERIFY) &&             \
+    defined(HAVE_PKCS8)
 
 struct _test_ocsp_status_callback_ctx {
     byte* ocsp_resp;
@@ -1898,7 +1899,7 @@ int test_ocsp_resp_times(void)
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
      defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)) && \
-    defined(SESSION_CERTS)
+    defined(SESSION_CERTS) && defined(HAVE_PKCS8)
 
 static struct {
     size_t chainLen;
@@ -2649,7 +2650,7 @@ int test_ocsp_cert_unknown_crl_fallback(void)
  */
 #if defined(HAVE_OCSP) && defined(HAVE_CRL) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
-    !defined(NO_SHA)
+    !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static int test_ocsp_unknown_nonleaf_call_count;
 
@@ -2820,7 +2821,8 @@ int test_ocsp_no_url_policy(void)
  * fail a must-staple client whatever the CRL or OCSP fallbacks return. */
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_SHA) && \
+    defined(HAVE_PKCS8)
 
 static struct {
     int useCrl;
@@ -3167,7 +3169,7 @@ static WC_MAYBE_UNUSED int test_ocsp_srv_ctx_ready(WOLFSSL_CTX* ctx)
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static const char* test_ocsp_checkall_staple_crl_file;
 static int test_ocsp_checkall_staple_crl_pin_fail;
@@ -3686,7 +3688,8 @@ int test_ocsp_no_url_crl_not_loaded(void)
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
-    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_SHA) && \
+    defined(HAVE_PKCS8)
 
 /* As above, but OCSP is enabled too. The leaf names no responder, so the OCSP
  * result is the soft-fail 0 and must not stand in for the skipped CRL check. */
@@ -4270,7 +4273,7 @@ int test_ocsp_staple_crl_verify_cb_reject(void)
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static int test_ocsp_staple_crl_policy_leaf;
 
@@ -4757,7 +4760,7 @@ int test_ocsp_leaf_staple_crl_would_block(void)
     defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
     !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static int test_ocsp_pha_staple_crl_revoked_has_staple;
 
@@ -5094,7 +5097,7 @@ int test_ocsp_reneg_staple_crl_revoked(void)
 #if defined(HAVE_OCSP) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static int test_ocsp_acked_no_leaf_staple_ocsp_cnt;
 static int test_ocsp_acked_no_leaf_staple_ocsp_block;
@@ -6427,7 +6430,7 @@ int test_ocsp_stapling_reuse(void)
     !defined(NO_RSA) && !defined(NO_SHA) && \
     ((defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)) || \
      (defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
-      !defined(WOLFSSL_NO_TLS12)))
+      !defined(WOLFSSL_NO_TLS12))) && defined(HAVE_PKCS8)
 
 static struct {
     const char* crlFile;
@@ -7101,7 +7104,7 @@ int test_ocsp_multi_fallback_waived_leaf(void)
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(WOLFSSL_LOCAL_X509_STORE) && \
     (defined(OPENSSL_ALL) || defined(WOLFSSL_QT)) && \
-    !defined(NO_ASN_TIME) && !defined(NO_RSA)
+    !defined(NO_ASN_TIME) && !defined(NO_RSA) && defined(HAVE_PKCS8)
 static int test_crl_get_crl_cb_fetches;
 
 static int test_crl_get_crl_cb_fetch_cb(WOLFSSL_CRL* crl, const char* url,
@@ -7175,7 +7178,7 @@ int test_crl_get_crl_cb_would_block(void)
     defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
     !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 static int test_ocsp_no_cdp_status_cb(WOLFSSL* ssl, void* arg)
 {
     (void)ssl;
@@ -7237,7 +7240,7 @@ int test_ocsp_multi_fallback_no_cdp(void)
     defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
     !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
     struct test_ssl_memio_ctx test_ctx;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
@@ -7268,7 +7271,7 @@ int test_ocsp_multi_fallback_no_cdp(void)
     !defined(NO_RSA) && !defined(NO_SHA) && \
     ((defined(HAVE_CERTIFICATE_STATUS_REQUEST) && defined(WOLFSSL_TLS13)) || \
      (defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2) && \
-      !defined(WOLFSSL_NO_TLS12)))
+      !defined(WOLFSSL_NO_TLS12))) && defined(HAVE_PKCS8)
 
 static struct {
     int staple;
@@ -7690,7 +7693,7 @@ int test_ocsp_checkall_staple_missing_chain(void)
 #if defined(HAVE_OCSP) && defined(WOLFSSL_TLS13) &&                 \
     defined(WOLFSSL_NONBLOCK_OCSP) && defined(HAVE_MAX_FRAGMENT) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) &&                   \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 /* Number of times the OCSP IO callback has been called. */
 static int test_tls13_nonblock_ocsp_mfl_cb_cnt;
@@ -7783,7 +7786,7 @@ int test_tls13_nonblock_ocsp_low_mfl(void)
 #if defined(HAVE_OCSP) && defined(WOLFSSL_DTLS13) && \
     defined(WOLFSSL_NONBLOCK_OCSP) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 static int test_dtls13_nonblock_ocsp_block;
 static int test_dtls13_nonblock_ocsp_cnt;
 
@@ -7867,7 +7870,7 @@ int test_dtls13_nonblock_ocsp_unfragmented_cert(void)
     defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_MTU) && \
     !defined(WOLFSSL_NO_TLS12) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 static int test_dtls12_nonblock_ocsp_cb_cnt;
 static int test_dtls12_nonblock_ocsp_connect_cnt;
 static int test_dtls12_nonblock_ocsp_cb_connect;
@@ -8036,7 +8039,7 @@ int test_dtls12_nonblock_ocsp(void)
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER) && \
-    !defined(NO_RSA) && !defined(NO_SHA)
+    !defined(NO_RSA) && !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static int test_ocsp_status_verify_block;
 static int test_ocsp_status_verify_cnt;
@@ -8155,7 +8158,7 @@ int test_ocsp_status_verify_cb_would_block(void)
     (!defined(WOLFSSL_COPY_CERT) || defined(WOLFSSL_DER_REFCOUNT)) && \
     !defined(NO_FILESYSTEM) && !defined(NO_CERTS) &&                  \
     !defined(NO_RSA) && !defined(NO_SHA) && \
-    !defined(NO_ASN_TIME)
+    !defined(NO_ASN_TIME) && defined(HAVE_PKCS8)
 
 /* Number of times the server's OCSP IO callback has been called. */
 static int test_ocsp_ctx_request_cache_cb_cnt;
@@ -8763,7 +8766,7 @@ int test_ocsp_ctx_request_cache_drop_in_use(void)
 #if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
     defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS_OCSP_MULTI) &&      \
     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
-    !defined(NO_SHA)
+    !defined(NO_SHA) && defined(HAVE_PKCS8)
 
 static int test_ocsp_chain_stapling_timeout_calls;
 static byte test_ocsp_chain_stapling_leaf_response[4096];
@@ -9093,6 +9096,7 @@ int test_ocsp_responder(void)
             OCSP_CERT_UNKNOWN,
             "RSA server cert - UNKNOWN status"
         },
+#ifdef HAVE_PKCS8
         {
             "./certs/ocsp/root-ca-cert.der",
             "./certs/ocsp/ocsp-responder-cert.der",
@@ -9126,6 +9130,7 @@ int test_ocsp_responder(void)
             OCSP_CERT_UNKNOWN,
             "RSA int1 cert with responder - UNKNOWN status"
         },
+#endif
 #ifdef HAVE_ECC
         {
             "./certs/ca-ecc-cert.der",

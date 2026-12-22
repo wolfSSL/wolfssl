@@ -13696,8 +13696,9 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
 
     /* (3) Encode the private key as PKCS#8 PrivateKeyInfo and (7) decode it
      * back.  These compat helpers (EVP_PKEY2PKCS8, i2d_PKCS8_PKEY,
-     * d2i_AutoPrivateKey) are only built with OPENSSL_ALL. */
-#if defined(OPENSSL_ALL) && !defined(NO_AES) && \
+     * d2i_AutoPrivateKey) are only built with OPENSSL_ALL; i2d_PKCS8_PKEY
+     * also needs HAVE_PKCS8. */
+#if defined(OPENSSL_ALL) && defined(HAVE_PKCS8) && !defined(NO_AES) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
     {
         WOLFSSL_PKCS8_PRIV_KEY_INFO* p8 = NULL;
@@ -13804,7 +13805,7 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
         wc_ed25519_free(&v2Key);
     }
 
-#endif /* OPENSSL_ALL && !NO_AES && (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) */
+#endif /* OPENSSL_ALL && HAVE_PKCS8 && !NO_AES && (!HAVE_FIPS || ...) */
 
     /* (4)(5) Build an in-memory self-signed cert; Ed25519 signs with a NULL
      * digest (it carries its own hash). */
@@ -16404,8 +16405,10 @@ static int test_wolfSSL_private_keys(void)
 #ifdef USE_CERT_BUFFERS_2048
     {
     const unsigned char* server_key = (const unsigned char*)server_key_der_2048;
+#ifdef HAVE_PKCS8
     unsigned char buf[FOURK_BUF];
     word32 bufSz;
+#endif
 
     /* Invalid parameters. */
     ExpectIntEQ(SSL_use_RSAPrivateKey_ASN1(NULL, NULL, 0), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
@@ -16478,6 +16481,7 @@ static int test_wolfSSL_private_keys(void)
                 &server_key, (long)sizeof_server_key_der_2048));
     ExpectIntEQ(SSL_use_PrivateKey(ssl, pkey), WOLFSSL_SUCCESS);
 
+#ifdef HAVE_PKCS8
     /* check striping PKCS8 header with wolfSSL_d2i_PrivateKey */
     bufSz = FOURK_BUF;
     ExpectIntGT((bufSz = (word32)wc_CreatePKCS8Key(buf, &bufSz,
@@ -16486,6 +16490,7 @@ static int test_wolfSSL_private_keys(void)
     server_key = (const unsigned char*)buf;
     ExpectNotNull(wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, &pkey, &server_key,
                 (long)bufSz));
+#endif
     }
 #endif
 
@@ -40830,7 +40835,8 @@ static int test_wc_CryptoCb(void)
     defined(WC_RSA_PSS) && defined(HAVE_ECC) && defined(WOLFSSL_PEM_TO_DER) && \
     !defined(NO_SHA256) && !defined(WOLFSSL_NO_CLIENT_AUTH) && \
     !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
-    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13))
+    (!defined(WOLFSSL_NO_TLS12) || defined(WOLFSSL_TLS13)) && \
+    defined(HAVE_PKCS8)
 #define TEST_TLS_RSA_PSS_PSS_KEY
 #define RSAPSS_SVR_CERT "./certs/rsapss/server-rsapss.pem"
 #define RSAPSS_SVR_KEY  "./certs/rsapss/server-rsapss-priv.pem"

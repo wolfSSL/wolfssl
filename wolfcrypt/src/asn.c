@@ -9901,6 +9901,9 @@ int wc_CreatePKCS8Key(byte* out, word32* outSz, byte* key, word32 keySz,
         /* Get the size of the DER encoding. */
         ret = SizeASN_Items(pkcs8KeyASN, dataASN, pkcs8KeyASN_Length-2, &sz);
     }
+    if ((ret == 0) && (out != NULL) && (sz > *outSz)) {
+        ret = BUFFER_E;
+    }
     if ((ret == 0) || (ret == WC_NO_ERR_TRACE(LENGTH_ONLY_E))) {
         /* Always return the calculated size. */
         *outSz = sz;
@@ -29693,7 +29696,7 @@ int PemToDer(const unsigned char* buff, long longSz, int type,
 
             /* convert and adjust length */
             if (header == BEGIN_ENC_PRIV_KEY) {
-            #ifndef NO_PWDBASED
+            #if !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
                 ret = wc_DecryptPKCS8Key(der->buffer, der->length,
                     password, passwordSz);
                 if (ret > 0) {

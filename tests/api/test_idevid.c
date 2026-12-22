@@ -107,7 +107,7 @@ int test_idevid_cm_verify(void)
 
 #if defined(IDEVID_TEST_DEPS) && !defined(NO_ASN_TIME) && \
     ((defined(IDEVID_CM_VERIFY) && !defined(NO_ASN_TIME_CHECK)) || \
-     defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES))
+     (defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && defined(HAVE_PKCS8)))
 static time_t idevidNow;
 static time_t idevid_time_cb(time_t* t)
 {
@@ -199,7 +199,7 @@ int test_idevid_date_limits(void)
 #if defined(IDEVID_TEST_DEPS) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_ASN_TIME) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
-    !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_PKCS8)
 #define IDEVID_TLS_SETUP_FAILED (-2)
 static int idevidAcceptBefore;
 static int idevid_verify_cb(int preverify, WOLFSSL_X509_STORE_CTX* store)
@@ -287,7 +287,7 @@ int test_idevid_tls_client_auth(void)
 #if defined(IDEVID_TEST_DEPS) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) && \
     !defined(NO_ASN_TIME) && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && \
     !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
-    !defined(NO_WOLFSSL_SERVER)
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_PKCS8)
     ExpectIntEQ(idevid_tls(IDEVID_DIR "dev-ecc-chain.pem",
         WOLFSSL_FILETYPE_PEM, IDEVID_DIR "dev-key.pem", NULL, 0, 0), 0);
     ExpectIntEQ(idevid_tls(IDEVID_DIR "dev-rsa-chain.pem",
@@ -552,7 +552,7 @@ int test_idevid_compat_time(void)
 }
 
 #if defined(IDEVID_TEST_DEPS) && defined(WOLFSSL_CERT_GEN) && \
-    defined(WOLFSSL_ALT_NAMES)
+    defined(WOLFSSL_ALT_NAMES) && defined(HAVE_PKCS8)
 static int idevid_load_ecc_key(const char* file, ecc_key* key)
 {
     byte* pem = NULL;
@@ -580,7 +580,7 @@ int test_idevid_certgen(void)
     EXPECT_DECLS;
 #if defined(IDEVID_TEST_DEPS) && defined(WOLFSSL_CERT_GEN) && \
     defined(WOLFSSL_ALT_NAMES) && defined(WOLFSSL_CERT_EXT) && \
-    !defined(NO_FILESYSTEM) && defined(IDEVID_CM_VERIFY)
+    !defined(NO_FILESYSTEM) && defined(IDEVID_CM_VERIFY) && defined(HAVE_PKCS8)
     /* SAN: otherName HardwareModuleName { 1.3.6.1.4.1.99999.1,
      * 00A10000FF7F80 }. */
     static const byte hmnSan[] = {
@@ -709,7 +709,7 @@ int test_idevid_certgen(void)
 }
 
 #if defined(IDEVID_TEST_DEPS) && defined(WOLFSSL_CERT_GEN) && \
-    defined(WOLFSSL_ALT_NAMES)
+    defined(WOLFSSL_ALT_NAMES) && defined(HAVE_PKCS8)
 #if defined(WOLFSSL_ASN_TEMPLATE) && defined(WOLFSSL_CUSTOM_OID) && \
     defined(HAVE_OID_ENCODING) && defined(WOLFSSL_CERT_EXT)
 static const byte* idevidExt = NULL;
@@ -777,7 +777,7 @@ int test_idevid_othername_trailing_data(void)
 {
     EXPECT_DECLS;
 #if defined(IDEVID_TEST_DEPS) && defined(WOLFSSL_CERT_GEN) && \
-    defined(WOLFSSL_ALT_NAMES)
+    defined(WOLFSSL_ALT_NAMES) && defined(HAVE_PKCS8)
     static const byte trailing[] = {
         0x30, 0x36, 0xA0, 0x34,
         /* type-id HardwareModuleName */
@@ -870,7 +870,7 @@ int test_idevid_othername_trailing_data(void)
 }
 
 #if defined(IDEVID_TEST_DEPS) && defined(WOLFSSL_CERT_GEN) && \
-    defined(WOLFSSL_ALT_NAMES)
+    defined(WOLFSSL_ALT_NAMES) && defined(HAVE_PKCS8)
 /* Write tag, length and len bytes of in (header only if in is NULL). */
 static int idevid_tlv(byte* out, byte tag, const byte* in, int len)
 {
@@ -949,7 +949,7 @@ int test_idevid_hw_module_name_variants(void)
 {
     EXPECT_DECLS;
 #if defined(IDEVID_TEST_DEPS) && defined(WOLFSSL_CERT_GEN) && \
-    defined(WOLFSSL_ALT_NAMES)
+    defined(WOLFSSL_ALT_NAMES) && defined(HAVE_PKCS8)
     static const byte binSerial[] = {
         0x00, 0xA1, 0x00, 0x00, 0xFF, 0x7F, 0x80
     };

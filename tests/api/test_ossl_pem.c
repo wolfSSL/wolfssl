@@ -535,7 +535,9 @@ int test_wolfSSL_PEM_PrivateKey_dsa(void)
 
 #ifdef WOLFSSL_KEY_GEN
     ExpectIntEQ(PEM_write_bio_PUBKEY(bio, pkey), 1);
-#ifdef WOLFSSL_ASN_TEMPLATE
+#if !defined(OPENSSL_ALL) || defined(NO_PWDBASED) || !defined(HAVE_PKCS8)
+    ExpectIntEQ(BIO_pending(bio), 1178);
+#elif defined(WOLFSSL_ASN_TEMPLATE)
     ExpectIntEQ(BIO_pending(bio), 2394);
 #else
     ExpectIntEQ(BIO_pending(bio), 2390);

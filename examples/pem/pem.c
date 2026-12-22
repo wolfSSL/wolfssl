@@ -429,7 +429,8 @@ static int ConvPemToDer(char* in, word32 offset, word32 len, DerBuffer** der,
 }
 
 #ifdef WOLFSSL_DER_TO_PEM
-#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED) && \
+    defined(HAVE_PKCS8)
 /* List of known PBE algorithms. */
 static const String2Val pbe_map[] = {
 #ifndef NO_SHA
@@ -668,7 +669,8 @@ const char* usage[] = {
 #endif
 #ifdef WOLFSSL_DER_TO_PEM
     "  -d --der         input is DER and output is PEM",
-#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED) && \
+    defined(HAVE_PKCS8)
     "  -e --encrypt     DER key is to be encrypted",
     "  -v --pbe-ver     PBE version to use when encrypting key (see below)",
     "  -p --pbe         PBE to use when encrypting key (see below)",
@@ -692,7 +694,7 @@ const struct string_usage_st {
 } known_strings[] = {
     { "Known PEM header/trailer strings:", type_map   , TYPE_MAP_LEN    },
 #if defined(WOLFSSL_DER_TO_PEM) && defined(WOLFSSL_ENCRYPTED_KEYS) && \
-    !defined(NO_PWDBASED)
+    !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
     { "Known PBE version strings:"       , pbe_ver_map, PBE_VER_MAP_LEN },
     { "Known PBE strings:"               , pbe_map    , PBE_MAP_LEN     },
     { "Known PBES2 algorithm strings:"   , pbe_alg_map, PBE_ALG_MAP_LEN },
@@ -749,7 +751,7 @@ int main(int argc, char* argv[])
     EncryptedInfo info;
     int padding = 0;
 #if defined(WOLFSSL_DER_TO_PEM) && defined(WOLFSSL_ENCRYPTED_KEYS) && \
-    !defined(NO_PWDBASED)
+    !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
     int enc_der = 0;
     unsigned char* enc = NULL;
     word32 enc_len = 0;
@@ -857,7 +859,8 @@ int main(int argc, char* argv[])
                  (strcmp(argv[0], "--der") == 0)) {
             pem = 0;
         }
-#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+#if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED) && \
+    defined(HAVE_PKCS8)
         /* Encrypting the DER data. */
         else if ((strcmp(argv[0], "-e") == 0) ||
                  (strcmp(argv[0], "--encrypt") == 0)) {
@@ -938,7 +941,7 @@ int main(int argc, char* argv[])
                 goto out;
             }
         }
-#endif /* WOLFSSL_ENCRYPTED_KEYS !NO_PWDBASED */
+#endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_PWDBASED && HAVE_PKCS8 */
 #endif /* WOLFSSL_DER_TO_PEM */
 #ifdef DEBUG_WOLFSSL
         /* Turn on logging. */
@@ -994,10 +997,16 @@ int main(int argc, char* argv[])
         ret = StringToType(type_str, &type);
     }
 #if defined(WOLFSSL_DER_TO_PEM) && defined(WOLFSSL_ENCRYPTED_KEYS) && \
-    !defined(NO_PWDBASED)
+    !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
     /* Check whether we are encrypting DER. */
     if ((!pem) && (type == PKCS8_ENC_PRIVATEKEY_TYPE)) {
         enc_der = 1;
+    }
+#elif defined(WOLFSSL_DER_TO_PEM) && defined(WOLFSSL_ENCRYPTED_KEYS) && \
+    !defined(NO_PWDBASED)
+    if ((ret == 0) && (!pem) && (type == PKCS8_ENC_PRIVATEKEY_TYPE)) {
+        fprintf(stderr, "Encrypting a DER key is not supported\n");
+        ret = 1;
     }
 #endif
     /* Read all of PEM file. */
@@ -1017,7 +1026,8 @@ int main(int argc, char* argv[])
     }
     else if (ret == 0) {
 #ifdef WOLFSSL_DER_TO_PEM
-    #if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED)
+    #if defined(WOLFSSL_ENCRYPTED_KEYS) && !defined(NO_PWDBASED) && \
+        defined(HAVE_PKCS8)
         if (enc_der) {
             /* Encrypt DER first. */
             ret = EncryptDer(in + offset, in_len - offset,
@@ -1030,7 +1040,7 @@ int main(int argc, char* argv[])
             }
         }
         else
-    #endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_PWDBASED */
+    #endif /* WOLFSSL_ENCRYPTED_KEYS && !NO_PWDBASED && HAVE_PKCS8 */
         {
             /* Convert DER data to PEM. */
             ret = ConvDerToPem(in, offset, in_len, &out, &out_len, type, NULL);
@@ -1066,7 +1076,7 @@ out:
         XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     }
 #if defined(WOLFSSL_DER_TO_PEM) && defined(WOLFSSL_ENCRYPTED_KEYS) && \
-    !defined(NO_PWDBASED)
+    !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
     if (enc != NULL) {
         XFREE(enc, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     }
