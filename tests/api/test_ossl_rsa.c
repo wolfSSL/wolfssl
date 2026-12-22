@@ -862,11 +862,14 @@ int test_wolfSSL_RSA_verify(void)
     #include <unistd.h>
     #include <sys/wait.h>
     /* Async hands a key with a devId to the async device, not to software. */
-    #if defined(WOLF_CRYPTO_CB) && defined(WC_RNG_SEED_CB) && \
-        defined(HAVE_HASHDRBG) && !defined(WOLFSSL_ASYNC_CRYPT)
-        #define TEST_RSA_THREADS_FORK_SEED
-        #define RSA_SEED_DEVID 0x5eed
+    #if defined(WOLF_CRYPTO_CB) && !defined(WOLFSSL_ASYNC_CRYPT)
+        #define TEST_RSA_THREADS_FORK_GATE
+        #define RSA_GATE_DEVID 0x6a7e
         #include <wolfssl/wolfcrypt/cryptocb.h>
+        #if defined(WC_RNG_SEED_CB) && defined(HAVE_HASHDRBG)
+            #define TEST_RSA_THREADS_FORK_SEED
+            #define RSA_SEED_DEVID 0x5eed
+        #endif
     #endif
 #endif
 
@@ -1223,7 +1226,60 @@ static int test_RSA_fork_seed(OS_Seed* os, byte* seed, word32 sz)
     return wc_GenerateSeed(os, seed, sz);
 }
 
-static THREAD_RETURN WOLFSSL_THREAD test_RSA_seed_thread(void* arg)
+#endif
+
+#ifdef TEST_RSA_THREADS_FORK_GATE
+static WC_RNG test_RSA_gateRng;
+static wolfSSL_Mutex test_RSA_gateMutex;
+static wolfSSL_Atomic_Int test_RSA_gateStage = WOLFSSL_ATOMIC_INITIALIZER(0);
+
+/* Wait, for up to ten seconds, for the stage to reach at least stage. */
+static void test_RSA_gate_wait(int stage)
+{
+    int i;
+
+    for (i = 0; (i < 10000) &&
+            (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) < stage); i++) {
+        (void)usleep(1000);
+    }
+}
+
+/* Runs with the RSA lock held: wait on the mutex the other thread holds. */
+static int test_RSA_gate_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    if ((info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_RSA) &&
+            (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) == 1)) {
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 2);
+        if (wc_LockMutex(&test_RSA_gateMutex) == 0) {
+            (void)wc_UnLockMutex(&test_RSA_gateMutex);
+        }
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+
+/* Holding the mutex, use an RNG while a fork() waits on the RSA lock. */
+static THREAD_RETURN WOLFSSL_THREAD test_RSA_gate_rng_thread(void* arg)
+{
+    RsaThreadData* data = (RsaThreadData*)arg;
+    byte out[8];
+    int ok = 0;
+
+    if (wc_LockMutex(&test_RSA_gateMutex) == 0) {
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 1);
+        test_RSA_gate_wait(2);
+        (void)usleep(100000);
+        ok = (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) == 3) &&
+            (wc_RNG_GenerateBlock(&test_RSA_gateRng, out, sizeof(out)) == 0);
+        ok &= (wc_UnLockMutex(&test_RSA_gateMutex) == 0);
+    }
+    data->ok = ok;
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+static THREAD_RETURN WOLFSSL_THREAD test_RSA_sign_once_thread(void* arg)
 {
     RsaThreadData* data = (RsaThreadData*)arg;
     unsigned char sig[2048 / 8];
@@ -1602,8 +1658,8 @@ int test_wolfSSL_RSA_fork_seed_cb(void)
         /* A deadlock fails the run rather than hanging it. */
         (void)alarm(30);
         WOLFSSL_ATOMIC_STORE(test_RSA_seedStage, 1);
-        ExpectIntEQ(wolfSSL_NewThread(&thread, test_RSA_seed_thread, &data),
-            0);
+        ExpectIntEQ(wolfSSL_NewThread(&thread, test_RSA_sign_once_thread,
+            &data), 0);
         started = EXPECT_SUCCESS();
     }
     if (started) {
@@ -1636,6 +1692,90 @@ int test_wolfSSL_RSA_fork_seed_cb(void)
         wc_CryptoCb_UnRegisterDevice(RSA_SEED_DEVID);
     }
     DoExpectIntEQ(wc_FreeRng(&test_RSA_seedRng), 0);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fork() waiting on an RSA lock whose crypto callback waits on a mutex does
+ * not hang the thread holding that mutex and using an RNG. */
+int test_wolfSSL_RSA_fork_gate_cb(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+    RsaThreadData signData;
+    RsaThreadData rngData;
+    THREAD_TYPE signThread;
+    THREAD_TYPE rngThread;
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    RSA* rsa = NULL;
+    pid_t pid = -1;
+    int mutexInit = 0;
+    int registered = 0;
+    int rngStarted = 0;
+    int signStarted = 0;
+    int joinRet;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(&signData, 0, sizeof(signData));
+    XMEMSET(&rngData, 0, sizeof(rngData));
+    XMEMSET(&test_RSA_gateRng, 0, sizeof(test_RSA_gateRng));
+    WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
+    ExpectIntEQ(wc_InitRng(&test_RSA_gateRng), 0);
+    ExpectIntEQ(wc_InitMutex(&test_RSA_gateMutex), 0);
+    mutexInit = EXPECT_SUCCESS();
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_GATE_DEVID,
+        test_RSA_gate_cryptocb, NULL), 0);
+    registered = EXPECT_SUCCESS();
+    ExpectNotNull(rsa = wolfSSL_RSA_new_ex(NULL, RSA_GATE_DEVID));
+    ExpectIntEQ(wolfSSL_RSA_LoadDer_ex(rsa, client_key_der_2048,
+        sizeof_client_key_der_2048, WOLFSSL_RSA_LOAD_PRIVATE), 1);
+
+    if (EXPECT_SUCCESS()) {
+        signData.rsa = rsa;
+        signData.hash = hash;
+        /* A deadlock fails the run rather than hanging it. */
+        (void)alarm(30);
+        ExpectIntEQ(wolfSSL_NewThread(&rngThread, test_RSA_gate_rng_thread,
+            &rngData), 0);
+        rngStarted = EXPECT_SUCCESS();
+    }
+    if (rngStarted) {
+        test_RSA_gate_wait(1);
+        ExpectIntEQ(wolfSSL_NewThread(&signThread, test_RSA_sign_once_thread,
+            &signData), 0);
+        signStarted = EXPECT_SUCCESS();
+    }
+    if (signStarted) {
+        test_RSA_gate_wait(2);
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 3);
+        pid = fork();
+        if (pid == 0) {
+            for (;;)
+                pause();
+        }
+        ExpectIntGT(pid, 0);
+        joinRet = wolfSSL_JoinThread(signThread);
+        ExpectIntEQ(joinRet, 0);
+        ExpectIntEQ(signData.ok, 1);
+    }
+    if (rngStarted) {
+        joinRet = wolfSSL_JoinThread(rngThread);
+        ExpectIntEQ(joinRet, 0);
+        ExpectIntEQ(rngData.ok, 1);
+    }
+    (void)alarm(0);
+    if (pid > 0) {
+        DoExpectIntEQ(kill(pid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(pid, NULL, 0), pid);
+    }
+    RSA_free(rsa);
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
+    }
+    if (mutexInit) {
+        DoExpectIntEQ(wc_FreeMutex(&test_RSA_gateMutex), 0);
+    }
+    DoExpectIntEQ(wc_FreeRng(&test_RSA_gateRng), 0);
 #endif
     return EXPECT_RESULT();
 }

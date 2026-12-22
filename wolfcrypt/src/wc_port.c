@@ -145,6 +145,7 @@ Threading/Mutex options:
         #include <pthread.h>    /* pthread_atfork, cancel state */
         #include <semaphore.h>  /* the one unlock a fork child may call */
         #include <errno.h>      /* EINTR from sem_wait */
+        #include <time.h>       /* nanosleep, the bounded wait for a fork */
     #endif
 #endif
 
@@ -627,10 +628,11 @@ static sem_t forkListSem;
  * forkListSem, so a holder never waits on a fork that waits on it. */
 static wc_ForkLock* forkOuterList = NULL;   /* under forkOuterSem */
 static sem_t forkOuterSem;
-/* Held by prepare: a thread holding no lock waits here, or retaking a busy
- * lock in a loop could starve the fork() forever. */
+/* Held by prepare, which sets forkPending: a thread holding no lock waits a
+ * while, or retaking a busy lock in a loop could starve the fork() forever. */
 static sem_t forkGateSem;
 static wolfSSL_Atomic_Int forkPending = WOLFSSL_ATOMIC_INITIALIZER(0);
+#define WC_FORK_GATE_POLLS 100   /* 1 ms apart */
 static wolfSSL_Atomic_Int forkListDead =
     WOLFSSL_ATOMIC_INITIALIZER(0);   /* registry unusable: handlers back off */
 static pthread_once_t forkOnce = PTHREAD_ONCE_INIT;
@@ -718,6 +720,21 @@ static void ForkChildList(wc_ForkLock* n)
             WOLFSSL_ATOMIC_STORE(n->broken, 1);
         }
         n->forkState = WC_FORK_LOCK_UNTAKEN;
+    }
+}
+
+/* Bounded: this thread may hold a mutex that the holder of a lock prepare
+ * waits on needs, such as one a crypto callback takes. */
+static void ForkGateWait(void)
+{
+    int i;
+    struct timespec ts;
+
+    ts.tv_sec = 0;
+    ts.tv_nsec = 1000000;
+    for (i = 0; (i < WC_FORK_GATE_POLLS) && WOLFSSL_ATOMIC_LOAD(forkPending);
+            i++) {
+        (void)nanosleep(&ts, NULL);
     }
 }
 
@@ -894,9 +911,8 @@ WOLFSSL_API int wc_ForkLock_Enter(wc_ForkLock* lock)
         return BAD_MUTEX_E;
     old = wc_CancelDisable();
     /* Holding one, this thread may be what prepare waits for: never wait. */
-    if (WOLFSSL_ATOMIC_LOAD(forkPending) && ForkMineNone() &&
-            (ForkSemWait(&forkGateSem) == 0)) {
-        (void)sem_post(&forkGateSem);
+    if (WOLFSSL_ATOMIC_LOAD(forkPending) && ForkMineNone()) {
+        ForkGateWait();
     }
     ret = ForkSemWait(&lock->sem);
     if (ret != 0) {
