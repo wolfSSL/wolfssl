@@ -54,6 +54,33 @@ static void* wb_tls_malloc(size_t size, void* heap, int type)
 #define XMALLOC(s, h, t) wb_tls_malloc((s), (h), (t))
 #endif
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES) && \
+    defined(HAVE_TLS_EXTENSIONS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    /* Return a provider error at key setup, after allocation but before
+     * the caller owns an initialized curve key or DH parameters. */
+    #define WB_SHARE_SETUP
+    static int wb_setup_error;
+    #ifdef HAVE_CURVE25519
+        #include <wolfssl/wolfcrypt/curve25519.h>
+        #define wc_curve25519_init_ex(k,h,d) (wb_setup_error ? WC_HW_E : \
+            wc_curve25519_init_ex(k,h,d))
+    #endif
+    #ifdef HAVE_ECC
+        #include <wolfssl/wolfcrypt/ecc.h>
+        #define wc_ecc_init_ex(k,h,d) (wb_setup_error ? WC_HW_E : \
+            wc_ecc_init_ex(k,h,d))
+    #endif
+    #ifndef NO_DH
+        #include <wolfssl/wolfcrypt/dh.h>
+        #define wc_DhSetNamedKey(k,g) (wb_setup_error ? WC_HW_E : \
+            wc_DhSetNamedKey(k,g))
+        #define wc_DhSetKey(k,p,n,g,m) (wb_setup_error ? WC_HW_E : \
+            wc_DhSetKey(k,p,n,g,m))
+    #endif
+#endif
+
 #include <src/tls.c>
 #undef wc_HashGetBlockSize
 
@@ -836,6 +863,11 @@ static void wb_status_response(void)
             WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         goto fail;
     ssl.ocspCsrResp[0].length = sizeof(response);
+#if defined(NO_WOLFSSL_CLIENT) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* Request encoding is omitted in a server-only build. */
+    if (TLSX_CSR_Write_ex(&csr, wire, 1, 0) != 0)
+        goto fail;
+#endif
     if (TLSX_CSR_GetSize_ex(&csr, 0, 0) != sizeof(expected) ||
         TLSX_CSR_Write_ex(&csr, wire, 0, 0) != sizeof(expected) ||
         XMEMCMP(wire, expected, sizeof(expected)) != 0)
@@ -849,6 +881,43 @@ fail:
 
 #if defined(HAVE_TLS_EXTENSIONS) && !defined(HAVE_FIPS) && \
     !defined(HAVE_SELFTEST)
+#if defined(NO_WOLFSSL_CLIENT) && defined(HAVE_MAX_FRAGMENT) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_RSA) && !defined(NO_CERTS) && defined(USE_CERT_BUFFERS_2048)
+#include <wolfssl/certs_test.h>
+#define WB_MFL_RESPONSE
+/* Only a server-only build omits the earlier client-side offer check.
+ * Call the response helper directly with and without an inherited offer. */
+static int wb_fragment_response(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_server_method());
+    WOLFSSL* ssl = NULL;
+    byte code = WOLFSSL_MFL_2_10;
+    int failed = 1;
+    if (ctx == NULL)
+        return 1;
+    if (wolfSSL_CTX_use_certificate_buffer(ctx, server_cert_der_2048,
+            sizeof_server_cert_der_2048, WOLFSSL_FILETYPE_ASN1) !=
+                WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_use_PrivateKey_buffer(ctx, server_key_der_2048,
+            sizeof_server_key_der_2048, WOLFSSL_FILETYPE_ASN1) !=
+                WOLFSSL_SUCCESS)
+        goto done;
+    ssl = wolfSSL_new(ctx);
+    if (ssl == NULL || TLSX_MFL_Parse(ssl, &code, 1, 0) !=
+            WC_NO_ERR_TRACE(UNKNOWN_MAX_FRAG_LEN_E) ||
+        TLSX_UseMaxFragment(&ctx->extensions, code, ctx->heap) !=
+                WOLFSSL_SUCCESS ||
+        TLSX_MFL_Parse(ssl, &code, 1, 0) != 0 || ssl->max_fragment != 1024)
+        goto done;
+    failed = 0;
+done:
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 /* Public setters pass the address of an extension list, even when empty. */
 static void wb_extension_arguments(void)
 {
@@ -1146,6 +1215,13 @@ static int wb_ech_outer_refs(void)
     if (TLSX_ECH_ExpandOuterExtensions(&ssl, &ech, NULL) != 0 ||
         ech.innerClientHelloLen != base)
         goto out;
+    /* Padding follows the empty extension list. It must not be read
+     * as the start of another extension. */
+    body[base] = 0;
+    ech.innerClientHelloLen = base + 1;
+    if (TLSX_ECH_ExpandOuterExtensions(&ssl, &ech, NULL) != 0 ||
+            ech.innerClientHelloLen != base + 1)
+        goto out;
     for (i = 0; i < XELEM_CNT(lengths); i++) {
         word16 len = lengths[i][1] + 1;
         body = ech.innerClientHello + HANDSHAKE_HEADER_SZ;
@@ -1318,6 +1394,35 @@ static int wb_ech_states(void)
     static EchCipherSuite suites[2];
     int ret;
 
+    {
+        /* Unknown versions are ignored. A malformed list still fails. */
+        byte retry[] = {0, 4, 0x12, 0x34, 0, 0};
+        if (TLSX_ECH_Parse(&ssl, retry, sizeof(retry), encrypted_extensions)
+                != 0 || ssl.echRetryConfigs != NULL)
+            return 1;
+        retry[1]++;
+        if (TLSX_ECH_Parse(&ssl, retry, sizeof(retry), encrypted_extensions)
+                != WC_NO_ERR_TRACE(BUFFER_E))
+            return 1;
+    }
+#ifdef WC_DECLARE_VAR_IS_HEAP_ALLOC
+    {
+        /* Fail first the RNG allocation and then HPKE setup. Neither
+         * failure may advance the caller's output position. */
+        byte grease[GREASE_ECH_SIZE + 256];
+        ech.state = ECH_WRITE_GREASE;
+        ech.type = ECH_TYPE_OUTER;
+        for (i = 0; i < 2; i++) {
+            wb_alloc_type = i ? DYNAMIC_TYPE_TMP_BUFFER : DYNAMIC_TYPE_RNG;
+            wb_alloc_count = 1;
+            offset = 0;
+            ret = TLSX_ECH_Write(&ech, client_hello, grease, &offset);
+            wb_alloc_count = 0;
+            if (ret != WC_NO_ERR_TRACE(MEMORY_E) || offset != 0)
+                return 1;
+        }
+    }
+#endif
     if (TLSX_FinalizeEch(NULL, &ech, buf, sizeof(buf)) != bad ||
         TLSX_FinalizeEch(&ssl, NULL, buf, sizeof(buf)) != bad ||
         TLSX_FinalizeEch(&ssl, &ech, NULL, sizeof(buf)) != bad)
@@ -1576,6 +1681,298 @@ static int wb_hybrid_groups(WOLFSSL* ssl)
 }
 #endif
 
+#ifdef WB_SHARE_SETUP
+static int wb_share_setup(WOLFSSL* ssl)
+{
+    static const struct {
+        word16 group;
+        int (*generate)(WOLFSSL*, KeyShareEntry*);
+    } cases[] = {
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_EXPORT) && !defined(NO_ECC_SECP) \
+    && !defined(NO_ECC256) && ECC_MIN_KEY_SZ <= 256
+        { WOLFSSL_ECC_SECP256R1, TLSX_KeyShare_GenEccKey },
+#endif
+#ifdef HAVE_CURVE25519
+        { WOLFSSL_ECC_X25519, TLSX_KeyShare_GenX25519Key },
+#endif
+#if !defined(NO_DH) && defined(HAVE_FFDHE_2048) && \
+    (!defined(NO_CERTS) || !defined(NO_PSK))
+        { WOLFSSL_FFDHE_2048, TLSX_KeyShare_GenDhKey },
+#endif
+        { 0, NULL }
+    };
+    unsigned i;
+    for (i = 0; cases[i].generate != NULL; i++) {
+        KeyShareEntry* list = NULL;
+        KeyShareEntry* entry = NULL;
+        int ret;
+        if (TLSX_KeyShare_New(&list, cases[i].group, ssl->heap, &entry) != 0)
+            return 1;
+        wb_setup_error = 1;
+        ret = cases[i].generate(ssl, entry);
+        wb_setup_error = 0;
+        if (ret != WC_NO_ERR_TRACE(WC_HW_E) || entry->key != NULL ||
+                entry->pubKey != NULL) {
+            TLSX_KeyShare_FreeAll(list, ssl->heap);
+            return 1;
+        }
+        /* The same entry must be usable again after failed setup. */
+        ret = cases[i].generate(ssl, entry);
+        if (ret != 0 || entry->pubKey == NULL || entry->pubKeyLen == 0) {
+            TLSX_KeyShare_FreeAll(list, ssl->heap);
+            return 1;
+        }
+#if defined(HAVE_ECC) && defined(HAVE_ECC_KEY_EXPORT)
+        if (cases[i].group == WOLFSSL_ECC_SECP256R1) {
+            /* An entry without public coordinates must fail export instead
+             * of generating a different private key. */
+            XFREE(entry->pubKey, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+            entry->pubKey = NULL;
+            ((ecc_key*)entry->key)->type = ECC_PRIVATEKEY_ONLY;
+            ret = cases[i].generate(ssl, entry);
+            if (ret != WC_NO_ERR_TRACE(ECC_EXPORT_ERROR) ||
+                    entry->key != NULL || entry->pubKey != NULL) {
+                TLSX_KeyShare_FreeAll(list, ssl->heap);
+                return 1;
+            }
+        }
+#endif
+        TLSX_KeyShare_FreeAll(list, ssl->heap);
+    }
+#if !defined(NO_WOLFSSL_SERVER)
+    {
+        int retry = 0;
+        TLSX* saved = ssl->extensions;
+        byte side = ssl->options.side;
+        int ret;
+
+        ssl->extensions = NULL;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        ret = TLSX_KeyShare_Establish(ssl, &retry);
+        ssl->options.side = WOLFSSL_SERVER_END;
+        if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+            TLSX_KeyShare_Establish(ssl, &retry) !=
+                WC_NO_ERR_TRACE(KEY_SHARE_ERROR) || retry != 0) {
+            ssl->options.side = side;
+            ssl->extensions = saved;
+            return 1;
+        }
+        ssl->extensions = saved;
+        ssl->options.side = side;
+    }
+#endif
+#if defined(HAVE_ECC) && !defined(NO_ECC_SECP) && !defined(NO_ECC256) && \
+    ECC_MIN_KEY_SZ <= 256 && (defined(HAVE_ECH) || defined(WOLFSSL_HAVE_MLKEM))
+    {
+        KeyShareEntry entry;
+        byte out[32];
+        word32 len = sizeof(out);
+        int ret;
+        /* Test peer allocation failure and cleanup after an import error. */
+        XMEMSET(&entry, 0, sizeof(entry));
+        entry.group = WOLFSSL_ECC_SECP256R1;
+        wb_alloc_type = DYNAMIC_TYPE_ECC;
+        wb_alloc_count = 1;
+        ret = TLSX_KeyShare_ProcessEcc_ex(ssl, &entry, out, &len);
+        wb_alloc_count = 0;
+        if (ret != WC_NO_ERR_TRACE(MEMORY_ERROR) || ssl->peerEccKey != NULL)
+            return 1;
+        entry.ke = (byte*)XMALLOC(1, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        if (entry.ke == NULL)
+            return 1;
+        entry.ke[0] = 0;
+        entry.keLen = 1;
+        ret = TLSX_KeyShare_ProcessEcc_ex(ssl, &entry, out, &len);
+        if (ret != WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR) ||
+                ssl->peerEccKey != NULL || entry.ke != NULL)
+            return 1;
+    }
+#endif
+    return 0;
+}
+#endif
+
+#if defined(WB_HYBRID_GROUPS) && defined(WOLFSSL_WC_ML_KEM_768) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_TLSX_PQC_MLKEM_STORE_OBJ)
+#define WB_SHARE_LENGTHS
+/* The wire decoder checks lengths before dispatch. Direct calls also let
+ * us test inconsistent local key sizes and failed lookup of a group. */
+static int wb_share_lengths(WOLFSSL* ssl)
+{
+    KeyShareEntry* list = NULL;
+    KeyShareEntry* client = NULL;
+    KeyShareEntry* server = NULL;
+    byte secret[WC_ML_KEM_SS_SZ], peer[WC_ML_KEM_SS_SZ];
+    word32 len = 0, peerLen = 0;
+    word16 group = WOLFSSL_ML_KEM_768;
+    byte dummy = 0;
+    int failed = 1;
+
+    if (TLSX_KeyShare_New(&list, group, ssl->heap, &client) != 0 ||
+        TLSX_KeyShare_New(&list, group, ssl->heap, &server) != 0)
+        goto done;
+    client->group = server->group = 0;
+    if (TLSX_KeyShare_ProcessPqcClient_ex(ssl, client, &dummy, 1, peer,
+            &peerLen) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_KeyShare_HandlePqcKeyServer(ssl, server, &dummy, 1, NULL,
+            secret, &len, 0) != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+        goto done;
+    client->group = server->group = group;
+    if (TLSX_KeyShare_ProcessPqcClient_ex(ssl, client, &dummy, 1, peer,
+            &peerLen) != WC_NO_ERR_TRACE(BAD_FUNC_ARG) ||
+        TLSX_KeyShare_HandlePqcKeyServer(ssl, server, &dummy, 1, NULL,
+            secret, &len, 0) != WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA))
+        goto done;
+
+    wb_alloc_type = DYNAMIC_TYPE_PRIVATE_KEY;
+    wb_alloc_count = 1;
+    if (TLSX_KeyShare_GenPqcKeyClient(ssl, client) !=
+            WC_NO_ERR_TRACE(MEMORY_ERROR))
+        goto done;
+    wb_alloc_count = 0;
+    if (TLSX_KeyShare_GenPqcKeyClient(ssl, client) != 0 ||
+        TLSX_KeyShare_HandlePqcKeyServer(ssl, server, client->pubKey,
+            (word16)client->pubKeyLen, NULL, secret, &len, 0) != 0 ||
+        len != sizeof(secret) || server->pubKeyLen < 2)
+        goto done;
+    if (TLSX_KeyShare_ProcessPqcClient_ex(ssl, client, server->pubKey,
+            server->pubKeyLen - 1, peer, &peerLen) !=
+            WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA) ||
+        TLSX_KeyShare_ProcessPqcClient_ex(ssl, client, server->pubKey,
+            server->pubKeyLen, peer, &peerLen) != 0 ||
+        peerLen != len || XMEMCMP(secret, peer, len) != 0)
+        goto done;
+#if defined(WOLFSSL_PQC_HYBRIDS) && defined(HAVE_CURVE25519) && \
+    ECC_MIN_KEY_SZ <= 256
+    {
+        KeyShareEntry* hybrid = NULL;
+        KeyShareEntry* reply = NULL;
+        int ret;
+        if (TLSX_KeyShare_New(&list, WOLFSSL_X25519MLKEM768, ssl->heap,
+                &hybrid) != 0 ||
+            TLSX_KeyShare_New(&list, WOLFSSL_X25519MLKEM768, ssl->heap,
+                &reply) != 0 ||
+            TLSX_KeyShare_GenPqcHybridKeyClient(ssl, hybrid) != 0 ||
+            hybrid->pubKeyLen < 2)
+            goto done;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ret = TLSX_KeyShare_HandlePqcHybridKeyServer(ssl, reply,
+            hybrid->pubKey, (word16)(hybrid->pubKeyLen - 1));
+        if (ret == WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA) &&
+                reply->pubKey == NULL) {
+            ssl->arrays->preMasterSz = MAX_PREMASTER_SZ;
+            ret = TLSX_KeyShare_HandlePqcHybridKeyServer(ssl, reply,
+                hybrid->pubKey, (word16)hybrid->pubKeyLen);
+        }
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        if (ret != 0 || reply->pubKey == NULL ||
+                ssl->arrays->preMasterSz != CURVE25519_KEYSIZE + len)
+            goto done;
+    }
+#endif
+    failed = 0;
+done:
+    wb_alloc_count = 0;
+    TLSX_KeyShare_FreeAll(list, ssl->heap);
+    return failed;
+}
+#endif
+
+#if defined(WB_HYBRID_GROUPS) && defined(WOLFSSL_TLSX_PQC_MLKEM_NONBLOCK) && \
+    defined(WOLFSSL_PQC_HYBRIDS) && defined(HAVE_CURVE25519) && \
+    ECC_MIN_KEY_SZ <= 256 && defined(WOLFSSL_WC_ML_KEM_768) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_ML_KEM)
+#define WB_RESUMED_SHARE
+static int wb_resumed_share(WOLFSSL* ssl)
+{
+    KeyShareEntry* list = NULL;
+    KeyShareEntry* entry = NULL;
+    MlKemKey* kem;
+    byte secret[CURVE25519_KEYSIZE];
+    word32 len = sizeof(secret);
+    word32 ctSz, pubSz;
+    int i;
+    word32 saved = ssl->arrays->preMasterSz;
+    byte side = ssl->options.side;
+    int failed = 1;
+
+    if (TLSX_KeyShare_New(&list, WOLFSSL_ECC_X25519, ssl->heap, &entry) != 0)
+        goto done;
+    /* The resumed operation has lost both keys. Compare cleanup to a
+     * rejected first attempt with a newly allocated peer key. */
+    entry->lastRet = WC_NO_ERR_TRACE(WC_PENDING_E);
+    if (TLSX_KeyShare_ProcessX25519_ex(ssl, entry, secret, &len) !=
+            WC_NO_ERR_TRACE(BAD_FUNC_ARG) || ssl->peerX25519Key != NULL)
+        goto done;
+    entry->lastRet = 0;
+    entry->ke = (byte*)XMALLOC(1, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+    if (entry->ke == NULL)
+        goto done;
+    entry->ke[0] = 0;
+    entry->keLen = 1;
+    if (TLSX_KeyShare_ProcessX25519_ex(ssl, entry, secret, &len) !=
+            WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR) || ssl->peerX25519Key != NULL)
+        goto done;
+
+    /* Stage the buffers retained across a pending hybrid operation. An
+     * inconsistent saved ECDH length must stop the resumed operation before
+     * it appends the KEM result, and release the retained buffers. */
+    ssl->options.side = WOLFSSL_SERVER_END;
+    entry->group = WOLFSSL_X25519MLKEM768;
+    /* Model a completed async job with synthetic output buffers. Compare
+     * an inconsistent saved length with the expected X25519 length. */
+    for (i = 0; i < 2; i++) {
+        int ret;
+        kem = (MlKemKey*)XMALLOC(sizeof(*kem), ssl->heap,
+            DYNAMIC_TYPE_PRIVATE_KEY);
+        if (kem == NULL)
+            goto done;
+        if (wc_MlKemKey_Init(kem, WC_ML_KEM_768, ssl->heap,
+                INVALID_DEVID) != 0) {
+            XFREE(kem, ssl->heap, DYNAMIC_TYPE_PRIVATE_KEY);
+            goto done;
+        }
+        entry->privKey = (byte*)kem;
+        if (wc_MlKemKey_CipherTextSize(kem, &ctSz) != 0 ||
+                wc_MlKemKey_PublicKeySize(kem, &pubSz) != 0)
+            goto done;
+        entry->pubKeyLen = ctSz + CURVE25519_KEYSIZE;
+        entry->pubKey = (byte*)XMALLOC(entry->pubKeyLen, ssl->heap,
+            DYNAMIC_TYPE_PUBLIC_KEY);
+        entry->keLen = pubSz + CURVE25519_KEYSIZE;
+        entry->ke = (byte*)XMALLOC(entry->keLen, ssl->heap,
+            DYNAMIC_TYPE_PUBLIC_KEY);
+        if (entry->pubKey == NULL || entry->ke == NULL)
+            goto done;
+        XMEMSET(entry->pubKey, 0, entry->pubKeyLen);
+        XMEMSET(entry->ke, 0, entry->keLen);
+        entry->lastRet = WC_NO_ERR_TRACE(WC_PENDING_E);
+        ssl->arrays->preMasterSz = i ? CURVE25519_KEYSIZE : MAX_PREMASTER_SZ;
+        ret = TLSX_KeyShare_HandlePqcHybridKeyServer(ssl, entry,
+            entry->ke, (word16)entry->keLen);
+        if (entry->privKey != NULL)
+            goto done;
+        if (i == 0) {
+            if (ret != WC_NO_ERR_TRACE(LENGTH_ERROR) || entry->pubKey != NULL)
+                goto done;
+            XFREE(entry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+            entry->ke = NULL;
+        }
+        else if (ret != 0 || entry->pubKey == NULL || entry->ke != NULL ||
+                ssl->arrays->preMasterSz !=
+                    CURVE25519_KEYSIZE + WC_ML_KEM_SS_SZ)
+            goto done;
+    }
+    failed = 0;
+done:
+    ssl->options.side = side;
+    ssl->arrays->preMasterSz = saved;
+    TLSX_KeyShare_FreeAll(list, ssl->heap);
+    return failed;
+}
+#endif
+
 static int wb_extension_limits(void)
 {
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
@@ -1587,6 +1984,39 @@ static int wb_extension_limits(void)
     wolfSSL_CTX_free(ctx);
     if (ssl == NULL)
         return 1;
+#ifdef WB_RESUMED_SHARE
+    if (wb_resumed_share(ssl)) {
+        WB_NOTE("resumed share failed");
+        failed = 1;
+    }
+#endif
+#ifdef WB_SHARE_SETUP
+    if (wb_share_setup(ssl)) {
+        WB_NOTE("key share setup failed");
+        failed = 1;
+    }
+#endif
+#ifdef WB_SHARE_LENGTHS
+    if (wb_share_lengths(ssl)) {
+        WB_NOTE("key share lengths failed");
+        failed = 1;
+    }
+#endif
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES) && \
+    defined(WOLFSSL_HAVE_MLKEM_CLIENT_SUPPORT) && \
+    defined(WOLFSSL_WC_ML_KEM_768) && \
+    !defined(WOLFSSL_HAVE_MLKEM_SERVER_SUPPORT)
+    {
+        byte side = ssl->options.side;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        if (!TLSX_DefaultGroupAllowed(ssl, WOLFSSL_ML_KEM_768))
+            failed = 1;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        if (TLSX_DefaultGroupAllowed(ssl, WOLFSSL_ML_KEM_768))
+            failed = 1;
+        ssl->options.side = side;
+    }
+#endif
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
     {
         static CertificateStatusRequestItemV2 csr;
@@ -1706,6 +2136,10 @@ int main(void)
         WB_NOTE("extension limits failed");
         wb_fail = 1;
     }
+#endif
+#ifdef WB_MFL_RESPONSE
+    if (wb_fragment_response())
+        wb_fail = 1;
 #endif
     wb_extension_arguments();
     wb_list_sizes();

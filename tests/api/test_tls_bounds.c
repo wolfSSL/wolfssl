@@ -1396,6 +1396,7 @@ static const unsigned char csrocsp_resp_unknown[] = {
 enum {
     CSROCSP_MODE_UNKNOWN = 0,
     CSROCSP_MODE_LOOKUP_FAIL,
+    CSROCSP_MODE_NO_RESPONSE,
     CSROCSP_MODE_WANT_READ
 };
 
@@ -1414,6 +1415,11 @@ static int test_ProcessChainOCSPRequest_io_cb(void* ctx, const char* url,
         case CSROCSP_MODE_LOOKUP_FAIL:
             *respBuf = (unsigned char*)garbage;
             return (int)sizeof(garbage);
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+        case CSROCSP_MODE_NO_RESPONSE:
+            *respBuf = NULL;
+            return 0;
+#endif
         case CSROCSP_MODE_WANT_READ:
         default:
             return WOLFSSL_CBIO_ERR_WANT_READ;
@@ -1639,6 +1645,24 @@ int test_ProcessChainOCSPRequest_bounds(void)
     ctx = NULL;
     csr = NULL;
 
+#if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    /* No usable response leaves the OCSP status invalid. Stapling must
+     * continue with the chain entry's response slot empty. */
+    mode = CSROCSP_MODE_NO_RESPONSE;
+    ExpectIntEQ(test_ProcessChainOCSPRequest_setup(&ctx, &ssl, &csr, &mode),
+                TEST_SUCCESS);
+    if (csr != NULL) {
+        ExpectIntEQ(ProcessChainOCSPRequest(ssl), 0);
+        ExpectIntGT(csr->requests, 0);
+        ExpectNull(csr->responses[1].buffer);
+    }
+    wolfSSL_free(ssl);
+    ssl = NULL;
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+    csr = NULL;
+#endif
+
     /* ret is OCSP_NO_URL: reached without any responder call at all, by
      * leaving the override URL unset and using a chain (server-cert.pem +
      * ca-cert.pem) whose certificates carry no OCSP responder AIA URL. */
@@ -1664,8 +1688,7 @@ int test_ProcessChainOCSPRequest_bounds(void)
             csr = (CertificateStatusRequest*)ext->data;
         ExpectNotNull(ssl->buffers.certChain);
         if (csr != NULL) {
-            /* ret is OCSP_NO_URL: third operand true, first and second
-             * false - independence for the third operand. */
+            /* The missing URL is a soft failure. */
             ExpectIntEQ(ProcessChainOCSPRequest(ssl), 0);
         }
     }
@@ -1676,8 +1699,7 @@ int test_ProcessChainOCSPRequest_bounds(void)
     csr = NULL;
 
     /* ret is OCSP_WANT_READ (via WOLFSSL_CBIO_ERR_WANT_READ from the I/O
-     * callback): none of the three - the baseline all-false vector paired
-     * against each of the three above. */
+     * callback). This result must propagate to the caller. */
     mode = CSROCSP_MODE_WANT_READ;
     ExpectIntEQ(test_ProcessChainOCSPRequest_setup(&ctx, &ssl, &csr, &mode),
                 TEST_SUCCESS);
