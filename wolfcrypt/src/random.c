@@ -533,6 +533,23 @@ wc_static_assert(DRBG_SUCCESS == 0);
         }
         return new_epoch;
     }
+
+    #ifdef WC_RNG_LOCK_ATFORK
+    /* For the fork child handler: a reused PID must not hide the fork.  Loads
+     * and stores only, as that handler is limited to: the child has one thread.
+     * The invalidation handler need not be safe to call there, so is not. */
+    void wc_local_RNG_ForkChild(void) {
+        WC_ATOMIC_UINT_ARG low =
+            (WC_ATOMIC_UINT_ARG)WOLFSSL_ATOMIC_LOAD(global_entropy_epoch.low);
+
+        low += 1U;
+        WOLFSSL_ATOMIC_STORE(global_entropy_epoch.low, low);
+        if (low == 0U) {
+            WOLFSSL_ATOMIC_STORE(global_entropy_epoch.high,
+                WOLFSSL_ATOMIC_LOAD(global_entropy_epoch.high) + 1U);
+        }
+    }
+    #endif
 #endif /* WC_RNG_HAVE_ENTROPY_EPOCH */
 
 /* enforcement helper for WC_RNG_LOCK_REQUIRED: instance-consuming public APIs
@@ -4463,6 +4480,13 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     {
         return NOT_COMPILED_IN;
     }
+#endif
+
+#if defined(WC_RNG_LOCK_ATFORK) && defined(WC_RNG_HAVE_ENTROPY_EPOCH)
+    /* An instance without the automatic lock needs the fork handlers too. */
+    ret = wc_ForkLockInit();
+    if (ret != 0)
+        return ret;
 #endif
 
 #ifdef WC_RNG_HAVE_RBGC

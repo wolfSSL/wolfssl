@@ -1381,6 +1381,9 @@ WOLFSSL_API int wc_RNG_entropy_needs_recovery(WC_RNG* rng);
     }
     WOLFSSL_API wc_RNG_entropy_epoch_t wc_RNG_global_invalidate_entropy(void);
     WOLFSSL_API wc_RNG_entropy_epoch_t wc_RNG_get_global_entropy_epoch(void);
+    #ifdef WC_RNG_LOCK_ATFORK
+    WOLFSSL_LOCAL void wc_local_RNG_ForkChild(void);
+    #endif
     typedef void (*wc_RNG_entropy_epoch_extra_inv_handler_t)(
         wc_RNG_entropy_epoch_t epoch, void *arg);
     WOLFSSL_API int wc_RNG_entropy_epoch_extra_inv_init(
