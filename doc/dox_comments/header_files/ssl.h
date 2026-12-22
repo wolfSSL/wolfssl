@@ -13152,10 +13152,12 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
 /*!
     \ingroup CertManager
     \brief This function sets the CRL Update callback. If
-    HAVE_CRL and HAVE_CRL_UPDATE_CB is defined , and an entry with the same
-    issuer and a lower CRL number exists when a CRL is added, then the
-    CbUpdateCRL is called with the details of the existing entry and the
-    new one replacing it.
+    HAVE_CRL and HAVE_CRL_UPDATE_CB is defined , and an older entry with the
+    same issuer exists when a CRL is added, then the CbUpdateCRL is called
+    with the details of the existing entry and the new one replacing it.
+    The entry is older when its CRL number is lower, when it has no CRL
+    number and the new CRL has one, or, if neither CRL has a CRL number,
+    when its thisUpdate is earlier.
 
     \return SSL_SUCCESS returned upon successful execution of the function and
     subroutines.
