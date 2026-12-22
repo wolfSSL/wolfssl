@@ -1403,7 +1403,7 @@ static int wolfssl_init(void)
         svr_disallowed_snapshot = wc_svr_disallowed_count_current();
     #endif
 
-#ifdef WC_HAVE_FIPS_INTEGRITY_RETEST
+#ifdef WC_FIPS_HAVE_INTEGRITY_RETEST
         ret = wolfCrypt_IntegrityRetest_fips();
 #else
         /* Without the live runtime retest (fips.h attestation), the
@@ -2885,7 +2885,7 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
             ret = wolfCrypt_IntegrityTest_fips();
             break;
         case FIPS_MODE_NORMAL:
-#ifdef WC_HAVE_FIPS_INTEGRITY_RETEST
+#ifdef WC_FIPS_HAVE_INTEGRITY_RETEST
             ret = wolfCrypt_IntegrityRetest_fips();
 #else
             /* No live retest in this module: the pre-operational
