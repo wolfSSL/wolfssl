@@ -7466,6 +7466,96 @@ int test_wolfSSL_sys_ca_same_name(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_SKID) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+/* Verify the intermediate chain with its root barred as rootNoSides and a
+ * constrained, cross-signed copy of the root, made from ncFile, after it. */
+static int test_sys_ca_nc_cross_copy(const char* ncFile, byte rootNoSides,
+    int expected)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    WOLFSSL_CERT_MANAGER* other = NULL;
+    Signer* root = NULL;
+    Signer* copy = NULL;
+    int row;
+
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectNotNull(other = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(other, ncFile, NULL),
+        WOLFSSL_SUCCESS);
+    for (row = 0; (cm != NULL) && (row < CA_TABLE_SIZE); row++) {
+        if (cm->caTable[row] != NULL) {
+            root = cm->caTable[row];
+        }
+    }
+    for (row = 0; (root != NULL) && (other != NULL) && (copy == NULL) &&
+            (row < CA_TABLE_SIZE); row++) {
+        copy = other->caTable[row];
+        if (copy != NULL) {
+            other->caTable[row] = copy->next;
+            /* The root's name and key identifier, but issued by another CA. */
+            XMEMCPY(copy->subjectKeyIdHash, root->subjectKeyIdHash,
+                SIGNER_DIGEST_SIZE);
+            XMEMCPY(copy->subjectNameHash, root->subjectNameHash,
+                SIGNER_DIGEST_SIZE);
+            copy->selfSigned = 0;
+            copy->next = root->next;
+            root->next = copy;
+        }
+    }
+    ExpectNotNull(copy);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        "./certs/intermediate/ca-int-cert.pem", NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        "./certs/intermediate/ca-int2-cert.pem", NULL), WOLFSSL_SUCCESS);
+    if (root != NULL) {
+        WOLFSSL_ATOMIC_STORE(root->sysCaNoSides, rootNoSides);
+    }
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+        "./certs/intermediate/server-int-cert.pem", WOLFSSL_FILETYPE_PEM),
+        expected);
+
+    wolfSSL_CertManagerFree(other);
+    wolfSSL_CertManagerFree(cm);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A root barred for the verifier does not end the walk of name constraints
+ * in place of a copy of it that another CA issued with constraints. */
+int test_wolfSSL_sys_ca_nc_barred_root(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_SYS_CA_CERTS) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_SKID) && \
+    !defined(IGNORE_NAME_CONSTRAINTS) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+    /* Permits only email addresses under wolfssl.com, not the leaf's. */
+    const char* ncEmail = "./certs/test/cert-ext-nc.pem";
+    /* Permits C=US, which the leaf's subject is in. */
+    const char* ncDir = "./certs/test/cert-ext-ndir.pem";
+
+    /* The root may be used and ends the walk. */
+    ExpectIntEQ(test_sys_ca_nc_cross_copy(ncEmail, 0, WOLFSSL_SUCCESS),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_sys_ca_nc_cross_copy(ncEmail,
+        WOLFSSL_CA_CLIENT_SIDE, WOLFSSL_SUCCESS), TEST_SUCCESS);
+    /* Barred, its copy's constraints apply. */
+    ExpectIntEQ(test_sys_ca_nc_cross_copy(ncEmail,
+        WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE,
+        WC_NO_ERR_TRACE(ASN_NAME_INVALID_E)), TEST_SUCCESS);
+    ExpectIntEQ(test_sys_ca_nc_cross_copy(ncDir,
+        WOLFSSL_CA_CLIENT_SIDE | WOLFSSL_CA_NO_SIDE, WOLFSSL_SUCCESS),
+        TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
     !defined(NO_FILESYSTEM) && !defined(NO_RSA) && defined(HAVE_ECC)

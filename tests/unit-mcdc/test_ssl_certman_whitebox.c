@@ -357,17 +357,44 @@ int main(void)
     /* A same-name CA barred for the side asking is passed over. */
     XMEMCPY(tail.subjectNameHash, hashHead, SIGNER_DIGEST_SIZE);
     WOLFSSL_ATOMIC_STORE(head.sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
-    if (GetCAByNameSide(cm, hashHead, WOLFSSL_CA_CLIENT_SIDE) != &tail ||
-        GetCAByNameSide(cm, hashHead, WOLFSSL_CA_SERVER_SIDE) != &head ||
-        GetCAByNameSide(cm, hashHead, 0) != &head) {
+    if (GetCAByNameSide(cm, hashHead, NULL, WOLFSSL_CA_CLIENT_SIDE) != &tail ||
+        GetCAByNameSide(cm, hashHead, NULL, WOLFSSL_CA_SERVER_SIDE) != &head ||
+        GetCAByNameSide(cm, hashHead, NULL, 0) != &head) {
         puts("ssl_certman white-box: barred same-name CA returned");
         failed = 1;
     }
     WOLFSSL_ATOMIC_STORE(tail.sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
-    if (GetCAByNameSide(cm, hashHead, WOLFSSL_CA_CLIENT_SIDE) != NULL) {
+    if (GetCAByNameSide(cm, hashHead, NULL, WOLFSSL_CA_CLIENT_SIDE) != NULL) {
         puts("ssl_certman white-box: barred same-name CA returned");
         failed = 1;
     }
+    g_checks += 4;
+#endif
+#ifdef WOLFSSL_SYS_CA_CERTS
+    /* A CA of the key identifier asked for that is barred for the side asking
+     * is passed over for one after it. */
+    cm->caTable[0] = NULL;
+    XMEMSET(head.subjectKeyIdHash, 0x44, SIGNER_DIGEST_SIZE);
+    XMEMSET(tail.subjectKeyIdHash, 0x44, SIGNER_DIGEST_SIZE);
+    WOLFSSL_ATOMIC_STORE(head.sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+    WOLFSSL_ATOMIC_STORE(tail.sysCaNoSides, 0);
+    cm->caTable[HashSigner(head.subjectKeyIdHash)] = &head;
+    if (GetCASide(cm, head.subjectKeyIdHash, WOLFSSL_CA_CLIENT_SIDE) !=
+            &tail ||
+        GetCASide(cm, head.subjectKeyIdHash, WOLFSSL_CA_SERVER_SIDE) !=
+            &head ||
+        GetCA(cm, head.subjectKeyIdHash) != &head) {
+        puts("ssl_certman white-box: barred key identifier CA returned");
+        failed = 1;
+    }
+    WOLFSSL_ATOMIC_STORE(tail.sysCaNoSides, WOLFSSL_CA_CLIENT_SIDE);
+    if (GetCASide(cm, head.subjectKeyIdHash, WOLFSSL_CA_CLIENT_SIDE) !=
+            NULL) {
+        puts("ssl_certman white-box: barred key identifier CA returned");
+        failed = 1;
+    }
+    cm->caTable[HashSigner(head.subjectKeyIdHash)] = NULL;
+    cm->caTable[0] = &head;
     g_checks += 4;
 #endif
 

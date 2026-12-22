@@ -26052,8 +26052,24 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 }
 
 #ifdef WOLFSSL_SYS_CA_CERTS
-Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side);
-Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip, byte side);
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip, byte side)
+{
+    (void)cm;
+    (void)hash;
+    (void)skip;
+    (void)side;
+
+    return NULL;
+}
+#endif
+#endif /* NO_SKID */
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side);
+Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
 {
     (void)cm;
     (void)hash;
@@ -26062,7 +26078,6 @@ Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
     return NULL;
 }
 #endif
-#endif /* NO_SKID */
 
 #ifdef WOLFSSL_AKID_NAME
 Signer* GetCAByAKID(WOLFSSL_CERT_MANAGER* cm, const byte* issuer,
@@ -26664,9 +26679,11 @@ Signer* findSignerByName(Signer *list, byte *hash)
 #ifndef IGNORE_NAME_CONSTRAINTS
 /* Find a signer for cert in cm and extraCAList. Prefers AKID->SKID
  * with name-hash validation. Fall back to name-only when AKID is
- * absent. */
+ * absent. A CA of cm that system trust bars for any of the WOLFSSL_CA_*
+ * bits in side is passed over. */
 static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
-                                      Signer* extraCAList, Signer* cert)
+                                      Signer* extraCAList, Signer* cert,
+                                      byte side)
 {
     Signer* signer = NULL;
 #ifndef NO_SKID
@@ -26675,7 +26692,11 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
 
 #ifndef NO_SKID
     if (cert->authKeyIdSet) {
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        signer = GetCASide(cm, cert->authKeyIdHash, side);
+    #else
         signer = GetCA(cm, cert->authKeyIdHash);
+    #endif
     #ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
         if (signer != NULL &&
                 XMEMCMP(signer->subjectNameHash, cert->issuerNameHash,
@@ -26688,8 +26709,14 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* A self-issued CA shares its issuer's name. */
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        signer = GetCAByNameSide(cm, cert->issuerNameHash, cert, side);
+    #else
         signer = GetCAByNameSkip(cm, cert->issuerNameHash, cert);
+    #endif
     }
+#elif defined(WOLFSSL_SYS_CA_CERTS)
+    signer = GetCASide(cm, cert->issuerNameHash, side);
 #else
     signer = GetCA(cm, cert->issuerNameHash);
 #endif
@@ -26718,6 +26745,8 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
         signer = findSignerByName(extraCAList, cert->issuerNameHash);
     #endif
     }
+
+    (void)side;
 
     return signer;
 }
@@ -27567,7 +27596,8 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             if (cert->ca == NULL) {
             #ifdef WOLFSSL_SYS_CA_CERTS
                 /* Another CA of the same name may be usable for this side. */
-                cert->ca = GetCAByNameSide(cm, cert->issuerHash, sysCaSide);
+                cert->ca = GetCAByNameSide(cm, cert->issuerHash, NULL,
+                    sysCaSide);
             #else
                 cert->ca = GetCAByName(cm, cert->issuerHash);
             #endif
@@ -27955,7 +27985,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             /* Stop at trust anchor. */
             if (SignerIsTrustAnchor(ncSigner))
                 break;
-            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner);
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner,
+                sysCaSide);
+        #else
+            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner, 0);
+        #endif
             /* Stop on missing parent, self-loop, or A->B->A cycle. */
             if (ncParent == NULL || ncParent == ncSigner ||
                     ncParent == ncPrev) {

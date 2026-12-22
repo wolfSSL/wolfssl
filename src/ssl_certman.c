@@ -2986,8 +2986,9 @@ TrustedPeerCert* GetTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DecodedCert* cert)
 }
 #endif /* WOLFSSL_TRUST_PEER_CERT */
 
-/* return CA if found, otherwise NULL */
-Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+/* As GetCA() but never returns a CA system trust limits for any of the
+ * WOLFSSL_CA_* bits in side. */
+static Signer* GetCAEx(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
 {
     Signer* ret = NULL;
     Signer* signers;
@@ -3009,7 +3010,8 @@ Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
         #else
             subjectHash = signers->subjectNameHash;
         #endif
-        if (XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) {
+        if ((XMEMCMP(hash, subjectHash, SIGNER_DIGEST_SIZE) == 0) &&
+                ((SIGNER_NO_SIDES(signers) & side) == 0)) {
             ret = signers;
             break;
         }
@@ -3019,6 +3021,20 @@ Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
 
     return ret;
 }
+
+/* return CA if found, otherwise NULL */
+Signer* GetCA(WOLFSSL_CERT_MANAGER* cm, byte* hash)
+{
+    return GetCAEx(cm, hash, 0);
+}
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+/* As GetCA() but passes over a CA that the side asking may not use. */
+Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+{
+    return GetCAEx(cm, hash, side);
+}
+#endif
 
 #if defined(HAVE_OCSP)
 Signer* GetCAByKeyHash(WOLFSSL_CERT_MANAGER* cm, const byte* keyHash)
@@ -3141,10 +3157,12 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 }
 
 #ifdef WOLFSSL_SYS_CA_CERTS
-/* As GetCAByName() but passes over a CA that the side asking may not use. */
-Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+/* As GetCAByNameSkip() but passes over a CA that the side asking may not
+ * use. */
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip, byte side)
 {
-    return GetCAByNameEx(cm, hash, NULL, side);
+    return GetCAByNameEx(cm, hash, skip, side);
 }
 #endif
 #endif

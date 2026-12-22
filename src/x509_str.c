@@ -171,7 +171,7 @@ static int x509GetIssuerFromCM(WOLFSSL_X509 **issuer, WOLFSSL_CERT_MANAGER* cm,
         if (ca == NULL) {
         #ifdef WOLFSSL_SYS_CA_CERTS
             /* Another CA of the same name may be usable for this side. */
-            ca = GetCAByNameSide(cm, cert->issuerHash,
+            ca = GetCAByNameSide(cm, cert->issuerHash, NULL,
                 (side != 0) ? side : WOLFSSL_CA_NO_SIDE);
         #else
             ca = GetCAByName(cm, cert->issuerHash);

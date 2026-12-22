@@ -8406,9 +8406,13 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
         WOLFSSL_LOCAL Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm,
                 byte* hash, const Signer* skip);
     #endif
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        WOLFSSL_LOCAL Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+                byte side);
+    #endif
     #if !defined(NO_SKID) && defined(WOLFSSL_SYS_CA_CERTS)
         WOLFSSL_LOCAL Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm,
-                byte* hash, byte side);
+                byte* hash, const Signer* skip, byte side);
     #endif
 #endif /* !NO_CERTS */
 WOLFSSL_LOCAL int  BuildTlsHandshakeHash(WOLFSSL* ssl, byte* hash,
