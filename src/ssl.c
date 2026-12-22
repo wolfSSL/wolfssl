@@ -2538,6 +2538,10 @@ int wolfSSL_SetVersion(WOLFSSL* ssl, int version)
         WOLFSSL_MSG("Bad function argument");
         return BAD_FUNC_ARG;
     }
+    if (ssl->options.failNoPSK && version != WOLFSSL_TLSV1_3) {
+        WOLFSSL_MSG("A required PSK needs TLS 1.3");
+        return BAD_FUNC_ARG;
+    }
 
     switch (version) {
 #if defined(WOLFSSL_ALLOW_SSLV3) && !defined(NO_OLD_TLS)

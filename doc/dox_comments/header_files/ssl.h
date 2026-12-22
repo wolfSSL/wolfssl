@@ -11571,7 +11571,9 @@ int wolfSSL_GetMaxOutputSize(WOLFSSL* ssl);
 
     \return SSL_SUCCESS upon success.
     \return BAD_FUNC_ARG will be returned if the input SSL object is
-    NULL or an incorrect protocol version is given for version.
+    NULL or an incorrect protocol version is given for version, or a version
+    other than TLS 1.3 is given once wolfSSL_require_psk() or
+    wolfSSL_CTX_require_psk() is in effect.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param version SSL/TLS protocol version.  Possible values include
