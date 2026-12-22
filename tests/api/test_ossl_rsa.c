@@ -1235,6 +1235,9 @@ static int test_RSA_fork_own_seed(OS_Seed* os, byte* seed, word32 sz)
 {
     if (test_RSA_ownPid == -1) {
         test_RSA_ownPid = fork();
+        if (test_RSA_ownPid == 0) {
+            (void)alarm(30);   /* the child's watchdog: fork() cleared ours */
+        }
     }
     return wc_GenerateSeed(os, seed, sz);
 }
@@ -1272,15 +1275,17 @@ static int test_RSA_gate_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
     return CRYPTOCB_UNAVAILABLE;
 }
 
-/* Holding the mutex, use an RNG until a call meets the fork() waiting on the
- * RSA lock: the gate holds it about 100 ms, an uncontended call far less. */
+/* Holding the mutex, use an RNG until two calls in a row meet the fork()
+ * waiting on the RSA lock, which can't finish meanwhile: the gate holds each
+ * about 100 ms, an uncontended call far less. */
 static THREAD_RETURN WOLFSSL_THREAD test_RSA_gate_rng_thread(void* arg)
 {
     RsaThreadData* data = (RsaThreadData*)arg;
     byte out[8];
     struct timespec t0;
     struct timespec t1;
-    long ms = 0;
+    long ms;
+    int slow = 0;
     int ok = 0;
     int i;
 
@@ -1290,7 +1295,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_gate_rng_thread(void* arg)
         WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 1);
         test_RSA_gate_wait(3);
         ok = (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) == 3);
-        for (i = 0; ok && (ms < 50) && (i < 1000); i++) {
+        for (i = 0; ok && (slow < 2) && (i < 1000); i++) {
             (void)usleep(10000);
             ok = (clock_gettime(CLOCK_MONOTONIC, &t0) == 0) &&
                 (wc_RNG_GenerateBlock(&test_RSA_gateRng, out,
@@ -1298,8 +1303,9 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_gate_rng_thread(void* arg)
                 (clock_gettime(CLOCK_MONOTONIC, &t1) == 0);
             ms = (long)(t1.tv_sec - t0.tv_sec) * 1000 +
                 (long)(t1.tv_nsec - t0.tv_nsec) / 1000000;
+            slow = (ms >= 50) ? (slow + 1) : 0;
         }
-        ok &= (ms >= 50);
+        ok &= (slow == 2);
         ok &= (wc_UnLockMutex(&test_RSA_gateMutex) == 0);
     }
     data->ok = ok;
@@ -1755,7 +1761,6 @@ int test_wolfSSL_RSA_fork_seed_held(void)
             }
             _exit(1);
         }
-        (void)alarm(0);
         ExpectIntEQ(signRet, 1);
     }
     DoExpectIntEQ(wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT), 0);
@@ -1769,6 +1774,7 @@ int test_wolfSSL_RSA_fork_seed_held(void)
         DoExpectIntEQ(kill(test_RSA_ownPid, SIGKILL), 0);
         DoExpectIntEQ(waitpid(test_RSA_ownPid, NULL, 0), test_RSA_ownPid);
     }
+    (void)alarm(0);
     if (fds[0] >= 0) {
         close(fds[0]);
     }
