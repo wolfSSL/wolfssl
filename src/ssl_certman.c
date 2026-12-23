@@ -3037,8 +3037,8 @@ TrustedPeerCert* GetTrustedPeer(WOLFSSL_CERT_MANAGER* cm, DecodedCert* cert)
 static int SignerStandsIn(const Signer* s, const Signer* ca,
     const byte* issuerHash, const byte* sigHash)
 {
-    int named = (XMEMCMP(s->subjectNameHash, issuerHash,
-        SIGNER_DIGEST_SIZE) == 0);
+    int named = (issuerHash == NULL) || (XMEMCMP(s->subjectNameHash,
+        issuerHash, SIGNER_DIGEST_SIZE) == 0);
     int ret;
 
     if (s->selfOnly) {
@@ -3059,8 +3059,9 @@ static int SignerStandsIn(const Signer* s, const Signer* ca,
 
 /* Find a signer with ca's key identifier that may vouch for the certificate
  * whose signature hashes to sigHash: the self-only anchor that is that
- * certificate, or a CA named by issuerHash. With sigHash NULL, only a CA. With
- * ca NULL, only that anchor, named by issuerHash and with any key. */
+ * certificate, or a CA named by issuerHash, or of any name with issuerHash
+ * NULL. With sigHash NULL, only a CA. With ca NULL, only that anchor, named by
+ * issuerHash and with any key. */
 Signer* wolfssl_local_GetCAForSigHash(WOLFSSL_CERT_MANAGER* cm,
     const Signer* ca, const byte* issuerHash, const byte* sigHash)
 {
@@ -3069,7 +3070,13 @@ Signer* wolfssl_local_GetCAForSigHash(WOLFSSL_CERT_MANAGER* cm,
     word32  row = 0;
     word32  end = CA_TABLE_SIZE;
 
-    if (cm == NULL || issuerHash == NULL)
+    if (cm == NULL)
+        return NULL;
+#ifndef NO_SKID
+    if ((issuerHash == NULL) && (ca == NULL))
+#else
+    if (issuerHash == NULL)
+#endif
         return NULL;
 
     if (ca != NULL) {
