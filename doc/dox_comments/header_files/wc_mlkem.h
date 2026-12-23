@@ -180,6 +180,8 @@ int wc_MlKemKey_Init_Label(MlKemKey* key, int type, const char* label,
     its devId, or the device a WOLF_CRYPTO_CB_FIND callback picks for it, is a
     registered device that did not generate it, unless
     WOLF_CRYPTO_CB_KEYGEN_SW_FALLBACK is defined.
+    \return BAD_COND_E if built with WC_MLKEM_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to an initialized MlKemKey.
     \param [in] rng Pointer to an initialized WC_RNG.
@@ -214,6 +216,8 @@ int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng);
     \return 0 on success.
     \return BAD_FUNC_ARG if any required pointer is NULL or len is
     not 64.
+    \return BAD_COND_E if built with WC_MLKEM_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to an initialized MlKemKey.
     \param [in] rand Pointer to a buffer of randomness.
@@ -276,6 +280,8 @@ int wc_MlKemKey_SharedSecretSize(MlKemKey* key, word32* len);
     \return NOT_COMPILED_IN if wolfSSL was built with WC_NO_RNG.
     \return MEMORY_E on allocation failure inside the encapsulation
     routine.
+    \return BAD_COND_E if built with WC_MLKEM_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to an MlKemKey containing a public key.
     \param [out] ct Buffer that receives the ciphertext.
@@ -311,6 +317,8 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct,
     \return 0 on success.
     \return BAD_FUNC_ARG if any required pointer is NULL or len is
     not 32.
+    \return BAD_COND_E if built with WC_MLKEM_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to an MlKemKey containing a public key.
     \param [out] ct Buffer that receives the ciphertext.
@@ -576,6 +584,8 @@ int wc_MlKemKey_PublicKeyDecode(MlKemKey* key, const byte* input, word32 inSz,
     that does not match it.
     \return NOT_COMPILED_IN if the key carries a seed and the build defines
     WOLFSSL_MLKEM_NO_MAKE_KEY or WOLF_CRYPTO_CB_ONLY_MLKEM.
+    \return BAD_COND_E if built with WC_MLKEM_FAULT_HARDEN and a fault is
+    detected.
 
     \param [in,out] key Pointer to an initialized MlKemKey.
     \param [in] input Buffer holding the DER.

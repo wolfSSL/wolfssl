@@ -2070,13 +2070,17 @@ void mlkem_keygen_ntt_priv(sword16* s, int k)
  * @param  [in]       rho    Random seed to generate matrix A from.
  * @param  [in, out]  sigma  Random seed to generate noise from.
  * @param  [in]       i      Row to calculate.
+ * @param  [in, out]  fp     Noise fingerprints: s, then the rows of e before
+ *                           this one. Used with WC_MLKEM_FAULT_HARDEN only.
  * @return  0 on success.
  * @return  MEMORY_E when dynamic memory allocation fails. Only possible when
  *          WOLFSSL_SMALL_STACK is defined.
+ * @return  BAD_COND_E when the noise is invalid or repeats a polynomial.
  * @return  Other negative value when a hash error occurred.
  */
 int mlkem_keygen_seeds_row(sword16* s, sword16* t, MLKEM_PRF_T* prf,
-    sword16* tp, sword16* cacheA, int k, byte* rho, byte* sigma, int i)
+    sword16* tp, sword16* cacheA, int k, byte* rho, byte* sigma, int i,
+    sword16* fp)
 {
     int ret;
     int j;
@@ -2103,6 +2107,13 @@ int mlkem_keygen_seeds_row(sword16* s, sword16* t, MLKEM_PRF_T* prf,
          * Step 13: e[i] <- SamplePolyCBD_eta_1(PRF_eta_1(sigma, N)) */
         ret = mlkem_get_noise_i(prf, k, e, sigma, i, 1);
     }
+#ifdef WC_MLKEM_FAULT_HARDEN
+    if (ret == 0) {
+        ret = mlkem_noise_fp_add(fp, k + i, e);
+    }
+#else
+    (void)fp;
+#endif
     if (ret == 0) {
         /* Transform error values polynomial.
          * Step 17: e_hat = NTT(e) */
@@ -2314,14 +2325,18 @@ void mlkem_encapsulate_ntt_y(sword16* y, int k)
  *                             in, laid out as key generation leaves them. May
  *                             be NULL. Ignored when cacheA is not NULL.
  * @param  [in]       i        Row to calculate.
+ * @param  [in, out]  fp       Noise fingerprints: y, then the rows of e_1
+ *                             before this one, or NULL to skip the check.
+ *                             Used with WC_MLKEM_FAULT_HARDEN only.
  * @return  0 on success.
  * @return  MEMORY_E when dynamic memory allocation fails. Only possible when
  *          WOLFSSL_SMALL_STACK is defined.
+ * @return  BAD_COND_E when the noise is invalid or repeats a polynomial.
  * @return  Other negative value when a hash error occurred.
  */
 int mlkem_encapsulate_seeds_row(MLKEM_PRF_T* prf, byte* c, const byte* cmp,
     int* cmpFail, sword16* u, sword16* tp, sword16* y, int k, byte* seed,
-    byte* coins, const sword16* cacheA, sword16* fillA, int i)
+    byte* coins, const sword16* cacheA, sword16* fillA, int i, sword16* fp)
 {
     int ret = 0;
     int j;
@@ -2382,6 +2397,13 @@ int mlkem_encapsulate_seeds_row(MLKEM_PRF_T* prf, byte* c, const byte* cmp,
         /* Generate noise using PRF. */
         ret = mlkem_get_noise_i(prf, k, e1, coins, i, 0);
     }
+#ifdef WC_MLKEM_FAULT_HARDEN
+    if ((ret == 0) && (fp != NULL)) {
+        ret = mlkem_noise_fp_add(fp, k + i, e1);
+    }
+#else
+    (void)fp;
+#endif
     if (ret == 0) {
         /* Add errors to u and reduce. */
 #if defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
@@ -2461,12 +2483,16 @@ int mlkem_encapsulate_seeds_row(MLKEM_PRF_T* prf, byte* c, const byte* cmp,
  * @param  [in]       k        Number of polynomials in vector.
  * @param  [in]       msg      Message to encapsulate.
  * @param  [in, out]  coins    Random seed to generate noise from.
+ * @param  [in, out]  fp       Noise fingerprints: y, then e_1, or NULL to
+ *                             skip the check. Used with WC_MLKEM_FAULT_HARDEN
+ *                             only.
  * @return  0 on success.
+ * @return  BAD_COND_E when the noise is invalid or repeats a polynomial.
  * @return  Other negative value when a hash error occurred.
  */
 int mlkem_encapsulate_seeds_tail(const sword16* pub, MLKEM_PRF_T* prf,
     byte* c, const byte* cmp, int* fail, int cmpFail, sword16* u, sword16* tp,
-    sword16* y, int k, const byte* msg, byte* coins)
+    sword16* y, int k, const byte* msg, byte* coins, sword16* fp)
 {
     int ret = 0;
     int i;
@@ -2505,6 +2531,13 @@ int mlkem_encapsulate_seeds_tail(const sword16* pub, MLKEM_PRF_T* prf,
         coins[WC_ML_KEM_SYM_SZ] = WC_OCTET(2 * k);
         ret = mlkem_get_noise_eta2_c(prf, e2, coins);
     }
+#ifdef WC_MLKEM_FAULT_HARDEN
+    if ((ret == 0) && (fp != NULL)) {
+        ret = mlkem_noise_fp_add(fp, 2 * k, e2);
+    }
+#else
+    (void)fp;
+#endif
     if (ret == 0) {
         /* Add errors and message to v and reduce. */
     #if defined(WOLFSSL_MLKEM_SMALL) || defined(WOLFSSL_MLKEM_NO_LARGE_CODE)
@@ -5079,7 +5112,7 @@ int mlkem_gen_noise_matrix_derive_secret(MLKEM_PRF_T* prf, sword16* vec1,
 #endif
 
 #ifdef MLKEM_GEN_NOISE_MATRIX
-/* Generate noise and the matrix (or transpose).
+/* Generate noise and the matrix (or transpose). The noise is before NTT.
  *
  * The same as mlkem_get_noise() and then mlkem_gen_matrix(); with AVX-512
  * and ML-KEM-512 they are hashed in the same eight-way Keccak calls: the
@@ -7049,7 +7082,7 @@ static int mlkem_get_noise_c(MLKEM_PRF_T* prf, int k, sword16* vec1, int eta1,
     !defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
     !defined(WOLFSSL_MLKEM_NO_DECAPSULATE)
 /* Get the noise/error by calculating random bytes and sampling to a binomial
- * distribution.
+ * distribution. The noise is before NTT.
  *
  * @param  [in, out]  prf   Pseudo-random function object.
  * @param  [in]       k     Number of polynomials in vector.
@@ -7254,6 +7287,62 @@ static int mlkem_get_noise_i(MLKEM_PRF_T* prf, int k, sword16* vec2,
     }
 
     (void)make;
+    return ret;
+}
+#endif
+
+#ifdef WC_MLKEM_FAULT_HARDEN
+/* Check that a noise polynomial is not zero and has no value beyond the
+ * largest eta, as a skipped sampler leaves it.
+ *
+ * @param  [in]  p  Noise polynomial, before NTT.
+ * @return  0 when the polynomial is valid.
+ * @return  BAD_COND_E when it is zero or a value is out of range.
+ */
+int mlkem_check_noise_poly(const sword16* p)
+{
+    int i;
+    word16 nz = 0;
+    word32 out = 0;
+
+    for (i = 0; i < MLKEM_N; i++) {
+        nz |= (word16)p[i];
+        out |= (word32)(MLKEM_CBD_ETA3 - (sword32)p[i]) |
+               (word32)(MLKEM_CBD_ETA3 + (sword32)p[i]);
+    }
+
+    return ((nz == 0) || ((out >> 31) != 0)) ? BAD_COND_E : 0;
+}
+#endif
+
+#if defined(WC_MLKEM_FAULT_HARDEN) && \
+    (defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) || \
+     defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM))
+/* Check that a streamed noise polynomial is valid and that its first
+ * coefficients differ from those of the polynomials before it, then keep them.
+ *
+ * @param  [in, out]  fp  MLKEM_NOISE_FP_N coefficients of each polynomial.
+ * @param  [in]       n   Number of polynomials before this one.
+ * @param  [in]       p   Noise polynomial, before NTT.
+ * @return  0 on success.
+ * @return  BAD_COND_E when p is invalid or matches an earlier polynomial.
+ */
+int mlkem_noise_fp_add(sword16* fp, int n, const sword16* p)
+{
+    int ret = mlkem_check_noise_poly(p);
+    int i;
+
+    for (i = 0; (ret == 0) && (i < n); i++) {
+        if (ConstantCompare((const byte*)(fp + i * MLKEM_NOISE_FP_N),
+                (const byte*)p, MLKEM_NOISE_FP_N * (int)sizeof(sword16)) == 0) {
+            ret = BAD_COND_E;
+        }
+    }
+    if (ret == 0) {
+        XMEMCPY(fp + n * MLKEM_NOISE_FP_N, p,
+            MLKEM_NOISE_FP_N * sizeof(sword16));
+    }
+
     return ret;
 }
 #endif

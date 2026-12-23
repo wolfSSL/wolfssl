@@ -72,6 +72,15 @@
  *   ML-KEM level and only allocates the needed key parts (e.g., no private
  *   key buffer for encapsulate-only use).
  *   Cannot be used with WOLFSSL_NO_MALLOC.
+ *
+ * WC_MLKEM_FAULT_HARDEN                                           Default: OFF
+ *   Checks for faults, such as a repeated, zero or out of range noise
+ *   polynomial in key generation and encapsulation. Set by
+ *   --enable-faultharden.
+ *   Polynomials are compared on their first 64 values, or 32 in small memory
+ *   builds, so a fault-free call fails with a chance below 2^-110, or about
+ *   2^-55 with small memory.
+ *   Not applied to operations done by a crypto callback device.
  */
 
 #define WC_FIPS_LL_CRYPTO
@@ -905,6 +914,55 @@ static void mlkemkey_hash_memzero_check(MlKemKey* key)
 
 /******************************************************************************/
 
+#if defined(WC_MLKEM_FAULT_HARDEN) && !defined(WOLF_CRYPTO_CB_ONLY_MLKEM) && \
+    ((!defined(WOLFSSL_MLKEM_NO_MAKE_KEY) && \
+      !defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM)) || \
+     (!defined(WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM) && \
+      (!defined(WOLFSSL_MLKEM_NO_ENCAPSULATE) || \
+       !defined(WOLFSSL_MLKEM_NO_DECAPSULATE))))
+/* Leading coefficients compared between two noise polynomials. */
+#define MLKEM_NOISE_CMP_N    64
+
+/* Check that each noise polynomial is valid and that its first values differ
+ * from those of the others, as a faulted PRF nonce makes two equal.
+ *
+ * @param  [in]  v1  First vector of polynomials.
+ * @param  [in]  n1  Number of polynomials in v1.
+ * @param  [in]  v2  Second vector of polynomials.
+ * @param  [in]  n2  Number of polynomials in v2.
+ * @return  0 when all polynomials are valid and differ.
+ * @return  BAD_COND_E when a polynomial is invalid or two start the same.
+ */
+static int mlkem_check_noise(const sword16* v1, int n1, const sword16* v2,
+    int n2)
+{
+    int ret = 0;
+    int i;
+    int j;
+    int c;
+    word16 diff;
+    const sword16* p;
+    const sword16* q;
+
+    for (i = 0; (ret == 0) && (i < n1 + n2); i++) {
+        p = (i < n1) ? v1 + i * MLKEM_N : v2 + (i - n1) * MLKEM_N;
+        ret = mlkem_check_noise_poly(p);
+        for (j = 0; (ret == 0) && (j < i); j++) {
+            q = (j < n1) ? v1 + j * MLKEM_N : v2 + (j - n1) * MLKEM_N;
+            diff = 0;
+            for (c = 0; c < MLKEM_NOISE_CMP_N; c++) {
+                diff |= (word16)(p[c] ^ q[c]);
+            }
+            if (diff == 0) {
+                ret = BAD_COND_E;
+            }
+        }
+    }
+
+    return ret;
+}
+#endif
+
 #ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
 /**
  * Make a ML-KEM key object using a random number generator.
@@ -1112,8 +1170,16 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
 #endif
 #else
     /* Small memory generation only holds one polynomial at a time. */
+#ifndef WC_MLKEM_FAULT_HARDEN
     sword16 e[MLKEM_N];
+#else
+    sword16 e[MLKEM_N + 2 * WC_ML_KEM_MAX_K * MLKEM_NOISE_FP_N];
 #endif
+#endif
+#endif
+#ifdef WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM
+    /* Noise fingerprints, kept after e when hardened against faults. */
+    sword16* fp = NULL;
 #endif
     /* Matrix A. NULL when it is streamed and not kept. */
     sword16* a = NULL;
@@ -1168,8 +1234,11 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
         else {
 #ifndef WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM
             eSz = (size_t)(k * MLKEM_N) * sizeof(sword16);
-#else
+#elif !defined(WC_MLKEM_FAULT_HARDEN)
             eSz = (size_t)MLKEM_N * sizeof(sword16);
+#else
+            eSz = (size_t)(MLKEM_N + 2 * k * MLKEM_NOISE_FP_N) *
+                sizeof(sword16);
 #endif
         }
         if ((ret == 0) && hadPriv) {
@@ -1247,6 +1316,9 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
         /* Matrix A allocated at end of error vector. */
         a = e + (k * MLKEM_N);
 #endif
+#if defined(WOLFSSL_MLKEM_MAKEKEY_SMALL_MEM) && defined(WC_MLKEM_FAULT_HARDEN)
+        fp = e + MLKEM_N;
+#endif
 
 #if defined(WOLFSSL_MLKEM_KYBER) && !defined(WOLFSSL_NO_ML_KEM)
         if (key->type & MLKEM_KYBER)
@@ -1318,6 +1390,11 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
         ret = mlkem_gen_noise_matrix(&key->prf, s, e, NULL, sigma, a, k, rho,
             0);
     }
+#ifdef WC_MLKEM_FAULT_HARDEN
+    if (ret == 0) {
+        ret = mlkem_check_noise(s, k, e, k);
+    }
+#endif
     if (ret == 0) {
         /* Generate key pair from random data.
          * Alg 13: Steps 16-18.
@@ -1333,7 +1410,16 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
         if ((key->nb == NULL) || (key->nb->state == 0))
 #endif
         {
+#ifdef WC_MLKEM_FAULT_HARDEN
+            int i;
+#endif
+
             ret = mlkem_get_noise(&key->prf, k, s, NULL, NULL, sigma);
+#ifdef WC_MLKEM_FAULT_HARDEN
+            for (i = 0; (ret == 0) && (i < k); i++) {
+                ret = mlkem_noise_fp_add(fp, i, s + i * MLKEM_N);
+            }
+#endif
             if (ret == 0) {
                 mlkem_keygen_ntt_priv(s, k);
             }
@@ -1360,7 +1446,7 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
 #endif
         for (i = i0; (ret == 0) && (i < k); i++) {
             ret = mlkem_keygen_seeds_row(s, t, &key->prf, e, a, k, rho, sigma,
-                i);
+                i, fp);
 #ifdef WC_MLKEM_NONBLOCK
             /* Yield per row so one slice is about a single row's work. */
             if ((key->nb != NULL) && (ret == 0) && (i + 1 < k)) {
@@ -1672,8 +1758,12 @@ int wc_MlKemKey_SharedSecretSize(MlKemKey* key, word32* len)
  * @param  [out]     jss   J(z || c) when it was derived with the matrix.
  * @param  [out]     jSet  Set to 1 when jss was written. Not NULL when jct is
  *                         not NULL.
+ *                         Decapsulation passes jSet, or cmp with small memory,
+ *                         which skips the noise check as an error there would
+ *                         be a plaintext-checking oracle.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when cmp is not NULL and comparing is not compiled in.
+ * @return  BAD_COND_E when fault attack detected.
  * @return  NOT_COMPILED_IN when key type is not supported.
  */
 static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
@@ -1695,8 +1785,13 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
 #else
 #ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
     sword16 y[((WC_ML_KEM_MAX_K + 3) * WC_ML_KEM_MAX_K + 3) * MLKEM_N];
-#else
+#elif !defined(WC_MLKEM_FAULT_HARDEN)
     sword16 y[(WC_ML_KEM_MAX_K + 2) * MLKEM_N];
+#else
+    sword16 y[(WC_ML_KEM_MAX_K + 2) * MLKEM_N +
+              (2 * WC_ML_KEM_MAX_K + 1) * MLKEM_NOISE_FP_N];
+#endif
+#ifdef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
 #ifndef WOLFSSL_MLKEM_NO_DECAPSULATE
     byte block[MLKEM_MAX_COMP_POLY_SZ];
 #endif
@@ -1706,6 +1801,8 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
 #ifndef WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM
     sword16* v = 0;
 #else
+    /* Noise fingerprints, kept after a when hardened against faults. */
+    sword16* fp = NULL;
     /* Matrix A from key generation, when it was kept. */
 #ifdef WOLFSSL_MLKEM_CACHE_A
     const sword16* cachedA = ((key->flags & MLKEM_FLAG_A_SET) != 0) ?
@@ -1790,6 +1887,11 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
         yAllocSz = ((k + 3) * k + 3) * MLKEM_N * sizeof(sword16);
 #else
         yAllocSz = (k + 2) * MLKEM_N * sizeof(sword16);
+    #ifdef WC_MLKEM_FAULT_HARDEN
+        if (cmp == NULL) {
+            yAllocSz += (2 * k + 1) * MLKEM_NOISE_FP_N * sizeof(sword16);
+        }
+    #endif
         if (cmp != NULL) {
             /* One block of cipher text to compare against. */
             yAllocSz += MLKEM_MAX_COMP_POLY_SZ;
@@ -1896,6 +1998,11 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
         ret = mlkem_gen_matrix(&key->prf, a, (int)k, key->pubSeed, 1);
     #endif
     }
+#ifdef WC_MLKEM_FAULT_HARDEN
+    if ((ret == 0) && (jSet == NULL)) {
+        ret = mlkem_check_noise(y, (int)k, e1, (int)k + 1);
+    }
+#endif
     if (ret == 0) {
         /* Assign remaining allocated dynamic memory to pointers.
          * y (b) | a (m) | mu (p) | e1 (p) | e2 (v) | u (v) | v (p) */
@@ -1909,9 +2016,12 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
 #else /* WOLFSSL_MLKEM_ENCAPSULATE_SMALL_MEM */
     if (ret == 0) {
         /* Assign allocated dynamic memory to pointers.
-         * y (v) | u (p) | a (p) [| block] */
+         * y (v) | u (p) | a (p) [| fp or block] */
         u = y + MLKEM_N * k;
         a = u + MLKEM_N;
+#ifdef WC_MLKEM_FAULT_HARDEN
+        fp = (cmp == NULL) ? a + MLKEM_N : NULL;
+#endif
     }
     /* Steps 9-12: generate y and transform it. Both run once; a non-blocking
      * resume must not repeat them, as the NTT would be applied twice. */
@@ -1921,6 +2031,10 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
     if (ret == 0)
 #endif
     {
+#ifdef WC_MLKEM_FAULT_HARDEN
+        unsigned int i;
+#endif
+
         /* Initialize the PRF for use in the noise generation. */
         ret = mlkem_prf_reset(&key->prf);
         if (ret == 0) {
@@ -1928,6 +2042,11 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
              * Steps 9-12: generate y */
             ret = mlkem_get_noise(&key->prf, (int)k, y, NULL, NULL, r);
         }
+#ifdef WC_MLKEM_FAULT_HARDEN
+        for (i = 0; (ret == 0) && (fp != NULL) && (i < k); i++) {
+            ret = mlkem_noise_fp_add(fp, (int)i, y + i * MLKEM_N);
+        }
+#endif
         if (ret == 0) {
             mlkem_encapsulate_ntt_y(y, (int)k);
         }
@@ -1978,7 +2097,8 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
         {
             for (i = i0; (ret == 0) && (i < k); i++) {
                 ret = mlkem_encapsulate_seeds_row(&key->prf, cb, cmp, cmpFailP,
-                    u, a, y, (int)k, key->pubSeed, r, cachedA, fillA, (int)i);
+                    u, a, y, (int)k, key->pubSeed, r, cachedA, fillA, (int)i,
+                    fp);
 #ifdef WC_MLKEM_NONBLOCK
                 /* Yield per row; the last row hands over to the v phase. */
                 if ((key->nb != NULL) && (ret == 0)) {
@@ -1994,7 +2114,7 @@ static int mlkemkey_encapsulate(MlKemKey* key, const byte* m, byte* r, byte* c,
         /*   Steps 17, 20-21, 23-24: e_2, the message, v and c_2 */
         if (ret == 0) {
             ret = mlkem_encapsulate_seeds_tail(key->pub, &key->prf, cb, cmp,
-                fail, *cmpFailP, u, a, y, (int)k, m, r);
+                fail, *cmpFailP, u, a, y, (int)k, m, r, fp);
         }
 #ifdef WOLFSSL_MLKEM_CACHE_A
         if ((ret == 0) && (fillA != NULL)) {
@@ -2177,6 +2297,7 @@ static int wc_mlkemkey_check_h(MlKemKey* key)
  * @return  BAD_STATE_E when public key not set.
  * @return  NOT_COMPILED_IN when key type is not supported.
  * @return  MEMORY_E when dynamic memory allocation failed.
+ * @return  BAD_COND_E when fault attack detected.
  */
 int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct, unsigned char* ss,
     WC_RNG* rng)
@@ -2315,6 +2436,7 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct, unsigned char* ss,
  * @return  BAD_STATE_E when public key not set.
  * @return  NOT_COMPILED_IN when key type is not supported.
  * @return  MEMORY_E when dynamic memory allocation failed.
+ * @return  BAD_COND_E when fault attack detected.
  */
 int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
     unsigned char* ss, const unsigned char* rand, int len)
@@ -4179,6 +4301,7 @@ int wc_MlKemKey_PublicKeyDecode(MlKemKey* key, const byte* input, word32 inSz,
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when a key carrying a seed is decoded in a
  *          WOLFSSL_MLKEM_NO_MAKE_KEY or WOLF_CRYPTO_CB_ONLY_MLKEM build.
+ * @return  BAD_COND_E when fault attack detected.
  */
 int wc_MlKemKey_PrivateKeyDecode(MlKemKey* key, const byte* input, word32 inSz,
     word32* inOutIdx)

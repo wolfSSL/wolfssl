@@ -121,8 +121,46 @@
 #ifndef WOLFSSL_SMALL_STACK
 #define WOLFSSL_SMALL_STACK
 #endif
+#define WC_FIPS_LL_CRYPTO
+#define _WC_BUILDING_WC_MLDSA_C
+
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/wolfcrypt/wc_mldsa.h>
+
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_FAULT_HARDEN) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+/* Secret or mask sampling nonce to replace with another as SHAKE-256 absorbs
+ * it, as a fault gives. Only the C samplers absorb through the API. */
+static int wb_nonce_dst = -1;
+static int wb_nonce_src;
+static int wb_nonce_hit;
+static int wb_shake256_absorb(wc_Shake* shake, const byte* data, word32 len)
+{
+    byte seed[MLDSA_PRIV_SEED_SZ + 2];
+    int ret;
+
+    if ((wb_nonce_dst >= 0) && (len == sizeof(seed)) &&
+            (data[MLDSA_PRIV_SEED_SZ] == wb_nonce_dst) &&
+            (data[MLDSA_PRIV_SEED_SZ + 1] == 0)) {
+        XMEMCPY(seed, data, sizeof(seed));
+        seed[MLDSA_PRIV_SEED_SZ] = (byte)wb_nonce_src;
+        wb_nonce_hit = 1;
+        ret = wc_Shake256_Absorb(shake, seed, len);
+    }
+    else {
+        ret = wc_Shake256_Absorb(shake, data, len);
+    }
+    return ret;
+}
+#define wc_Shake256_Absorb(shake, data, len) \
+    wb_shake256_absorb(shake, data, len)
+#define WB_MLDSA_NONCE_FAULT
+#endif
 
 #include <wolfcrypt/src/wc_mldsa.c>
+#ifdef WB_MLDSA_NONCE_FAULT
+#undef wc_Shake256_Absorb
+#endif
 
 #include "mcdc_fault_alloc.h"
 
@@ -131,6 +169,7 @@
 #include <string.h>
 
 static int wb_fail = 0;
+static int wb_failed_check = 0;
 #define WB_NOTE(msg) do { printf("  [wb] %s\n", (msg)); } while (0)
 
 /* The DER encode/decode entry points exist only with ASN.1 support and the
@@ -169,6 +208,11 @@ static byte s_pubRaw[4096];
 static byte s_privRaw[8192];
 static byte s_pubDer[8192];
 static byte s_privDer[16384];
+#ifdef WC_MLDSA_FAULT_HARDEN
+/* Encoded s1 || s2: up to 15 polynomials of 128 bytes. */
+static byte s_enc[15 * 128];
+static byte s_dup[15 * 128];
+#endif
 
 /* Sweep depths. Chosen a comfortable margin above the probed per-entry-point
  * allocation counts; over-sweeping past the site count is harmless (the target
@@ -439,8 +483,11 @@ int main(int argc, char** argv)
         wb_fail = 1;
     }
     res = 0;
-    (void)wc_MlDsaKey_VerifyCtx(&key, s_sig, sigLen, NULL, 0, s_msg,
-        (word32)sizeof(s_msg), &res);
+    if ((ret == 0) && ((wc_MlDsaKey_VerifyCtx(&key, s_sig, sigLen, NULL, 0,
+            s_msg, (word32)sizeof(s_msg), &res) != 0) || (res != 1))) {
+        puts("  [wb][FAIL] baseline verify");
+        wb_failed_check = 1;
+    }
 
     {
         word32 l = (word32)sizeof(s_pubRaw);
@@ -481,6 +528,126 @@ int main(int argc, char** argv)
             (void)wc_MlDsaKey_PrivateKeyDecode(&dk, s_privDer,
                 (word32)privDerLen, &idx);
             wc_MlDsaKey_Free(&dk);
+        }
+    }
+#endif
+
+#if defined(WC_MLDSA_FAULT_HARDEN) && !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+    if (!do_baseline_only && !do_probe) {
+        /* Reused nonces give s1[1] = s1[0] and s2[0] = s1[l-1]. */
+        const wc_MlDsaParams* params = key.params;
+        unsigned int n = (unsigned int)params->l + params->k;
+        word32 sz = (word32)params->s1EncSz / params->l;
+        unsigned int dup[2][2];
+        int dupError;
+        int d;
+
+        dup[0][0] = 1;
+        dup[0][1] = 0;
+        dup[1][0] = params->l;
+        dup[1][1] = params->l - 1U;
+        XMEMCPY(s_enc, key.k + MLDSA_PUB_SEED_SZ + MLDSA_K_SZ + MLDSA_TR_SZ,
+            n * sz);
+        /* An encoded polynomial left unwritten. */
+        XMEMCPY(s_dup, s_enc, n * sz);
+        XMEMSET(s_dup + sz, 0, sz);
+        if (mldsa_check_s(s_dup, n, sz) != WC_NO_ERR_TRACE(BAD_COND_E)) {
+            puts("  [wb][FAIL] unwritten secret polynomial");
+            wb_failed_check = 1;
+        }
+
+        for (d = 0; d < 2; d++) {
+            wc_MlDsaKey fk;
+
+            if (wc_MlDsaKey_Init(&fk, NULL, INVALID_DEVID) != 0) {
+                WB_NOTE("nonce fault setup failed; skipped");
+                wb_fail = 1;
+                break;
+            }
+            /* Regenerate over a valid key, which a failure must clear. */
+            if ((wc_MlDsaKey_SetParams(&fk, WB_LEVEL) != 0) ||
+                    (wc_MlDsaKey_MakeKeyFromSeed(&fk, s_keySeed) != 0)) {
+                WB_NOTE("nonce fault setup failed; skipped");
+                wb_fail = 1;
+                wc_MlDsaKey_Free(&fk);
+                break;
+            }
+            wb_nonce_dst = (int)dup[d][0];
+            wb_nonce_src = (int)dup[d][1];
+            wb_nonce_hit = 0;
+            dupError = wc_MlDsaKey_MakeKeyFromSeed(&fk, s_keySeed);
+            wb_nonce_dst = -1;
+            if (!wb_nonce_hit) {
+            #ifdef MLDSA_SHAKE_API_ONLY
+                dupError = 0;
+            #else
+                /* Assembly samplers bypass the SHAKE API hook. */
+                if (dupError == 0) {
+                    XMEMCPY(s_dup, s_enc, n * sz);
+                    XMEMCPY(s_dup + dup[d][0] * sz, s_dup + dup[d][1] * sz,
+                        sz);
+                    dupError = mldsa_check_s(s_dup, n, sz);
+                }
+                else {
+                    dupError = WC_FAILURE;
+                }
+            #endif
+            }
+            if (dupError != WC_NO_ERR_TRACE(BAD_COND_E) ||
+                    (wb_nonce_hit && (fk.prvKeySet || fk.pubKeySet))) {
+                printf("  [wb][FAIL] nonce fault %u <- %u\n", dup[d][0],
+                    dup[d][1]);
+                wb_failed_check = 1;
+            }
+            wc_MlDsaKey_Free(&fk);
+        }
+        ForceZero(s_enc, sizeof(s_enc));
+        ForceZero(s_dup, sizeof(s_dup));
+    }
+#endif
+#if defined(WC_MLDSA_FAULT_HARDEN) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+    if (!do_baseline_only && !do_probe) {
+        /* A reused nonce gives y[l-1] = y[0] on the first attempt. */
+    #ifndef MLDSA_SHAKE_API_ONLY
+        static const sword32 yp[MLDSA_N] = { 1, 2, 3, 4 };
+    #endif
+        static const sword32 zp[MLDSA_N] = { 0 };
+        /* A failed sign zeroes its output, and s_sig is verified later. */
+        static byte sig[sizeof(s_sig)];
+        sword32 fp[2 * MLDSA_Y_FP_N];
+        word32 sl = (word32)sizeof(sig);
+        int dupError;
+
+        wb_nonce_dst = (int)key.params->l - 1;
+        wb_nonce_src = 0;
+        wb_nonce_hit = 0;
+        dupError = wc_MlDsaKey_SignCtxWithSeed(&key, NULL, 0, sig, &sl,
+            s_msg, (word32)sizeof(s_msg), s_sigSeed);
+        wb_nonce_dst = -1;
+        if (!wb_nonce_hit) {
+        #ifdef MLDSA_SHAKE_API_ONLY
+            dupError = 0;
+        #else
+            if (dupError == 0) {
+                dupError = mldsa_y_fp_add(fp, 0, yp);
+                if (dupError == 0) {
+                    dupError = mldsa_y_fp_add(fp, 1, yp);
+                }
+            }
+            else {
+                dupError = WC_FAILURE;
+            }
+        #endif
+        }
+        if (dupError != WC_NO_ERR_TRACE(BAD_COND_E)) {
+            puts("  [wb][FAIL] mask nonce fault");
+            wb_failed_check = 1;
+        }
+        if (mldsa_y_fp_add(fp, 0, zp) != WC_NO_ERR_TRACE(BAD_COND_E)) {
+            puts("  [wb][FAIL] zero mask polynomial");
+            wb_failed_check = 1;
         }
     }
 #endif
@@ -564,7 +731,8 @@ int main(int argc, char** argv)
     mcdc_fa_restore();
     wc_MlDsaKey_Free(&key);
 
-    printf("done (%s)\n", wb_fail ? "with skips" : "ok");
+    printf("done (%s)\n", wb_failed_check ? "with failures" :
+        (wb_fail ? "with skips" : "ok"));
     (void)wb_fail;
     return 0;
 }
