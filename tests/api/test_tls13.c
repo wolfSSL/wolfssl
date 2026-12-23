@@ -18268,7 +18268,7 @@ int test_tls13_app_data_before_finished(void)
     WOLFSSL_SESSION *sess = NULL;
     char buf[16];
     int sz = 0;
-    int cnt = 5;
+    int cnt = 6;
 #else
     int cnt = 3;
 #endif
@@ -18276,7 +18276,8 @@ int test_tls13_app_data_before_finished(void)
 
     /* 0: empty record and 1: data under the handshake keys, 2: after a
      * HelloRetryRequest. No early data is offered. 3: as 1 after early data
-     * that the server did not accept and 4: as 3 once early data is over. */
+     * that the server did not accept and 4: as 3 once early data is over.
+     * 5: as 2 on resumption, with the server reading early data. */
     for (i = 0; i < cnt && !EXPECT_FAIL(); i++) {
         WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
         WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
@@ -18303,13 +18304,18 @@ int test_tls13_app_data_before_finished(void)
                 &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method),
                 0);
             ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
-            ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg, (int)sizeof(msg),
-                &sz), (int)sizeof(msg));
+            if (i != 5) {
+                ExpectIntEQ(wolfSSL_write_early_data(ssl_c, msg,
+                    (int)sizeof(msg), &sz), (int)sizeof(msg));
+            }
+            else {
+                ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, 128), 0);
+            }
             wolfSSL_SESSION_free(sess);
             sess = NULL;
         }
 #endif
-        if (i != 2) {
+        if (i != 2 && i != 5) {
             ExpectIntEQ(test_tls13_wait_client_finished_ex(&test_ctx, ssl_c,
                 ssl_s, i >= 3), TEST_SUCCESS);
 #if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
@@ -18327,7 +18333,16 @@ int test_tls13_app_data_before_finished(void)
         else {
             ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
             ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
-            ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            if (i != 5) {
+                ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+            }
+#if defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+            else {
+                ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf,
+                    (int)sizeof(buf), &sz), -1);
+            }
+#endif
             ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
             ExpectIntEQ(test_memio_msg_is_hello_retry_request(&test_ctx), 1);
             ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
@@ -18539,6 +18554,9 @@ int test_tls13_early_data_hrr_skip_limit(void)
     ExpectIntEQ(test_tls13_early_data_hrr_skip(NULL, 0, 1, 0, 127, 0, 0,
         WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA)), TEST_SUCCESS);
 #endif
+    /* Early data that fails to decrypt under the handshake keys. */
+    ExpectIntEQ(test_tls13_early_data_hrr_skip(NULL, 0, 0, 0, 128, 0, 0, 0),
+        TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }

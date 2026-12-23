@@ -27282,6 +27282,15 @@ int TimingPadVerify(WOLFSSL* ssl, const byte* input, int padLen, int macSz,
 #endif /* WOLFSSL_AEAD_ONLY */
 
 #ifdef WOLFSSL_EARLY_DATA
+/* Server only: the ClientHello had an early_data extension. The extension is
+ * kept only when the server asked for early data. */
+static int EarlyDataOffered(const WOLFSSL* ssl)
+{
+    return ssl->earlyData == early_data_ext ||
+           (ssl->earlyData != no_early_data &&
+            TLSX_Find(ssl->extensions, TLSX_EARLY_DATA) != NULL);
+}
+
 /* Count an early data record that is skipped against the server's limits.
  *
  * ssl    The SSL/TLS object.
@@ -27368,8 +27377,7 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     /* Over TLS only early data sent ahead of a HelloRetryRequest, or read
      * before there are keys for it, is skipped, RFC 8446 Section 4.2.10. */
     else if (isEarlyData && (!limitSkip ||
-                (ssl->earlyData != no_early_data &&
-                 (hrr || !ssl->keys.decryptedCur)))) {
+                (EarlyDataOffered(ssl) && (hrr || !ssl->keys.decryptedCur)))) {
         WOLFSSL_MSG("Ignoring EarlyData!");
         if (limitSkip) {
             int ret = CountSkippedEarlyData(ssl, msgSz);
@@ -29409,26 +29417,21 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                   ssl->earlyData == expecting_early_data) &&
                                  ssl->options.clientState <
                                                      CLIENT_FINISHED_COMPLETE) {
-                            ssl->earlyDataSz += ssl->curSize;
-                            if (ssl->earlyDataSz <=
-                                                  ssl->options.maxEarlyDataSz) {
-                                WOLFSSL_MSG("Ignoring EarlyData!");
-                                if (ssl->keys.peer_sequence_number_lo-- == 0)
-                                    ssl->keys.peer_sequence_number_hi--;
-                                ssl->options.processReply = doProcessInit;
-                                ssl->buffers.inputBuffer.idx += ssl->curSize;
-                                if (ssl->buffers.inputBuffer.idx >
-                                    ssl->buffers.inputBuffer.length) {
-                                    WOLFSSL_ERROR(BUFFER_E);
-                                    return BUFFER_E;
-                                }
-
-                                return 0;
+                            ret = CountSkippedEarlyData(ssl, ssl->curSize);
+                            if (ret != 0)
+                                return ret;
+                            WOLFSSL_MSG("Ignoring EarlyData!");
+                            if (ssl->keys.peer_sequence_number_lo-- == 0)
+                                ssl->keys.peer_sequence_number_hi--;
+                            ssl->options.processReply = doProcessInit;
+                            ssl->buffers.inputBuffer.idx += ssl->curSize;
+                            if (ssl->buffers.inputBuffer.idx >
+                                ssl->buffers.inputBuffer.length) {
+                                WOLFSSL_ERROR(BUFFER_E);
+                                return BUFFER_E;
                             }
-                            WOLFSSL_MSG("Too much EarlyData!");
-                            SendAlert(ssl, alert_fatal, unexpected_message);
-                            WOLFSSL_ERROR(TOO_MUCH_EARLY_DATA);
-                            return TOO_MUCH_EARLY_DATA;
+
+                            return 0;
                         }
                     }
                 #endif
