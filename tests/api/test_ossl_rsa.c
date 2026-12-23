@@ -866,6 +866,10 @@ int test_wolfSSL_RSA_verify(void)
     #if defined(WOLF_CRYPTO_CB) && !defined(WOLFSSL_ASYNC_CRYPT)
         #define TEST_RSA_THREADS_FORK_GATE
         #define RSA_GATE_DEVID 0x6a7e
+        /* Fil-C has pthread_cancel() fail with ENOSYS. */
+        #if defined(PTHREAD_CANCEL_DISABLE) && !defined(__FILC__)
+            #define TEST_RSA_THREADS_FORK_CANCEL
+        #endif
         #include <wolfssl/wolfcrypt/cryptocb.h>
         #if defined(WC_RNG_SEED_CB) && defined(HAVE_HASHDRBG)
             #define TEST_RSA_THREADS_FORK_SEED
@@ -1372,6 +1376,7 @@ static WC_NORETURN void test_RSA_busy_child(RSA* busy, RSA* idle, int fd)
     _exit(1);
 }
 
+#ifdef TEST_RSA_THREADS_FORK_CANCEL
 static pid_t test_RSA_cancelPid = -1;
 static wolfSSL_Atomic_Int test_RSA_forking = WOLFSSL_ATOMIC_INITIALIZER(0);
 
@@ -1402,6 +1407,7 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_cancel_thread(void* arg)
     data->ok = 1;   /* never cancelled */
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
+#endif
 #endif
 #endif
 #endif
@@ -1981,7 +1987,7 @@ int test_wolfSSL_RSA_fork_gate_rsa_cb(void)
 int test_wolfSSL_RSA_fork_cancel(void)
 {
     EXPECT_DECLS;
-#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_CANCEL)
     RsaThreadData signData;
     RsaThreadData forkData;
     THREAD_TYPE signThread;
