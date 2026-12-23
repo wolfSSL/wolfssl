@@ -28,6 +28,7 @@ rm ./certs/ca-ecc-key.par
 
 # Gen CA CRL
 openssl ca -batch -config ./certs/ecc/wolfssl.cnf -gencrl -crldays 1000 -out ./certs/crl/caEccCrl.pem -keyfile ./certs/ca-ecc-key.pem -cert ./certs/ca-ecc-cert.pem
+openssl crl -in ./certs/crl/caEccCrl.pem -inform PEM -out ./certs/crl/caEccCrl.der -outform DER
 
 
 

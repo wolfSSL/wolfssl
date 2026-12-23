@@ -496,12 +496,26 @@ static int StringToPbeVer(char* str, int* pbe_ver)
     return ret;
 }
 
-/* List of known PKCS#5v2 PBE encryption algorithms. */
+#if defined(HAVE_PBKDF2) && !defined(NO_HMAC) && !defined(NO_SHA) && \
+    ((defined(HAVE_AES_CBC) && \
+      (defined(WOLFSSL_AES_128) || defined(WOLFSSL_AES_256))) || \
+     !defined(NO_DES3))
+    #define PEM_HAVE_PBES2_ALG
+#endif
+
+#ifdef PEM_HAVE_PBES2_ALG
+/* List of PKCS#5v2 PBE encryption algorithms that the build supports. */
 static const String2Val pbe_alg_map[] = {
+#if defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_128)
     { "AES-128-CBC", ENC_PKCS8_ALG_AES128CBC },
+#endif
+#if defined(HAVE_AES_CBC) && defined(WOLFSSL_AES_256)
     { "AES-256-CBC", ENC_PKCS8_ALG_AES256CBC },
+#endif
+#ifndef NO_DES3
     { "DES"        , ENC_PKCS8_ALG_DES       },
     { "DES3"       , ENC_PKCS8_ALG_DES3      },
+#endif
 };
 /* Number of entries in PBE algorithm map. */
 #define PBE_ALG_MAP_LEN     ((int)(sizeof(pbe_alg_map) / sizeof(*pbe_alg_map)))
@@ -521,6 +535,7 @@ static int StringToPbeAlg(char* str, int* pbe_alg)
     }
     return ret;
 }
+#endif /* PEM_HAVE_PBES2_ALG */
 
 /* Encrypt the DER data.
  *
@@ -697,7 +712,9 @@ const struct string_usage_st {
     !defined(NO_PWDBASED) && defined(HAVE_PKCS8)
     { "Known PBE version strings:"       , pbe_ver_map, PBE_VER_MAP_LEN },
     { "Known PBE strings:"               , pbe_map    , PBE_MAP_LEN     },
+#ifdef PEM_HAVE_PBES2_ALG
     { "Known PBES2 algorithm strings:"   , pbe_alg_map, PBE_ALG_MAP_LEN },
+#endif
 #endif
 };
 /* Number of usage lines. */
@@ -906,10 +923,16 @@ int main(int argc, char* argv[])
                 ret = 1;
                 goto out;
             }
+#ifdef PEM_HAVE_PBES2_ALG
             if (StringToPbeAlg(argv[0], &pbe_alg) != 0) {
                 ret = 1;
                 goto out;
             }
+#else
+            fprintf(stderr, "No PBES2 algorithms compiled in\n");
+            ret = 1;
+            goto out;
+#endif
         }
         /* Number of PBE iterations. */
         else if ((strcmp(argv[0], "-i") == 0) ||
@@ -1095,10 +1118,11 @@ out:
         (void)fclose(out_file);
 
     if (wolfcrypt_inited) {
-        ret = wolfCrypt_Cleanup();
-        if (ret != 0) {
+        int cleanup_ret = wolfCrypt_Cleanup();
+        if (cleanup_ret != 0) {
             fprintf(stderr, "%s: wolfCrypt_Cleanup() failed: %s.\n",
-                    progname, wc_GetErrorString(ret));
+                    progname, wc_GetErrorString(cleanup_ret));
+            ret = cleanup_ret;
         }
     }
 
