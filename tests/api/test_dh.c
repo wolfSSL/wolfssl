@@ -1432,6 +1432,32 @@ int test_wc_DhCheckKeyPair(void)
     ExpectIntEQ(wc_DhCheckKeyPair(&key, pub, pubSz, priv, privSz),
         WC_NO_ERR_TRACE(MP_CMP_E));
 
+    /* private key value much shorter than its buffer */
+    XMEMSET(priv, 0, sizeof(priv));
+    priv[255] = 0x05;
+    pubSz = sizeof(pub);
+    ExpectIntEQ(wc_DhGeneratePublic(&key, priv, 256, pub, &pubSz), 0);
+    ExpectIntEQ(wc_DhCheckKeyPair(&key, pub, pubSz, priv, 256), 0);
+    ExpectIntEQ(wc_DhCheckKeyPair(&key, pub, pubSz, priv + 255, 1), 0);
+    priv[255] = 0x04;
+    ExpectIntEQ(wc_DhCheckKeyPair(&key, pub, pubSz, priv, 256),
+        WC_NO_ERR_TRACE(MP_CMP_E));
+
+    /* zero padded to longer than p, then a value longer than p */
+    priv[255] = 0x00;
+    priv[256] = 0x05;
+    ExpectIntEQ(wc_DhCheckKeyPair(&key, pub, pubSz, priv, 257), 0);
+    priv[0] = 0x01;
+    ExpectIntNE(wc_DhCheckKeyPair(&key, pub, pubSz, priv, 257), 0);
+
+#if defined(WOLFSSL_HAVE_SP_DH) && !defined(WOLFSSL_SP_NO_2048)
+    /* zero private key with a public key of 1 */
+    XMEMSET(priv, 0, sizeof(priv));
+    pub[0] = 0x01;
+    ExpectIntEQ(wc_DhCheckKeyPair(&key, pub, 1, priv, 256),
+        WC_NO_ERR_TRACE(MP_EXPTMOD_E));
+#endif
+
     wc_FreeDhKey(&key);
 
     /* wc_DhGenerateKeyPair / wc_DhGeneratePublic with
