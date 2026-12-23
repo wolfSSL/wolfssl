@@ -5011,7 +5011,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         ret = CalcHashId_ex(cert + issuerIdx, issuerSz, hash,
             HashIdAlg(signatureOID));
         if (ret == 0)
-            ret = SignerMayVerify(cm, &ca, byName, hash, cert + idx,
+            ret = SignerMayVerify(cm, &ca, byName, hash, 0, cert + idx,
                 (word32)len, signatureOID);
     }
 

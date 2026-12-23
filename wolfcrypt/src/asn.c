@@ -26153,10 +26153,12 @@ static Signer* GetCABySubjectAndPubKey(DecodedCert* cert,
 #endif
 
 /* Check *ca may vouch for the certificate carrying signature sig of type
- * sigOID, see below. Returns 0, ASN_NO_SIGNER_E with *ca NULL when no signer
- * may, or the hash error. */
+ * sigOID, see below. With anyName, a CA with *ca's key may stand in whatever
+ * its name. Returns 0, ASN_NO_SIGNER_E with *ca NULL when no signer may, or
+ * the hash error. */
 static int SignerMayVerify(WOLFSSL_CERT_MANAGER* cm, Signer** ca, int byName,
-    const byte* issuerHash, const byte* sig, word32 sigSz, word32 sigOID)
+    const byte* issuerHash, int anyName, const byte* sig, word32 sigSz,
+    word32 sigOID)
 {
     int ret = 0;
     byte hash[SIGNER_DIGEST_SIZE];
@@ -26175,8 +26177,8 @@ static int SignerMayVerify(WOLFSSL_CERT_MANAGER* cm, Signer** ca, int byName,
             /* An anchor that says it is not a CA vouches only for its own
              * certificate: another signer with its key may stand in. */
             if ((other == NULL) && (*ca)->selfOnly) {
-                other = wolfssl_local_GetCAForSigHash(cm, *ca, issuerHash,
-                    hash);
+                other = wolfssl_local_GetCAForSigHash(cm, *ca,
+                    anyName ? NULL : issuerHash, hash);
                 *ca = NULL;
             }
             if (other != NULL)
@@ -26474,7 +26476,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             /* The issuer's name picks the signer to stand in, if any. */
             ret = CalcHashId_ex(caName, caNameLen, hash, HashIdAlg(sigOID));
             if (ret == 0) {
-                ret = SignerMayVerify(cm, &ca, byName, hash, sig, sigSz,
+                ret = SignerMayVerify(cm, &ca, byName, hash, 0, sig, sigSz,
                     sigOID);
             }
         }
@@ -26779,6 +26781,7 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
                                       byte side)
 {
     Signer* signer = NULL;
+    const byte* standInName = cert->issuerNameHash;
 #ifndef NO_SKID
     Signer* exCaSigner;
 #endif
@@ -26818,8 +26821,12 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
     /* An anchor trusted as itself only issues nothing: a CA with its key and
      * the issuer's name may. */
     if ((signer != NULL) && signer->selfOnly) {
-        signer = wolfssl_local_GetCAForSigHash(cm, signer,
-            cert->issuerNameHash, NULL);
+    #if !defined(NO_SKID) && defined(WOLFSSL_ALLOW_AKID_SKID_MATCH)
+        /* Found by the AKID: a CA with its key may have another name. */
+        if (cert->authKeyIdSet)
+            standInName = NULL;
+    #endif
+        signer = wolfssl_local_GetCAForSigHash(cm, signer, standInName, NULL);
     #ifdef WOLFSSL_SYS_CA_CERTS
         if ((signer != NULL) &&
                 ((WOLFSSL_ATOMIC_LOAD(signer->sysCaNoSides) & side) != 0)) {
@@ -27190,6 +27197,7 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     int    ret = 0;
     int    caRet;
     int    caByName = 0;
+    int    caAnyName = 0;
 #ifndef WOLFSSL_ASN_TEMPLATE
     word32 confirmOID = 0;
 #ifndef WOLFSSL_NO_ASN_STRICT
@@ -27747,10 +27755,17 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             }
         #endif
             if (cert->ca != NULL) {
+            #if !defined(NO_SKID) && defined(WOLFSSL_ALLOW_AKID_SKID_MATCH)
+                /* As above, a CA the AKID matches may have another name. */
+                caAnyName = cert->extAuthKeyIdSet && (cert->extAuthKeyIdSz ==
+                        (word32)sizeof(cert->ca->subjectKeyIdHash)) &&
+                    (XMEMCMP(cert->extAuthKeyId, cert->ca->subjectKeyIdHash,
+                        cert->extAuthKeyIdSz) == 0);
+            #endif
                 /* Only a self-issued certificate can be an anchor found by
                  * its issuer's name. */
                 caRet = SignerMayVerify(cm, &cert->ca,
-                    caByName && cert->selfIssued, cert->issuerHash,
+                    caByName && cert->selfIssued, cert->issuerHash, caAnyName,
                     cert->signature, cert->sigLength, cert->signatureOID);
                 if ((caRet != 0) &&
                         (caRet != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E))) {

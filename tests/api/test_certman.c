@@ -1297,6 +1297,90 @@ static int test_cm_same_key_anchor_type(void)
     return EXPECT_RESULT();
 }
 
+/* Certificates that name a self-only anchor as their issuer, with the AKID of
+ * a CA that has the anchor's key and another name, are that CA's only when
+ * AKID and SKID matching is allowed. */
+static int test_cm_akid_other_name_ca(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte anchor[1024];
+    byte ca[1024];
+    byte leaf[1024];
+    byte chainCa[1024];
+    byte chainLeaf[1024];
+    int anchorSz = 0;
+    int caSz = 0;
+    int leafSz = 0;
+    int chainCaSz = 0;
+    int chainLeafSz = 0;
+    ecc_key anchorKey;
+    ecc_key leafKey;
+    ecc_key chainKey;
+    WC_RNG rng;
+    word32 idx;
+
+    XMEMSET(&anchorKey, 0, sizeof(anchorKey));
+    XMEMSET(&leafKey, 0, sizeof(leafKey));
+    XMEMSET(&chainKey, 0, sizeof(chainKey));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&anchorKey), 0);
+    ExpectIntEQ(wc_ecc_init(&leafKey), 0);
+    ExpectIntEQ(wc_ecc_init(&chainKey), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ca_ecc_key_der_256, &idx, &anchorKey,
+        sizeof_ca_ecc_key_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_clikey_der_256, &idx, &leafKey,
+        sizeof_ecc_clikey_der_256), 0);
+    idx = 0;
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_key_der_256, &idx, &chainKey,
+        sizeof_ecc_key_der_256), 0);
+
+    ExpectIntGT(anchorSz = test_cm_make_cert(anchor, sizeof(anchor),
+        "Pinned Anchor", 1, NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(caSz = test_cm_make_cert(ca, sizeof(ca), "Renamed CA", 0,
+        NULL, &anchorKey, &anchorKey, NULL, 0, &rng), 0);
+    ExpectIntGT(leafSz = test_cm_make_cert(leaf, sizeof(leaf), "Other Host",
+        0, NULL, &leafKey, &anchorKey, anchor, anchorSz, &rng), 0);
+    ExpectIntGT(chainCaSz = test_cm_make_cert(chainCa, sizeof(chainCa),
+        "Chain CA", 0, NULL, &chainKey, &anchorKey, anchor, anchorSz, &rng),
+        0);
+    ExpectIntGT(chainLeafSz = test_cm_make_cert(chainLeaf, sizeof(chainLeaf),
+        "Chain Host", 0, NULL, &leafKey, &chainKey, chainCa, chainCaSz, &rng),
+        0);
+
+    /* The CA would cover the anchor: load the anchor first to have both. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, anchor, anchorSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, ca, caSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_ALLOW_AKID_SKID_MATCH
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leaf, leafSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(cm, chainCa, chainCaSz,
+        WOLFSSL_FILETYPE_ASN1, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+        WOLFSSL_CHAIN_CA), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, chainLeaf, chainLeafSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+#else
+    ExpectIntNE(wolfSSL_CertManagerVerifyBuffer(cm, leaf, leafSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntNE(wolfSSL_CertManagerVerifyBuffer(cm, chainCa, chainCaSz,
+        WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    (void)chainLeafSz;
+#endif
+
+    wolfSSL_CertManagerFree(cm);
+    wc_ecc_free(&chainKey);
+    wc_ecc_free(&leafKey);
+    wc_ecc_free(&anchorKey);
+    wc_FreeRng(&rng);
+    return EXPECT_RESULT();
+}
+
 #endif /* !NO_SKID */
 
 #if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
@@ -1396,6 +1480,7 @@ int test_wolfSSL_CertManager_non_ca_anchor(void)
 #ifndef NO_SKID
     ExpectIntEQ(test_cm_same_name_anchors(), TEST_SUCCESS);
     ExpectIntEQ(test_cm_same_key_anchor_type(), TEST_SUCCESS);
+    ExpectIntEQ(test_cm_akid_other_name_ca(), TEST_SUCCESS);
 #endif
 #if defined(PERSIST_CERT_CACHE) && !defined(NO_WOLFSSL_CLIENT) && \
     !defined(NO_TLS) && \
