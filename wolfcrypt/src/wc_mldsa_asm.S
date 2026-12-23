@@ -21353,10 +21353,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21414,10 +21414,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21475,10 +21475,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21536,10 +21536,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21597,10 +21597,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21658,10 +21658,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21719,10 +21719,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21780,10 +21780,10 @@ _wc_mldsa_extract_coeffs_eta2_avx2:
         shll	$4, %ebx
         shll	$4, %r11d
         shll	$4, %r12d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%rbx,1), %ymm3
-        vmovdqu	(%r13,%r11,1), %ymm4
-        vmovdqu	(%r13,%r12,1), %ymm5
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%rbx,1), %xmm3
+        vmovdqu	(%r13,%r11,1), %xmm4
+        vmovdqu	(%r13,%r12,1), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpshufb	%ymm2, %ymm0, %ymm0
@@ -21837,8 +21837,8 @@ L_mldsa_extract_coeffs_eta2_start_one_ymm:
         andl	$0xff, %r11d
         shll	$4, %r10d
         shll	$4, %r11d
-        vmovdqu	(%r13,%r10,1), %ymm2
-        vmovdqu	(%r13,%r11,1), %ymm4
+        vmovdqu	(%r13,%r10,1), %xmm2
+        vmovdqu	(%r13,%r11,1), %xmm4
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vpshufb	%ymm2, %ymm0, %ymm0
         popcntl	%r10d, %r10d
