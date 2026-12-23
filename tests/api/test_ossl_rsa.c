@@ -1362,6 +1362,8 @@ static WC_NORETURN void test_RSA_busy_child(RSA* busy, RSA* idle, int fd)
     XMEMSET(hash, 0x5a, sizeof(hash));
     ok = (RSA_size(busy) == 0) && (RSA_size(idle) == (int)sizeof(sig)) &&
         (RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, idle) == 1);
+    /* Leaves the busy key, which may be half changed. */
+    RSA_free(busy);
     (void)alarm(0);
     if (ok && (write(fd, &ok, 1) == 1)) {
         for (;;)
@@ -1373,13 +1375,14 @@ static WC_NORETURN void test_RSA_busy_child(RSA* busy, RSA* idle, int fd)
 static pid_t test_RSA_cancelPid = -1;
 static wolfSSL_Atomic_Int test_RSA_forking = WOLFSSL_ATOMIC_INITIALIZER(0);
 
-/* In a child forked by a thread with a cancel pending: wait to be killed. */
+/* In a child forked by a thread with a cancel pending: spin until killed, as
+ * a cancellation point would act on it and exiting has valgrind report the
+ * parent's allocations as leaks. */
 static WC_NORETURN void test_RSA_idle_child(void)
 {
-    (void)pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
     (void)alarm(10);
-    for (;;)
-        pause();
+    for (;;) {
+    }
 }
 
 /* fork() while a busy key holds up prepare, then wait to be cancelled. */
