@@ -2258,9 +2258,11 @@ if(WOLFSSL_SAKKE)
 endif()
 
 # SipHash
-# HashObject() uses it as a fast hash. Not a FIPS algorithm.
+# HashObject() uses it as a fast hash. Not a FIPS algorithm. Off by default
+# on 16 and 32-bit CPUs, as it works on 64-bit words.
 set(SIPHASH_DEFAULT "yes")
-if(WOLFSSL_FIPS OR WOLFSSL_LEAN_PSK OR WOLFSSL_LEAN_TLS OR WOLFSSL_16BIT)
+if(WOLFSSL_FIPS OR WOLFSSL_LEAN_PSK OR WOLFSSL_LEAN_TLS OR WOLFSSL_16BIT OR
+   WOLFSSL_32BIT)
     set(SIPHASH_DEFAULT "no")
 endif()
 add_option("WOLFSSL_SIPHASH"

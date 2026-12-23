@@ -7887,8 +7887,9 @@ fi
 
 
 # SipHash
-# HashObject() uses it as a fast hash. Not a FIPS algorithm.
-if test "$ENABLED_FIPS" != "no" || test "$ENABLED_LEANPSK" = "yes" || test "$ENABLED_LEANTLS" = "yes" || test "$ENABLED_16BIT" = "yes"
+# HashObject() uses it as a fast hash. Not a FIPS algorithm. Off by default
+# on 16 and 32-bit CPUs, as it works on 64-bit words.
+if test "$ENABLED_FIPS" != "no" || test "$ENABLED_LEANPSK" = "yes" || test "$ENABLED_LEANTLS" = "yes" || test "$ENABLED_16BIT" = "yes" || test "$ENABLED_32BIT" = "yes"
 then
     SIPHASH_DEFAULT=no
 else
