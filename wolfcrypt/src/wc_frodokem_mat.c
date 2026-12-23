@@ -1572,7 +1572,7 @@ static void frodokem_sa_accum(word16* out, const word16* s,
     int i;
 
     for (i = 0; i < FRODOKEM_NBAR; i++) {
-        word16 sij = s[i * n + j];
+        unsigned int sij = s[i * n + j];
         word16* WC_RESTRICT o = out + i * n;
 
         for (k = 0; k < n; k++) {
@@ -1590,7 +1590,7 @@ static void frodokem_sa_accum(word16* out, const word16* s,
      * live at a time (low register pressure). The output slice, wherever o
      * points, never overlaps row. */
     word16* WC_RESTRICT o = out;
-    word16 sij;
+    unsigned int sij;
 
     sij = s[0 * n + j];
     for (k = 0; k < n; k++) {
@@ -1660,7 +1660,7 @@ static void frodokem_as_accum(word16* out, const word16* s,
         word16 acc = out[i * FRODOKEM_NBAR + k];
 
         for (j = 0; j < n; j++) {
-            acc = (word16)(acc + row[j] * sCol[j]);
+            acc = (word16)(acc + (unsigned int)row[j] * sCol[j]);
         }
         out[i * FRODOKEM_NBAR + k] = acc;
     }
@@ -1691,7 +1691,7 @@ static void frodokem_as_accum(word16* out, const word16* s,
     word16 a7 = outRow[7];
 
     for (j = 0; j < n; j++) {
-        word16 rj = row[j];
+        unsigned int rj = row[j];
 
         a0 = (word16)(a0 + rj * s0[j]);
         a1 = (word16)(a1 + rj * s1[j]);
@@ -2414,7 +2414,7 @@ void frodokem_mul_add_sb_plus_e(word16* out, const word16* b, const word16* s,
             acc[k] = out[i * FRODOKEM_NBAR + k];
         }
         for (j = 0; j < n; j++) {
-            word16 sij = sRow[j];
+            unsigned int sij = sRow[j];
             const word16* bRow = b + j * FRODOKEM_NBAR;
 
             for (k = 0; k < FRODOKEM_NBAR; k++) {
@@ -2454,7 +2454,7 @@ void frodokem_mul_add_sb_plus_e(word16* out, const word16* b, const word16* s,
         word16 b5 = bRow[5];
         word16 b6 = bRow[6];
         word16 b7 = bRow[7];
-        word16 sij;
+        unsigned int sij;
 
         sij = s0[j];
         out[0]  = (word16)(out[0]  + sij * b0);
@@ -2686,7 +2686,7 @@ void frodokem_mul_bs(word16* out, const word16* b, const word16* s,
             const word16* sCol = s + k * n;
 
             for (j = 0; j < n; j++) {
-                acc = (word16)(acc + b[i * n + j] * sCol[j]);
+                acc = (word16)(acc + (unsigned int)b[i * n + j] * sCol[j]);
             }
             out[i * FRODOKEM_NBAR + k] = (word16)(acc & qmask);
         }
@@ -2730,7 +2730,7 @@ void frodokem_mul_bs(word16* out, const word16* b, const word16* s,
         word16 sc5 = s5[j];
         word16 sc6 = s6[j];
         word16 sc7 = s7[j];
-        word16 bij;
+        unsigned int bij;
 
         bij = b0[j];
         out[0]  = (word16)(out[0]  + bij * sc0);
