@@ -26050,7 +26050,34 @@ Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 
     return NULL;
 }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip, byte side);
+Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+    const Signer* skip, byte side)
+{
+    (void)cm;
+    (void)hash;
+    (void)skip;
+    (void)side;
+
+    return NULL;
+}
+#endif
 #endif /* NO_SKID */
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side);
+Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash, byte side)
+{
+    (void)cm;
+    (void)hash;
+    (void)side;
+
+    return NULL;
+}
+#endif
 
 #ifdef WOLFSSL_AKID_NAME
 Signer* GetCAByAKID(WOLFSSL_CERT_MANAGER* cm, const byte* issuer,
@@ -26652,9 +26679,11 @@ Signer* findSignerByName(Signer *list, byte *hash)
 #ifndef IGNORE_NAME_CONSTRAINTS
 /* Find a signer for cert in cm and extraCAList. Prefers AKID->SKID
  * with name-hash validation. Fall back to name-only when AKID is
- * absent. */
+ * absent. A CA of cm that system trust bars for any of the WOLFSSL_CA_*
+ * bits in side is passed over. */
 static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
-                                      Signer* extraCAList, Signer* cert)
+                                      Signer* extraCAList, Signer* cert,
+                                      byte side)
 {
     Signer* signer = NULL;
 #ifndef NO_SKID
@@ -26663,7 +26692,11 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
 
 #ifndef NO_SKID
     if (cert->authKeyIdSet) {
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        signer = GetCASide(cm, cert->authKeyIdHash, side);
+    #else
         signer = GetCA(cm, cert->authKeyIdHash);
+    #endif
     #ifndef WOLFSSL_ALLOW_AKID_SKID_MATCH
         if (signer != NULL &&
                 XMEMCMP(signer->subjectNameHash, cert->issuerNameHash,
@@ -26676,8 +26709,14 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* A self-issued CA shares its issuer's name. */
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        signer = GetCAByNameSide(cm, cert->issuerNameHash, cert, side);
+    #else
         signer = GetCAByNameSkip(cm, cert->issuerNameHash, cert);
+    #endif
     }
+#elif defined(WOLFSSL_SYS_CA_CERTS)
+    signer = GetCASide(cm, cert->issuerNameHash, side);
 #else
     signer = GetCA(cm, cert->issuerNameHash);
 #endif
@@ -26706,6 +26745,8 @@ static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
         signer = findSignerByName(extraCAList, cert->issuerNameHash);
     #endif
     }
+
+    (void)side;
 
     return signer;
 }
@@ -27063,11 +27104,26 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
     Signer* ncParent = NULL;
     Signer* ncPrev = NULL;
 #endif
+#ifdef WOLFSSL_SYS_CA_CERTS
+    byte sysCaSide = 0;
+#endif
     (void)extraCAList;
 
     if (cert == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#ifdef WOLFSSL_SYS_CA_CERTS
+    sysCaSide = cert->sysCaSide;
+    /* A CA being added is not verified here, a revocation check only looks the
+     * issuer up, and the issuer of an OCSP responder was already checked. */
+    if ((sysCaSide == 0) && (verify != NO_VERIFY) &&
+            (verify != VERIFY_OCSP_CERT) && (verify != VERIFY_CRL) &&
+            (verify != VERIFY_OCSP) && (type != CA_TYPE) &&
+            (type != TRUSTED_PEER_TYPE)) {
+        sysCaSide = WOLFSSL_CA_NO_SIDE;
+    }
+#endif
 
     /* TRUSTED CERTIFICATE blobs (RFC/OpenSSL "TRUSTED CERTIFICATE") carry
      * auxiliary trust data after the certificate. Permit that trailing data and
@@ -27538,7 +27594,13 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             }
             if (cert->ca == NULL) {
+            #ifdef WOLFSSL_SYS_CA_CERTS
+                /* Another CA of the same name may be usable for this side. */
+                cert->ca = GetCAByNameSide(cm, cert->issuerHash, NULL,
+                    sysCaSide);
+            #else
                 cert->ca = GetCAByName(cm, cert->issuerHash);
+            #endif
                 /* If AKID is available then this CA doesn't have the public
                  * key required */
                 if (cert->ca && cert->extAuthKeyIdSet) {
@@ -27562,6 +27624,14 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 cert->ca = GetCA(cm, cert->issuerHash);
     #endif /* !NO_SKID */
 
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            /* A CA trusted for the other side only is not a signer here. */
+            if ((cert->ca != NULL) &&
+                    ((WOLFSSL_ATOMIC_LOAD(cert->ca->sysCaNoSides) &
+                        sysCaSide) != 0)) {
+                cert->ca = NULL;
+            }
+        #endif
             if (cert->ca == NULL && extraCAList != NULL) {
         #ifndef NO_SKID
                 if (cert->extAuthKeyIdSet) {
@@ -27587,6 +27657,14 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                 }
             }
 
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            if ((cert->ca != NULL) &&
+                    ((WOLFSSL_ATOMIC_LOAD(cert->ca->sysCaNoSides) &
+                        sysCaSide) != 0)) {
+                WOLFSSL_MSG("CA not trusted for this side");
+                cert->ca = NULL;
+            }
+        #endif
             if (cert->ca) {
                 WOLFSSL_MSG("CA found");
             }
@@ -27907,7 +27985,12 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             /* Stop at trust anchor. */
             if (SignerIsTrustAnchor(ncSigner))
                 break;
-            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner);
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner,
+                sysCaSide);
+        #else
+            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner, 0);
+        #endif
             /* Stop on missing parent, self-loop, or A->B->A cycle. */
             if (ncParent == NULL || ncParent == ncSigner ||
                     ncParent == ncPrev) {
