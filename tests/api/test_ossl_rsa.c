@@ -870,9 +870,10 @@ int test_wolfSSL_RSA_verify(void)
         #if defined(PTHREAD_CANCEL_DISABLE) && !defined(__FILC__)
             #define TEST_RSA_THREADS_FORK_CANCEL
         #endif
-        /* Without atomics a fork only polls a busy key, so it can lose it. */
+        /* Without atomics a fork only polls a busy key, and the flags these
+         * tests share between threads would race. */
         #ifndef WOLFSSL_NO_ATOMICS
-            #define TEST_RSA_THREADS_FORK_CONTENDED
+            #define TEST_RSA_THREADS_FORK_ATOMIC
         #endif
         #include <wolfssl/wolfcrypt/cryptocb.h>
         #if defined(WC_RNG_SEED_CB) && defined(HAVE_HASHDRBG)
@@ -1343,7 +1344,10 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_sign_once_thread(void* arg)
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
 
-#ifdef TEST_RSA_THREADS_FORK_CONTENDED
+#ifdef TEST_RSA_THREADS_FORK_ATOMIC
+static wolfSSL_Atomic_Int test_RSA_slowHeld = WOLFSSL_ATOMIC_INITIALIZER(0);
+static wolfSSL_Atomic_Int test_RSA_signing = WOLFSSL_ATOMIC_INITIALIZER(0);
+
 /* Every signature with the key takes 200 ms, as with small, slow math. */
 static int test_RSA_slow_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
 {
@@ -1352,9 +1356,52 @@ static int test_RSA_slow_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
     if ((info->algo_type == WC_ALGO_TYPE_PK) &&
             (info->pk.type == WC_PK_TYPE_RSA) &&
             (info->pk.rsa.type == RSA_PRIVATE_ENCRYPT)) {
+        (void)wolfSSL_Atomic_Int_AddFetch(&test_RSA_slowHeld, 1);
         (void)usleep(200000);
+        (void)wolfSSL_Atomic_Int_SubFetch(&test_RSA_slowHeld, 1);
     }
     return CRYPTOCB_UNAVAILABLE;
+}
+
+/* Sign in a loop, counted in test_RSA_signing while each signature runs. */
+static THREAD_RETURN WOLFSSL_THREAD test_RSA_contend_thread(void* arg)
+{
+    RsaThreadData* data = (RsaThreadData*)arg;
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen;
+    int ok = 1;
+
+    while (ok && !WOLFSSL_ATOMIC_LOAD(*data->stop)) {
+        sigLen = sizeof(sig);
+        (void)wolfSSL_Atomic_Int_AddFetch(&test_RSA_signing, 1);
+        ok = (RSA_sign(NID_sha256, data->hash, SHA256_DIGEST_LENGTH, sig,
+                &sigLen, data->rsa) == 1);
+        (void)wolfSSL_Atomic_Int_SubFetch(&test_RSA_signing, 1);
+    }
+    data->ok = ok;
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+
+/* Wait, for up to ten seconds, until one thread has held the key and the
+ * other waited on it in two checks 10 ms apart. */
+static int test_RSA_contended_wait(void)
+{
+    int i;
+    int seen = 0;
+
+    for (i = 0; (i < 1000) && (seen < 2); i++) {
+        if ((WOLFSSL_ATOMIC_LOAD(test_RSA_slowHeld) == 1) &&
+                (WOLFSSL_ATOMIC_LOAD(test_RSA_signing) == 2)) {
+            seen++;
+        }
+        else {
+            seen = 0;
+        }
+        if (seen < 2) {
+            (void)usleep(10000);
+        }
+    }
+    return seen == 2;
 }
 #endif
 
@@ -1371,6 +1418,51 @@ static int test_RSA_busy_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
     }
     return CRYPTOCB_UNAVAILABLE;
 }
+
+#ifdef TEST_RSA_THREADS_FORK_ATOMIC
+static wolfSSL_Atomic_Int test_RSA_inFork = WOLFSSL_ATOMIC_INITIALIZER(0);
+
+/* Registered after the library's, so it runs just before its prepare. */
+static void test_RSA_fork_start(void)
+{
+    WOLFSSL_ATOMIC_STORE(test_RSA_inFork, 1);
+}
+
+static void test_RSA_fork_end(void)
+{
+    WOLFSSL_ATOMIC_STORE(test_RSA_inFork, 0);
+}
+
+/* Runs with the RSA lock held: once the fork() is under way, make and free
+ * a key, which takes the registry the fork() polls with. */
+static int test_RSA_new_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    RSA* rsa;
+    int made;
+    int i;
+
+    (void)devId;
+    (void)ctx;
+    if ((info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_RSA) &&
+            (WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage) == 1)) {
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 2);
+        for (i = 0; (i < 10000) && !WOLFSSL_ATOMIC_LOAD(test_RSA_inFork);
+                i++) {
+            (void)usleep(1000);
+        }
+        /* Time for prepare, which runs next, to find this key busy. */
+        (void)usleep(50000);
+        rsa = RSA_new();
+        made = (rsa != NULL);
+        RSA_free(rsa);
+        if (made && WOLFSSL_ATOMIC_LOAD(test_RSA_inFork)) {
+            WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 3);
+        }
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+#endif
 
 /* In the child: the busy key fails closed, the idle one still signs. Report
  * on fd, then wait to be killed. */
@@ -2006,7 +2098,7 @@ int test_wolfSSL_RSA_fork_gate_rsa_cb(void)
 int test_wolfSSL_RSA_fork_contended(void)
 {
     EXPECT_DECLS;
-#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_CONTENDED)
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_ATOMIC)
     RsaThreadData data[2];
     THREAD_TYPE threads[2];
     wolfSSL_Atomic_Int stop = WOLFSSL_ATOMIC_INITIALIZER(0);
@@ -2024,6 +2116,8 @@ int test_wolfSSL_RSA_fork_contended(void)
 
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(data, 0, sizeof(data));
+    WOLFSSL_ATOMIC_STORE(test_RSA_slowHeld, 0);
+    WOLFSSL_ATOMIC_STORE(test_RSA_signing, 0);
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_GATE_DEVID,
         test_RSA_slow_cryptocb, NULL), 0);
     registered = EXPECT_SUCCESS();
@@ -2039,13 +2133,14 @@ int test_wolfSSL_RSA_fork_contended(void)
         data[started].sig = sig;
         data[started].sigLen = sigLen;
         data[started].stop = &stop;
-        ExpectIntEQ(wolfSSL_NewThread(&threads[started], test_RSA_fork_thread,
-            &data[started]), 0);
+        ExpectIntEQ(wolfSSL_NewThread(&threads[started],
+            test_RSA_contend_thread, &data[started]), 0);
         if (EXPECT_SUCCESS()) {
             started++;
         }
     }
     for (i = 0; EXPECT_SUCCESS() && (i < 3); i++) {
+        ExpectIntEQ(test_RSA_contended_wait(), 1);
         ExpectIntEQ(pipe(fds), 0);
         pid = EXPECT_SUCCESS() ? fork() : -1;
         if (pid == 0) {
@@ -2256,6 +2351,90 @@ int test_wolfSSL_RSA_fork_busy_key(void)
     }
     RSA_free(idle);
     RSA_free(busy);
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fork() waiting on a key whose callback makes and frees another key gets
+ * the key once the callback returns. */
+int test_wolfSSL_RSA_fork_new_in_cb(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_ATOMIC)
+    RsaThreadData data;
+    THREAD_TYPE thread;
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    RSA* rsa = NULL;
+    pid_t pid = -1;
+    int fds[2] = { -1, -1 };
+    int registered = 0;
+    int started = 0;
+    int joinRet;
+    byte ok = 0;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(&data, 0, sizeof(data));
+    WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_GATE_DEVID,
+        test_RSA_new_cryptocb, NULL), 0);
+    registered = EXPECT_SUCCESS();
+    ExpectNotNull(rsa = wolfSSL_RSA_new_ex(NULL, RSA_GATE_DEVID));
+    ExpectIntEQ(wolfSSL_RSA_LoadDer_ex(rsa, client_key_der_2048,
+        sizeof_client_key_der_2048, WOLFSSL_RSA_LOAD_PRIVATE), 1);
+    ExpectIntEQ(RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, rsa),
+        1);
+    ExpectIntEQ(pipe(fds), 0);
+    ExpectIntEQ(pthread_atfork(test_RSA_fork_start, test_RSA_fork_end,
+        test_RSA_fork_end), 0);
+
+    if (EXPECT_SUCCESS()) {
+        data.rsa = rsa;
+        data.hash = hash;
+        data.sig = sig;
+        data.sigLen = sigLen;
+        /* A deadlock fails the run rather than hanging it. */
+        (void)alarm(30);
+        WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 1);
+        ExpectIntEQ(wolfSSL_NewThread(&thread, test_RSA_sign_once_thread,
+            &data), 0);
+        started = EXPECT_SUCCESS();
+    }
+    if (started) {
+        test_RSA_gate_wait(2);
+        ExpectIntEQ(WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage), 2);
+        if (EXPECT_SUCCESS()) {
+            pid = fork();
+            if (pid == 0) {
+                close(fds[0]);
+                test_RSA_fork_child(&data, fds[1]);
+            }
+            ExpectIntGT(pid, 0);
+        }
+        joinRet = wolfSSL_JoinThread(thread);
+        ExpectIntEQ(joinRet, 0);
+        ExpectIntEQ(data.ok, 1);
+        /* The key was made and freed while the fork() waited. */
+        ExpectIntEQ(WOLFSSL_ATOMIC_LOAD(test_RSA_gateStage), 3);
+    }
+    if (fds[1] >= 0) {
+        close(fds[1]);
+    }
+    if (pid > 0) {
+        ExpectIntEQ(read(fds[0], &ok, 1), 1);
+        ExpectIntEQ(ok, 1);
+        DoExpectIntEQ(kill(pid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(pid, NULL, 0), pid);
+    }
+    (void)alarm(0);
+    if (fds[0] >= 0) {
+        close(fds[0]);
+    }
+    RSA_free(rsa);
     if (registered) {
         wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
     }

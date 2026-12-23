@@ -532,7 +532,7 @@ WOLFSSL_LOCAL void wc_PinImage(void* fn)
 
 /* One lock per object, held with an unnamed semaphore so a fork child can
  * release it: sem_post() is async-signal-safe, pthread_mutex_unlock() is not. */
-/* The handover shares a flag between threads, so it needs real atomics. */
+/* The handover shares an id between threads, so it needs real atomics. */
 #ifndef WOLFSSL_NO_ATOMICS
     #define WC_FORK_HANDOVER
 #endif
@@ -545,13 +545,13 @@ struct wc_ForkLock {
     /* Read once per lock acquire, written once per fork: a load, never a
      * read-modify-write, so no contended line and no bus traffic. */
     wolfSSL_Atomic_Int broken;   /* fails closed; a lone child or dead sem */
-#ifdef WC_FORK_HANDOVER
-    wolfSSL_Atomic_Int wanted;   /* set while prepare polls for it */
-#endif
     /* Set by prepare, cleared by parent and child: no other thread reads it. */
     int forkState;   /* one of the WC_FORK_LOCK_* values */
     int cancel;   /* the holder's cancel state, back on exit */
     int outer;   /* on forkOuterList, never changed */
+#ifdef WC_FORK_HANDOVER
+    int id;   /* no other live lock's, never 0, never changed */
+#endif
 };
 
 /* Real thread local storage, not the do-nothing THREAD_LS_T fallback. */
@@ -641,9 +641,20 @@ static sem_t forkOuterSem;
 static sem_t forkGateSem;
 static wolfSSL_Atomic_Int forkPending = WOLFSSL_ATOMIC_INITIALIZER(0);
 #define WC_FORK_GATE_POLLS 100   /* 1 ms apart */
-/* Prepare's naps polling busy locks; then it takes the free ones only, and
- * the child fails closed on the rest. */
+/* Prepare's tries at taking every lock; then it takes the free ones only,
+ * and the child fails closed on the rest. */
 #define WC_FORK_PREPARE_TRIES 1000   /* 1 ms apart */
+#ifdef WC_FORK_HANDOVER
+/* The lock prepare last found busy, by id: a thread that gets it hands it
+ * back, as threads blocked on it would otherwise take it ahead of prepare. */
+static wolfSSL_Atomic_Int forkWantId = WOLFSSL_ATOMIC_INITIALIZER(0);
+#define WC_FORK_ID_MAX 0x3fffffff
+static int forkLastId[2];   /* per list, under its sem */
+static byte forkIdWrapped[2];
+    #define ForkWant(id) WOLFSSL_ATOMIC_STORE(forkWantId, (id))
+#else
+    #define ForkWant(id) WC_DO_NOTHING
+#endif
 static wolfSSL_Atomic_Int forkListDead =
     WOLFSSL_ATOMIC_INITIALIZER(0);   /* registry unusable: handlers back off */
 static pthread_once_t forkOnce = PTHREAD_ONCE_INIT;
@@ -697,9 +708,6 @@ static void ForkTakeList(wc_ForkLock* n, int wait)
             n->forkState = WC_FORK_LOCK_OWNED;
             continue;
         }
-        if (n->forkState == WC_FORK_LOCK_TAKEN) {
-            continue;   /* prepare waited for it */
-        }
         ret = wait ? ForkSemWait(&n->sem) : ForkSemTryWait(&n->sem);
         if (ret == 0) {
             n->forkState = WC_FORK_LOCK_TAKEN;
@@ -738,9 +746,8 @@ static void ForkChildList(wc_ForkLock* n)
 }
 
 /* Take every lock on the list that this thread does not already hold, or
- * none: on a busy one, give back what was taken, name it in busy and return
- * 1. */
-static int ForkTryList(wc_ForkLock* list, wc_ForkLock** busy)
+ * none: on a busy one, give back what was taken and return 1. */
+static int ForkTryList(wc_ForkLock* list)
 {
     wc_ForkLock* n;
     int ret = 0;
@@ -753,15 +760,12 @@ static int ForkTryList(wc_ForkLock* list, wc_ForkLock** busy)
             n->forkState = WC_FORK_LOCK_OWNED;
             continue;
         }
-        if (n->forkState == WC_FORK_LOCK_TAKEN) {
-            continue;   /* prepare waited for it */
-        }
         ret = ForkSemTryWait(&n->sem);
         if (ret == 0) {
             n->forkState = WC_FORK_LOCK_TAKEN;
         }
         else if (ret == 1) {
-            *busy = n;
+            ForkWant(n->id);
         }
         else {
             WOLFSSL_ATOMIC_STORE(n->broken, 1);
@@ -786,38 +790,33 @@ static void ForkNap(void)
     wc_CancelRestore(old);
 }
 
-/* Poll a busy lock marked wanted, so the threads blocked on it hand it over
- * rather than take it ahead of prepare. 1 when the tries run out. */
-static int ForkWaitBusy(wc_ForkLock* n, int* tries)
+#ifdef WC_FORK_HANDOVER
+/* Under the list's sem: an id no live lock has, odd on the outer list and
+ * even on the other. */
+static int ForkNewId(const wc_ForkLock* list, int outer)
 {
-    int ret = 1;
+    const wc_ForkLock* n;
+    int id;
 
-#ifdef WC_FORK_HANDOVER
-    WOLFSSL_ATOMIC_STORE(n->wanted, 1);
-#endif
-    while ((ret == 1) && (*tries < WC_FORK_PREPARE_TRIES)) {
-        ForkNap();
-        (*tries)++;
-        ret = ForkSemTryWait(&n->sem);
-    }
-#ifdef WC_FORK_HANDOVER
-    WOLFSSL_ATOMIC_STORE(n->wanted, 0);
-#endif
-    if (ret == 0) {
-        n->forkState = WC_FORK_LOCK_TAKEN;
-    }
-    else if (ret != 1) {
-        WOLFSSL_ATOMIC_STORE(n->broken, 1);
-        ret = 0;
-    }
-    return ret;
+    do {
+        if (forkLastId[outer] >= WC_FORK_ID_MAX) {
+            forkLastId[outer] = 0;
+            forkIdWrapped[outer] = 1;
+        }
+        forkLastId[outer]++;
+        id = (2 * forkLastId[outer]) - outer;
+        n = forkIdWrapped[outer] ? list : NULL;
+        while ((n != NULL) && (n->id != id)) {
+            n = n->next;
+        }
+    } while (n != NULL);
+    return id;
 }
 
-#ifdef WC_FORK_HANDOVER
-/* Bounded by prepare, which clears wanted once it has the lock or gives up. */
-static void ForkWantWait(wc_ForkLock* n)
+/* Bounded by prepare, which names another lock or none at each try. */
+static void ForkWantWait(const wc_ForkLock* n)
 {
-    while (WOLFSSL_ATOMIC_LOAD(n->wanted)) {
+    while (WOLFSSL_ATOMIC_LOAD(forkWantId) == n->id) {
         ForkNap();
     }
 }
@@ -841,42 +840,31 @@ static void ForkGateOpen(void)
     (void)sem_post(&forkGateSem);
 }
 
-/* With forkOuterSem held, take every lock or none. 0: all held, and
- * forkListSem. 1: *busy was busy, all given back, forkListSem kept only if
- * *busy is on its list. Late: take the free ones only. */
-static int ForkTakeAll(int inner, int late, int* listHeld,
-    wc_ForkLock** busy)
+/* With forkOuterSem held, take every lock or none: 0 when all are held, with
+ * forkListSem, 1 when one was busy and all were given back. On the last try,
+ * take the free ones only. */
+static int ForkTakeAll(int inner, int last)
 {
     int ret = 0;
 
     /* An outer holder may wait on an RNG this thread holds, a fork() from a
      * seed callback: take the free outer locks only, then wait for the RNGs. */
-    if (inner || late) {
+    if (inner || last) {
         ForkTakeList(forkOuterList, 0);
     }
     else {
-        ret = ForkTryList(forkOuterList, busy);
-        if ((ret != 0) && *listHeld) {
-            /* Its holder may be making an RNG: let go of forkListSem. */
-            ForkGiveBackList(forkList);
-            (void)sem_post(&forkListSem);
-            *listHeld = 0;
-        }
+        ret = ForkTryList(forkOuterList);
     }
-    if ((ret == 0) && !*listHeld) {
+    if (ret == 0) {
         ret = ForkSemWait(&forkListSem);
         if (ret != 0) {
             ForkGiveBackList(forkOuterList);
         }
-        else {
-            *listHeld = 1;
-        }
-    }
-    if (ret == 0) {
-        if (inner || late) {
+        else if (inner || last) {
             ForkTakeList(forkList, inner);
         }
-        else if (ForkTryList(forkList, busy) != 0) {
+        else if (ForkTryList(forkList) != 0) {
+            (void)sem_post(&forkListSem);
             ForkGiveBackList(forkOuterList);
             ret = 1;
         }
@@ -889,12 +877,9 @@ static int ForkTakeAll(int inner, int late, int* listHeld,
  * wait on a thread blocked on the first. */
 static void ForkPrepare(void)
 {
-    wc_ForkLock* busy = NULL;
-    int listHeld = 0;
-    int tries = 0;
-    int late = 0;
     int inner;
-    int ret;
+    int tries = 0;
+    int ret = 1;
 
     if (WOLFSSL_ATOMIC_LOAD(forkListDead))
         return;
@@ -904,18 +889,20 @@ static void ForkPrepare(void)
     }
     WOLFSSL_ATOMIC_STORE(forkPending, 1);
     inner = ForkMineInner();
-    ret = ForkSemWait(&forkOuterSem);
-    if (ret == 0) {
-        do {
-            ret = ForkTakeAll(inner, late, &listHeld, &busy);
-            if (ret == 1) {
-                late = ForkWaitBusy(busy, &tries);
+    while (ret == 1) {
+        ret = ForkSemWait(&forkOuterSem);
+        if (ret == 0) {
+            tries++;
+            ret = ForkTakeAll(inner, tries >= WC_FORK_PREPARE_TRIES);
+            if (ret != 0) {
+                (void)sem_post(&forkOuterSem);
             }
-        } while (ret == 1);
-        if (ret != 0) {
-            (void)sem_post(&forkOuterSem);
+        }
+        if (ret == 1) {
+            ForkNap();
         }
     }
+    ForkWant(0);
     if (ret != 0) {
         ForkGateOpen();
         WOLFSSL_ATOMIC_STORE(forkListDead, 1); /* none held, and never again */
@@ -1002,6 +989,9 @@ WOLFSSL_LOCAL int wc_ForkLock_New_ex(wc_ForkLock** lock, void* heap, int outer)
     }
     ret = (sem_init(&n->sem, 0, 1) == 0) ? 0 : BAD_MUTEX_E;
     if (ret == 0) {
+#ifdef WC_FORK_HANDOVER
+        n->id = ForkNewId(*list, n->outer);
+#endif
         n->next = *list;
         n->prev = list;
         if (*list != NULL)
@@ -1065,9 +1055,7 @@ WOLFSSL_API int wc_ForkLock_Enter(wc_ForkLock* lock)
     }
     ret = ForkSemWait(&lock->sem);
 #ifdef WC_FORK_HANDOVER
-    /* A thread blocked here before prepare marked the lock would take it
-     * ahead of prepare, starving the fork: hand it over instead. */
-    while ((ret == 0) && WOLFSSL_ATOMIC_LOAD(lock->wanted)) {
+    while ((ret == 0) && (WOLFSSL_ATOMIC_LOAD(forkWantId) == lock->id)) {
         (void)sem_post(&lock->sem);
         ForkWantWait(lock);
         ret = ForkSemWait(&lock->sem);
