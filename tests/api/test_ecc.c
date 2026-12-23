@@ -5862,6 +5862,358 @@ int test_wc_ecc_shared_secret_nonblock_reset(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_ECC) && defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_HAVE_SP_ECC) && \
+    !defined(WC_NO_RNG)
+static int ecc_nb_verify_all(const byte* sig, word32 sigLen, const byte* hash,
+    word32 hashLen, int* res, ecc_key* key)
+{
+    int ret;
+
+    do {
+        ret = wc_ecc_verify_hash(sig, sigLen, hash, hashLen, res, key);
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    return ret;
+}
+
+static int ecc_nb_sign_all(const byte* hash, word32 hashLen, byte* sig,
+    word32* sigLen, WC_RNG* rng, ecc_key* key, int* calls)
+{
+    word32 sz = *sigLen;
+    int ret;
+
+    *calls = 0;
+    do {
+        *sigLen = sz;
+        ret = wc_ecc_sign_hash(hash, hashLen, sig, sigLen, rng, key);
+        (*calls)++;
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    return ret;
+}
+
+#ifdef HAVE_ECC_DHE
+static int ecc_nb_secret_all(ecc_key* key, ecc_point* point, byte* out,
+    word32* outLen)
+{
+    int ret;
+
+    do {
+        ret = wc_ecc_shared_secret_ex(key, point, out, outLen);
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    return ret;
+}
+#endif
+
+/* Abandon a non-blocking operation, then start another on the same key with
+ * other inputs: the new one must not resume the old one. */
+static int ecc_nb_restart_curve(int curveId, int keySz, word32 hashSz)
+{
+    EXPECT_DECLS;
+    ecc_key      key;
+    ecc_key      peerA;
+    ecc_key      peerB;
+    WC_RNG       rng;
+    ecc_nb_ctx_t nbCtx;
+    byte         hashA[MAX_ECC_BYTES];
+    byte         hashB[MAX_ECC_BYTES];
+    byte         sigA[ECC_MAX_SIG_SIZE];
+    byte         sigB[ECC_MAX_SIG_SIZE];
+    word32       sigALen = (word32)sizeof(sigA);
+    word32       sigBLen;
+#ifdef HAVE_ECC_DHE
+    byte         secret[MAX_ECC_BYTES];
+    byte         expect[MAX_ECC_BYTES];
+    word32       outLen;
+    word32       expectLen = (word32)sizeof(expect);
+#ifdef WOLFSSL_PUBLIC_MP
+    ecc_point*   bad = NULL;
+#endif
+#endif
+    int          res = 0;
+    int          calls = 0;
+    int          ret;
+    int          i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&peerA, 0, sizeof(peerA));
+    XMEMSET(&peerB, 0, sizeof(peerB));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&nbCtx, 0, sizeof(nbCtx));
+    XMEMSET(hashA, 0x11, sizeof(hashA));
+    XMEMSET(hashB, 0x22, sizeof(hashB));
+    if (hashSz > WC_MAX_DIGEST_SIZE) {
+        hashSz = WC_MAX_DIGEST_SIZE;
+    }
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_init(&peerA), 0);
+    ExpectIntEQ(wc_ecc_init(&peerB), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, keySz, &key, curveId), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, keySz, &peerA, curveId), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, keySz, &peerB, curveId), 0);
+#ifdef ECC_TIMING_RESISTANT
+    ExpectIntEQ(wc_ecc_set_rng(&key, &rng), 0);
+#endif
+    ExpectIntEQ(wc_ecc_sign_hash(hashA, hashSz, sigA, &sigALen, &rng,
+        &key), 0);
+
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+
+    /* Verify a good signature, abandon it, then verify the signature against
+     * another hash. */
+    ret = wc_ecc_verify_hash(sigA, sigALen, hashA, hashSz, &res, &key);
+    ExpectIntEQ(ret, WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    res = 1;
+    ExpectIntEQ(ecc_nb_verify_all(sigA, sigALen, hashB, hashSz, &res,
+        &key), 0);
+    ExpectIntEQ(res, 0);
+    ExpectIntEQ(ecc_nb_verify_all(sigA, sigALen, hashA, hashSz, &res,
+        &key), 0);
+    ExpectIntEQ(res, 1);
+
+    /* Sign one hash up to its last step, then sign another. */
+    sigBLen = (word32)sizeof(sigB);
+    ExpectIntEQ(ecc_nb_sign_all(hashA, hashSz, sigB, &sigBLen, &rng,
+        &key, &calls), 0);
+    ExpectIntGT(calls, 1);
+    for (i = 0; i < calls - 1; i++) {
+        sigBLen = (word32)sizeof(sigB);
+        ret = wc_ecc_sign_hash(hashA, hashSz, sigB, &sigBLen, &rng,
+            &key);
+        if (ret != WC_NO_ERR_TRACE(FP_WOULDBLOCK)) {
+            break;
+        }
+    }
+    sigBLen = (word32)sizeof(sigB);
+    ExpectIntEQ(ecc_nb_sign_all(hashB, hashSz, sigB, &sigBLen, &rng,
+        &key, &calls), 0);
+    ExpectIntEQ(ecc_nb_verify_all(sigB, sigBLen, hashB, hashSz, &res,
+        &key), 0);
+    ExpectIntEQ(res, 1);
+
+    /* The same hash bytes with a shorter length are another hash. */
+    for (i = 0; i < calls - 1; i++) {
+        sigBLen = (word32)sizeof(sigB);
+        ret = wc_ecc_sign_hash(hashB, hashSz, sigB, &sigBLen, &rng, &key);
+        if (ret != WC_NO_ERR_TRACE(FP_WOULDBLOCK)) {
+            break;
+        }
+    }
+    sigBLen = (word32)sizeof(sigB);
+    ExpectIntEQ(ecc_nb_sign_all(hashB, hashSz - 4, sigB, &sigBLen,
+        &rng, &key, &calls), 0);
+    ExpectIntEQ(ecc_nb_verify_all(sigB, sigBLen, hashB, hashSz - 4,
+        &res, &key), 0);
+    ExpectIntEQ(res, 1);
+
+    /* Abandon a verify half way, then sign on the same key. */
+    calls = 0;
+    do {
+        ret = wc_ecc_verify_hash(sigA, sigALen, hashA, hashSz, &res, &key);
+        calls++;
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    for (i = 0; i < calls / 2; i++) {
+        ExpectIntEQ(wc_ecc_verify_hash(sigA, sigALen, hashA, hashSz, &res,
+            &key), WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    }
+    sigBLen = (word32)sizeof(sigB);
+    ExpectIntEQ(ecc_nb_sign_all(hashB, hashSz, sigB, &sigBLen, &rng, &key,
+        &calls), 0);
+    res = 0;
+    ExpectIntEQ(ecc_nb_verify_all(sigB, sigBLen, hashB, hashSz, &res, &key),
+        0);
+    ExpectIntEQ(res, 1);
+
+#ifdef HAVE_ECC_DHE
+    /* Agree with one peer, abandon it, then agree with another. */
+    ExpectIntEQ(ecc_nb_secret_all(&key, &peerB.pubkey, expect, &expectLen), 0);
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(ecc_nb_secret_all(&key, &peerB.pubkey, secret, &outLen), 0);
+    ExpectIntEQ(outLen, expectLen);
+    ExpectBufEQ(secret, expect, expectLen);
+
+    /* A smaller output buffer than the abandoned agreement had is checked. */
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    outLen = 1;
+    ExpectIntEQ(ecc_nb_secret_all(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(BUFFER_E));
+
+    /* Another output buffer of the same size starts over too. */
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    expectLen = (word32)sizeof(expect);
+    ExpectIntEQ(ecc_nb_secret_all(&key, &peerB.pubkey, expect, &expectLen),
+        0);
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(ecc_nb_secret_all(&key, &peerB.pubkey, secret, &outLen), 0);
+    ExpectBufEQ(secret, expect, expectLen);
+
+    /* A verify, then a sign, each after an abandoned agreement. */
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(ecc_nb_verify_all(sigA, sigALen, hashA, hashSz, &res, &key),
+        0);
+    ExpectIntEQ(res, 1);
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    sigBLen = (word32)sizeof(sigB);
+    ExpectIntEQ(ecc_nb_sign_all(hashB, hashSz, sigB, &sigBLen, &rng, &key,
+        &calls), 0);
+    ExpectIntEQ(ecc_nb_verify_all(sigB, sigBLen, hashB, hashSz, &res, &key),
+        0);
+    ExpectIntEQ(res, 1);
+
+#ifdef WOLFSSL_PUBLIC_MP
+    /* A point off the curve is checked even when an agreement on a valid
+     * point was abandoned. */
+    ExpectNotNull(bad = wc_ecc_new_point());
+    ExpectIntEQ(wc_ecc_copy_point(&peerA.pubkey, bad), 0);
+    ExpectIntEQ(mp_add_d(bad->y, 1, bad->y), MP_OKAY);
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    outLen = (word32)sizeof(secret);
+    ExpectIntNE(ecc_nb_secret_all(&key, bad, secret, &outLen), 0);
+
+    /* The peer's x plus 2^(8 * size) is wider than the curve: it fails,
+     * fresh or after an abandoned call on the peer's own point. */
+    ExpectIntEQ(mp_2expt(bad->x, keySz * 8), MP_OKAY);
+    ExpectIntEQ(mp_add(bad->x, peerA.pubkey.x, bad->x), MP_OKAY);
+    ExpectIntEQ(mp_copy(peerA.pubkey.y, bad->y), MP_OKAY);
+    outLen = (word32)sizeof(secret);
+    ret = wc_ecc_shared_secret_ex(&key, bad, secret, &outLen);
+    ExpectIntNE(ret, 0);
+    ExpectIntNE(ret, WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ret = wc_ecc_shared_secret_ex(&key, bad, secret, &outLen);
+    ExpectIntNE(ret, 0);
+    ExpectIntNE(ret, WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+
+#ifdef WOLFSSL_SP_INT_NEGATIVE
+    /* The peer's point with -y does not resume the agreement on +y. */
+    ExpectIntEQ(wc_ecc_copy_point(&peerA.pubkey, bad), 0);
+    if (EXPECT_SUCCESS()) {
+        bad->y->sign = MP_NEG;
+    }
+    outLen = (word32)sizeof(secret);
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &peerA.pubkey, secret, &outLen),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ret = wc_ecc_shared_secret_ex(&key, bad, secret, &outLen);
+    ExpectIntNE(ret, 0);
+    ExpectIntNE(ret, WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+#endif
+    wc_ecc_del_point(bad);
+#endif
+#endif
+
+    wc_ecc_free(&peerB);
+    wc_ecc_free(&peerA);
+    wc_ecc_free(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    return EXPECT_RESULT();
+}
+#if !defined(WOLFSSL_SP_NO_256) && defined(WOLFSSL_SP_384) && \
+    !defined(WOLFSSL_VALIDATE_ECC_KEYGEN)
+/* A key generation abandoned on one curve, then run on another. */
+static int ecc_nb_keygen_switch_curve(void)
+{
+    EXPECT_DECLS;
+    ecc_key      key;
+    WC_RNG       rng;
+    ecc_nb_ctx_t nbCtx;
+    int          ret;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, 32, &key, ECC_SECP256R1),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, 32, &key, ECC_SECP256R1),
+        WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    do {
+        ret = wc_ecc_make_key_ex(&rng, 48, &key, ECC_SECP384R1);
+    } while (ret == WC_NO_ERR_TRACE(FP_WOULDBLOCK));
+    ExpectIntEQ(ret, 0);
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, NULL), 0);
+    ExpectIntEQ(wc_ecc_check_key(&key), 0);
+    wc_ecc_free(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    return EXPECT_RESULT();
+}
+#endif
+
+#if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 224 && !defined(WOLFSSL_SP_MATH)
+/* A curve SP does not run ignores the non-blocking context. */
+static int ecc_nb_other_curve(void)
+{
+    EXPECT_DECLS;
+    ecc_key      key;
+    WC_RNG       rng;
+    ecc_nb_ctx_t nbCtx;
+    byte         hash[28];
+    byte         sig[ECC_MAX_SIG_SIZE];
+    word32       sigLen = (word32)sizeof(sig);
+    int          res = 0;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(hash, 0x33, sizeof(hash));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_ecc_make_key_ex(&rng, 28, &key, ECC_SECP224R1), 0);
+    ExpectIntEQ(wc_ecc_set_nonblock(&key, &nbCtx), 0);
+    ExpectIntEQ(wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigLen, &rng,
+        &key), 0);
+    ExpectIntEQ(wc_ecc_verify_hash(sig, sigLen, hash, sizeof(hash), &res,
+        &key), 0);
+    ExpectIntEQ(res, 1);
+    wc_ecc_free(&key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    return EXPECT_RESULT();
+}
+#endif
+#endif
+
+int test_wc_ecc_nonblock_restart(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECC) && defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    defined(WC_ECC_NONBLOCK) && defined(WOLFSSL_HAVE_SP_ECC) && \
+    !defined(WC_NO_RNG)
+#ifndef WOLFSSL_SP_NO_256
+    ExpectIntEQ(ecc_nb_restart_curve(ECC_SECP256R1, 32, 32), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_SP_384
+    ExpectIntEQ(ecc_nb_restart_curve(ECC_SECP384R1, 48, 48), TEST_SUCCESS);
+#endif
+#ifdef WOLFSSL_SP_521
+    ExpectIntEQ(ecc_nb_restart_curve(ECC_SECP521R1, 66, 64), TEST_SUCCESS);
+#endif
+#if !defined(WOLFSSL_SP_NO_256) && defined(WOLFSSL_SP_384) && \
+    !defined(WOLFSSL_VALIDATE_ECC_KEYGEN)
+    ExpectIntEQ(ecc_nb_keygen_switch_curve(), TEST_SUCCESS);
+#endif
+#if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 224 && !defined(WOLFSSL_SP_MATH)
+    ExpectIntEQ(ecc_nb_other_curve(), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Testing wc_ecc_mulmod()
  */

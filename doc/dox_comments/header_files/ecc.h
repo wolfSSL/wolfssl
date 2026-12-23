@@ -2394,6 +2394,11 @@ int wc_ecc_decrypt(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
     \param key pointer to the ecc_key object
     \param ctx pointer to ecc nb_ctx_t structure with stack data cache for SP
 
+    \note An operation resumes only when it is called again on the same key
+        with the same inputs and output buffer. A call with anything else, or
+        a different operation, discards the operation in progress and starts
+        the new one from the beginning.
+
     _Example_
     \code
     int ret;
