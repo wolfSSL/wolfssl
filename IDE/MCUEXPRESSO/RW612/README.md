@@ -19,7 +19,28 @@ wolfSSL never builds or vendors CLNS. The port calls into it and the application
 
 1. Create a project for your RW612 board (for example `frdm_rw612`).
 2. In the SDK component selector, add **els_pkc**. That brings in `src/comps`, the `rw61x` platform layer, and the bundled CMSIS.
-3. Add the wolfSSL sources to the project. `wolfcrypt/src/port/nxp/els_pkc_port.c` is compiled like every other wolfCrypt port and gates itself on `WOLFSSL_ELS_PKC`, so it costs nothing when the port is off.
+3. Add the wolfSSL sources to the project. `wolfcrypt/src/port/nxp/els_pkc_port.c` is compiled like every other wolfCrypt port and gates itself on `WOLFSSL_ELS_PKC`, so it costs nothing when the port is off. Add `wolfcrypt/test/test.c` and/or `wolfcrypt/benchmark/benchmark.c` if you want them.
+
+   `user_settings.h` defines `NO_MAIN_DRIVER`. Call `wolfcrypt_test(NULL)`
+   and/or `benchmark_test(NULL)` from your `main()` after
+   `BOARD_InitHardware()`. The benchmark requires a `current_time()` function
+   that returns seconds since boot (`WOLFSSL_USER_CURRTIME`).
+
+   For a 1 ms SysTick clock, call `SysTick_Config(SystemCoreClock / 1000U)`
+   during initialization and define:
+
+   ```c
+   static volatile uint32_t s_msTicks;
+
+   void SysTick_Handler(void) { s_msTicks++; }
+
+   double current_time(int reset)
+   {
+       (void)reset;
+       return (double)s_msTicks / 1000.0;
+   }
+   ```
+
 4. Copy `user_settings.h` from this directory into your project and define `WOLFSSL_USER_SETTINGS` for the build.
 5. Add these include paths, all inside the els_pkc component: `src/inc`, `src/compiler`, `src/comps/*/inc`, `src/comps/*/inc/internal`, `src/platforms/rw61x`, `src/platforms/rw61x/inc`, `src/platforms/rw61x/cmsis_cortex_m_5_5_1/inc`, `includes/platform/rw61x`.
 

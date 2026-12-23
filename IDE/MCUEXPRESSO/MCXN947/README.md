@@ -22,6 +22,27 @@ The port picks all of these up from the els_pkc platform headers, so the source 
 1. Create a project for the `frdmmcxn947` board, CM33 core 0 (for example from the `hello_world` example).
 2. In the SDK component selector add **els_pkc**. That brings in `src/comps`, the `mcxn` platform layer (`mcux_els.c`, `mcux_pkc.c`) and the bundled CMSIS.
 3. Add the wolfSSL sources (`wolfcrypt/src/*.c` except `misc.c`, `evp.c`, `evp_pk.c`, `asn_orig.c` and `asn_tsp.c`, which other files `#include`, plus `wolfcrypt/src/port/nxp/els_pkc_port.c`), and `wolfcrypt/test/test.c` and/or `wolfcrypt/benchmark/benchmark.c` if you want them.
+
+   `user_settings.h` defines `NO_MAIN_DRIVER`. Call `wolfcrypt_test(NULL)`
+   and/or `benchmark_test(NULL)` from your `main()` after
+   `BOARD_InitHardware()`. The benchmark requires a `current_time()` function
+   that returns seconds since boot (`WOLFSSL_USER_CURRTIME`).
+
+   For a 1 ms SysTick clock, call `SysTick_Config(SystemCoreClock / 1000U)`
+   during initialization and define:
+
+   ```c
+   static volatile uint32_t s_msTicks;
+
+   void SysTick_Handler(void) { s_msTicks++; }
+
+   double current_time(int reset)
+   {
+       (void)reset;
+       return (double)s_msTicks / 1000.0;
+   }
+   ```
+
 4. Copy `user_settings.h` from this directory into the project and define `WOLFSSL_USER_SETTINGS`.
 5. Include paths inside the els_pkc component: `src/inc`, `src/compiler`, `src/comps/*/inc`, `src/comps/*/inc/internal`, `src/platforms/mcxn`, `src/platforms/mcxn/inc`, `includes/platform/mcxn`. Use the SDK's own CMSIS and device headers rather than the copies under `src/platforms/mcxn`.
 6. Define `NO_THREAD_LS` and `WOLFSSL_NO_GETPID` as on RW612 (both are already in `user_settings.h`).
