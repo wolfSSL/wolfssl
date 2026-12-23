@@ -98,6 +98,9 @@
 #ifdef WOLFCRYPT_HAVE_SAKKE
     #include <wolfssl/wolfcrypt/sakke.h>
 #endif
+#ifdef WOLFCRYPT_HAVE_ECJPAKE
+    #include <wolfssl/wolfcrypt/ecjpake.h>
+#endif
 #ifdef HAVE_HPKE
     #include <wolfssl/wolfcrypt/hpke.h>
 #endif

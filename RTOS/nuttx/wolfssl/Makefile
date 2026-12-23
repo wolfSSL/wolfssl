@@ -75,6 +75,7 @@ CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/curve25519.c
 CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/curve448.c
 CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/ecc_fp.c
 CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/eccsi.c
+CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/ecjpake.c
 CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/ed25519.c
 CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/ed448.c
 CSRCS += $(WOLFSSL_UNPACKNAME)/wolfcrypt/src/error.c

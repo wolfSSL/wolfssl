@@ -413,6 +413,11 @@ if(WOLFSSL_ALL_CRYPTO)
         default_option(${_o} "yes")
     endforeach()
 
+    wolfssl_option_user_off(WOLFSSL_SHA256 _wolfssl_no_sha256)
+    if(NOT _wolfssl_no_sha256 AND NOT WOLFSSL_ECC_MIN_KEY_SZ GREATER 256)
+        default_option(WOLFSSL_ECJPAKE "yes")
+    endif()
+
     list(APPEND WOLFSSL_DEFINITIONS
         "-DHAVE_AES_DECRYPT" "-DHAVE_AES_ECB" "-DWOLFSSL_ALT_NAMES"
         "-DWOLFSSL_ASN_ALL" "-DWOLFSSL_DH_EXTRA" "-DWOLFSSL_HAVE_ISSUER_NAMES"
@@ -4462,6 +4467,29 @@ if(WOLFSSL_SRP)
         )
 endif()
 
+add_option("WOLFSSL_ECJPAKE"
+    "Enable EC-JPAKE (default: disabled)"
+    "no" "yes;no")
+if(WOLFSSL_ECJPAKE)
+    if(NOT WOLFSSL_ECC)
+        message(FATAL_ERROR "WOLFSSL_ECJPAKE requires ECC.")
+    endif()
+    if(NOT WOLFSSL_RNG)
+        message(FATAL_ERROR "WOLFSSL_ECJPAKE requires WOLFSSL_RNG.")
+    endif()
+    wolfssl_option_user_off(WOLFSSL_SHA256 _wolfssl_no_sha256)
+    if(_wolfssl_no_sha256)
+        message(FATAL_ERROR "WOLFSSL_ECJPAKE requires WOLFSSL_SHA256.")
+    endif()
+    if(WOLFSSL_ECC_MIN_KEY_SZ GREATER 256)
+        message(FATAL_ERROR
+            "WOLFSSL_ECJPAKE requires WOLFSSL_ECC_MIN_KEY_SZ of 256 or less.")
+    endif()
+    list(APPEND WOLFSSL_DEFINITIONS
+        "-DWOLFCRYPT_HAVE_ECJPAKE"
+        )
+endif()
+
 add_option("WOLFSSL_MOSQUITTO"
     "Enable Mosquitto support (default: disabled)"
     "no" "yes;no")
@@ -5747,6 +5775,7 @@ if(WOLFSSL_EXAMPLES)
         tests/api/test_siphash.c
         tests/api/test_srp.c
         tests/api/test_eccsi.c
+        tests/api/test_ecjpake.c
         tests/api/test_sakke.c
         tests/api/test_hpke.c
         tests/api/test_kdf.c
