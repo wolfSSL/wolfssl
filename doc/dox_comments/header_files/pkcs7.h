@@ -1179,6 +1179,77 @@ int wolfSSL_PKCS7_verify(PKCS7* p7, WOLFSSL_STACK* certs,
 
 /*!
     \ingroup PKCS7
+    \brief Checks whether a PKCS7 structure is SignedData. The type is set by
+    wolfSSL_d2i_PKCS7(), wolfSSL_d2i_PKCS7_bio(), wolfSSL_SMIME_read_PKCS7()
+    and wolfSSL_PKCS7_sign(). OpenSSL compatible name: PKCS7_type_is_signed().
+
+    \return 1 if p7 is SignedData
+    \return 0 otherwise, or if p7 is NULL
+
+    \param p7 PKCS7 structure to check
+
+    _Example_
+    \code
+    if (wolfSSL_PKCS7_type_is_signed(p7)) {
+        // p7 is SignedData
+    }
+    \endcode
+
+    \sa wolfSSL_PKCS7_get_detached
+    \sa wolfSSL_PKCS7_is_detached
+*/
+int wolfSSL_PKCS7_type_is_signed(PKCS7* p7);
+
+/*!
+    \ingroup PKCS7
+    \brief Checks whether a SignedData carries no content (a detached
+    signature). The content must then be passed as the in BIO of
+    wolfSSL_PKCS7_verify(). OpenSSL compatible name: PKCS7_get_detached().
+
+    \return 1 if p7 is SignedData without content
+    \return 0 otherwise, or if p7 is NULL or not SignedData
+
+    \param p7 PKCS7 structure to check
+
+    _Example_
+    \code
+    if (wolfSSL_PKCS7_get_detached(p7)) {
+        ret = wolfSSL_PKCS7_verify(p7, NULL, store, contentBio, NULL, 0);
+    }
+    \endcode
+
+    \sa wolfSSL_PKCS7_is_detached
+    \sa wolfSSL_PKCS7_type_is_signed
+    \sa wolfSSL_PKCS7_verify
+*/
+int wolfSSL_PKCS7_get_detached(PKCS7* p7);
+
+/*!
+    \ingroup PKCS7
+    \brief Checks whether a PKCS7 structure is a detached SignedData. Same
+    result as wolfSSL_PKCS7_type_is_signed() && wolfSSL_PKCS7_get_detached().
+    OpenSSL compatible name: PKCS7_is_detached().
+
+    \return 1 if p7 is a detached SignedData
+    \return 0 otherwise, or if p7 is NULL
+
+    \param p7 PKCS7 structure to check
+
+    _Example_
+    \code
+    PKCS7* p7 = wolfSSL_d2i_PKCS7(NULL, &der, derLen);
+    if (p7 != NULL && wolfSSL_PKCS7_is_detached(p7)) {
+        // the content is needed to verify p7
+    }
+    \endcode
+
+    \sa wolfSSL_PKCS7_get_detached
+    \sa wolfSSL_PKCS7_type_is_signed
+*/
+int wolfSSL_PKCS7_is_detached(PKCS7* p7);
+
+/*!
+    \ingroup PKCS7
     \brief Finalizes PKCS7 structure with data.
 
     \return 1 on success

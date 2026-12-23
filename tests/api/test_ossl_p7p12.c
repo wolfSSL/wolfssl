@@ -1887,6 +1887,8 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7);
     ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
+    ExpectIntEQ(PKCS7_get_detached(pkcs7), 0);
+    ExpectIntEQ(PKCS7_is_detached(pkcs7), 0);
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), SSL_SUCCESS);
     if (smimeTestFile != XBADFILE) {
@@ -1905,6 +1907,12 @@ int test_wolfSSL_SMIME_read_PKCS7(void)
     pkcs7 = wolfSSL_SMIME_read_PKCS7(bio, &bcont);
     ExpectNotNull(pkcs7);
     ExpectIntEQ(PKCS7_type_is_signed(pkcs7), 1);
+    /* multipart/signed carries a detached signature */
+    ExpectIntEQ(PKCS7_get_detached(pkcs7), 1);
+    ExpectIntEQ(PKCS7_is_detached(pkcs7), 1);
+    /* so verifying it without indata is rejected */
+    ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, NULL, NULL,
+        PKCS7_NOVERIFY), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_PKCS7_verify(pkcs7, NULL, NULL, bcont, NULL,
         PKCS7_NOVERIFY), SSL_SUCCESS);
     if (smimeTestFile != XBADFILE) {
@@ -2030,6 +2038,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, NULL, inBio, flags), 0);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
+        ExpectIntEQ(PKCS7_is_detached(p7Ver), 0);
         ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags), 1);
 
         BIO_free(content);
@@ -2055,6 +2064,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, p7, inBio, flags), 1);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
+        ExpectIntEQ(PKCS7_is_detached(p7Ver), 0);
         ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, NULL, NULL, flags), 1);
 
         BIO_free(content);
@@ -2080,6 +2090,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, p7, inBio, flags), 1);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
+        ExpectIntEQ(PKCS7_is_detached(p7Ver), 1);
         ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, content, NULL, flags), 1);
 
         BIO_free(content);
@@ -2105,6 +2116,7 @@ int test_wolfSSL_SMIME_write_PKCS7(void)
         ExpectIntEQ(SMIME_write_PKCS7(outBio, p7, inBio, flags), 1);
 
         ExpectNotNull(p7Ver = SMIME_read_PKCS7(outBio, &content));
+        ExpectIntEQ(PKCS7_is_detached(p7Ver), 1);
         ExpectIntEQ(PKCS7_verify(p7Ver, NULL, store, content, NULL, flags), 1);
 
         BIO_free(content);

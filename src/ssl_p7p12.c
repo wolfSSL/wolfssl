@@ -201,18 +201,45 @@ PKCS7* wolfSSL_d2i_PKCS7_ex(PKCS7** p7, const unsigned char** in, int len,
 }
 
 #if defined(HAVE_SMIME) && !defined(NO_BIO)
-/* Returns 1 if the ContentInfo in der has the SignedData content type. */
-static int wolfssl_PKCS7_IsSignedData(const byte* der, word32 derSz)
+/* Returns 1 for SignedData, otherwise 0. detached is set when there is no
+ * eContent. */
+static int wolfssl_PKCS7_IsSignedData(const byte* der, word32 derSz,
+                                      int* detached)
 {
     word32 idx = 0;
     word32 oid = 0;
+    word32 encapEnd;
     int len;
+    int version;
 
+    *detached = 0;
+
+    /* ContentInfo */
     if (GetSequence(der, &idx, &len, derSz) < 0)
         return 0;
     if (GetObjectId(der, &idx, &oid, oidIgnoreType, derSz) < 0)
         return 0;
-    return oid == SIGNED_DATA;
+    if (oid != SIGNED_DATA)
+        return 0;
+
+    /* SignedData up to eContentType. If unparsable, not detached. */
+    if (GetASNHeader(der, ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC | 0, &idx,
+                     &len, derSz) < 0 ||
+            GetSequence(der, &idx, &len, derSz) < 0 ||
+            GetMyVersion(der, &idx, &version, derSz) < 0 ||
+            GetSet(der, &idx, &len, derSz) < 0) {
+        return 1;
+    }
+    idx += (word32)len;
+    if (GetSequence(der, &idx, &len, derSz) < 0)
+        return 1;
+    encapEnd = idx + (word32)len;
+    if (GetObjectId(der, &idx, &oid, oidIgnoreType, derSz) < 0)
+        return 1;
+
+    /* no eContent after eContentType */
+    *detached = (idx == encapEnd);
+    return 1;
 }
 #endif
 
@@ -1406,6 +1433,7 @@ PKCS7* wolfSSL_SMIME_read_PKCS7(WOLFSSL_BIO* in, WOLFSSL_BIO** bcont)
     word32 canonLineLen = 0;
     byte* out = NULL;
     byte* outHead = NULL;
+    int detached = 0;
 
     int canonPos = 0;
     int lineLen = 0;
@@ -1702,9 +1730,12 @@ PKCS7* wolfSSL_SMIME_read_PKCS7(WOLFSSL_BIO* in, WOLFSSL_BIO** bcont)
     }
     pkcs7 = wolfSSL_d2i_PKCS7_only(NULL, (const unsigned char**)&out,
         (int)outLen, bcontMem, (word32)bcontMemSz);
-    if (pkcs7 != NULL && wolfssl_PKCS7_IsSignedData(outHead, outLen)) {
-        /* not decoded here, only the content type is set */
+    if (pkcs7 != NULL &&
+            wolfssl_PKCS7_IsSignedData(outHead, outLen, &detached)) {
+        /* not decoded here, only the content type and whether the content
+         * is detached are set */
         ((WOLFSSL_PKCS7*)pkcs7)->type = SIGNED_DATA;
+        ((WOLFSSL_PKCS7*)pkcs7)->pkcs7.detached = (detached != 0);
     }
 
     wc_MIME_free_hdrs(allHdrs);
