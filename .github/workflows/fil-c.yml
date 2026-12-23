@@ -70,8 +70,8 @@ jobs:
             config: '--enable-all --enable-experimental --enable-mldsa --enable-lms --enable-xmss --enable-falcon'
           - name: 'crypto only'
             config: '--enable-cryptonly --enable-all-crypto'
-          # AES touch-lines masked scan at MCU strides (WC_CACHE_LINE_SZ=8/4),
-          # over both the word32 T-table and the byte S-box (SMALL_TABLES).
+          # AES touch-lines at the MCU strides (8/4) and the unrolled x86-64
+          # stride (64), over the word32 T-table and the byte S-box.
           - name: 'aes touch-lines, 8-byte line'
             config: '--enable-all-crypto'
             cflags: '-DWOLFSSL_AES_TOUCH_LINES -DWC_CACHE_LINE_SZ=8'
@@ -84,6 +84,12 @@ jobs:
           - name: 'aes touch-lines, 4-byte line, small tables'
             config: '--enable-all-crypto'
             cflags: '-DWOLFSSL_AES_TOUCH_LINES -DWC_CACHE_LINE_SZ=4 -DWOLFSSL_AES_SMALL_TABLES'
+          - name: 'aes touch-lines, 64-byte line'
+            config: '--enable-all-crypto'
+            cflags: '-DWOLFSSL_AES_TOUCH_LINES -DWC_CACHE_LINE_SZ=64'
+          - name: 'aes touch-lines, 64-byte line, small tables'
+            config: '--enable-all-crypto'
+            cflags: '-DWOLFSSL_AES_TOUCH_LINES -DWC_CACHE_LINE_SZ=64 -DWOLFSSL_AES_SMALL_TABLES'
           - name: 'heap math'
             config: '--enable-all-crypto --enable-heapmath'
           - name: 'fast math'

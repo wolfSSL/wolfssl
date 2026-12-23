@@ -93,8 +93,10 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
  * GCM_INT_MUL_32_ONLY:     GCM_INT_MUL: use only 32x32->32        default: off
  *                           multiplies (MUL), not 32x32->64         (on for
  *                           (UMULL) or 64x64, on any CPU. For      M-profile
- *                           cores where those are not constant    without DSP)
- *                           time.
+ *                           cores where those are not constant    without DSP,
+ *                           time.                                 MicroBlaze
+ *                                                                 without high
+ *                                                                 multiply)
  * GCM_IM_64, GCM_IM_32W, GCM_IM_32:
  *                          GCM_INT_MUL multiply variant; chosen   default: see
  *                           in aes.h and recorded in options.h        aes.h
@@ -123,9 +125,17 @@ block cipher mechanism that uses n-bit binary string parameter key with 128-bits
  *                           resistance; routes Arm asm to C core
  * WC_CACHE_LINE_SZ:        TOUCH_LINES stride; <= memory read     default: 64
  *                           width (8 on Cortex-M, 32 others)        x86_64
+ * WC_AES_TOUCH_LINES_BARRIER: Value barriers in the TOUCH_LINES  default: on
+ *                           masks against compiler branches       (off for
+ *                           (GCC and Clang need none on Arm        GCC/Clang
+ *                           outside Thumb-1)                       on Arm)
  * WOLFSSL_AES_TABLE_SECTION: Linker section for AES tables,       default: none
  *                           to keep them off the flash read path
  * WC_AES_BITSLICED:        Use bitsliced AES implementation      default: off
+ * WC_AES_BLOCK_CT:         Set by aes.h: every AES block path    derived
+ *                           is constant time
+ * WC_AES_GHASH_CT:         Set by aes.h: every GCM GHASH path    derived
+ *                           is constant time
  * AES_GCM_GMULT_NCT:       GCM GMULT non-constant-time          default: off
  * AES_GCM_GMULT_NO_CACHE_RESIST:
  *                          Turn off WC_AES_GCM_GMULT_CACHE_RESIST: default: off
@@ -507,14 +517,6 @@ int wc_local_AesGcmCheckTagSz(word32 authTagSz) {
     !defined(WOLFSSL_ARMASM_NO_HW_CRYPTO) && \
     !defined(WOLFSSL_ARMASM_NO_BASE_IMPL) && defined(HAVE_CPUID_ARM32)
     #define WOLFSSL_ARM32_AES_DISPATCH
-#endif
-
-/* Arm T-table asm (Thumb-2 / NO_HW_CRYPTO, not AArch64) cannot honor
- * WOLFSSL_AES_TOUCH_LINES, so route AES through the C table core instead. */
-#if defined(WOLFSSL_AES_TOUCH_LINES) && defined(WOLFSSL_ARMASM) && \
-    !defined(__aarch64__) && \
-    (defined(WOLFSSL_ARMASM_THUMB2) || defined(WOLFSSL_ARMASM_NO_HW_CRYPTO))
-    #define WC_AES_TOUCH_LINES_C_CORE
 #endif
 
 /* The Arm base T-table assembly cannot honor WOLFSSL_AES_TOUCH_LINES; fail
@@ -1661,6 +1663,9 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
 #endif /* HAVE_AES_DECRYPT && WOLFSSL_AES_DIRECT */
 
 #elif (defined(WOLFSSL_PPC64_ASM) || defined(WOLFSSL_PPC32_ASM))
+#ifdef WC_AES_BLOCK_CT
+    #error "aes.h set WC_AES_BLOCK_CT for a build with the T-table assembly"
+#endif
 
 #if defined(WOLFSSL_PPC64_ASM) && defined(WOLFSSL_PPC64_ASM_CRYPTO)
 /* POWER8+ has vector AES (vcipher/vncipher...) instructions.  When built in,
@@ -2050,6 +2055,12 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
 /* implemented in wolfcrypt/src/port/psa/psa_aes.c */
 
 #elif defined(WOLFSSL_RISCV_ASM)
+#if defined(WC_AES_BLOCK_CT) && \
+    ((defined(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM) && !defined(__riscv_zvkt)) || \
+     (!defined(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM) && \
+      (!defined(WOLFSSL_RISCV_SCALAR_CRYPTO_ASM) || !defined(__riscv_zkt))))
+    #error "aes.h set WC_AES_BLOCK_CT for RISC-V AES that is not constant time"
+#endif
 /* Block cipher implemented by the generated RISC-V assembly
  * (riscv-64-aes-asm.S / _c.c). The key schedule is wired in wc_AesSetKeyLocal.
  * Vector-crypto overrides the bulk modes (ECB/CBC/CTR/GCM/XTS) with asm; scalar
@@ -2111,6 +2122,12 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
     #define NEED_AES_TABLES
 #endif
 
+#if defined(NEED_AES_TABLES) && defined(WC_AES_BLOCK_CT) && \
+    (defined(HAVE_CUDA) || (!defined(WC_AES_BITSLICED) && \
+     (!defined(WOLFSSL_AES_TOUCH_LINES) || defined(WC_NO_XALIGNED) || \
+      !defined(WC_AES_TOUCH_LINES_STRIDE_OK))))
+    #error "aes.h set WC_AES_BLOCK_CT for a build that uses the T-table core"
+#endif
 
 
 #if defined(WC_AES_BITSLICED) && !defined(HAVE_AES_ECB)
@@ -2130,8 +2147,8 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
 /* Define the stride before the tables so they can be aligned to it: the masked
  * scan only hides the index when each table base is line-aligned. */
 #ifndef WC_CACHE_LINE_SZ
-    #if defined(__x86_64__) || defined(_M_X64) || \
-       (defined(__ILP32__) && (__ILP32__ >= 1))
+    /* A stride wider than the core's cache line skips lines in the scan. */
+    #if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
         #define WC_CACHE_LINE_SZ 64
     #else
         /* default cache line size */
@@ -2906,6 +2923,23 @@ static WARN_UNUSED_RESULT WC_INLINE word32 PreFetchSBox(void)
     #error Cache line size not supported
 #endif
 
+/* GCC and Clang keep the masks branch-free on Arm outside Thumb-1 unaided. */
+#if !defined(WC_AES_TOUCH_LINES_BARRIER) && !(defined(__GNUC__) && \
+    !defined(__CC_ARM) && (defined(__aarch64__) || (defined(__arm__) && \
+     (!defined(__thumb__) || defined(__thumb2__)))))
+    #define WC_AES_TOUCH_LINES_BARRIER
+#endif
+
+/* All ones when hi is zero, else zero. */
+static WC_INLINE word32 TouchLineMask(byte hi)
+{
+#ifdef WC_AES_TOUCH_LINES_BARRIER
+    return (word32)0 - ctHide32((ctHide32((word32)hi) - 0x01) >> 31);
+#else
+    return (word32)0 - (((word32)hi - 0x01) >> 31);
+#endif
+}
+
 #ifndef WOLFSSL_AES_SMALL_TABLES
 static word32 GetTable(const word32* t, byte o)
 {
@@ -2914,22 +2948,22 @@ static word32 GetTable(const word32* t, byte o)
     byte hi = o & 0xf0;
     byte lo = o & 0x0f;
 
-    e  = t[lo + 0x00] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x10] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x20] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x30] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x40] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x50] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x60] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x70] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x80] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x90] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xa0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xb0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xc0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xd0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xe0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xf0] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+    e  = t[lo + 0x00] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x10] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x20] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x30] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x40] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x50] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x60] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x70] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x80] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x90] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xa0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xb0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xc0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xd0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xe0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xf0] & TouchLineMask(hi);
 
     return e;
 #else
@@ -2939,7 +2973,7 @@ static word32 GetTable(const word32* t, byte o)
     byte lo = o & WC_CACHE_LINE_MASK_LO;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e |= t[lo + i] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+        e |= t[lo + i] & TouchLineMask(hi);
         hi -= WC_CACHE_LINE_ADD;
     }
 
@@ -2956,22 +2990,22 @@ static byte GetTable8(const byte* t, byte o)
     byte hi = o & 0xf0;
     byte lo = o & 0x0f;
 
-    e  = t[lo + 0x00] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x10] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x20] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x30] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x40] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x50] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x60] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x70] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x80] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0x90] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xa0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xb0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xc0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xd0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xe0] & ((word32)0 - (((word32)hi - 0x01) >> 31)); hi -= 0x10;
-    e |= t[lo + 0xf0] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+    e  = t[lo + 0x00] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x10] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x20] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x30] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x40] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x50] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x60] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x70] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x80] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0x90] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xa0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xb0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xc0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xd0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xe0] & TouchLineMask(hi); hi -= 0x10;
+    e |= t[lo + 0xf0] & TouchLineMask(hi);
 
     return e;
 #else
@@ -2981,7 +3015,7 @@ static byte GetTable8(const byte* t, byte o)
     byte lo = o & WC_CACHE_LINE_MASK_LO;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e |= t[lo + i] & ((word32)0 - (((word32)hi - 0x01) >> 31));
+        e |= t[lo + i] & TouchLineMask(hi);
         hi -= WC_CACHE_LINE_ADD;
     }
 
@@ -3009,13 +3043,13 @@ static void GetTable_Multi(const word32* t, word32* t0, byte o0,
     int i;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e0 |= t[lo0 + i] & ((word32)0 - (((word32)hi0 - 0x01) >> 31));
+        e0 |= t[lo0 + i] & TouchLineMask(hi0);
         hi0 -= WC_CACHE_LINE_ADD;
-        e1 |= t[lo1 + i] & ((word32)0 - (((word32)hi1 - 0x01) >> 31));
+        e1 |= t[lo1 + i] & TouchLineMask(hi1);
         hi1 -= WC_CACHE_LINE_ADD;
-        e2 |= t[lo2 + i] & ((word32)0 - (((word32)hi2 - 0x01) >> 31));
+        e2 |= t[lo2 + i] & TouchLineMask(hi2);
         hi2 -= WC_CACHE_LINE_ADD;
-        e3 |= t[lo3 + i] & ((word32)0 - (((word32)hi3 - 0x01) >> 31));
+        e3 |= t[lo3 + i] & TouchLineMask(hi3);
         hi3 -= WC_CACHE_LINE_ADD;
     }
     *t0 = e0;
@@ -3041,13 +3075,13 @@ static void XorTable_Multi(const word32* t, word32* t0, byte o0,
     int i;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e0 |= t[lo0 + i] & ((word32)0 - (((word32)hi0 - 0x01) >> 31));
+        e0 |= t[lo0 + i] & TouchLineMask(hi0);
         hi0 -= WC_CACHE_LINE_ADD;
-        e1 |= t[lo1 + i] & ((word32)0 - (((word32)hi1 - 0x01) >> 31));
+        e1 |= t[lo1 + i] & TouchLineMask(hi1);
         hi1 -= WC_CACHE_LINE_ADD;
-        e2 |= t[lo2 + i] & ((word32)0 - (((word32)hi2 - 0x01) >> 31));
+        e2 |= t[lo2 + i] & TouchLineMask(hi2);
         hi2 -= WC_CACHE_LINE_ADD;
-        e3 |= t[lo3 + i] & ((word32)0 - (((word32)hi3 - 0x01) >> 31));
+        e3 |= t[lo3 + i] & TouchLineMask(hi3);
         hi3 -= WC_CACHE_LINE_ADD;
     }
     *t0 ^= e0;
@@ -3069,17 +3103,13 @@ static word32 GetTable8_4(const byte* t, byte o0, byte o1, byte o2, byte o3)
     byte lo3 = o3 & WC_CACHE_LINE_MASK_LO;
 
     for (i = 0; i < 256; i += (1 << WC_CACHE_LINE_BITS)) {
-        e |= (word32)(t[lo0 + i] & ((word32)0 - (((word32)hi0 - 0x01) >> 31)))
-             << 24;
+        e |= (word32)(t[lo0 + i] & TouchLineMask(hi0)) << 24;
         hi0 -= WC_CACHE_LINE_ADD;
-        e |= (word32)(t[lo1 + i] & ((word32)0 - (((word32)hi1 - 0x01) >> 31)))
-             << 16;
+        e |= (word32)(t[lo1 + i] & TouchLineMask(hi1)) << 16;
         hi1 -= WC_CACHE_LINE_ADD;
-        e |= (word32)(t[lo2 + i] & ((word32)0 - (((word32)hi2 - 0x01) >> 31)))
-             <<  8;
+        e |= (word32)(t[lo2 + i] & TouchLineMask(hi2)) << 8;
         hi2 -= WC_CACHE_LINE_ADD;
-        e |= (word32)(t[lo3 + i] & ((word32)0 - (((word32)hi3 - 0x01) >> 31)))
-             <<  0;
+        e |= (word32)(t[lo3 + i] & TouchLineMask(hi3)) << 0;
         hi3 -= WC_CACHE_LINE_ADD;
     }
 
@@ -3603,7 +3633,7 @@ static void bs_sub_bytes(bs_word u[8])
 }
 
 #define BS_MASK_BIT_SET(w, j, bmask) \
-    (((bs_word)0 - (((w) >> (j)) & (bs_word)1)) & (bmask))
+    (((bs_word)0 - (bs_word)ctHide32((word32)((w) >> (j)) & 1U)) & (bmask))
 
 #define BS_TRANS_8(t, o, w, bmask, s)                   \
     t[o + s + 0] |= BS_MASK_BIT_SET(w, s + 0, bmask);   \
@@ -3787,7 +3817,12 @@ static void bs_shift_mix(bs_word* t, bs_word* b)
 
 static void bs_add_round_key(bs_word* out, bs_word* b, bs_word* rk)
 {
-    xorbufout((byte*)out, (byte*)b, (byte*)rk, BS_BLOCK_SIZE);
+    int i;
+
+    /* xorbufout() would access the words through a wider type. */
+    for (i = 0; i < AES_BLOCK_BITS; i++) {
+        out[i] = b[i] ^ rk[i];
+    }
 }
 
 static void bs_sub_bytes_blocks(bs_word* b)
@@ -5413,6 +5448,9 @@ static WARN_UNUSED_RESULT int wc_AesDecrypt(Aes* aes, const byte* inBlock,
 #endif /* WOLFSSL_ARM32_AES_DISPATCH */
 #endif /* !WOLFSSL_ARMASM_NO_HW_CRYPTO */
 #if defined(WOLFSSL_ARMASM_NO_HW_CRYPTO) || defined(WOLFSSL_ARM32_AES_DISPATCH)
+#ifdef WC_AES_BLOCK_CT
+    #error "aes.h set WC_AES_BLOCK_CT for a build with the T-table assembly"
+#endif
         {
             AES_set_encrypt_key(userKey, keylen * 8, (byte*)aes->key);
 
@@ -6521,6 +6559,9 @@ static void AesSetKey_C(Aes* aes, const byte* key, word32 keySz, int dir)
         }
     #elif defined(__aarch64__) || defined(WOLFSSL_ARMASM_NO_HW_CRYPTO) || \
           defined(WOLFSSL_ARM32_AES_DISPATCH)
+#ifdef WC_AES_BLOCK_CT
+    #error "aes.h set WC_AES_BLOCK_CT for a build with the T-table assembly"
+#endif
         {
             AES_set_encrypt_key(userKey, keylen * 8, (byte*)aes->key);
         #ifdef HAVE_AES_DECRYPT
@@ -9199,6 +9240,11 @@ static WC_INLINE void IncrementGcmCounter(byte* inOutCtr)
 /* WC_AES_GCM_GMULT_CACHE_RESIST and the default GHASH implementation are
  * decided in settings.h, as the Gcm layout and the assembly depend on them. */
 
+#if defined(WC_AES_GHASH_CT) && !(defined(WOLFSSL_RISCV_ASM) && \
+    defined(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM))
+    #define WC_AES_GHASH_CT_CHECK
+#endif
+
 #if defined(GCM_INT_MUL) && (defined(GCM_SMALL) || defined(GCM_TABLE) || \
     defined(GCM_TABLE_4BIT) || defined(GCM_WORD32) || defined(GCM_WORD64))
     #error "GCM_INT_MUL can't be combined with another GHASH implementation:" \
@@ -9785,6 +9831,9 @@ void AES_GCM_decrypt_vaes(const unsigned char *in, unsigned char *out,
 
 #if defined(WOLFSSL_RISCV_SCALAR_CRYPTO_ASM) && defined(HAVE_AESGCM) && \
     !defined(WOLFSSL_RISCV_VECTOR_CRYPTO_ASM)
+#if defined(WC_AES_GHASH_CT_CHECK) && !defined(__riscv_zkt)
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 /* GHASH using the RISC-V scalar carryless-multiply (Zbc) helper.  Vector crypto
  * supersedes it (fused vghsh/vgmul), so this scalar path yields when both are on.
  *
@@ -9892,7 +9941,7 @@ static void GMULT(byte* X, byte* Y, GcmScratch* WC_RESTRICT ws)
             byte mask;
             int  k;
 
-            mask = (byte)(0U - ((y >> 7) & 0x01U));
+            mask = (byte)(0U - ctHide32(((word32)y >> 7) & 0x01U));
             for (k = 0; k < WC_AES_BLOCK_SIZE; k++) {
                 Z[k] ^= (byte)(V[k] & mask);
             }
@@ -10015,7 +10064,7 @@ static WC_MAYBE_UNUSED void GCM_gmult_len_armasm_C(
             byte y = h[i];
             for (j = 0; j < 8; j++) {
                 /* y is H: select V with a mask rather than branching on it. */
-                byte mask = (byte)(0U - (byte)((y >> 7) & 1U));
+                byte mask = (byte)(0U - ctHide32(((word32)y >> 7) & 1U));
                 int k;
                 for (k = 0; k < AES_BLOCK_SIZE; k++) {
                     Z[k] ^= (byte)(V[k] & mask);
@@ -10054,7 +10103,7 @@ static void GCM_gmult_len_armasm_C(
             byte y = h[i];
             for (j = 0; j < 8; j++) {
                 /* y is H: select V with a mask rather than branching on it. */
-                byte mask = (byte)(0U - (byte)((y >> 7) & 1U));
+                byte mask = (byte)(0U - ctHide32(((word32)y >> 7) & 1U));
                 int k;
                 for (k = 0; k < AES_BLOCK_SIZE; k++) {
                     Z[k] ^= (byte)(V[k] & mask);
@@ -10086,13 +10135,22 @@ static void GCM_gmult_len_armasm_C(
 #define GCM_GMULT_LEN(gcm, x, a, len) \
     GCM_gmult_len_NEON(x, (const byte*)((gcm)->H), a, len)
 #else
+#ifdef WC_AES_GHASH_CT_CHECK
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 #define GCM_GMULT_LEN(gcm, x, a, len) \
     GCM_gmult_len(x, (const byte**)((gcm)->M0), a, len)
 #endif
 #elif defined(WOLFSSL_PPC64_ASM) || defined(WOLFSSL_PPC32_ASM)
+#ifdef WC_AES_GHASH_CT_CHECK
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 #define GCM_GMULT_LEN(gcm, x, a, len) \
     GCM_gmult_len(x, (const byte**)((gcm)->M0), a, len)
 #else
+#ifdef WC_AES_GHASH_CT_CHECK
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 #define GCM_C_GMULT
 ALIGN16 static const byte R[256][2] = {
     {0x00, 0x00}, {0x01, 0xc2}, {0x03, 0x84}, {0x02, 0x46},
@@ -10455,16 +10513,25 @@ void GHASH(Gcm* gcm, const byte* a, word32 aSz, const byte* c,
 #define GCM_GMULT_LEN(gcm, x, a, len) \
     GCM_gmult_len_NEON(x, (const byte*)((gcm)->H), a, len)
 #else
+#ifdef WC_AES_GHASH_CT_CHECK
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 #define GCM_GMULT_LEN(gcm, x, a, len) \
     GCM_gmult_len(x, (const byte**)((gcm)->M0), a, len)
 #endif
 
 /* PPC64 assembly */
 #elif (defined(WOLFSSL_PPC64_ASM) || defined(WOLFSSL_PPC32_ASM))
+#ifdef WC_AES_GHASH_CT_CHECK
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 #define GCM_GMULT_LEN(gcm, x, a, len)                                    \
     GCM_gmult_len(x, (const byte**)((gcm)->M0), a, len)
 
 #else
+#ifdef WC_AES_GHASH_CT_CHECK
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 /* remainder = x^7 + x^2 + x^1 + 1 => 0xe1
  *  R shifts right a reverse bit pair of bytes such that:
  *     R(b0, b1) => b1 = (b1 >> 1) | (b0 << 7); b0 >>= 1
@@ -10943,6 +11010,12 @@ void GHASH(Gcm* gcm, const byte* a, word32 aSz, const byte* c,
 #endif
 #endif /* WOLFSSL_AESGCM_STREAM */
 #elif defined(GCM_INT_MUL)
+#if defined(WC_AES_GHASH_CT_CHECK) && (defined(WC_GCM_MUL_VAR_TIME) || \
+    (defined(GCM_IM_64) && (!defined(WC_64BIT_CPU) || \
+     defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC))) || \
+    (defined(WC_GCM_IM_32_ONLY_CPU) && !defined(GCM_IM_32)))
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
 /* Table-free GHASH multiply using integer multiplies.
  *
  * There are no tables and no branches or memory addresses that depend on H or
@@ -10962,12 +11035,13 @@ void GHASH(Gcm* gcm, const byte* a, word32 aSz, const byte* c,
  *    the operands: 32x32->64 multiplies (e.g. UMULL); two levels of Karatsuba
  *    give nine 32x32 products, each computed in full.
  *  - GCM_INT_MUL_32_ONLY (any CPU; default on M-profile Arm without DSP,
- *    e.g. Cortex-M0/M3, whose UMULL is not constant time on all cores, and
- *    without a 64-bit type): 32x32->32 multiplies only; high halves from
- *    bit-reversed operands.
+ *    e.g. Cortex-M0/M3, whose UMULL is not constant time on all cores, on
+ *    MicroBlaze without a high multiply, and without a 64-bit type):
+ *    32x32->32 multiplies only; high halves from bit-reversed operands.
  * Not cache-attack resistant where even 32x32->32 MUL timing depends on the
- * operands (e.g. ARM7TDMI, MIPS32 4K, PowerPC 750, RISC-V without Zkt, AVR):
- * settings.h does not make it the default there (WC_GCM_MUL_VAR_TIME).
+ * operands (e.g. ARM7TDMI, MIPS32 4K, PowerPC 750, RISC-V without Zkt or a
+ * hardware multiply, AVR): settings.h does not make it the default there
+ * (WC_GCM_MUL_VAR_TIME).
  */
 /* The variant (GCM_IM_64, GCM_IM_32W or GCM_IM_32) is chosen in aes.h, as it
  * sizes GcmIntMulKey, and recorded in options.h by configure and CMake. */
@@ -11586,6 +11660,9 @@ static void GMULT(word64* X, word64* Y, GcmScratch* WC_RESTRICT ws)
             Z[0] ^= V[0] & mask;
             Z[1] ^= V[1] & mask;
 #else
+#ifdef WC_AES_GHASH_CT_CHECK
+    #error "aes.h set WC_AES_GHASH_CT for a GHASH that is not constant time"
+#endif
             if (y & 0x8000000000000000ULL) {
                 Z[0] ^= V[0];
                 Z[1] ^= V[1];
@@ -22644,7 +22721,7 @@ static void AesGcmSivGMult(AesGcmSivPolyval* poly)
             byte mask;
             int  k;
 
-            mask = (byte)(0U - ((y >> 7) & 0x01U));
+            mask = (byte)(0U - ctHide32(((word32)y >> 7) & 0x01U));
             for (k = 0; k < WC_AES_BLOCK_SIZE; k++) {
                 Z[k] ^= (byte)(V[k] & mask);
             }
