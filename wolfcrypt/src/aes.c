@@ -3804,7 +3804,12 @@ static void bs_shift_mix(bs_word* t, bs_word* b)
 
 static void bs_add_round_key(bs_word* out, bs_word* b, bs_word* rk)
 {
-    xorbufout((byte*)out, (byte*)b, (byte*)rk, BS_BLOCK_SIZE);
+    int i;
+
+    /* xorbufout() would access the words through a wider type. */
+    for (i = 0; i < AES_BLOCK_BITS; i++) {
+        out[i] = b[i] ^ rk[i];
+    }
 }
 
 static void bs_sub_bytes_blocks(bs_word* b)
