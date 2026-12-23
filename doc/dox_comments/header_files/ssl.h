@@ -2241,6 +2241,17 @@ const char** wolfSSL_get_system_CA_dirs(word32* num);
     The platforms supported and tested are: Linux (Debian, Ubuntu,
     Gentoo, Fedora, RHEL), Windows 10/11, Android, macOS, and iOS.
 
+    On Windows and macOS, a root the system trusts for only one side of a
+    connection is loaded with that limit. A check made outside a connection,
+    such as wolfSSL_CertManagerVerify() or wolfSSL_X509_verify_cert() on a new
+    store context, takes the side of the context that loaded the roots. A
+    context for the other side should therefore not share its certificate
+    store, for example through wolfSSL_CTX_set_cert_store().
+    wolfSSL_CertManagerGetCerts(), wolfSSL_X509_STORE_get0_objects() and
+    wolfSSL_X509_STORE_get1_certs() return the roots this context trusts as
+    plain X509 copies without that limit, so do not load them into a store
+    for the other side when the limit must hold.
+
     \return WOLFSSL_SUCCESS on success.
     \return WOLFSSL_BAD_PATH if no system CA certs were loaded.
     \return WOLFSSL_FAILURE for other failure types (e.g. Windows cert store
@@ -4779,6 +4790,61 @@ long wolfSSL_CTX_set_session_cache_mode(WOLFSSL_CTX* ctx, long mode);
 */
 void wolfSSL_CTX_sess_set_get_cb(WOLFSSL_CTX* ctx,
     WOLFSSL_SESSION*(*f)(WOLFSSL* ssl, const unsigned char*, int, int*));
+
+/*!
+    \ingroup Setup
+
+    \brief This function registers the callback wolfSSL calls when a session
+    is removed, so that an application managed (external) session cache can
+    drop its copy. Compatibility layer equivalent of
+    SSL_CTX_sess_set_remove_cb().
+
+    \return none No return.
+
+    \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
+    \param f the remove callback, or NULL to remove a previously registered
+    one. It is passed a WOLFSSL_CTX or NULL, and the session being removed.
+    A session in the internal cache keeps the callback that was registered
+    when it was added, so setting NULL does not stop calls for sessions
+    already cached. wolfSSL calls it when a cached session is replaced,
+    including by wolfSSL_restore_session_cache() or
+    wolfSSL_memrestore_session_cache(), is found expired, is flushed or is
+    removed with wolfSSL_SSL_CTX_remove_session(), and when wolfSSL_Cleanup()
+    empties the cache. The callback may run with the session cache lock held,
+    so it must not call wolfSSL_SSL_CTX_remove_session() or
+    wolfSSL_CTX_flush_sessions().
+
+    \note The internal session cache is shared by all WOLFSSL_CTX objects and
+    does not record which one added a session. When a session leaves the
+    internal cache, the callback stored with it is passed NULL in place of
+    the WOLFSSL_CTX. wolfSSL_SSL_CTX_remove_session() passes its ctx argument
+    to the callback of ctx when no stored callback ran: the session is not in
+    the internal cache (for example with WOLFSSL_SESS_CACHE_NO_INTERNAL_STORE),
+    was cached before the callback was registered, or was restored by
+    wolfSSL_restore_session_cache() or wolfSSL_memrestore_session_cache().
+    A callback that needs per-context state must handle NULL.
+
+    _Example_
+    \code
+    void myRemoveSession(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* session)
+    {
+        unsigned int idLen = 0;
+        const unsigned char* id = wolfSSL_SESSION_get_id(session, &idLen);
+
+        // ctx is NULL when the session leaves the internal cache.
+        (void)ctx;
+        myCacheDelete(id, idLen);
+    }
+    ...
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(method);
+    wolfSSL_CTX_sess_set_remove_cb(ctx, myRemoveSession);
+    \endcode
+
+    \sa wolfSSL_CTX_sess_set_get_cb
+    \sa wolfSSL_CTX_set_session_cache_mode
+*/
+void wolfSSL_CTX_sess_set_remove_cb(WOLFSSL_CTX* ctx,
+    void (*f)(WOLFSSL_CTX* ctx, WOLFSSL_SESSION*));
 
 /*!
     \brief This function sets the session secret callback function. The
@@ -12763,7 +12829,9 @@ void* wolfSSL_GetRsaDecCtx(WOLFSSL* ssl);
     \brief This function registers a callback with the SSL context
     (WOLFSSL_CTX) to be called when a new CA certificate is loaded
     into wolfSSL.  The callback is given a buffer with the DER-encoded
-    certificate.
+    certificate.  It is not told when a system root is trusted by the
+    operating system for only one side of a connection, and loading such a
+    certificate again as a trusted CA trusts it for both sides.
 
     \return none No return.
 
@@ -16515,6 +16583,10 @@ int wolfSSL_SESSION_get_master_key_length(const WOLFSSL_SESSION* ses);
 
     \brief This is a setter function for the WOLFSSL_X509_STORE
     structure in ctx.
+
+    System roots loaded with wolfSSL_CTX_load_system_CA_certs() keep the
+    side limits of the context that loaded them, so share such a store only
+    between contexts for the same side.
 
     \return none No return.
 

@@ -41,6 +41,7 @@ jobs:
         config: [
           # Add new configs here
           '',
+          '--enable-keygen',
           '--enable-all',
           '--enable-all --enable-dilithium',
           '--enable-cryptonly --disable-examples',

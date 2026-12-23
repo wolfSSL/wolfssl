@@ -3092,7 +3092,7 @@ WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL int CM_VerifyErrOverridable(int err);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr);
+                                     int prev_err, int* crlErr, byte caSide);
 
 
 #ifndef NO_CERTS
@@ -5265,10 +5265,31 @@ WOLFSSL_LOCAL
 int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                           word32 inSz, word16 sz);
 
+#ifdef WOLFSSL_SYS_CA_CERTS
+#define SIGNER_NO_SIDES(s)      (((s) != NULL) ? \
+    (byte)WOLFSSL_ATOMIC_LOAD((s)->sysCaNoSides) : 0)
+#define WOLFSSL_CA_SIDE(side)   (byte)(((side) == WOLFSSL_CLIENT_END) ? \
+    WOLFSSL_CA_CLIENT_SIDE : WOLFSSL_CA_SERVER_SIDE)
+/* Set when the context that loaded it can't anchor to it. */
+#define SIGNER_NO_OWN_SIDE(s)   (SIGNER_NO_SIDES(s) & WOLFSSL_CA_NO_SIDE)
+#else
+#define SIGNER_NO_SIDES(s)      0
+#define WOLFSSL_CA_SIDE(side)   0
+#define SIGNER_NO_OWN_SIDE(s)   0
+#endif
+
 #ifndef NO_CERTS
     WOLFSSL_LOCAL int AddSigner(WOLFSSL_CERT_MANAGER* cm, Signer *s);
     WOLFSSL_LOCAL
     int AddCA(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer, int type, int verify);
+    WOLFSSL_LOCAL int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm,
+        DerBuffer** pDer, int type, int verify, byte noSides);
+#ifdef WOLFSSL_SYS_CA_CERTS
+    WOLFSSL_LOCAL byte wolfSSL_local_CertManagerCaNoSides(
+        WOLFSSL_CERT_MANAGER* cm, const DecodedCert* cert);
+    WOLFSSL_LOCAL void wolfSSL_local_CertManagerLiftCaSides(
+        WOLFSSL_CERT_MANAGER* cm, const DecodedCert* cert, byte noSides);
+#endif
     WOLFSSL_LOCAL int RemoveCA(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL int SetCAType(WOLFSSL_CERT_MANAGER* cm, byte* hash, int type);
     WOLFSSL_LOCAL
@@ -5287,6 +5308,16 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                                                     const byte* derCert,
                                                     int derLen);
 #endif /* WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION */
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(__APPLE__) && \
+    defined(HAVE_SECURITY_SECTRUSTSETTINGS_H) && \
+    !defined(WOLFSSL_APPLE_NATIVE_CERT_VALIDATION)
+WOLFSSL_TEST_VIS int wolfSSL_local_MacTrustSettingsIsRoot(
+    const void* const* settings, int cnt, int side);
+#endif
+#if defined(WOLFSSL_SYS_CA_CERTS) && defined(USE_WINDOWS_API)
+WOLFSSL_TEST_VIS int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx,
+    void* roots, void* disallowed, byte* loaded);
+#endif
 
 /* All cipher suite related info
  * Keep as a constant size (no ifdefs) for session export */
@@ -8409,6 +8440,14 @@ WOLFSSL_LOCAL WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA *rsa, WC_RNG **tmpRNG,
     #if !defined(NO_SKID) && !defined(GetCAByNameSkip)
         WOLFSSL_LOCAL Signer* GetCAByNameSkip(WOLFSSL_CERT_MANAGER* cm,
                 byte* hash, const Signer* skip);
+    #endif
+    #ifdef WOLFSSL_SYS_CA_CERTS
+        WOLFSSL_LOCAL Signer* GetCASide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
+                byte side);
+    #endif
+    #if !defined(NO_SKID) && defined(WOLFSSL_SYS_CA_CERTS)
+        WOLFSSL_LOCAL Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm,
+                byte* hash, const Signer* skip, byte side);
     #endif
 #endif /* !NO_CERTS */
 WOLFSSL_LOCAL int  BuildTlsHandshakeHash(WOLFSSL* ssl, byte* hash,

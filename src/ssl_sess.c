@@ -530,6 +530,79 @@ static int SessionSanityPointerSet(int row)
     return ret;
 }
 
+/* Clear a row's data, keeping its lock and cacheGen. */
+static void ResetSessionRow(SessionRow* row)
+{
+    word32 cacheGen = row->cacheGen;
+
+    XMEMSET(row, 0, SIZEOF_SESSION_ROW);
+    row->cacheGen = cacheGen;
+}
+
+/* Release what each session in the row owns. Peers move to peers for the
+ * caller to free after unlocking the row. */
+static void EvictSessionRow(SessionRow* row, WOLFSSL_X509** peers)
+{
+    int j;
+
+    for (j = 0; j < SESSIONS_PER_ROW; j++) {
+        WOLFSSL_SESSION* s = &row->Sessions[j];
+
+        /* The remove callback may still read the session's ex_data */
+        EvictSessionFromCache(s);
+    #ifdef HAVE_EX_DATA_CRYPTO
+        if (s->ownExData) {
+            crypto_ex_cb_free_data(s, crypto_ex_cb_ctx_session, &s->ex_data);
+            s->ownExData = 0;
+        }
+    #endif
+    #if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA)
+        peers[j] = s->peer;
+        s->peer = NULL;
+    #endif
+    }
+    (void)peers;
+}
+
+static void FreeSessionRowPeers(WOLFSSL_X509** peers)
+{
+#if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA)
+    int j;
+
+    for (j = 0; j < SESSIONS_PER_ROW; j++) {
+        wolfSSL_X509_free(peers[j]);
+        peers[j] = NULL;
+    }
+#endif
+    (void)peers;
+}
+
+static int WipeSessionCache(void)
+{
+    int           i;
+    int           ret = 0;
+    WOLFSSL_X509* peers[SESSIONS_PER_ROW];
+
+    XMEMSET(peers, 0, sizeof(peers));
+    for (i = 0; i < SESSION_ROWS; i++) {
+    #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
+        if (SESSION_ROW_WR_LOCK(&SessionCache[i]) != 0) {
+            WOLFSSL_MSG("Session row cache mutex lock failed");
+            ret = BAD_MUTEX_E;
+            continue;
+        }
+    #endif
+        EvictSessionRow(&SessionCache[i], peers);
+        ResetSessionRow(&SessionCache[i]);
+    #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
+        SESSION_ROW_UNLOCK(&SessionCache[i]);
+    #endif
+        FreeSessionRowPeers(peers);
+    }
+
+    return ret;
+}
+
 /* Restore the persistent session cache from memory */
 int wolfSSL_memrestore_session_cache(const void* mem, int sz)
 {
@@ -538,8 +611,11 @@ int wolfSSL_memrestore_session_cache(const void* mem, int sz)
     int    ret = 0;
     cache_header_t cache_header;
     SessionRow*    row;
+    WOLFSSL_X509*  peers[SESSIONS_PER_ROW];
 
     WOLFSSL_ENTER("wolfSSL_memrestore_session_cache");
+
+    XMEMSET(peers, 0, sizeof(peers));
 
     if (mem == NULL) {
         return BAD_FUNC_ARG;
@@ -578,6 +654,7 @@ int wolfSSL_memrestore_session_cache(const void* mem, int sz)
         }
     #endif
 
+        EvictSessionRow(&SessionCache[i], peers);
         cacheGen = SessionCache[i].cacheGen;
         XMEMCPY(&SessionCache[i], row++, SIZEOF_SESSION_ROW);
         /* Generations already handed to live handles must not be reissued.
@@ -590,15 +667,11 @@ int wolfSSL_memrestore_session_cache(const void* mem, int sz)
     #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
         SESSION_ROW_UNLOCK(&SessionCache[i]);
     #endif
+        FreeSessionRowPeers(peers);
         if (ret) {
-            /*  session data is corrupted
-             *  Wiping the rows must not restart the generation counters. */
-            int j;
-            for (j = 0; j < SESSION_ROWS; j++) {
-                cacheGen = SessionCache[j].cacheGen;
-                XMEMSET(&SessionCache[j], 0, sizeof(SessionCache[j]));
-                SessionCache[j].cacheGen = cacheGen;
-            }
+            /* session data is corrupted */
+            if (WipeSessionCache() != 0)
+                ret = BAD_MUTEX_E;
             break;
         }
     }
@@ -617,10 +690,14 @@ int wolfSSL_memrestore_session_cache(const void* mem, int sz)
         #endif
     }
 
-    WOLFSSL_LEAVE("wolfSSL_memrestore_session_cache",
-                  ret == 0 ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE);
+    if (ret == 0)
+        ret = WOLFSSL_SUCCESS;
+    else if (ret != WC_NO_ERR_TRACE(BAD_MUTEX_E))
+        ret = WOLFSSL_FAILURE;
 
-    return ret == 0 ? WOLFSSL_SUCCESS : WOLFSSL_FAILURE;
+    WOLFSSL_LEAVE("wolfSSL_memrestore_session_cache", ret);
+
+    return ret;
 }
 
 #if !defined(NO_FILESYSTEM)
@@ -719,8 +796,11 @@ int wolfSSL_restore_session_cache(const char *fname)
     int    i;
     word32 cacheGen;
     cache_header_t cache_header;
+    WOLFSSL_X509*  peers[SESSIONS_PER_ROW];
 
     WOLFSSL_ENTER("wolfSSL_restore_session_cache");
+
+    XMEMSET(peers, 0, sizeof(peers));
 
     file = XFOPEN(fname, "rb");
     if (file == XBADFILE) {
@@ -764,6 +844,7 @@ int wolfSSL_restore_session_cache(const char *fname)
         }
     #endif
 
+        EvictSessionRow(&SessionCache[i], peers);
         cacheGen = SessionCache[i].cacheGen;
         ret = (int)XFREAD(&SessionCache[i], SIZEOF_SESSION_ROW, 1, file);
         if (ret != 1) {
@@ -786,17 +867,17 @@ int wolfSSL_restore_session_cache(const char *fname)
                 rc = WOLFSSL_FAILURE;
             }
         }
+        if (rc != WOLFSSL_SUCCESS) {
+            /* Clear the failed row before unlocking it */
+            ResetSessionRow(&SessionCache[i]);
+        }
     #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
         SESSION_ROW_UNLOCK(&SessionCache[i]);
     #endif
+        FreeSessionRowPeers(peers);
         if (rc != WOLFSSL_SUCCESS) {
-            int j;
-            /* Wiping the rows must not restart the generation counters. */
-            for (j = 0; j < SESSION_ROWS; j++) {
-                cacheGen = SessionCache[j].cacheGen;
-                XMEMSET(&SessionCache[j], 0, sizeof(SessionCache[j]));
-                SessionCache[j].cacheGen = cacheGen;
-            }
+            if (WipeSessionCache() != 0)
+                rc = BAD_MUTEX_E;
             break;
         }
     }

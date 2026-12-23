@@ -3188,14 +3188,15 @@ WOLF_STACK_OF(WOLFSSL_X509)* wolfSSL_get_peer_cert_chain(const WOLFSSL* ssl)
  * Each certificate's issuer is looked up in turn, stopping when no further
  * issuer is known or the maximum chain depth is reached.
  *
- * @param [in]      cm  Certificate manager queried for each issuer.
- * @param [in]      x   Certificate whose issuer is looked up first.
- * @param [in, out] sk  Stack the issuers are pushed onto.
+ * @param [in]      cm    Certificate manager queried for each issuer.
+ * @param [in]      x     Certificate whose issuer is looked up first.
+ * @param [in, out] sk    Stack the issuers are pushed onto.
+ * @param [in]      side  WOLFSSL_CA_* side of the connection.
  * @return  0 on success or when no issuer was found.
  * @return  WOLFSSL_FATAL_ERROR when an issuer could not be pushed.
  */
 static int PushCAx509Chain(WOLFSSL_CERT_MANAGER* cm,
-        WOLFSSL_X509 *x, WOLFSSL_STACK* sk)
+        WOLFSSL_X509 *x, WOLFSSL_STACK* sk, byte side)
 {
     int ret = 0;
     int i;
@@ -3204,7 +3205,7 @@ static int PushCAx509Chain(WOLFSSL_CERT_MANAGER* cm,
         WOLFSSL_X509* issuer = NULL;
 
         /* No more issuers known - chain is as complete as it can be. */
-        if (x509GetIssuerFromCM(&issuer, cm, x) != WOLFSSL_SUCCESS) {
+        if (x509GetIssuerFromCM(&issuer, cm, x, side) != WOLFSSL_SUCCESS) {
             break;
         }
         if ((issuer->pubKey.buffer == NULL) ||
@@ -3457,9 +3458,14 @@ WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
             WOLFSSL_MSG("wolfSSL_X509_STORE_CTX_init error");
             err = 1;
         }
-        else if (wolfSSL_X509_verify_cert(storeCtx) <= 0) {
-            WOLFSSL_MSG("wolfSSL_X509_verify_cert error");
-            err = 1;
+        else {
+        #ifdef WOLFSSL_SYS_CA_CERTS
+            storeCtx->sysCaSide = WOLFSSL_CA_SIDE(ssl->options.side);
+        #endif
+            if (wolfSSL_X509_verify_cert(storeCtx) <= 0) {
+                WOLFSSL_MSG("wolfSSL_X509_verify_cert error");
+                err = 1;
+            }
         }
     }
 
@@ -3478,7 +3484,8 @@ WOLF_STACK_OF(WOLFSSL_X509) *wolfSSL_get0_verified_chain(const WOLFSSL *ssl)
          * above it so the chain runs up to the root. */
         SSL_CM_WARNING(ssl);
         if (PushCAx509Chain(SSL_CM(ssl), wolfSSL_sk_X509_value(chain,
-                wolfSSL_sk_X509_num(chain) - 1), chain) != 0) {
+                wolfSSL_sk_X509_num(chain) - 1), chain,
+                WOLFSSL_CA_SIDE(ssl->options.side)) != 0) {
             err = 1;
         }
     }

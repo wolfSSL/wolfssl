@@ -29,6 +29,11 @@
 #if !defined(NO_RSA) && !defined(WC_NO_RSA_OAEP)
 #define WOLFSSL_RUST_HAVE_RSA_OAEP 1
 #endif
+/* wc_CheckRsaKey() is always declared but only defined with
+ * WOLFSSL_RSA_KEY_CHECK, which is off by default. */
+#if !defined(NO_RSA) && defined(WOLFSSL_RSA_KEY_CHECK)
+#define WOLFSSL_RUST_HAVE_RSA_KEY_CHECK 1
+#endif
 /* FIPS v5 headers declare the compressed ECC export without HAVE_COMP_KEY. */
 #ifdef HAVE_COMP_KEY
 #define WOLFSSL_RUST_HAVE_COMP_KEY 1
