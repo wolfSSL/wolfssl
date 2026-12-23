@@ -1074,6 +1074,27 @@ int main(void)
             "skipped");
 #endif
 
+#if defined(WC_KDF_NIST_SP_800_56C)
+    WB_DRIVE3(devId, wc_CryptoCb_Kdf_Onestep(WC_HASH_TYPE_SHA256, in,
+        sizeof(in), NULL, 0, out, sizeof(out), NULL, devId));
+    WB_NOTE("KDF: Kdf_Onestep dev&&dev->cb driven");
+#else
+    WB_NOTE("WC_KDF_NIST_SP_800_56C not defined; One-Step KDF dispatch "
+            "skipped");
+#endif
+
+#ifdef WOLF_CRYPTO_CB_KEYSTORE
+    WB_DRIVE3(devId, wc_CryptoCb_KeyStoreDeriveKdf(devId, in, sizeof(in),
+        WC_KEYSTORE_KEY_AES, 16, in, sizeof(in), WC_KDF_TYPE_HKDF,
+        WC_HASH_TYPE_SHA256, NULL, 0, NULL, 0, 0, NULL));
+    WB_DRIVE3(devId, wc_CryptoCb_KeyStoreCopy(devId, in, sizeof(in),
+        WC_KEYSTORE_KEY_AES, 16, in, sizeof(in), 0, 0, NULL));
+    WB_NOTE("KeyStore: DeriveKdf/Copy dev&&dev->cb driven");
+#else
+    WB_NOTE("WOLF_CRYPTO_CB_KEYSTORE not defined; KeyStore DeriveKdf/Copy "
+            "dispatch skipped");
+#endif
+
     /* ---- generic Copy/Free/SetKey/ExportKey callbacks ---- */
 #ifdef WOLF_CRYPTO_CB_COPY
     WB_DRIVE3(devId, wc_CryptoCb_Copy(devId, WC_ALGO_TYPE_HASH,

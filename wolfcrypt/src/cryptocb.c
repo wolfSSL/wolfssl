@@ -335,7 +335,8 @@ static const char* GetCryptoCbCmdTypeStr(int type)
 #endif
 
 
-#if (defined(HAVE_HKDF) && !defined(NO_HMAC)) || defined(HAVE_CMAC_KDF)
+#if (defined(HAVE_HKDF) && !defined(NO_HMAC)) || defined(HAVE_CMAC_KDF) || \
+    defined(WC_KDF_NIST_SP_800_56C)
 static const char* GetKdfTypeStr(int type)
 {
     switch (type) {
@@ -349,6 +350,8 @@ static const char* GetKdfTypeStr(int type)
             return "PBKDF2";
         case WC_KDF_TYPE_TWOSTEP_CMAC:
             return "TWOSTEP_CMAC";
+        case WC_KDF_TYPE_ONESTEP_HASH:
+            return "ONESTEP_HASH";
     }
     return NULL;
 }
@@ -456,7 +459,7 @@ void wc_CryptoCb_InfoString(wc_CryptoInfo* info)
     }
 #endif /* WOLF_CRYPTO_CB_KEYSTORE */
 #if (defined(HAVE_HKDF) && !defined(NO_HMAC)) || \
-    defined(HAVE_CMAC_KDF)
+    defined(HAVE_CMAC_KDF) || defined(WC_KDF_NIST_SP_800_56C)
     else if (info->algo_type == WC_ALGO_TYPE_KDF) {
         printf("Crypto CB: %s %s (%d)\n", GetAlgoTypeStr(info->algo_type),
                GetKdfTypeStr(info->kdf.type), info->kdf.type);
@@ -4961,10 +4964,12 @@ int wc_CryptoCb_KeyStoreExportWrapped(int devId,
     return wc_CryptoCb_TranslateErrorCode(ret);
 }
 
-int wc_CryptoCb_KeyStoreDerive(int devId,
+static int wc_CryptoCb_KeyStoreDerive_ex(int devId, int opType,
     const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
     const byte* srcKeyRef, word32 srcKeyRefSz,
-    word32 kdfType, const byte* deriv, word32 derivSz,
+    word32 kdfType, int hashType,
+    const byte* salt, word32 saltSz,
+    const byte* info, word32 infoSz,
     word32 attrs, const void* ctx)
 {
     int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
@@ -4974,7 +4979,7 @@ int wc_CryptoCb_KeyStoreDerive(int devId,
         srcKeyRef == NULL || srcKeyRefSz == 0) {
         return BAD_FUNC_ARG;
     }
-    if (deriv == NULL && derivSz != 0) {
+    if ((salt == NULL && saltSz != 0) || (info == NULL && infoSz != 0)) {
         return BAD_FUNC_ARG;
     }
 
@@ -4983,7 +4988,7 @@ int wc_CryptoCb_KeyStoreDerive(int devId,
         wc_CryptoInfo cryptoInfo;
         XMEMSET(&cryptoInfo, 0, sizeof(cryptoInfo));
         cryptoInfo.algo_type = WC_ALGO_TYPE_KEYSTORE;
-        cryptoInfo.keystore.type = WC_KEYSTORE_DERIVE;
+        cryptoInfo.keystore.type = opType;
         cryptoInfo.keystore.ctx  = ctx;
         cryptoInfo.keystore.op.derive.keyRef      = keyRef;
         cryptoInfo.keystore.op.derive.keyRefSz    = keyRefSz;
@@ -4991,10 +4996,73 @@ int wc_CryptoCb_KeyStoreDerive(int devId,
         cryptoInfo.keystore.op.derive.keySz       = keySz;
         cryptoInfo.keystore.op.derive.srcKeyRef   = srcKeyRef;
         cryptoInfo.keystore.op.derive.srcKeyRefSz = srcKeyRefSz;
-        cryptoInfo.keystore.op.derive.deriv       = deriv;
-        cryptoInfo.keystore.op.derive.derivSz     = derivSz;
         cryptoInfo.keystore.op.derive.kdfType     = kdfType;
+        cryptoInfo.keystore.op.derive.hashType    = hashType;
+        cryptoInfo.keystore.op.derive.salt        = salt;
+        cryptoInfo.keystore.op.derive.saltSz      = saltSz;
+        cryptoInfo.keystore.op.derive.deriv       = info;
+        cryptoInfo.keystore.op.derive.derivSz     = infoSz;
         cryptoInfo.keystore.op.derive.attrs       = attrs;
+
+        ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+    }
+
+    return wc_CryptoCb_TranslateErrorCode(ret);
+}
+
+int wc_CryptoCb_KeyStoreDeriveKdf(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz,
+    word32 kdfType, int hashType,
+    const byte* salt, word32 saltSz,
+    const byte* info, word32 infoSz,
+    word32 attrs, const void* ctx)
+{
+    return wc_CryptoCb_KeyStoreDerive_ex(devId, WC_KEYSTORE_DERIVE_KDF,
+        keyRef, keyRefSz, keyType, keySz, srcKeyRef, srcKeyRefSz,
+        kdfType, hashType, salt, saltSz, info, infoSz, attrs, ctx);
+}
+
+int wc_CryptoCb_KeyStoreDerive(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz,
+    word32 kdfType, const byte* deriv, word32 derivSz,
+    word32 attrs, const void* ctx)
+{
+    return wc_CryptoCb_KeyStoreDerive_ex(devId, WC_KEYSTORE_DERIVE,
+        keyRef, keyRefSz, keyType, keySz, srcKeyRef, srcKeyRefSz,
+        kdfType, WC_HASH_TYPE_NONE, NULL, 0, deriv, derivSz, attrs, ctx);
+}
+
+int wc_CryptoCb_KeyStoreCopy(int devId,
+    const byte* keyRef, word32 keyRefSz, word32 keyType, word32 keySz,
+    const byte* srcKeyRef, word32 srcKeyRefSz, word32 startOffset,
+    word32 attrs, const void* ctx)
+{
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    CryptoCb* dev;
+
+    if (keyRef == NULL || keyRefSz == 0 ||
+        srcKeyRef == NULL || srcKeyRefSz == 0 ||
+        (keySz > 0 && startOffset > (WOLFSSL_MAX_32BIT - keySz))) {
+        return BAD_FUNC_ARG;
+    }
+
+    dev = wc_CryptoCb_FindDevice(devId, WC_ALGO_TYPE_KEYSTORE);
+    if (dev && dev->cb) {
+        wc_CryptoInfo cryptoInfo;
+        XMEMSET(&cryptoInfo, 0, sizeof(cryptoInfo));
+        cryptoInfo.algo_type = WC_ALGO_TYPE_KEYSTORE;
+        cryptoInfo.keystore.type = WC_KEYSTORE_COPY;
+        cryptoInfo.keystore.ctx  = ctx;
+        cryptoInfo.keystore.op.copy.keyRef      = keyRef;
+        cryptoInfo.keystore.op.copy.keyRefSz    = keyRefSz;
+        cryptoInfo.keystore.op.copy.keyType     = keyType;
+        cryptoInfo.keystore.op.copy.keySz       = keySz;
+        cryptoInfo.keystore.op.copy.srcKeyRef   = srcKeyRef;
+        cryptoInfo.keystore.op.copy.srcKeyRefSz = srcKeyRefSz;
+        cryptoInfo.keystore.op.copy.startOffset = startOffset;
+        cryptoInfo.keystore.op.copy.attrs       = attrs;
 
         ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
     }
@@ -5106,5 +5174,37 @@ int wc_CryptoCb_Kdf_TwostepCmac(const byte * salt, word32 saltSz,
     return wc_CryptoCb_TranslateErrorCode(ret);
 }
 #endif /* HAVE_CMAC_KDF */
+
+#ifdef WC_KDF_NIST_SP_800_56C
+int wc_CryptoCb_Kdf_Onestep(int hashType, const byte* z, word32 zSz,
+                            const byte* fixedInfo, word32 fixedInfoSz,
+                            byte* output, word32 outputSz,
+                            void* heap, int devId)
+{
+    int       ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    CryptoCb* dev;
+
+    dev = wc_CryptoCb_FindDevice(devId, WC_ALGO_TYPE_KDF);
+    if (dev && dev->cb) {
+        wc_CryptoInfo cryptoInfo;
+        XMEMSET(&cryptoInfo, 0, sizeof(cryptoInfo));
+
+        cryptoInfo.algo_type                    = WC_ALGO_TYPE_KDF;
+        cryptoInfo.kdf.type                     = WC_KDF_TYPE_ONESTEP_HASH;
+        cryptoInfo.kdf.onestep_hash.hashType    = hashType;
+        cryptoInfo.kdf.onestep_hash.z           = z;
+        cryptoInfo.kdf.onestep_hash.zSz         = zSz;
+        cryptoInfo.kdf.onestep_hash.fixedInfo   = fixedInfo;
+        cryptoInfo.kdf.onestep_hash.fixedInfoSz = fixedInfoSz;
+        cryptoInfo.kdf.onestep_hash.out         = output;
+        cryptoInfo.kdf.onestep_hash.outSz       = outputSz;
+        cryptoInfo.kdf.onestep_hash.heap        = heap;
+
+        ret = dev->cb(dev->devId, &cryptoInfo, dev->ctx);
+    }
+
+    return wc_CryptoCb_TranslateErrorCode(ret);
+}
+#endif /* WC_KDF_NIST_SP_800_56C */
 
 #endif /* WOLF_CRYPTO_CB */
