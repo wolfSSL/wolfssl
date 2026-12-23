@@ -26284,6 +26284,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     byte hash[KEYID_SIZE];
     Signer* ca = signer;
     int byName = 0;
+    int selfIssued = 1;
     int ret = 0;
     word32 idx = 0;
 #ifndef NO_SKID
@@ -26351,6 +26352,11 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
                     cert);
             caNameLen = GetASNItem_Length(dataASN[X509CERTASN_IDX_TBS_ISSUER_SEQ],
                     cert);
+            selfIssued = (GetASNItem_Length(
+                    dataASN[X509CERTASN_IDX_TBS_SUBJECT_SEQ], cert) ==
+                    caNameLen) && (XMEMCMP(GetASNItem_Addr(
+                    dataASN[X509CERTASN_IDX_TBS_SUBJECT_SEQ], cert), caName,
+                    caNameLen) == 0);
             sigOID = dataASN[X509CERTASN_IDX_SIGALGO_OID].data.oid.sum;
         #ifdef WC_RSA_PSS
             if (dataASN[X509CERTASN_IDX_TBS_ALGOID_PARAMS].tag != 0) {
@@ -26458,6 +26464,9 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             }
         }
 
+        /* Only a self-issued certificate can be an anchor found by its
+         * issuer's name. */
+        byName = byName && selfIssued;
         if ((ret == 0) && (ca != NULL) && (ca->selfOnly || byName)) {
             /* The issuer's name picks the signer to stand in, if any. */
             ret = CalcHashId_ex(caName, caNameLen, hash, HashIdAlg(sigOID));
