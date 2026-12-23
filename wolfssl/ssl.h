@@ -1492,6 +1492,22 @@ WOLFSSL_API unsigned short wolfSSL_get0_signed_cert_timestamp_list(
         WOLFSSL* ssl, const unsigned char** list);
 #endif
 
+/* Declared outside the OpenSSL compatibility block: these have their own
+ * build options and no dependency on it. */
+#ifdef HAVE_RECORD_SIZE_LIMIT
+/* Range accepted by the two setters below, in payload bytes, and the value
+ * that stops the extension being advertised at all. */
+#define WOLFSSL_RECORD_SIZE_LIMIT_OFF     0
+#define WOLFSSL_RECORD_SIZE_LIMIT_MIN     64
+#define WOLFSSL_RECORD_SIZE_LIMIT_MAX     16384
+/* Advertised unless a setter says otherwise. */
+#define WOLFSSL_RECORD_SIZE_LIMIT_DEFAULT WOLFSSL_RECORD_SIZE_LIMIT_MAX
+
+WOLFSSL_API int  wolfSSL_UseRecordSizeLimit(WOLFSSL* ssl, unsigned short limit);
+WOLFSSL_API int  wolfSSL_CTX_UseRecordSizeLimit(WOLFSSL_CTX* ctx,
+                                                unsigned short limit);
+#endif
+
 WOLFSSL_ABI WOLFSSL_API WOLFSSL* wolfSSL_new(WOLFSSL_CTX* ctx);
 WOLFSSL_API WOLFSSL_CTX* wolfSSL_get_SSL_CTX(const WOLFSSL* ssl);
 WOLFSSL_API WOLFSSL_X509_VERIFY_PARAM* wolfSSL_CTX_get0_param(WOLFSSL_CTX* ctx);

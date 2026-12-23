@@ -247,6 +247,9 @@ int test_tls13_early_secret_zeroized(void);
 int test_tls13_psk_key_zeroized(void);
 int test_tls13_export_server_ticket_after_import(void);
 int test_tls13_export_client_ticket_after_import(void);
+int test_tls13_record_size_limit_export(void);
+int test_tls12_record_size_limit_export_v6(void);
+int test_tls13_record_size_limit_export_v7(void);
 int test_tls13_export_server_key_update(void);
 int test_tls13_export_client_key_update(void);
 int test_tls13_export_keeps_fatal_alert(void);
@@ -290,6 +293,22 @@ int test_tls13_sct_pha_request_reset(void);
 int test_tls13_sct_with_ocsp_staple(void);
 int test_tls13_sct_set_fail_keeps_list(void);
 int test_tls12_sct_ext_placement(void);
+int test_tls13_record_size_limit_ctx(void);
+int test_tls13_record_size_limit_early_data(void);
+int test_tls13_record_size_limit_early_data_rejected(void);
+int test_tls13_record_size_limit_early_data_hs(void);
+int test_tls12_record_size_limit_overflow(void);
+int test_tls12_record_size_limit_plaintext(void);
+int test_tls13_cert_req_ctx_record_size_limit(void);
+int test_tls13_record_size_limit_overflow(void);
+int test_tls13_record_size_limit_overflow_handshake(void);
+int test_tls13_record_size_limit_both_exts(void);
+int test_tls13_record_size_limit_vs_mfl(void);
+int test_tls13_record_size_limit_fragment(void);
+int test_tls13_record_size_limit_nst_pha(void);
+int test_tls13_max_fragment_hs_msg(void);
+int test_tls13_record_size_limit_hrr_order(void);
+int test_tls13_record_size_limit(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
@@ -503,6 +522,9 @@ int test_tls12_sct_ext_placement(void);
     TEST_DECL_GROUP("tls13", test_tls13_psk_key_zeroized), \
     TEST_DECL_GROUP("tls13", test_tls13_export_server_ticket_after_import), \
     TEST_DECL_GROUP("tls13", test_tls13_export_client_ticket_after_import), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_export), \
+    TEST_DECL_GROUP("tls13", test_tls12_record_size_limit_export_v6), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_export_v7), \
     TEST_DECL_GROUP("tls13", test_tls13_export_server_key_update), \
     TEST_DECL_GROUP("tls13", test_tls13_export_client_key_update), \
     TEST_DECL_GROUP("tls13", test_tls13_export_keeps_fatal_alert), \
@@ -558,6 +580,24 @@ int test_tls12_sct_ext_placement(void);
     TEST_DECL_GROUP("tls13", test_tls13_sct_pha_request_reset), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_with_ocsp_staple), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_set_fail_keeps_list), \
-    TEST_DECL_GROUP("tls13", test_tls12_sct_ext_placement)
+    TEST_DECL_GROUP("tls13", test_tls12_sct_ext_placement), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_ctx), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_early_data), \
+    TEST_DECL_GROUP("tls13",                                    \
+        test_tls13_record_size_limit_early_data_rejected),      \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_early_data_hs), \
+    TEST_DECL_GROUP("tls13", test_tls12_record_size_limit_overflow), \
+    TEST_DECL_GROUP("tls13", test_tls12_record_size_limit_plaintext), \
+    TEST_DECL_GROUP("tls13", test_tls13_cert_req_ctx_record_size_limit), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_overflow), \
+    TEST_DECL_GROUP("tls13",                                            \
+        test_tls13_record_size_limit_overflow_handshake),               \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_both_exts), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_vs_mfl), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_fragment), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_nst_pha), \
+    TEST_DECL_GROUP("tls13", test_tls13_max_fragment_hs_msg), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_hrr_order), \
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */
