@@ -26559,24 +26559,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	ymm0, YMMWORD PTR [rcx+128]
@@ -26607,24 +26607,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	ymm0, YMMWORD PTR [rcx+256]
@@ -26655,24 +26655,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	ymm0, YMMWORD PTR [rcx+384]
@@ -26703,24 +26703,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	ymm0, YMMWORD PTR [rcx+512]
@@ -26751,24 +26751,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	ymm0, YMMWORD PTR [rcx+640]
@@ -26799,24 +26799,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	ymm0, YMMWORD PTR [rcx+768]
@@ -26847,24 +26847,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	ymm0, YMMWORD PTR [rcx+896]
@@ -26895,24 +26895,24 @@ wc_mldsa_encode_gamma1_17_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrb	BYTE PTR [rdx+8], xmm0, 8
-        movq	QWORD PTR [rdx+9], xmm4
+        vmovq	QWORD PTR [rdx+9], xmm4
         vpextrb	BYTE PTR [rdx+17], xmm4, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrb	BYTE PTR [rdx+8], xmm1, 8
-        movq	QWORD PTR [rdx+9], xmm5
+        vmovq	QWORD PTR [rdx+9], xmm5
         vpextrb	BYTE PTR [rdx+17], xmm5, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrb	BYTE PTR [rdx+8], xmm2, 8
-        movq	QWORD PTR [rdx+9], xmm6
+        vmovq	QWORD PTR [rdx+9], xmm6
         vpextrb	BYTE PTR [rdx+17], xmm6, 8
         add	rdx, 18
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrb	BYTE PTR [rdx+8], xmm3, 8
-        movq	QWORD PTR [rdx+9], xmm7
+        vmovq	QWORD PTR [rdx+9], xmm7
         vpextrb	BYTE PTR [rdx+17], xmm7, 8
         add	rdx, 18
         vmovdqu	xmm6, OWORD PTR [rsp+8]
@@ -27001,24 +27001,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	ymm0, YMMWORD PTR [rcx+128]
@@ -27049,24 +27049,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	ymm0, YMMWORD PTR [rcx+256]
@@ -27097,24 +27097,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	ymm0, YMMWORD PTR [rcx+384]
@@ -27145,24 +27145,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	ymm0, YMMWORD PTR [rcx+512]
@@ -27193,24 +27193,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	ymm0, YMMWORD PTR [rcx+640]
@@ -27241,24 +27241,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	ymm0, YMMWORD PTR [rcx+768]
@@ -27289,24 +27289,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	ymm0, YMMWORD PTR [rcx+896]
@@ -27337,24 +27337,24 @@ wc_mldsa_encode_gamma1_19_avx2 PROC
         vextracti128	xmm5, ymm1, 1
         vextracti128	xmm6, ymm2, 1
         vextracti128	xmm7, ymm3, 1
-        movq	QWORD PTR [rdx], xmm0
+        vmovq	QWORD PTR [rdx], xmm0
         vpextrw	WORD PTR [rdx+8], xmm0, 4
-        movq	QWORD PTR [rdx+10], xmm4
+        vmovq	QWORD PTR [rdx+10], xmm4
         vpextrw	WORD PTR [rdx+18], xmm4, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm1
+        vmovq	QWORD PTR [rdx], xmm1
         vpextrw	WORD PTR [rdx+8], xmm1, 4
-        movq	QWORD PTR [rdx+10], xmm5
+        vmovq	QWORD PTR [rdx+10], xmm5
         vpextrw	WORD PTR [rdx+18], xmm5, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm2
+        vmovq	QWORD PTR [rdx], xmm2
         vpextrw	WORD PTR [rdx+8], xmm2, 4
-        movq	QWORD PTR [rdx+10], xmm6
+        vmovq	QWORD PTR [rdx+10], xmm6
         vpextrw	WORD PTR [rdx+18], xmm6, 4
         add	rdx, 20
-        movq	QWORD PTR [rdx], xmm3
+        vmovq	QWORD PTR [rdx], xmm3
         vpextrw	WORD PTR [rdx+8], xmm3, 4
-        movq	QWORD PTR [rdx+10], xmm7
+        vmovq	QWORD PTR [rdx+10], xmm7
         vpextrw	WORD PTR [rdx+18], xmm7, 4
         add	rdx, 20
         vmovdqu	xmm6, OWORD PTR [rsp+8]
@@ -30287,9 +30287,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_0:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_0
 L_mldsa_use_hint_88_avx2_hints_done_0_0:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30373,9 +30373,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_1:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_1
 L_mldsa_use_hint_88_avx2_hints_done_0_1:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30459,9 +30459,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_2:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_2
 L_mldsa_use_hint_88_avx2_hints_done_0_2:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30545,9 +30545,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_3:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_3
 L_mldsa_use_hint_88_avx2_hints_done_0_3:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30631,9 +30631,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_4:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_4
 L_mldsa_use_hint_88_avx2_hints_done_0_4:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30717,9 +30717,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_5:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_5
 L_mldsa_use_hint_88_avx2_hints_done_0_5:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30803,9 +30803,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_6:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_6
 L_mldsa_use_hint_88_avx2_hints_done_0_6:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30889,9 +30889,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_7:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_7
 L_mldsa_use_hint_88_avx2_hints_done_0_7:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -30975,9 +30975,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_8:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_8
 L_mldsa_use_hint_88_avx2_hints_done_0_8:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31061,9 +31061,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_9:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_9
 L_mldsa_use_hint_88_avx2_hints_done_0_9:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31147,9 +31147,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_10:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_10
 L_mldsa_use_hint_88_avx2_hints_done_0_10:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31233,9 +31233,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_11:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_11
 L_mldsa_use_hint_88_avx2_hints_done_0_11:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31319,9 +31319,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_12:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_12
 L_mldsa_use_hint_88_avx2_hints_done_0_12:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31405,9 +31405,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_13:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_13
 L_mldsa_use_hint_88_avx2_hints_done_0_13:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31491,9 +31491,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_14:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_14
 L_mldsa_use_hint_88_avx2_hints_done_0_14:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31577,9 +31577,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_15:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_15
 L_mldsa_use_hint_88_avx2_hints_done_0_15:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31664,9 +31664,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_0:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_0
 L_mldsa_use_hint_88_avx2_hints_done_1_0:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31750,9 +31750,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_1:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_1
 L_mldsa_use_hint_88_avx2_hints_done_1_1:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31836,9 +31836,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_2:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_2
 L_mldsa_use_hint_88_avx2_hints_done_1_2:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -31922,9 +31922,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_3:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_3
 L_mldsa_use_hint_88_avx2_hints_done_1_3:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32008,9 +32008,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_4:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_4
 L_mldsa_use_hint_88_avx2_hints_done_1_4:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32094,9 +32094,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_5:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_5
 L_mldsa_use_hint_88_avx2_hints_done_1_5:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32180,9 +32180,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_6:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_6
 L_mldsa_use_hint_88_avx2_hints_done_1_6:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32266,9 +32266,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_7:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_7
 L_mldsa_use_hint_88_avx2_hints_done_1_7:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32352,9 +32352,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_8:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_8
 L_mldsa_use_hint_88_avx2_hints_done_1_8:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32438,9 +32438,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_9:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_9
 L_mldsa_use_hint_88_avx2_hints_done_1_9:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32524,9 +32524,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_10:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_10
 L_mldsa_use_hint_88_avx2_hints_done_1_10:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32610,9 +32610,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_11:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_11
 L_mldsa_use_hint_88_avx2_hints_done_1_11:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32696,9 +32696,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_12:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_12
 L_mldsa_use_hint_88_avx2_hints_done_1_12:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32782,9 +32782,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_13:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_13
 L_mldsa_use_hint_88_avx2_hints_done_1_13:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32868,9 +32868,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_14:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_14
 L_mldsa_use_hint_88_avx2_hints_done_1_14:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -32954,9 +32954,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_15:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_15
 L_mldsa_use_hint_88_avx2_hints_done_1_15:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33041,9 +33041,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_0:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_0
 L_mldsa_use_hint_88_avx2_hints_done_2_0:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33127,9 +33127,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_1:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_1
 L_mldsa_use_hint_88_avx2_hints_done_2_1:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33213,9 +33213,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_2:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_2
 L_mldsa_use_hint_88_avx2_hints_done_2_2:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33299,9 +33299,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_3:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_3
 L_mldsa_use_hint_88_avx2_hints_done_2_3:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33385,9 +33385,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_4:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_4
 L_mldsa_use_hint_88_avx2_hints_done_2_4:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33471,9 +33471,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_5:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_5
 L_mldsa_use_hint_88_avx2_hints_done_2_5:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33557,9 +33557,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_6:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_6
 L_mldsa_use_hint_88_avx2_hints_done_2_6:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33643,9 +33643,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_7:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_7
 L_mldsa_use_hint_88_avx2_hints_done_2_7:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33729,9 +33729,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_8:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_8
 L_mldsa_use_hint_88_avx2_hints_done_2_8:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33815,9 +33815,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_9:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_9
 L_mldsa_use_hint_88_avx2_hints_done_2_9:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33901,9 +33901,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_10:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_10
 L_mldsa_use_hint_88_avx2_hints_done_2_10:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -33987,9 +33987,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_11:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_11
 L_mldsa_use_hint_88_avx2_hints_done_2_11:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34073,9 +34073,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_12:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_12
 L_mldsa_use_hint_88_avx2_hints_done_2_12:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34159,9 +34159,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_13:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_13
 L_mldsa_use_hint_88_avx2_hints_done_2_13:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34245,9 +34245,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_14:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_14
 L_mldsa_use_hint_88_avx2_hints_done_2_14:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34331,9 +34331,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_15:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_15
 L_mldsa_use_hint_88_avx2_hints_done_2_15:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34418,9 +34418,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_0:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_0
 L_mldsa_use_hint_88_avx2_hints_done_3_0:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34504,9 +34504,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_1:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_1
 L_mldsa_use_hint_88_avx2_hints_done_3_1:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34590,9 +34590,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_2:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_2
 L_mldsa_use_hint_88_avx2_hints_done_3_2:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34676,9 +34676,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_3:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_3
 L_mldsa_use_hint_88_avx2_hints_done_3_3:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34762,9 +34762,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_4:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_4
 L_mldsa_use_hint_88_avx2_hints_done_3_4:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34848,9 +34848,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_5:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_5
 L_mldsa_use_hint_88_avx2_hints_done_3_5:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -34934,9 +34934,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_6:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_6
 L_mldsa_use_hint_88_avx2_hints_done_3_6:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35020,9 +35020,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_7:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_7
 L_mldsa_use_hint_88_avx2_hints_done_3_7:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35106,9 +35106,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_8:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_8
 L_mldsa_use_hint_88_avx2_hints_done_3_8:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35192,9 +35192,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_9:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_9
 L_mldsa_use_hint_88_avx2_hints_done_3_9:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35278,9 +35278,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_10:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_10
 L_mldsa_use_hint_88_avx2_hints_done_3_10:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35364,9 +35364,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_11:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_11
 L_mldsa_use_hint_88_avx2_hints_done_3_11:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35450,9 +35450,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_12:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_12
 L_mldsa_use_hint_88_avx2_hints_done_3_12:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35536,9 +35536,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_13:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_13
 L_mldsa_use_hint_88_avx2_hints_done_3_13:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35622,9 +35622,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_14:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_14
 L_mldsa_use_hint_88_avx2_hints_done_3_14:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35708,9 +35708,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_15:
         mov	r10b, [rax+r9]
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_15
 L_mldsa_use_hint_88_avx2_hints_done_3_15:
-        movd	xmm6, r12d
+        vmovd	xmm6, r12d
         shr	r12, 8
-        movd	xmm7, r12d
+        vmovd	xmm7, r12d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35887,9 +35887,9 @@ L_mldsa_use_hint_32_avx2_hints_next__0:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__0
 L_mldsa_use_hint_32_avx2_hints_done__0:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -35961,9 +35961,9 @@ L_mldsa_use_hint_32_avx2_hints_next__1:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__1
 L_mldsa_use_hint_32_avx2_hints_done__1:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36035,9 +36035,9 @@ L_mldsa_use_hint_32_avx2_hints_next__2:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__2
 L_mldsa_use_hint_32_avx2_hints_done__2:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36109,9 +36109,9 @@ L_mldsa_use_hint_32_avx2_hints_next__3:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__3
 L_mldsa_use_hint_32_avx2_hints_done__3:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36183,9 +36183,9 @@ L_mldsa_use_hint_32_avx2_hints_next__4:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__4
 L_mldsa_use_hint_32_avx2_hints_done__4:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36257,9 +36257,9 @@ L_mldsa_use_hint_32_avx2_hints_next__5:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__5
 L_mldsa_use_hint_32_avx2_hints_done__5:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36331,9 +36331,9 @@ L_mldsa_use_hint_32_avx2_hints_next__6:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__6
 L_mldsa_use_hint_32_avx2_hints_done__6:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36405,9 +36405,9 @@ L_mldsa_use_hint_32_avx2_hints_next__7:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__7
 L_mldsa_use_hint_32_avx2_hints_done__7:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36479,9 +36479,9 @@ L_mldsa_use_hint_32_avx2_hints_next__8:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__8
 L_mldsa_use_hint_32_avx2_hints_done__8:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36553,9 +36553,9 @@ L_mldsa_use_hint_32_avx2_hints_next__9:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__9
 L_mldsa_use_hint_32_avx2_hints_done__9:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36627,9 +36627,9 @@ L_mldsa_use_hint_32_avx2_hints_next__10:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__10
 L_mldsa_use_hint_32_avx2_hints_done__10:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36701,9 +36701,9 @@ L_mldsa_use_hint_32_avx2_hints_next__11:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__11
 L_mldsa_use_hint_32_avx2_hints_done__11:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36775,9 +36775,9 @@ L_mldsa_use_hint_32_avx2_hints_next__12:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__12
 L_mldsa_use_hint_32_avx2_hints_done__12:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36849,9 +36849,9 @@ L_mldsa_use_hint_32_avx2_hints_next__13:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__13
 L_mldsa_use_hint_32_avx2_hints_done__13:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36923,9 +36923,9 @@ L_mldsa_use_hint_32_avx2_hints_next__14:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__14
 L_mldsa_use_hint_32_avx2_hints_done__14:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -36997,9 +36997,9 @@ L_mldsa_use_hint_32_avx2_hints_next__15:
         mov	r11b, [r8+r10]
         jmp	L_mldsa_use_hint_32_avx2_hints_next__15
 L_mldsa_use_hint_32_avx2_hints_done__15:
-        movd	xmm6, r13d
+        vmovd	xmm6, r13d
         shr	r13, 8
-        movd	xmm7, r13d
+        vmovd	xmm7, r13d
         vpbroadcastd	ymm6, xmm6
         vpbroadcastd	ymm7, xmm7
         vpsllvd	ymm6, ymm6, ymm13
@@ -37058,9 +37058,9 @@ wc_mldsa_vec_check_low_avx2 PROC
         vmovdqu	OWORD PTR [rsp+24], xmm7
         vmovdqu	OWORD PTR [rsp+40], xmm8
         sub	r8d, 1
-        movd	xmm2, r8d
+        vmovd	xmm2, r8d
         neg	r8d
-        movd	xmm3, r8d
+        vmovd	xmm3, r8d
         vpbroadcastd	ymm2, xmm2
         vpbroadcastd	ymm3, xmm3
         vpxor	ymm8, ymm8, ymm8
@@ -48802,10 +48802,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48824,10 +48824,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48846,10 +48846,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48868,10 +48868,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48890,10 +48890,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48912,10 +48912,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48934,10 +48934,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48956,10 +48956,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -48978,10 +48978,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49000,10 +49000,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49022,10 +49022,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49044,10 +49044,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49066,10 +49066,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49088,10 +49088,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49110,10 +49110,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49132,10 +49132,10 @@ wc_mldsa_encode_w1_88_x2_avx512 PROC
         vpord	zmm0, zmm0, zmm1
         vshufi64x2	zmm2, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
         vextracti32x4	xmm2, zmm0, 2
-        movq	QWORD PTR [r9], xmm2
+        vmovq	QWORD PTR [r9], xmm2
         vpextrd	DWORD PTR [r9+8], xmm2, 2
         add	r8, 12
         add	r9, 12
@@ -49580,9 +49580,9 @@ wc_mldsa_encode_eta_2_x2_avx512 PROC
         vshufi64x2	zmm4, zmm0, zmm0, 245
         vpord	zmm0, zmm0, zmm4
         vextracti32x4	xmm4, zmm0, 2
-        movq	QWORD PTR [r8], xmm0
+        vmovq	QWORD PTR [r8], xmm0
         vpextrd	DWORD PTR [r8+8], xmm0, 2
-        movq	QWORD PTR [r9], xmm4
+        vmovq	QWORD PTR [r9], xmm4
         vpextrd	DWORD PTR [r9+8], xmm4, 2
         add	r8, 12
         add	r9, 12
@@ -50675,10 +50675,10 @@ wc_mldsa_encode_t0_t1_x2_avx512 PROC
         add	r8, 13
         add	r9, 13
         vextracti32x4	xmm1, zmm3, 2
-        movq	QWORD PTR [r8], xmm3
+        vmovq	QWORD PTR [r8], xmm3
         vpextrd	DWORD PTR [r8+8], xmm3, 2
         vpextrb	BYTE PTR [r8+12], xmm3, 12
-        movq	QWORD PTR [r9], xmm1
+        vmovq	QWORD PTR [r9], xmm1
         vpextrd	DWORD PTR [r9+8], xmm1, 2
         vpextrb	BYTE PTR [r9+12], xmm1, 12
         add	r8, 13
@@ -50701,9 +50701,9 @@ wc_mldsa_encode_t0_t1_x2_avx512 PROC
         add	rax, 10
         add	r10, 10
         vextracti32x4	xmm1, zmm5, 2
-        movq	QWORD PTR [rax], xmm5
+        vmovq	QWORD PTR [rax], xmm5
         vpextrw	WORD PTR [rax+8], xmm5, 4
-        movq	QWORD PTR [r10], xmm1
+        vmovq	QWORD PTR [r10], xmm1
         vpextrw	WORD PTR [r10+8], xmm1, 4
         add	rax, 10
         add	r10, 10
@@ -63216,9 +63216,9 @@ _TEXT SEGMENT READONLY PARA
 wc_mldsa_vec_check_low_avx512 PROC
         mov	r8d, r8d
         sub	r8d, 1
-        movd	xmm2, r8d
+        vmovd	xmm2, r8d
         neg	r8d
-        movd	xmm3, r8d
+        vmovd	xmm3, r8d
         vpbroadcastd	zmm2, xmm2
         vpbroadcastd	zmm3, xmm3
         kxorw	k5, k5, k5
