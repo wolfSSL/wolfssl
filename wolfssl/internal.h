@@ -7568,6 +7568,7 @@ struct WOLFSSL {
     word32 dtls13MessageLength;
     word32 dtls13FragOffset;
     byte dtls13FragHandshakeType;
+    w64wrapper dtls13FragEpoch;
     Dtls13Rtx dtls13Rtx;
     byte *dtls13ClientHello;
     word16 dtls13ClientHelloSz;

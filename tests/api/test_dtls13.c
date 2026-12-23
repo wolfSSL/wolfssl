@@ -10400,6 +10400,92 @@ int test_dtls13_every_write_want_write(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_MTU)
+#define TEST_DTLS13_FRAGMENT_EPOCH
+
+static int fragment_epoch_type;
+static int fragment_epoch_mtu;
+static int fragment_epoch_block_hello;
+
+/* Splits the server's flight. Blocks a fragment of one message and a plaintext
+ * record once each. */
+static int fragment_epoch_write_cb(WOLFSSL* ssl, char* data, int sz, void* ctx)
+{
+    if (ssl->options.acceptState >= TLS13_ACCEPT_SECOND_REPLY_DONE)
+        (void)wolfSSL_dtls_set_mtu(ssl, (word16)fragment_epoch_mtu);
+    if (ssl->dtls13SendingFragments &&
+            ssl->dtls13FragHandshakeType == fragment_epoch_type) {
+        fragment_epoch_type = no_shake;
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    }
+    if (fragment_epoch_block_hello && (byte)data[0] == handshake) {
+        fragment_epoch_block_hello = 0;
+        return WOLFSSL_CBIO_ERR_WANT_WRITE;
+    }
+    return test_memio_write_cb(ssl, data, sz, ctx);
+}
+#endif
+
+/* The handshake completes when a Certificate fragment and a retransmitted
+ * ServerHello block, and when a Finished fragment blocks. */
+int test_dtls13_fragment_epoch(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_FRAGMENT_EPOCH
+    static const struct {
+        int type;
+        int mtu;
+        int timeout;
+    } cases[] = {
+        { certificate, 600, 1 },
+        { finished, 55, 0 },
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+        int j;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+        ExpectIntEQ(wolfSSL_clear_group_messages(ssl_s), WOLFSSL_SUCCESS);
+        wolfSSL_SSLSetIOSend(ssl_s, fragment_epoch_write_cb);
+        fragment_epoch_type = cases[i].type;
+        fragment_epoch_mtu = cases[i].mtu;
+        fragment_epoch_block_hello = 0;
+        for (j = 0; j < 10 && fragment_epoch_type != no_shake &&
+                EXPECT_SUCCESS(); j++) {
+            ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+        }
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_WRITE);
+
+        if (cases[i].timeout && EXPECT_SUCCESS()) {
+            /* Skip the short timeout and the limit on retransmissions. */
+            ssl_s->dtls13FastTimeout = 0;
+            ssl_s->dtls13Rtx.lastRtx = 0;
+            fragment_epoch_block_hello = 1;
+            ExpectIntEQ(wolfSSL_dtls_got_timeout(ssl_s), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(fragment_epoch_block_hello, 0);
+            ExpectTrue(w64IsZero(ssl_s->dtls13EncryptEpoch->epochNumber));
+        }
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_dtls13_key_update_want_write(void)
 {
     EXPECT_DECLS;
