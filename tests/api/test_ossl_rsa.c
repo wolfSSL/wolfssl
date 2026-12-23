@@ -870,6 +870,10 @@ int test_wolfSSL_RSA_verify(void)
         #if defined(PTHREAD_CANCEL_DISABLE) && !defined(__FILC__)
             #define TEST_RSA_THREADS_FORK_CANCEL
         #endif
+        /* Without atomics a fork only polls a busy key, so it can lose it. */
+        #ifndef WOLFSSL_NO_ATOMICS
+            #define TEST_RSA_THREADS_FORK_CONTENDED
+        #endif
         #include <wolfssl/wolfcrypt/cryptocb.h>
         #if defined(WC_RNG_SEED_CB) && defined(HAVE_HASHDRBG)
             #define TEST_RSA_THREADS_FORK_SEED
@@ -1338,6 +1342,21 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_sign_once_thread(void* arg)
         &sigLen, data->rsa) == 1);
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
+
+#ifdef TEST_RSA_THREADS_FORK_CONTENDED
+/* Every signature with the key takes 200 ms, as with small, slow math. */
+static int test_RSA_slow_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    if ((info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_RSA) &&
+            (info->pk.rsa.type == RSA_PRIVATE_ENCRYPT)) {
+        (void)usleep(200000);
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+#endif
 
 /* Runs with the RSA lock held: keep it until the fork() has returned. */
 static int test_RSA_busy_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
@@ -1978,6 +1997,90 @@ int test_wolfSSL_RSA_fork_gate_rsa_cb(void)
     EXPECT_DECLS;
 #if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
     ExpectIntEQ(test_RSA_fork_gate(1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A fork() gets a key that two threads keep busy with slow signatures: the
+ * thread blocked on it hands it over instead of taking it ahead of the fork. */
+int test_wolfSSL_RSA_fork_contended(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_CONTENDED)
+    RsaThreadData data[2];
+    THREAD_TYPE threads[2];
+    wolfSSL_Atomic_Int stop = WOLFSSL_ATOMIC_INITIALIZER(0);
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    RSA* rsa = NULL;
+    int fds[2] = { -1, -1 };
+    pid_t pid;
+    byte ok;
+    int registered = 0;
+    int started = 0;
+    int joinRet;
+    int i;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(data, 0, sizeof(data));
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_GATE_DEVID,
+        test_RSA_slow_cryptocb, NULL), 0);
+    registered = EXPECT_SUCCESS();
+    ExpectNotNull(rsa = wolfSSL_RSA_new_ex(NULL, RSA_GATE_DEVID));
+    ExpectIntEQ(wolfSSL_RSA_LoadDer_ex(rsa, client_key_der_2048,
+        sizeof_client_key_der_2048, WOLFSSL_RSA_LOAD_PRIVATE), 1);
+    ExpectIntEQ(RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, rsa),
+        1);
+
+    while ((started < 2) && EXPECT_SUCCESS()) {
+        data[started].rsa = rsa;
+        data[started].hash = hash;
+        data[started].sig = sig;
+        data[started].sigLen = sigLen;
+        data[started].stop = &stop;
+        ExpectIntEQ(wolfSSL_NewThread(&threads[started], test_RSA_fork_thread,
+            &data[started]), 0);
+        if (EXPECT_SUCCESS()) {
+            started++;
+        }
+    }
+    for (i = 0; EXPECT_SUCCESS() && (i < 3); i++) {
+        ExpectIntEQ(pipe(fds), 0);
+        pid = EXPECT_SUCCESS() ? fork() : -1;
+        if (pid == 0) {
+            close(fds[0]);
+            test_RSA_fork_child(&data[0], fds[1]);
+        }
+        ExpectIntGT(pid, 0);
+        if (pid > 0) {
+            ok = 0;
+            close(fds[1]);
+            ExpectIntEQ(read(fds[0], &ok, 1), 1);
+            ExpectIntEQ(ok, 1);
+            DoExpectIntEQ(kill(pid, SIGKILL), 0);
+            DoExpectIntEQ(waitpid(pid, NULL, 0), pid);
+            close(fds[0]);
+        }
+        else if (fds[0] >= 0) {
+            close(fds[0]);
+            close(fds[1]);
+        }
+        fds[0] = fds[1] = -1;
+    }
+    WOLFSSL_ATOMIC_STORE(stop, 1);
+    /* Join outside the check: a failed Expect skips its arguments. */
+    for (i = 0; i < started; i++) {
+        joinRet = wolfSSL_JoinThread(threads[i]);
+        ExpectIntEQ(joinRet, 0);
+    }
+    for (i = 0; i < started; i++) {
+        ExpectIntEQ(data[i].ok, 1);
+    }
+    RSA_free(rsa);
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
+    }
 #endif
     return EXPECT_RESULT();
 }
