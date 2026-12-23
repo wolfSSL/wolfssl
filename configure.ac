@@ -4505,8 +4505,11 @@ then
     fi
 
     # Globbed: the component list runs to about fifty directories.
+    # inc/platform/<soc> holds the per-SoC headers in copies without a
+    # top-level includes/, such as hal_nxp's nxp_crypto_hal/els_pkc.
     for els_pkc_inc in "$els_pkc_dir"/src/comps/*/inc \
-                       "$els_pkc_dir"/src/comps/*/inc/internal; do
+                       "$els_pkc_dir"/src/comps/*/inc/internal \
+                       "$els_pkc_dir"/src/comps/*/inc/platform/"$els_pkc_platform"; do
         if test -d "$els_pkc_inc"; then
             CPPFLAGS="$CPPFLAGS -I$els_pkc_inc"
         fi

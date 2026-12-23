@@ -67,6 +67,8 @@ arm-none-eabi-nm src/.libs/libwolfssl.a | grep wc_ElsPkc
 
 `--with-mcux-sdk` must hold `devices/MCX/MCXN/MCXN947`, `devices/MCX/MCXN/periph` and `drivers/common`. For another MCX N part, add its device directory and part macro to `CPPFLAGS` (`-UCPU_MCXN947VDF_cm33_core0 -DCPU_<part>`).
 
+The els_pkc copy in Zephyr's hal_nxp (`nxp_crypto_hal/els_pkc`, with `--with-mcux-sdk=<hal_nxp>/mcux/mcux-sdk-ng`) has no bundled CMSIS, so add the CMSIS Core headers to `CPPFLAGS`: `-I<mcuxsdk>/arch/arm/CMSIS/Core/Include` from an MCUXpresso SDK, or `CMSIS/Core/Include` from Zephyr's CMSIS module.
+
 ## Key store notes for MCX N
 
 - Slot 0/1 hold `NXP_DIE_MK_SK`. `wc_ElsPkc_DeriveDieKek()` derives NXP's MCX N die KEK from it with the constant NXP's own PSA driver uses. It has not been checked against a blob that NXP provisioning tooling wrapped on a real part.
