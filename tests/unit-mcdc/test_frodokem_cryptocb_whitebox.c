@@ -22,7 +22,7 @@
 /*
  * MC/DC crypto-callback white-box supplement for wolfcrypt/src/wc_frodokem.c.
  *
- * ELEVEN of this file's thirteen residuals are the SAME operand:
+ * ELEVEN of this file's twelve residuals are the SAME operand:
  *
  *     if ((ret == 0) && !cbHandled) { ... }
  *
@@ -56,14 +56,8 @@
  * the whole point of `cbHandled` is that wc_frodokem.c skips its own
  * computation on that path. No key produced under the device is ever used.
  *
- * TWO MORE RESIDUALS, NEITHER NEEDING THE DEVICE
- * ----------------------------------------------
- *   - `else if (((key->flags & FRODOKEM_FLAG_BOTH_SET) != FRODOKEM_FLAG_BOTH_SET)
- *      || ((key->flags & FRODOKEM_FLAG_PKH_SET) == 0))`
- *     The second operand needs BOTH_SET present while PKH_SET is absent. Every
- *     public path that sets one sets the other, so the combination is reachable
- *     only by writing key->flags directly -- which this TU can do because it
- *     #includes the .c and the field is not opaque here.
+ * ONE MORE RESIDUAL, NOT NEEDING THE DEVICE
+ * -----------------------------------------
  *   - `if ((ret == 0) && (XMEMCMP(pkh, key->pkh, p->lenSec) != 0))`
  *     in frodokem_check_priv_key(). The TRUE row needs a decoded private key
  *     whose stored public-key hash does not match SHAKE(seedA || b); corrupting
@@ -238,48 +232,67 @@ static int wb_first_type(void)
 
 #ifdef WOLFSSL_HAVE_FRODOKEM
 
-/* `((key->flags & FRODOKEM_FLAG_BOTH_SET) != FRODOKEM_FLAG_BOTH_SET) ||
- *  ((key->flags & FRODOKEM_FLAG_PKH_SET) == 0)`
- *
- * Operand 1 needs the first to be FALSE (both halves present) and itself TRUE
- * (the public-key hash missing). Nothing in the library ever leaves the key in
- * that state, so it is written here directly. Only the export entry point's own
- * state check runs; it returns BAD_STATE_E before touching key material. */
-static void wb_flag_rows(WC_RNG* rng, int type)
+/* A failing hash primitive while the public-key hash is needed: encapsulation,
+ * decapsulation and private key export must report it and not record a hash,
+ * and key generation must leave the object without a key. */
+static void wb_pkh_fail_rows(WC_RNG* rng, int type)
 {
+#if !defined(WOLFSSL_FRODOKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_FRODOKEM_NO_ENCAPSULATE) && \
+    !defined(WOLFSSL_FRODOKEM_NO_DECAPSULATE)
     FrodoKemKey key;
-    byte        out[FRODOKEM_MAX_PRIVATE_KEY_SIZE];
-    int         savedFlags;
+    byte        ct[FRODOKEM_MAX_CIPHER_TEXT_SIZE];
+    byte        ss[FRODOKEM_MAX_LENSEC];
+    byte        ss2[FRODOKEM_MAX_LENSEC];
+    byte        enc[FRODOKEM_MAX_PRIVATE_KEY_SIZE];
+    word32      ctLen = (word32)sizeof(ct);
+    word32      skLen = (word32)sizeof(enc);
 
     XMEMSET(&key, 0, sizeof(key));
-    XMEMSET(out, 0, sizeof(out));
+    XMEMSET(ct, 0, sizeof(ct));
+    XMEMSET(ss, 0, sizeof(ss));
+    XMEMSET(ss2, 0, sizeof(ss2));
 
     if (wc_FrodoKemKey_Init(&key, type, NULL, INVALID_DEVID) != 0) {
         return;
     }
-    if (wc_FrodoKemKey_MakeKey(&key, rng) != 0) {
+    (void)wc_FrodoKemKey_CipherTextSize(&key, &ctLen);
+    (void)wc_FrodoKemKey_PrivateKeySize(&key, &skLen);
+    if ((wc_FrodoKemKey_MakeKey(&key, rng) != 0) ||
+            (wc_FrodoKemKey_Encapsulate(&key, ct, ss, rng) != 0)) {
         wc_FrodoKemKey_Free(&key);
         return;
     }
 
-    savedFlags = key.flags;
-    /* (F,T): both key halves present, public-key hash flag cleared. */
-    key.flags &= ~FRODOKEM_FLAG_PKH_SET;
-    if (wc_FrodoKemKey_EncodePrivateKey(&key, out,
-            (word32)key.params->skSize) == 0) {
-        WB_NOTE("EncodePrivateKey accepted a key with no public-key hash");
+    /* A stored hash is used without hashing the public key again. */
+    wb_oneshot_fail = 1;
+    if ((wc_FrodoKemKey_Encapsulate(&key, ct, ss, rng) != 0) ||
+            (wc_FrodoKemKey_Decapsulate(&key, ss2, ct, ctLen) != 0) ||
+            (wc_FrodoKemKey_EncodePrivateKey(&key, enc, skLen) != 0) ||
+            (XMEMCMP(ss, ss2, sizeof(ss)) != 0)) {
+        WB_NOTE("the stored public-key hash was not used");
         wb_fail = 1;
     }
-    key.flags = savedFlags;
 
-    /* (T,-): a half missing -- the row the ordinary error tests produce. */
-    key.flags &= ~FRODOKEM_FLAG_BOTH_SET;
-    (void)wc_FrodoKemKey_EncodePrivateKey(&key, out,
-        (word32)key.params->skSize);
-    key.flags = savedFlags;
+    key.flags &= ~FRODOKEM_FLAG_PKH_SET;
+    if ((wc_FrodoKemKey_Encapsulate(&key, ct, ss, rng) == 0) ||
+            (wc_FrodoKemKey_Decapsulate(&key, ss, ct, ctLen) == 0) ||
+            (wc_FrodoKemKey_EncodePrivateKey(&key, enc, skLen) == 0) ||
+            (key.flags != FRODOKEM_FLAG_BOTH_SET)) {
+        WB_NOTE("a failing public-key hash was ignored");
+        wb_fail = 1;
+    }
+    if ((wc_FrodoKemKey_MakeKey(&key, rng) == 0) || (key.flags != 0)) {
+        WB_NOTE("failed key generation left a usable key");
+        wb_fail = 1;
+    }
+    wb_oneshot_fail = 0;
 
     wc_FrodoKemKey_Free(&key);
-    WB_NOTE("private-key state-flag rows exercised");
+    WB_NOTE("public-key hash failure rows exercised");
+#else
+    (void)rng; (void)type;
+#endif
 }
 
 /* frodokem_check_priv_key()'s stored-hash comparison. Decoding an encoded
@@ -353,7 +366,7 @@ static void wb_pkh_mismatch_rows(WC_RNG* rng, int type)
 
 #else
 
-static void wb_flag_rows(WC_RNG* rng, int type)
+static void wb_pkh_fail_rows(WC_RNG* rng, int type)
 {
     (void)rng; (void)type;
 }
@@ -394,7 +407,7 @@ int main(void)
     (void)wb_offload_rows; (void)wb_software_rows;
 #endif
 
-    wb_flag_rows(&rng, type);
+    wb_pkh_fail_rows(&rng, type);
     wb_pkh_mismatch_rows(&rng, type);
 
     wc_FreeRng(&rng);

@@ -111016,6 +111016,14 @@ static wc_test_ret_t frodokem_onlycb_test(myCryptoDevCtx* ctx)
         if (r != WC_NO_ERR_TRACE(NO_VALID_DEVID))
             ret = WC_TEST_RET_ENC_NC;
     }
+    /* the failure cleared the key, so make one for the other operations */
+    if (ret == 0) {
+        ctx->exampleVar = 99;
+        r = wc_FrodoKemKey_MakeKey(key, &rng);
+        if (r != 0)
+            ret = WC_TEST_RET_ENC_EC(r);
+        ctx->exampleVar = 1;
+    }
     if (ret == 0) {
         r = wc_FrodoKemKey_Encapsulate(key, ct, ss, &rng);
         if (r != WC_NO_ERR_TRACE(NO_VALID_DEVID))
