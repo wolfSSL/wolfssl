@@ -25,6 +25,10 @@
 # list generated with one compiler reports false regressions under the other.
 # It is generated with gcc, which is what the workflow uses; set CC to match
 # before regenerating.
+#
+# WB_ONLY="name ..." runs only the named TUs, against a build made for them
+# (test_random_ctr_fault_whitebox needs a CTR_DRBG build, for one). Each must
+# build and pass; smoke-expected.txt is not consulted.
 set -uo pipefail
 # sort and comm must agree on collation, or the comparison below is wrong:
 # en_US.UTF-8 ignores the underscores that separate these names.
@@ -36,6 +40,9 @@ BUILD=${1:-$SRC}
 EXPECTED="$HERE/smoke-expected.txt"
 UPDATE=0
 [ "${1:-}" = "--update" ] && { UPDATE=1; BUILD=${2:-$SRC}; }
+ONLY=${WB_ONLY:-}
+[ -n "$ONLY" ] && [ "$UPDATE" = 1 ] &&
+    { echo "WB_ONLY and --update do not combine"; exit 2; }
 
 LIB="$BUILD/src/.libs/libwolfssl.a"
 [ -f "$LIB" ] || { echo "no static library at $LIB"; echo "configure with --enable-static"; exit 2; }
@@ -54,6 +61,9 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 pass=(); skip=(); fail=(); unsupported=()
 for tu in "$HERE"/*_whitebox.c; do
     name=$(basename "$tu" .c)
+    if [ -n "$ONLY" ] && ! printf '%s\n' $ONLY | grep -qx "$name"; then
+        continue
+    fi
     inc=$(grep -oE '#include *[<"](wolfcrypt/src|src)/[a-z0-9_]+\.c' "$tu" | head -1 | sed 's/.*[<"]//')
     if [ -z "$inc" ]; then skip+=("$name(no included source)"); continue; fi
     base=$(basename "$inc" .c)
@@ -68,6 +78,11 @@ for tu in "$HERE"/*_whitebox.c; do
              -DUSE_CERT_BUFFERS_2048 -DUSE_CERT_BUFFERS_256 $TARGETFLAGS \
              -o "$work/$name.bin" "$tu" "$work/t.a" -lm -lpthread $LDEXTRA ) \
              >"$work/$name.log" 2>&1; then
+        if [ -n "$ONLY" ]; then
+            echo "FAIL $name (does not build)"; tail -5 "$work/$name.log" |
+                sed 's/^/    /'
+            fail+=("$name"); continue
+        fi
         # A TU that is expected to build here and does not is a
         # regression - print its build log now, before the workdir is
         # cleaned at exit, or the exact error is lost with it.
@@ -82,7 +97,8 @@ for tu in "$HERE"/*_whitebox.c; do
     if ( cd "$BUILD" && "$work/$name.bin" ) >>"$work/$name.log" 2>&1 &&
             ! grep -q "with failures" "$work/$name.log"; then
         pass+=("$name")
-    elif [ -f "$EXPECTED" ] && grep -qx "$name" "$EXPECTED"; then
+    elif [ -n "$ONLY" ] ||
+            { [ -f "$EXPECTED" ] && grep -qx "$name" "$EXPECTED"; }; then
         # It passed here before, so this is a regression, not a configuration
         # limit.
         echo "FAIL $name"; tail -5 "$work/$name.log" | sed 's/^/    /'
@@ -106,7 +122,15 @@ echo "white-box smoke: ${#pass[@]} passed, ${#skip[@]} not built here, ${#unsupp
 [ ${#unsupported[@]} -eq 0 ] || printf '  needs a narrower build: %s\n' "${unsupported[*]}"
 rc=0
 [ ${#fail[@]} -eq 0 ] || rc=1
-if [ -f "$EXPECTED" ]; then
+if [ -n "$ONLY" ]; then
+    for want in $ONLY; do
+        # Guarded expansions: bash < 4.4 (macOS) treats an empty array as
+        # unset under set -u.
+        { list_pass; [ ${#fail[@]} -eq 0 ] || printf '%s\n' "${fail[@]}"; } |
+            grep -qx "$want" ||
+            { echo "FAIL $want: no such white-box"; rc=1; }
+    done
+elif [ -f "$EXPECTED" ]; then
     list_pass | sort > "$work/got.txt"
     missing=$(comm -23 "$EXPECTED" "$work/got.txt")
     if [ -n "$missing" ]; then

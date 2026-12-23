@@ -23,7 +23,8 @@ jobs:
         config: [
           'EXTRA_CPPFLAGS=-Werror --enable-option-checking=fatal --enable-linuxkm --enable-linuxkm-lkcapi-register=all --enable-all --disable-cryptonly --enable-kyber=yes,original --enable-lms --enable-xmss --enable-dilithium --enable-experimental --enable-dual-alg-certs --disable-qt --disable-quic --with-sys-crypto-policy=no --disable-testcert --enable-all-asm --enable-crypttests --enable-linuxkm-benchmarks CFLAGS="-Wframe-larger-than=2048 -Wstack-usage=4096 -DBENCH_EMBEDDED -DBENCH_MIN_RUNTIME_SEC=0.01 -DBENCH_NTIMES=1 -DBENCH_AGREETIMES=1" --with-max-rsa-bits=16384',
           'EXTRA_CPPFLAGS=-Werror --enable-option-checking=fatal --enable-linuxkm --enable-linuxkm-pie --enable-reproducible-build --enable-linuxkm-lkcapi-register=all --enable-all-crypto --enable-cryptonly --enable-kyber=yes,original --enable-lms --enable-xmss --enable-dilithium --enable-experimental --disable-qt --disable-quic --with-sys-crypto-policy=no --disable-opensslextra --disable-testcert --enable-intelasm --disable-sp-asm --enable-crypttests --enable-linuxkm-benchmarks CFLAGS="-DWOLFSSL_LINUXKM_VERBOSE_DEBUG -DDEBUG_LINUXKM_PIE_SUPPORT -Wframe-larger-than=2048 -Wstack-usage=4096 -DBENCH_EMBEDDED -DBENCH_MIN_RUNTIME_SEC=0.01 -DBENCH_NTIMES=1 -DBENCH_AGREETIMES=1" --with-max-rsa-bits=16384',
-          'EXTRA_CPPFLAGS=-Werror --enable-option-checking=fatal --enable-linuxkm --disable-cryptonly --enable-tls13 --enable-dtls --enable-dtls13'
+          'EXTRA_CPPFLAGS=-Werror --enable-option-checking=fatal --enable-linuxkm --disable-cryptonly --enable-tls13 --enable-dtls --enable-dtls13',
+          'EXTRA_CPPFLAGS=-Werror --enable-option-checking=fatal --enable-linuxkm --enable-linuxkm-lkcapi-register=all --enable-cryptonly --enable-ctr-drbg --enable-crypttests --enable-linuxkm-benchmarks CFLAGS="-Wframe-larger-than=2048 -Wstack-usage=4096 -DBENCH_EMBEDDED -DBENCH_MIN_RUNTIME_SEC=0.01 -DBENCH_NTIMES=1 -DBENCH_AGREETIMES=1"'
         ]
     name: build module
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
@@ -76,4 +77,18 @@ jobs:
             echo "DTLS 1.3 export check: PASS"
           else
             echo "WOLFSSL_DTLS13 not defined for this matrix entry; skipping symbol check."
+          fi
+
+      # CTR_DRBG is opt-in: the other entries keep the Hash_DRBG. This one
+      # builds it with the C table AES (touch-lines) under the stack limits,
+      # and checks the module's stdrng driver is named for it.
+      - name: Verify the CTR_DRBG stdrng driver (when WOLFSSL_DRBG_CTR is configured)
+        run: |
+          if grep -q '^#define WOLFSSL_DRBG_CTR$' wolfssl/options.h; then
+            echo "WOLFSSL_DRBG_CTR defined; checking the stdrng driver name..."
+            strings linuxkm/libwolfssl.ko | grep -q '^ctr-aes256-drbg-nopr' \
+              || { echo "::error::libwolfssl.ko does not register the CTR_DRBG stdrng driver"; exit 14; }
+            echo "CTR_DRBG stdrng driver check: PASS"
+          else
+            echo "WOLFSSL_DRBG_CTR not defined for this matrix entry; skipping driver check."
           fi
