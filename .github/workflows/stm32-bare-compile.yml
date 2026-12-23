@@ -1,0 +1,188 @@
+name: "STM32 bare-metal port"
+
+# Keeps the WOLFSSL_STM32_BARE port (direct register access, no ST HAL)
+# compiling against the CMSIS device headers for one part per capability gate
+# in settings.h: parts with and without CRYP/AES/SAES, HASH, RNG and PKA, plus
+# the N6/H7S SAES #error. Applications compile wolfcrypt/src/port/st/stm32.c
+# into their own project, so no other job builds this port.
+#
+# Hardware validation runs on NUCLEO boards with the STM32_Bare_Test harness in
+# wolfssl-examples-stm32.
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'master', 'main', 'release/**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/workflows/stm32-bare-compile.yml'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '**' ]
+    paths:
+      - 'wolfcrypt/src/**'
+      - 'wolfssl/wolfcrypt/**'
+      - '.github/workflows/stm32-bare-compile.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+env:
+  # Pinned so an upstream header change cannot break an unrelated PR.
+  CMSIS_STM32_REF: cb673e1bec94ed2299d30ad35efcaf1bf5cc6fcd
+  # ARM-software/CMSIS_5 tag 5.9.0
+  CMSIS_CORE_REF: 2b7495b8535bdcb306dac29b9ded4cfb679d7e5c
+  # part  family macro  header dir  cpu  extra defines (comma separated, - for
+  # none)  expected #error text (- when the build must succeed)
+  PARTS: |
+    STM32F217xx WOLFSSL_STM32F2 stm32f2xx cortex-m3 - -
+    STM32F207xx WOLFSSL_STM32F2 stm32f2xx cortex-m3 - -
+    STM32F439xx WOLFSSL_STM32F4 stm32f4xx cortex-m4 - -
+    STM32F407xx WOLFSSL_STM32F4 stm32f4xx cortex-m4 - -
+    STM32F756xx WOLFSSL_STM32F7 stm32f7xx cortex-m7 - -
+    STM32F767xx WOLFSSL_STM32F7 stm32f7xx cortex-m7 - -
+    STM32H753xx WOLFSSL_STM32H7 stm32h7xx cortex-m7 - -
+    STM32H743xx WOLFSSL_STM32H7 stm32h7xx cortex-m7 - -
+    STM32H7S3xx WOLFSSL_STM32H7S stm32h7rsxx cortex-m7 WOLFSSL_STM32_PKA,WOLFSSL_STM32_USE_SAES -
+    STM32H7S3xx WOLFSSL_STM32H7S stm32h7rsxx cortex-m7 - WOLFSSL_STM32_USE_SAES
+    STM32H7R3xx WOLFSSL_STM32H7S stm32h7rsxx cortex-m7 - -
+    STM32L4A6xx WOLFSSL_STM32L4 stm32l4xx cortex-m4 - -
+    STM32L552xx WOLFSSL_STM32L5 stm32l5xx cortex-m33 - -
+    STM32L562xx WOLFSSL_STM32L5 stm32l5xx cortex-m33 WOLFSSL_STM32_PKA -
+    STM32WB55xx WOLFSSL_STM32WB stm32wbxx cortex-m4 WOLFSSL_STM32_PKA -
+    STM32WL55xx WOLFSSL_STM32WL stm32wlxx cortex-m4 WOLFSSL_STM32_PKA,CORE_CM4 -
+    STM32G081xx WOLFSSL_STM32G0 stm32g0xx cortex-m0plus - -
+    STM32G071xx WOLFSSL_STM32G0 stm32g0xx cortex-m0plus CUSTOM_RAND_GENERATE_SEED=ci_seed -
+    STM32G474xx WOLFSSL_STM32G4 stm32g4xx cortex-m4 - -
+    STM32U083xx WOLFSSL_STM32U0 stm32u0xx cortex-m0plus - -
+    STM32U585xx WOLFSSL_STM32U5 stm32u5xx cortex-m33 WOLFSSL_STM32_PKA -
+    STM32U385xx WOLFSSL_STM32U3 stm32u3xx cortex-m33 WOLFSSL_STM32_PKA -
+    STM32H563xx WOLFSSL_STM32H5 stm32h5xx cortex-m33 - -
+    STM32H573xx WOLFSSL_STM32H5 stm32h5xx cortex-m33 WOLFSSL_STM32_PKA -
+    STM32C5A3xx WOLFSSL_STM32C5 stm32c5xx cortex-m33 WOLFSSL_STM32_PKA -
+    STM32N657xx WOLFSSL_STM32N6 stm32n6xx cortex-m55 WOLFSSL_STM32_PKA,WOLFSSL_STM32_USE_SAES -
+    STM32N657xx WOLFSSL_STM32N6 stm32n6xx cortex-m55 - WOLFSSL_STM32_USE_SAES
+    STM32N645xx WOLFSSL_STM32N6 stm32n6xx cortex-m55 - -
+    STM32WBA55xx WOLFSSL_STM32WBA stm32wbaxx cortex-m33 WOLFSSL_STM32_PKA -
+
+jobs:
+  compile:
+    name: Compile against CMSIS device headers
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout wolfSSL
+
+      - name: Install the toolchain
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: gcc-arm-none-eabi
+          ghcr-debs-tag: ubuntu-24.04-embedded
+
+      - name: Checkout CMSIS Core and STM32 device headers
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          git clone --filter=blob:none --no-checkout --sparse \
+            https://github.com/ARM-software/CMSIS_5 cmsis-core
+          git -C cmsis-core sparse-checkout set CMSIS/Core/Include
+          git -C cmsis-core fetch --depth 1 origin "$CMSIS_CORE_REF"
+          git -C cmsis-core checkout "$CMSIS_CORE_REF"
+
+          # Only the headers the parts below include, not the whole 280 MB tree
+          echo "$PARTS" | while read -r dev _ dir _; do
+              [ -n "$dev" ] || continue
+              lc=$(echo "$dev" | tr 'A-Z' 'a-z')
+              echo "/$dir/Include/$lc.h"
+              echo "/$dir/Include/$dir.h"
+              echo "/$dir/Include/system_$dir.h"
+          done | sort -u > sparse.txt
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/modm-io/cmsis-header-stm32 cmsis-stm32
+          git -C cmsis-stm32 sparse-checkout set --no-cone --stdin < sparse.txt
+          git -C cmsis-stm32 fetch --depth 1 origin "$CMSIS_STM32_REF"
+          git -C cmsis-stm32 checkout "$CMSIS_STM32_REF"
+
+      - name: Compile the STM32 bare-metal port
+        run: |
+          set -e
+          CFG="$GITHUB_WORKSPACE/cfg"
+          CORE="$GITHUB_WORKSPACE/cmsis-core/CMSIS/Core/Include"
+          HDR="$GITHUB_WORKSPACE/cmsis-stm32"
+          mkdir -p "$CFG"
+          SRCS="wolfcrypt/src/port/st/stm32.c wolfcrypt/src/aes.c
+                wolfcrypt/src/sha.c wolfcrypt/src/sha256.c
+                wolfcrypt/src/sha512.c wolfcrypt/src/random.c
+                wolfcrypt/src/ecc.c"
+
+          echo "$PARTS" | while read -r dev fam dir cpu extra expect; do
+              [ -n "$dev" ] || continue
+              {
+                  echo "#ifndef CI_STM32_BARE_USER_SETTINGS_H"
+                  echo "#define CI_STM32_BARE_USER_SETTINGS_H"
+                  echo "#define WOLFSSL_STM32_BARE"
+                  echo "#define $fam"
+                  echo "#define $dev"
+                  if [ "$extra" != "-" ]; then
+                      for d in ${extra//,/ }; do echo "#define ${d/=/ }"; done
+                  fi
+                  cat <<'EOF'
+          #define WOLFCRYPT_ONLY
+          #define SINGLE_THREADED
+          #define NO_FILESYSTEM
+          #define NO_WRITEV
+          #define NO_MAIN_DRIVER
+          #define WOLFSSL_NO_SOCK
+          #define HAVE_ECC
+          #define HAVE_AESGCM
+          #define WOLFSSL_AES_DIRECT
+          #define WOLFSSL_AES_COUNTER
+          #define WOLFSSL_SHA224
+          #define WOLFSSL_SHA384
+          #define WOLFSSL_SHA512
+          #define TFM_TIMING_RESISTANT
+          #define ECC_TIMING_RESISTANT
+          #define NO_DH
+          #define NO_RSA
+          #define NO_DSA
+          #define NO_OLD_TLS
+          int ci_seed(unsigned char* out, unsigned int sz);
+          #endif
+          EOF
+              } > "$CFG/user_settings.h"
+
+              cf="-mthumb -mcpu=$cpu -std=gnu99 -Os -c -Wall -Wextra -Werror"
+              cf="$cf -DWOLFSSL_USER_SETTINGS -I. -I$CFG"
+              cf="$cf -isystem $HDR/$dir/Include -isystem $CORE"
+              case "$cpu" in cortex-m33|cortex-m55) cf="$cf -mcmse";; esac
+
+              if [ "$expect" != "-" ]; then
+                  # shellcheck disable=SC2086
+                  if arm-none-eabi-gcc $cf -o /dev/null wolfcrypt/src/aes.c \
+                          2> "$CFG/err.log"; then
+                      echo "ERROR: $dev $extra built, expected #error $expect"
+                      exit 1
+                  fi
+                  if ! grep -q "$expect" "$CFG/err.log"; then
+                      echo "ERROR: $dev $extra missing #error $expect:"
+                      cat "$CFG/err.log"
+                      exit 1
+                  fi
+                  echo "ok: $dev $extra (#error $expect)"
+                  continue
+              fi
+              for src in $SRCS; do
+                  # shellcheck disable=SC2086
+                  arm-none-eabi-gcc $cf -o /dev/null "$src"
+              done
+              echo "ok: $dev $extra"
+          done

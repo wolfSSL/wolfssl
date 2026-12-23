@@ -2996,6 +2996,31 @@
         (defined(WOLFSSL_STM32_BARE) || defined(WOLFSSL_STM32_CUBEMX))
         #undef STM32_CRYPTO
     #endif
+    /* Any family: drop the IPs this device's CMSIS header has no instance
+     * for (e.g. F407 has no CRYP or HASH, G071 has no RNG). */
+    #if defined(WOLFSSL_STM32_BARE) || defined(WOLFSSL_STM32_CUBEMX)
+        #if defined(STM32_CRYPTO) && !defined(CRYP) && !defined(CRYP1) && \
+            !defined(AES) && !defined(AES1) && !defined(SAES)
+            #undef STM32_CRYPTO
+            #ifdef WC_STM32_AES_192_OFF_BY_HW
+                #undef NO_AES_192
+            #endif
+        #endif
+        #if defined(STM32_HASH) && !defined(HASH) && !defined(HASH1)
+            #undef STM32_HASH
+            #undef STM32_HMAC
+        #endif
+        #if defined(STM32_RNG) && !defined(RNG) && !defined(RNG1)
+            #undef STM32_RNG
+        #endif
+    #endif
+    /* The BARE TinyAES driver needs the SAES instance on N6 and H7S. */
+    #if (defined(WOLFSSL_STM32N6) || defined(WOLFSSL_STM32H7S)) && \
+        defined(WOLFSSL_STM32_BARE) && defined(STM32_CRYPTO) && \
+        defined(SAES) && !defined(NO_AES) && \
+        !defined(WOLFSSL_STM32_USE_SAES)
+        #error "STM32N6/H7S BARE AES needs WOLFSSL_STM32_USE_SAES"
+    #endif
 #endif /* WOLFSSL_STM32* */
 #ifdef WOLFSSL_DEOS
     #include <deos.h>
