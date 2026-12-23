@@ -20385,14 +20385,17 @@ static int AddChainCADate(WOLFSSL* ssl, const DecodedCert* cert,
 
         renew = wolfssl_local_IsChainCARenewal(SSL_CM(ssl), entry->hash,
             entry->keyHash, cert, &entry->validity);
-        if (renew == 1 || renew == 2) {
-            /* renew == 2: an authorization field differs. The dates stay
+        if (renew > 0) {
+            /* A different issuer or authorization keeps the dates
              * on this handshake and the cached signer is left unchanged.
              * A waived renewal is not stored either. Children of this
              * handshake use the renewed certificate. */
             if (!waived && renew == 1 && persist) {
                 entry->store = 1;
                 if (certBuf != NULL && certBuf->buffer != NULL &&
+#ifndef WOLFSSL_SIGNER_DER_CERT
+                        SSL_CM(ssl)->caCacheCallback != NULL &&
+#endif
                         certBuf->length > 0) {
                     entry->der = (byte*)XMALLOC(certBuf->length, ssl->heap,
                         DYNAMIC_TYPE_TMP_BUFFER);
@@ -20410,35 +20413,17 @@ static int AddChainCADate(WOLFSSL* ssl, const DecodedCert* cert,
                     entry->haveSerial = 1;
 #endif
             }
-            /* A different authorization stays on this handshake. The
-             * copy is not a waived error, so the CA it verifies is
-             * still cached. */
-            if (ret == 0 && renew == 2 && certBuf != NULL)
+            /* A cross-sign or changed authorization applies only to
+             * this handshake. Use the presented CA for its children. */
+            if (renew != 1 && certBuf != NULL)
                 ret = ProcessPeerCertAddChainCopy(ssl, certBuf);
         }
         else if (renew != 0) {
             ret = renew;
         }
-        else {
-            int path;
-
-            path = wolfssl_local_IsChainCAPathDate(SSL_CM(ssl), entry->hash,
-                entry->keyHash, cert, &entry->validity);
-            if (path == 1) {
-                /* The cross-sign can add a restriction the cached CA does
-                 * not have. Children of this handshake use this certificate.
-                 * An accepted date error does not store the dates. */
-                if (certBuf != NULL)
-                    ret = ProcessPeerCertAddChainCopy(ssl, certBuf);
-            }
-            else if (path != 0) {
-                ret = path;
-            }
-            else if (!waived) {
-                /* Not a renewal and not a cross-signed certificate, so there
-                 * is nothing to record. A waived date error is still kept. */
-                ret = 1;
-            }
+        else if (!waived) {
+            /* No change to record unless the callback waived an error. */
+            ret = 1;
         }
     }
     if (ret != 0) {

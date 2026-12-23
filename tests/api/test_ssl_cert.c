@@ -5668,6 +5668,17 @@ static int test_ca_date_count_expired_cb(int preverify,
     return preverify;
 }
 
+static const byte* expectedRenewalDer;
+static int expectedRenewalSz;
+static int renewalSeen;
+
+static void test_ca_date_cache_cb(unsigned char* der, int sz, int type)
+{
+    if (type == WOLFSSL_CHAIN_CA && sz == expectedRenewalSz && der != NULL &&
+            XMEMCMP(der, expectedRenewalDer, (size_t)sz) == 0)
+        renewalSeen++;
+}
+
 static int test_ca_date_leaf(byte* out, int outMax, RsaKey* leafKey,
     const byte* issuerDer, int issuerDerSz, RsaKey* issuerKey, WC_RNG* rng)
 {
@@ -6267,8 +6278,16 @@ int test_wolfSSL_chain_ca_cached_dates(void)
      * leaf sent alone verifies again. */
     if (EXPECT_SUCCESS())
         XMEMCPY(chainDer + leafSz, newCaDer, (size_t)newCaSz);
+    /* The cache callback needs the DER even without signer DER storage. */
+    expectedRenewalDer = newCaDer;
+    expectedRenewalSz = newCaSz;
+    renewalSeen = 0;
+    wolfSSL_CTX_SetCACb(ctx_c, test_ca_date_cache_cb);
     ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
         leafSz + newCaSz, later, NULL, &hsRet), TEST_SUCCESS);
+    wolfSSL_CTX_SetCACb(ctx_c, NULL);
+    expectedRenewalDer = NULL;
+    ExpectIntEQ(renewalSeen, 1);
     ExpectIntEQ(hsRet, 0);
     ExpectIntEQ(test_ca_date_connect(&ctx_c, rootDer, rootSz, chainDer,
         leafSz, later, NULL, &hsRet), TEST_SUCCESS);

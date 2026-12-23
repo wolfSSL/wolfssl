@@ -5358,9 +5358,6 @@ int ProcessOldClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_LOCAL int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
         const byte* hash, const byte* keyHash, const DecodedCert* cert,
         const SignerValidity* validity);
-    WOLFSSL_LOCAL int wolfssl_local_IsChainCAPathDate(WOLFSSL_CERT_MANAGER* cm,
-        const byte* hash, const byte* keyHash, const DecodedCert* cert,
-        const SignerValidity* validity);
     WOLFSSL_LOCAL int wolfssl_local_ChainCADateErrApplies(int ret);
     WOLFSSL_LOCAL void wolfssl_local_CommitChainCADates(WOLFSSL* ssl);
     WOLFSSL_LOCAL void wolfssl_local_FreeChainCADates(WOLFSSL* ssl);

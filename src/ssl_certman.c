@@ -3455,8 +3455,8 @@ static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
 #ifdef WOLFSSL_SIGNER_DER_CERT
     DerBuffer* freshDer = NULL;
     DerBuffer* oldDer = NULL;
-    int ret = 0;
 #endif
+    int ret = 0;
 
     if (cm == NULL || hash == NULL || keyHash == NULL || validity == NULL)
         return BAD_FUNC_ARG;
@@ -3469,10 +3469,8 @@ static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
 #ifdef WOLFSSL_SIGNER_DER_CERT
     if (der != NULL && derSz > 0) {
         ret = AllocDer(&freshDer, derSz, CA_TYPE, cm->heap);
-        if (ret != 0) {
-            XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
-            return ret;
-        }
+        if (ret != 0)
+            goto cleanup;
         XMEMCPY(freshDer->buffer, der, derSz);
     }
 #else
@@ -3481,21 +3479,13 @@ static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
 #endif
 
     if (wc_LockMutex(&cm->caLock) != 0) {
-        XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
-#ifdef WOLFSSL_SIGNER_DER_CERT
-        FreeDer(&freshDer);
-#endif
-        return BAD_MUTEX_E;
+        ret = BAD_MUTEX_E;
+        goto cleanup;
     }
     signer = cm_find_signer_locked(cm, hash);
     if (signer == NULL || !cm_signer_key_is(signer, keyHash)) {
-        wc_UnLockMutex(&cm->caLock);
-        XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
-#ifdef WOLFSSL_SIGNER_DER_CERT
-        FreeDer(&freshDer);
-#endif
-        /* A chain-CA load of a missing signer already inserted it. */
-        return retype ? 0 : ASN_NO_SIGNER_E;
+        ret = retype ? 0 : ASN_NO_SIGNER_E;
+        goto unlock;
     }
     if (signer->type != WOLFSSL_CHAIN_CA) {
         /* A renewal stores dates only on a chain CA. An explicit load
@@ -3504,23 +3494,14 @@ static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
         if (!retype || (signer->type != WOLFSSL_USER_CA &&
                 signer->type != WOLFSSL_USER_INTER &&
                 signer->type != WOLFSSL_TEMP_CA)) {
-            wc_UnLockMutex(&cm->caLock);
-            XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
-#ifdef WOLFSSL_SIGNER_DER_CERT
-            FreeDer(&freshDer);
-#endif
-            return retype ? 0 : ASN_NO_SIGNER_E;
+            ret = retype ? 0 : ASN_NO_SIGNER_E;
+            goto unlock;
         }
         signer->type = WOLFSSL_CHAIN_CA;
     }
     else if (retype) {
         /* Already a chain CA. Renewal stores a changed certificate. */
-        wc_UnLockMutex(&cm->caLock);
-        XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
-#ifdef WOLFSSL_SIGNER_DER_CERT
-        FreeDer(&freshDer);
-#endif
-        return 0;
+        goto unlock;
     }
     oldVal = signer->validity;
     signer->validity = freshVal;
@@ -3542,11 +3523,19 @@ static int cm_store_chain_ca_renewal(WOLFSSL_CERT_MANAGER* cm,
     XFREE(oldVal, cm->heap, DYNAMIC_TYPE_SIGNER);
 #ifdef WOLFSSL_SIGNER_DER_CERT
     FreeDer(&oldDer);
-    FreeDer(&freshDer);
 #endif
     if (der != NULL && derSz > 0 && cm->caCacheCallback != NULL)
         cm->caCacheCallback((unsigned char*)der, (int)derSz, WOLFSSL_CHAIN_CA);
     return 0;
+
+unlock:
+    wc_UnLockMutex(&cm->caLock);
+cleanup:
+    XFREE(freshVal, cm->heap, DYNAMIC_TYPE_SIGNER);
+#ifdef WOLFSSL_SIGNER_DER_CERT
+    FreeDer(&freshDer);
+#endif
+    return ret;
 }
 
 int wolfssl_local_StoreChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
@@ -3643,6 +3632,8 @@ static int cm_chain_ca_same_subject(const Signer* signer,
 
 /* 1 when issuer is the key that signed the cached CA.
  * 1 when this build does not store that key: the issuer name still decides. */
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || \
+    defined(WOLFSSL_AKID_NAME) || !defined(IGNORE_NAME_CONSTRAINTS)
 static int cm_chain_ca_issuer_key_same(const Signer* cached,
     const Signer* issuer)
 {
@@ -3662,6 +3653,8 @@ static int cm_chain_ca_issuer_key_same(const Signer* cached,
     return 1;
 #endif
 }
+
+#endif
 
 /* 1 when cert is another certificate for the cached chain CA, and the
  * key that signed cert is not that CA's key. Call with caLock held. */
@@ -3694,9 +3687,9 @@ static int cm_chain_ca_peer_match(const Signer* signer, const Signer* issuer,
  * @param [in] validity  Dates of cert.
  * @return  1 when cert renews the cached CA and the authorization fields
  *           match, so the new dates may be stored.
- * @return  2 when cert renews the cached CA and an authorization field
- *           differs. The dates apply to this handshake only.
- * @return  0 when it does not.
+ * @return  2 for a different issuer or authorization. The dates apply
+ *           to this handshake only.
+ * @return  0 when no change applies.
  * @return  BAD_MUTEX_E when the CA lock cannot be taken.
  */
 int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
@@ -3713,15 +3706,17 @@ int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
     if (wc_LockMutex(&cm->caLock) != 0)
         return BAD_MUTEX_E;
     signer = cm_find_signer_locked(cm, hash);
-    if (cm_chain_ca_peer_match(signer, issuer, keyHash, cert) &&
-            cm_chain_ca_issuer_key_same(signer, issuer)
-        #if defined(HAVE_OCSP) || defined(HAVE_CRL) || \
-            defined(WOLFSSL_AKID_NAME) || !defined(IGNORE_NAME_CONSTRAINTS)
-            && XMEMCMP(signer->issuerNameHash, cert->issuerHash,
-                SIGNER_DIGEST_SIZE) == 0
-        #endif
-            ) {
+    if (cm_chain_ca_peer_match(signer, issuer, keyHash, cert)) {
         int authSame;
+#if defined(HAVE_OCSP) || defined(HAVE_CRL) || \
+    defined(WOLFSSL_AKID_NAME) || !defined(IGNORE_NAME_CONSTRAINTS)
+        if (!cm_chain_ca_issuer_key_same(signer, issuer) ||
+                XMEMCMP(signer->issuerNameHash, cert->issuerHash,
+                    SIGNER_DIGEST_SIZE) != 0) {
+            wc_UnLockMutex(&cm->caLock);
+            return 2;
+        }
+#endif
 
         /* Dates and the rights they authorize come from one certificate.
          * A different authorization stays on this handshake, including
@@ -3743,63 +3738,6 @@ int wolfssl_local_IsChainCARenewal(WOLFSSL_CERT_MANAGER* cm,
     wc_UnLockMutex(&cm->caLock);
 
     return ret;
-}
-
-/* Decide whether cert is a verified certificate for the cached chain CA under
- * hash, signed by a different issuer. The walk uses its dates for this
- * handshake. They are not stored: the cached certificate is a different one,
- * and a later handshake that does not send cert must keep the cached dates.
- * The key that verified cert must not be the cached CA's key, so the holder
- * of that key cannot extend its own dates.
- *
- * @param [in] cm        Certificate manager.
- * @param [in] hash      Hash identifying the CA, as AddCA() files it.
- * @param [in] keyHash   CalcHashId() of the public key of cert.
- * @param [in] cert      Verified certificate from the peer's chain.
- * @param [in] validity  Dates of cert.
- * @return  1 when the walk should use the dates of cert.
- * @return  0 when it should not.
- * @return  BAD_MUTEX_E when the CA lock cannot be taken.
- */
-int wolfssl_local_IsChainCAPathDate(WOLFSSL_CERT_MANAGER* cm,
-    const byte* hash, const byte* keyHash, const DecodedCert* cert,
-    const SignerValidity* validity)
-{
-#if defined(HAVE_OCSP) || defined(HAVE_CRL) || \
-    defined(WOLFSSL_AKID_NAME) || !defined(IGNORE_NAME_CONSTRAINTS)
-    int ret = 0;
-    Signer* signer;
-    const Signer* issuer = cert->ca;
-
-    if (cert->selfSigned || issuer == NULL || issuer->publicKey == NULL)
-        return 0;
-
-    if (wc_LockMutex(&cm->caLock) != 0)
-        return BAD_MUTEX_E;
-    /* A different issuer name, or the same name on a different key, is
-     * another path. Identical dates are still a different path. The dates
-     * stay on this handshake. */
-    (void)validity;
-    signer = cm_find_signer_locked(cm, hash);
-    if (cm_chain_ca_peer_match(signer, issuer, keyHash, cert) &&
-            (XMEMCMP(signer->issuerNameHash, cert->issuerHash,
-                 SIGNER_DIGEST_SIZE) != 0 ||
-             !cm_chain_ca_issuer_key_same(signer, issuer))) {
-        ret = 1;
-    }
-    wc_UnLockMutex(&cm->caLock);
-
-    return ret;
-#else
-    /* The issuer name is not stored, so a different issuer cannot be told
-     * from a renewal. wolfssl_local_IsChainCARenewal() covers that case. */
-    (void)cm;
-    (void)hash;
-    (void)keyHash;
-    (void)cert;
-    (void)validity;
-    return 0;
-#endif
 }
 
 /* 1 when the cached signer for hash is cert, and that signer is now a
