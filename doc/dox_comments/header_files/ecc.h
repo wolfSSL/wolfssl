@@ -2394,6 +2394,17 @@ int wc_ecc_decrypt(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
     \param key pointer to the ecc_key object
     \param ctx pointer to ecc nb_ctx_t structure with stack data cache for SP
 
+    \note An operation resumes only when it is called again on the same key
+        with the same inputs, and for ECDH the same output buffer. A call with
+        anything else, or a different operation, discards the operation in
+        progress and starts the new one from the beginning.
+
+    \note The caller owns ctx. While an operation is in progress it holds
+        secrets, such as the private key and the nonce. It is wiped when the
+        operation ends. To abandon an operation, call
+        wc_ecc_set_nonblock(key, NULL), which wipes ctx, before releasing ctx
+        or calling wc_ecc_free().
+
     _Example_
     \code
     int ret;
