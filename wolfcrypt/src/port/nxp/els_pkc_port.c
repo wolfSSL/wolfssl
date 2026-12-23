@@ -1976,8 +1976,10 @@ static int ElsEccCheckPrivKey(ecc_key* key, const byte* pubKey,
         #define WOLFSSL_ELS_PKC_RAM_ADDR PKC_RAM_ADDR
     #elif defined(MCUXCL_FEATURE_PLATFORM_MCXN)
         #define WOLFSSL_ELS_PKC_RAM_ADDR 0x500B3000u
-    #else
+    #elif defined(MCUXCL_FEATURE_PLATFORM_RW61X)
         #define WOLFSSL_ELS_PKC_RAM_ADDR 0x5015A000u
+    #else
+        #error "WOLFSSL_ELS_PKC: unknown platform, set WOLFSSL_ELS_PKC_RAM_ADDR"
     #endif
 #endif
 #ifndef WOLFSSL_ELS_PKC_RAM_SIZE
@@ -1985,8 +1987,10 @@ static int ElsEccCheckPrivKey(ecc_key* key, const byte* pubKey,
         #define WOLFSSL_ELS_PKC_RAM_SIZE PKC_RAM_SIZE
     #elif defined(MCUXCL_FEATURE_PLATFORM_MCXN)
         #define WOLFSSL_ELS_PKC_RAM_SIZE 0x1000u
-    #else
+    #elif defined(MCUXCL_FEATURE_PLATFORM_RW61X)
         #define WOLFSSL_ELS_PKC_RAM_SIZE 0x2000u
+    #else
+        #error "WOLFSSL_ELS_PKC: unknown platform, set WOLFSSL_ELS_PKC_RAM_SIZE"
     #endif
 #endif
 
@@ -3459,8 +3463,10 @@ static int ElsPkcEccVerify(const byte* sigDer, word32 sigLen,
 static const byte elsDieKekDeriv[ELS_KS_DERIV_SZ] = {
 #if defined(MCUXCL_FEATURE_PLATFORM_MCXN)
     0x94, 0xf2, 0x84, 0x46, 0x62, 0x09, 0x4e, 0x64, 0x59, 0xd0, 0x4d, 0x9f
-#else
+#elif defined(MCUXCL_FEATURE_PLATFORM_RW61X)
     0x94, 0xbe, 0x03, 0xac, 0x8b, 0x59, 0x32, 0x45, 0x11, 0x7f, 0xf8, 0x3f
+#else
+    #error "WOLFSSL_ELS_PKC: no die KEK derivation data for this platform"
 #endif
 };
 
