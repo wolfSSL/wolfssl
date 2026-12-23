@@ -3835,6 +3835,12 @@ static int ElsKsDerive(wc_CryptoInfo* info)
     if (info->keystore.op.derive.kdfType != WC_KDF_TYPE_NONE) {
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     }
+    /* ELS cannot enforce per-direction cipher usage (encrypt-only or
+     * decrypt-only); fail rather than silently ignoring the restriction. */
+    if ((info->keystore.op.derive.attrs &
+         (WC_KEYSTORE_ATTR_ENCRYPT | WC_KEYSTORE_ATTR_DECRYPT)) != 0) {
+        return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+    }
     /* The only two sizes an ELS slot key can have. Zero takes the smaller,
      * which is what the engine's zero-valued property word already encodes. */
     keySz = info->keystore.op.derive.keySz;
