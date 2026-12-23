@@ -17839,15 +17839,34 @@ word32 SetOthername(void *name, byte *output)
  */
 static WC_INLINE int IsSigAlgoECDSA(word32 algoOID)
 {
-    /* ECDSA sigAlgo must not have ASN1 NULL parameters */
-    if (algoOID == CTC_SHAwECDSA || algoOID == CTC_SHA256wECDSA ||
-        algoOID == CTC_SHA384wECDSA || algoOID == CTC_SHA512wECDSA) {
+    /* ECDSA sigAlgo must not have ASN1 NULL parameters:
+     * RFC 5758, 3.2 (SHA-2) and RFC 9688, 3.2 (SHA-3). */
+    if (algoOID == CTC_SHAwECDSA || algoOID == CTC_SHA224wECDSA ||
+        algoOID == CTC_SHA256wECDSA || algoOID == CTC_SHA384wECDSA ||
+        algoOID == CTC_SHA512wECDSA || algoOID == CTC_SHA3_224wECDSA ||
+        algoOID == CTC_SHA3_256wECDSA || algoOID == CTC_SHA3_384wECDSA ||
+        algoOID == CTC_SHA3_512wECDSA) {
         return 1;
     }
 
     return 0;
 }
 #endif
+
+/* Determines whether the signature algorithm is one that older wolfSSL
+ * versions encoded with a NULL parameter. Parsing keeps accepting the NULL
+ * for these, so those certificates still load.
+ *
+ * @param [in] algoOID  Signature algorithm identifier.
+ * @return  1 when older versions encoded the algorithm with a NULL parameter.
+ * @return  0 otherwise.
+ */
+static WC_INLINE int IsSigAlgoLegacyNullParams(word32 algoOID)
+{
+    return (algoOID == CTC_SHA224wECDSA) || (algoOID == CTC_SHA3_224wECDSA) ||
+           (algoOID == CTC_SHA3_256wECDSA) || (algoOID == CTC_SHA3_384wECDSA) ||
+           (algoOID == CTC_SHA3_512wECDSA);
+}
 
 /* Determines whether the signature algorithm's AlgorithmIdentifier omits
  * the trailing NULL parameters element. True for ECC / EdDSA / SM2 and
@@ -25287,7 +25306,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
         /* Parameters not allowed after ECDSA or EdDSA algorithm OID. */
         else if (IsSigAlgoNoParams(cert->signatureOID)) {
         #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
-            if (dataASN[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0) {
+            if ((dataASN[X509CERTASN_IDX_SIGALGO_PARAMS_NULL].tag != 0) &&
+                    !IsSigAlgoLegacyNullParams(cert->signatureOID)) {
                 WOLFSSL_ERROR_VERBOSE(ASN_PARSE_E);
                 ret = ASN_PARSE_E;
             }
