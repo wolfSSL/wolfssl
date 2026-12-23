@@ -4916,111 +4916,120 @@ IFDEF _WIN64
 ENDIF
         mov	r15, QWORD PTR [rsp+792]
         mov	rdi, QWORD PTR [rsp+800]
-        mov	rsi, QWORD PTR [rsp+768]
         mov	r11, r15
         lea	r12, QWORD PTR [rsp+512]
         lea	r13, QWORD PTR [rsp+640]
         and	r11, rdi
         neg	r15
         neg	rdi
-        add	rsi, 256
         mov	rax, QWORD PTR [r12]
-        mov	r9, QWORD PTR [r13]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        add	rax, r9
+        mov	r14, QWORD PTR [r13]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+8]
-        mov	r10, QWORD PTR [r13+8]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+8]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+16]
-        mov	rax, QWORD PTR [r13+16]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+8], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+16]
+        and	r10, rdi
+        and	r8, r15
+        add	rax, r14
+        mov	QWORD PTR [rcx+256], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+264], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+272], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+24]
-        mov	r9, QWORD PTR [r13+24]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+16], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+24]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+32]
-        mov	r10, QWORD PTR [r13+32]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+24], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+32]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+40]
-        mov	rax, QWORD PTR [r13+40]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+32], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+40]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+280], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+288], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+296], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+48]
-        mov	r9, QWORD PTR [r13+48]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+40], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+48]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+56]
-        mov	r10, QWORD PTR [r13+56]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+48], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+56]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+64]
-        mov	rax, QWORD PTR [r13+64]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+56], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+64]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+304], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+312], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+320], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+72]
-        mov	r9, QWORD PTR [r13+72]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+64], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+72]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+80]
-        mov	r10, QWORD PTR [r13+80]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+72], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+80]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+88]
-        mov	rax, QWORD PTR [r13+88]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+80], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+88]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+328], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+336], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+344], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+96]
-        mov	r9, QWORD PTR [r13+96]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+88], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+96]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+104]
-        mov	r10, QWORD PTR [r13+104]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+96], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+104]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+112]
-        mov	rax, QWORD PTR [r13+112]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+104], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+112]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+352], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+360], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+368], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+120]
-        mov	r9, QWORD PTR [r13+120]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+112], r10
-        adc	rax, r9
-        mov	QWORD PTR [rsi+120], rax
+        mov	r14, QWORD PTR [r13+120]
+        and	rax, rdi
+        and	r14, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+376], rax
         adc	r11, 0
+        lea	rsi, QWORD PTR [rcx+256]
         lea	r13, QWORD PTR [rsp+256]
         mov	r12, rsp
         mov	rax, QWORD PTR [r12]
@@ -9359,87 +9368,97 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_2048_cond_sub_avx2_16 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+48]
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        mov	r13, QWORD PTR [r8+48]
+        mov	r14, QWORD PTR [r8+56]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
         mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
+        sbb	r10, r13
         mov	QWORD PTR [rcx+48], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+72]
+        mov	r10, QWORD PTR [rdx+56]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+56], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+64]
+        mov	r12, QWORD PTR [r8+72]
+        mov	r13, QWORD PTR [r8+80]
+        mov	r14, QWORD PTR [r8+88]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+64]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+64], r10
         mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
+        sbb	r10, r12
         mov	QWORD PTR [rcx+72], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        sbb	r12, r10
+        mov	r10, QWORD PTR [rdx+80]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+80], r10
+        mov	r10, QWORD PTR [rdx+88]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+88], r10
+        sbb	rax, rax
         mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        sbb	r10, r11
         mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
+        mov	r13, QWORD PTR [r8+112]
+        mov	r14, QWORD PTR [r8+120]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+96]
         sbb	r10, r11
+        mov	QWORD PTR [rcx+96], r10
+        mov	r10, QWORD PTR [rdx+104]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+104], r10
+        mov	r10, QWORD PTR [rdx+112]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+112], r10
+        mov	r10, QWORD PTR [rdx+120]
+        sbb	r10, r14
         mov	QWORD PTR [rcx+120], r10
         sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_2048_cond_sub_avx2_16 ENDP
@@ -10107,86 +10126,88 @@ L_2048_mont_reduce_avx2_16_loop:
         neg	rbp
         mov	r8, r9
         sub	r9, 128
-        mov	rcx, QWORD PTR [r10]
-        mov	rdx, r14
-        pext	rcx, rcx, rbp
-        sub	rdx, rcx
-        mov	rcx, QWORD PTR [r10+8]
-        mov	rax, r15
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+16]
-        mov	rcx, rdi
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+8], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+24]
-        mov	rdx, rsi
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+16], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+32]
-        mov	rax, QWORD PTR [r8+32]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+24], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+40]
-        mov	rcx, QWORD PTR [r8+40]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+32], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+48]
-        mov	rdx, QWORD PTR [r8+48]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+40], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+56]
-        mov	rax, QWORD PTR [r8+56]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+48], rdx
-        sbb	rax, rcx
+        mov	rdx, QWORD PTR [r10]
+        mov	rax, QWORD PTR [r10+8]
+        mov	rcx, QWORD PTR [r10+16]
+        mov	r11, QWORD PTR [r10+24]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        sub	r14, rdx
+        mov	QWORD PTR [r9], r14
+        sbb	r15, rax
+        mov	QWORD PTR [r9+8], r15
+        sbb	rdi, rcx
+        mov	QWORD PTR [r9+16], rdi
+        sbb	rsi, r11
+        mov	QWORD PTR [r9+24], rsi
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+32]
+        mov	rax, QWORD PTR [r10+40]
+        mov	rcx, QWORD PTR [r10+48]
+        mov	r11, QWORD PTR [r10+56]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+32]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+32], r12
+        mov	r12, QWORD PTR [r8+40]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+40], r12
+        mov	r12, QWORD PTR [r8+48]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+48], r12
+        mov	r12, QWORD PTR [r8+56]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+56], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+64]
-        mov	rcx, QWORD PTR [r8+64]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+56], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+72]
-        mov	rdx, QWORD PTR [r8+72]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+64], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+80]
-        mov	rax, QWORD PTR [r8+80]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+72], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+88]
-        mov	rcx, QWORD PTR [r8+88]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+80], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+96]
-        mov	rdx, QWORD PTR [r8+96]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+88], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+104]
-        mov	rax, QWORD PTR [r8+104]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+96], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+112]
-        mov	rcx, QWORD PTR [r8+112]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+104], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+120]
-        mov	rdx, QWORD PTR [r8+120]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+112], rcx
-        sbb	rdx, rax
-        mov	QWORD PTR [r9+120], rdx
+        mov	r11, QWORD PTR [r10+88]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+64]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+64], r12
+        mov	r12, QWORD PTR [r8+72]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+72], r12
+        mov	r12, QWORD PTR [r8+80]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+80], r12
+        mov	r12, QWORD PTR [r8+88]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+88], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+96]
+        mov	rax, QWORD PTR [r10+104]
+        mov	rcx, QWORD PTR [r10+112]
+        mov	r11, QWORD PTR [r10+120]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+96]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+96], r12
+        mov	r12, QWORD PTR [r8+104]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+104], r12
+        mov	r12, QWORD PTR [r8+112]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+112], r12
+        mov	r12, QWORD PTR [r8+120]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+120], r12
         pop	rbp
         pop	rbx
         pop	rsi
@@ -11728,167 +11749,185 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_2048_cond_sub_avx2_32 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+48]
-        mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+48], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+72]
-        mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+72], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+128]
-        mov	r11, QWORD PTR [rdx+128]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+120], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+136]
-        mov	r12, QWORD PTR [rdx+136]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+128], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+144]
-        mov	r10, QWORD PTR [rdx+144]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+136], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+152]
-        mov	r11, QWORD PTR [rdx+152]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+144], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+160]
-        mov	r12, QWORD PTR [rdx+160]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+152], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+168]
-        mov	r10, QWORD PTR [rdx+168]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+160], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+176]
-        mov	r11, QWORD PTR [rdx+176]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+168], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+184]
-        mov	r12, QWORD PTR [rdx+184]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+176], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+192]
-        mov	r10, QWORD PTR [rdx+192]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+184], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+200]
-        mov	r11, QWORD PTR [rdx+200]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+192], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+208]
-        mov	r12, QWORD PTR [rdx+208]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+200], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+216]
-        mov	r10, QWORD PTR [rdx+216]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+208], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+224]
-        mov	r11, QWORD PTR [rdx+224]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+216], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+232]
-        mov	r12, QWORD PTR [rdx+232]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+224], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+240]
-        mov	r10, QWORD PTR [rdx+240]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+232], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+248]
-        mov	r11, QWORD PTR [rdx+248]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+240], r10
-        sbb	r11, r12
-        mov	QWORD PTR [rcx+248], r11
         sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        mov	r13, QWORD PTR [r8+48]
+        mov	r14, QWORD PTR [r8+56]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
+        mov	r10, QWORD PTR [rdx+48]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+48], r10
+        mov	r10, QWORD PTR [rdx+56]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+56], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+64]
+        mov	r12, QWORD PTR [r8+72]
+        mov	r13, QWORD PTR [r8+80]
+        mov	r14, QWORD PTR [r8+88]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+64]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+64], r10
+        mov	r10, QWORD PTR [rdx+72]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+72], r10
+        mov	r10, QWORD PTR [rdx+80]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+80], r10
+        mov	r10, QWORD PTR [rdx+88]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+88], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+96]
+        mov	r12, QWORD PTR [r8+104]
+        mov	r13, QWORD PTR [r8+112]
+        mov	r14, QWORD PTR [r8+120]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+96]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+96], r10
+        mov	r10, QWORD PTR [rdx+104]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+104], r10
+        mov	r10, QWORD PTR [rdx+112]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+112], r10
+        mov	r10, QWORD PTR [rdx+120]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+120], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+128]
+        mov	r12, QWORD PTR [r8+136]
+        mov	r13, QWORD PTR [r8+144]
+        mov	r14, QWORD PTR [r8+152]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+128]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+128], r10
+        mov	r10, QWORD PTR [rdx+136]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+136], r10
+        mov	r10, QWORD PTR [rdx+144]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+144], r10
+        mov	r10, QWORD PTR [rdx+152]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+152], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+160]
+        mov	r12, QWORD PTR [r8+168]
+        mov	r13, QWORD PTR [r8+176]
+        mov	r14, QWORD PTR [r8+184]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+160]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+160], r10
+        mov	r10, QWORD PTR [rdx+168]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+168], r10
+        mov	r10, QWORD PTR [rdx+176]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+176], r10
+        mov	r10, QWORD PTR [rdx+184]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+184], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+192]
+        mov	r12, QWORD PTR [r8+200]
+        mov	r13, QWORD PTR [r8+208]
+        mov	r14, QWORD PTR [r8+216]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+192]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+192], r10
+        mov	r10, QWORD PTR [rdx+200]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+200], r10
+        mov	r10, QWORD PTR [rdx+208]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+208], r10
+        mov	r10, QWORD PTR [rdx+216]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+216], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+224]
+        mov	r12, QWORD PTR [r8+232]
+        mov	r13, QWORD PTR [r8+240]
+        mov	r14, QWORD PTR [r8+248]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+224]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+224], r10
+        mov	r10, QWORD PTR [rdx+232]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+232], r10
+        mov	r10, QWORD PTR [rdx+240]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+240], r10
+        mov	r10, QWORD PTR [rdx+248]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+248], r10
+        sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_2048_cond_sub_avx2_32 ENDP
@@ -12405,166 +12444,176 @@ L_2048_mont_reduce_avx2_32_loop:
         neg	rbp
         mov	r8, r9
         sub	r9, 256
-        mov	rcx, QWORD PTR [r10]
-        mov	rdx, r14
-        pext	rcx, rcx, rbp
-        sub	rdx, rcx
-        mov	rcx, QWORD PTR [r10+8]
-        mov	rax, r15
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+16]
-        mov	rcx, rdi
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+8], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+24]
-        mov	rdx, rsi
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+16], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+32]
-        mov	rax, QWORD PTR [r8+32]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+24], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+40]
-        mov	rcx, QWORD PTR [r8+40]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+32], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+48]
-        mov	rdx, QWORD PTR [r8+48]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+40], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+56]
-        mov	rax, QWORD PTR [r8+56]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+48], rdx
-        sbb	rax, rcx
+        mov	rdx, QWORD PTR [r10]
+        mov	rax, QWORD PTR [r10+8]
+        mov	rcx, QWORD PTR [r10+16]
+        mov	r11, QWORD PTR [r10+24]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        sub	r14, rdx
+        mov	QWORD PTR [r9], r14
+        sbb	r15, rax
+        mov	QWORD PTR [r9+8], r15
+        sbb	rdi, rcx
+        mov	QWORD PTR [r9+16], rdi
+        sbb	rsi, r11
+        mov	QWORD PTR [r9+24], rsi
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+32]
+        mov	rax, QWORD PTR [r10+40]
+        mov	rcx, QWORD PTR [r10+48]
+        mov	r11, QWORD PTR [r10+56]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+32]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+32], r12
+        mov	r12, QWORD PTR [r8+40]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+40], r12
+        mov	r12, QWORD PTR [r8+48]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+48], r12
+        mov	r12, QWORD PTR [r8+56]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+56], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+64]
-        mov	rcx, QWORD PTR [r8+64]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+56], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+72]
-        mov	rdx, QWORD PTR [r8+72]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+64], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+80]
-        mov	rax, QWORD PTR [r8+80]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+72], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+88]
-        mov	rcx, QWORD PTR [r8+88]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+80], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+96]
-        mov	rdx, QWORD PTR [r8+96]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+88], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+104]
-        mov	rax, QWORD PTR [r8+104]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+96], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+112]
-        mov	rcx, QWORD PTR [r8+112]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+104], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+120]
-        mov	rdx, QWORD PTR [r8+120]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+112], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+128]
-        mov	rax, QWORD PTR [r8+128]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+120], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+136]
-        mov	rcx, QWORD PTR [r8+136]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+128], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+144]
-        mov	rdx, QWORD PTR [r8+144]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+136], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+152]
-        mov	rax, QWORD PTR [r8+152]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+144], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+88]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+64]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+64], r12
+        mov	r12, QWORD PTR [r8+72]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+72], r12
+        mov	r12, QWORD PTR [r8+80]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+80], r12
+        mov	r12, QWORD PTR [r8+88]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+88], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+96]
+        mov	rax, QWORD PTR [r10+104]
+        mov	rcx, QWORD PTR [r10+112]
+        mov	r11, QWORD PTR [r10+120]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+96]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+96], r12
+        mov	r12, QWORD PTR [r8+104]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+104], r12
+        mov	r12, QWORD PTR [r8+112]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+112], r12
+        mov	r12, QWORD PTR [r8+120]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+120], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+128]
+        mov	rax, QWORD PTR [r10+136]
+        mov	rcx, QWORD PTR [r10+144]
+        mov	r11, QWORD PTR [r10+152]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+128]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+128], r12
+        mov	r12, QWORD PTR [r8+136]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+136], r12
+        mov	r12, QWORD PTR [r8+144]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+144], r12
+        mov	r12, QWORD PTR [r8+152]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+152], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+160]
-        mov	rcx, QWORD PTR [r8+160]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+152], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+168]
-        mov	rdx, QWORD PTR [r8+168]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+160], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+176]
-        mov	rax, QWORD PTR [r8+176]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+168], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+184]
-        mov	rcx, QWORD PTR [r8+184]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+176], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+192]
-        mov	rdx, QWORD PTR [r8+192]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+184], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+200]
-        mov	rax, QWORD PTR [r8+200]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+192], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+208]
-        mov	rcx, QWORD PTR [r8+208]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+200], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+216]
-        mov	rdx, QWORD PTR [r8+216]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+208], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+224]
-        mov	rax, QWORD PTR [r8+224]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+216], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+232]
-        mov	rcx, QWORD PTR [r8+232]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+224], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+240]
-        mov	rdx, QWORD PTR [r8+240]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+232], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+248]
-        mov	rax, QWORD PTR [r8+248]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+240], rdx
-        sbb	rax, rcx
-        mov	QWORD PTR [r9+248], rax
+        mov	r11, QWORD PTR [r10+184]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+160]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+160], r12
+        mov	r12, QWORD PTR [r8+168]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+168], r12
+        mov	r12, QWORD PTR [r8+176]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+176], r12
+        mov	r12, QWORD PTR [r8+184]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+184], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+192]
+        mov	rax, QWORD PTR [r10+200]
+        mov	rcx, QWORD PTR [r10+208]
+        mov	r11, QWORD PTR [r10+216]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+192]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+192], r12
+        mov	r12, QWORD PTR [r8+200]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+200], r12
+        mov	r12, QWORD PTR [r8+208]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+208], r12
+        mov	r12, QWORD PTR [r8+216]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+216], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+224]
+        mov	rax, QWORD PTR [r10+232]
+        mov	rcx, QWORD PTR [r10+240]
+        mov	r11, QWORD PTR [r10+248]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+224]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+224], r12
+        mov	r12, QWORD PTR [r8+232]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+232], r12
+        mov	r12, QWORD PTR [r8+240]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+240], r12
+        mov	r12, QWORD PTR [r8+248]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+248], r12
         pop	rbp
         pop	rbx
         pop	rsi
@@ -14900,88 +14949,83 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_2048_cond_add_avx2_16 PROC
         push	r12
+        push	r13
+        push	r14
         mov	rax, 0
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        add	r10, r12
-        mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r10, QWORD PTR [r8]
+        mov	r11, QWORD PTR [r8+8]
+        mov	r12, QWORD PTR [r8+16]
+        mov	r13, QWORD PTR [r8+24]
+        mov	r14, QWORD PTR [r8+32]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	r10, QWORD PTR [rdx]
         mov	QWORD PTR [rcx], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
+        adc	r11, QWORD PTR [rdx+8]
         mov	QWORD PTR [rcx+8], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+24]
-        mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
+        adc	r12, QWORD PTR [rdx+16]
         mov	QWORD PTR [rcx+16], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+24], r10
-        adc	r11, r12
+        adc	r13, QWORD PTR [rdx+24]
+        mov	QWORD PTR [rcx+24], r13
+        adc	r14, QWORD PTR [rdx+32]
+        mov	QWORD PTR [rcx+32], r14
+        sbb	rax, rax
         mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        adc	r12, r10
         mov	r11, QWORD PTR [r8+48]
-        mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        adc	r10, r11
         mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+48], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+72]
-        mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+72], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
-        adc	r10, r11
+        mov	r13, QWORD PTR [r8+64]
+        mov	r14, QWORD PTR [r8+72]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+40]
+        mov	QWORD PTR [rcx+40], r10
+        adc	r11, QWORD PTR [rdx+48]
+        mov	QWORD PTR [rcx+48], r11
+        adc	r12, QWORD PTR [rdx+56]
+        mov	QWORD PTR [rcx+56], r12
+        adc	r13, QWORD PTR [rdx+64]
+        mov	QWORD PTR [rcx+64], r13
+        adc	r14, QWORD PTR [rdx+72]
+        mov	QWORD PTR [rcx+72], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+80]
+        mov	r11, QWORD PTR [r8+88]
+        mov	r12, QWORD PTR [r8+96]
+        mov	r13, QWORD PTR [r8+104]
+        mov	r14, QWORD PTR [r8+112]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+80]
+        mov	QWORD PTR [rcx+80], r10
+        adc	r11, QWORD PTR [rdx+88]
+        mov	QWORD PTR [rcx+88], r11
+        adc	r12, QWORD PTR [rdx+96]
+        mov	QWORD PTR [rcx+96], r12
+        adc	r13, QWORD PTR [rdx+104]
+        mov	QWORD PTR [rcx+104], r13
+        adc	r14, QWORD PTR [rdx+112]
+        mov	QWORD PTR [rcx+112], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+120]
+        and	r10, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+120]
         mov	QWORD PTR [rcx+120], r10
+        mov	rax, 0
         adc	rax, 0
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_2048_cond_add_avx2_16 ENDP
@@ -18406,87 +18450,92 @@ IFDEF _WIN64
 ENDIF
         mov	r15, QWORD PTR [rsp+600]
         mov	rdi, QWORD PTR [rsp+608]
-        mov	rsi, QWORD PTR [rsp+576]
         mov	r11, r15
         lea	r12, QWORD PTR [rsp+384]
         lea	r13, QWORD PTR [rsp+480]
         and	r11, rdi
         neg	r15
         neg	rdi
-        add	rsi, 192
         mov	rax, QWORD PTR [r12]
-        mov	r9, QWORD PTR [r13]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        add	rax, r9
+        mov	r14, QWORD PTR [r13]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+8]
-        mov	r10, QWORD PTR [r13+8]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+8]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+16]
-        mov	rax, QWORD PTR [r13+16]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+8], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+16]
+        and	r10, rdi
+        and	r8, r15
+        add	rax, r14
+        mov	QWORD PTR [rcx+192], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+200], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+208], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+24]
-        mov	r9, QWORD PTR [r13+24]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+16], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+24]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+32]
-        mov	r10, QWORD PTR [r13+32]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+24], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+32]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+40]
-        mov	rax, QWORD PTR [r13+40]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+32], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+40]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+216], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+224], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+232], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+48]
-        mov	r9, QWORD PTR [r13+48]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+40], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+48]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+56]
-        mov	r10, QWORD PTR [r13+56]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+48], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+56]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+64]
-        mov	rax, QWORD PTR [r13+64]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+56], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+64]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+240], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+248], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+256], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+72]
-        mov	r9, QWORD PTR [r13+72]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+64], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+72]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+80]
-        mov	r10, QWORD PTR [r13+80]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+72], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+80]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+88]
-        mov	rax, QWORD PTR [r13+88]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+80], r9
-        adc	r10, rax
-        mov	QWORD PTR [rsi+88], r10
+        mov	r8, QWORD PTR [r13+88]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+264], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+272], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+280], r10
         adc	r11, 0
+        lea	rsi, QWORD PTR [rcx+192]
         lea	r13, QWORD PTR [rsp+192]
         mov	r12, rsp
         mov	rax, QWORD PTR [r12]
@@ -20347,159 +20396,172 @@ IFDEF _WIN64
 ENDIF
         mov	r15, QWORD PTR [rsp+1176]
         mov	rdi, QWORD PTR [rsp+1184]
-        mov	rsi, QWORD PTR [rsp+1152]
         mov	r11, r15
         lea	r12, QWORD PTR [rsp+768]
         lea	r13, QWORD PTR [rsp+960]
         and	r11, rdi
         neg	r15
         neg	rdi
-        add	rsi, 384
         mov	rax, QWORD PTR [r12]
-        mov	r9, QWORD PTR [r13]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        add	rax, r9
+        mov	r14, QWORD PTR [r13]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+8]
-        mov	r10, QWORD PTR [r13+8]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+8]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+16]
-        mov	rax, QWORD PTR [r13+16]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+8], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+16]
+        and	r10, rdi
+        and	r8, r15
+        add	rax, r14
+        mov	QWORD PTR [rcx+384], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+392], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+400], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+24]
-        mov	r9, QWORD PTR [r13+24]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+16], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+24]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+32]
-        mov	r10, QWORD PTR [r13+32]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+24], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+32]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+40]
-        mov	rax, QWORD PTR [r13+40]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+32], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+40]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+408], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+416], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+424], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+48]
-        mov	r9, QWORD PTR [r13+48]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+40], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+48]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+56]
-        mov	r10, QWORD PTR [r13+56]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+48], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+56]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+64]
-        mov	rax, QWORD PTR [r13+64]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+56], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+64]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+432], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+440], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+448], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+72]
-        mov	r9, QWORD PTR [r13+72]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+64], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+72]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+80]
-        mov	r10, QWORD PTR [r13+80]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+72], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+80]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+88]
-        mov	rax, QWORD PTR [r13+88]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+80], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+88]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+456], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+464], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+472], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+96]
-        mov	r9, QWORD PTR [r13+96]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+88], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+96]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+104]
-        mov	r10, QWORD PTR [r13+104]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+96], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+104]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+112]
-        mov	rax, QWORD PTR [r13+112]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+104], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+112]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+480], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+488], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+496], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+120]
-        mov	r9, QWORD PTR [r13+120]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+112], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+120]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+128]
-        mov	r10, QWORD PTR [r13+128]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+120], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+128]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+136]
-        mov	rax, QWORD PTR [r13+136]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+128], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+136]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+504], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+512], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+520], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+144]
-        mov	r9, QWORD PTR [r13+144]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+136], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+144]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+152]
-        mov	r10, QWORD PTR [r13+152]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+144], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+152]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+160]
-        mov	rax, QWORD PTR [r13+160]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+152], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+160]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+528], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+536], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+544], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+168]
-        mov	r9, QWORD PTR [r13+168]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+160], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+168]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+176]
-        mov	r10, QWORD PTR [r13+176]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+168], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+176]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+184]
-        mov	rax, QWORD PTR [r13+184]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+176], r9
-        adc	r10, rax
-        mov	QWORD PTR [rsi+184], r10
+        mov	r8, QWORD PTR [r13+184]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+552], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+560], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+568], r10
         adc	r11, 0
+        lea	rsi, QWORD PTR [rcx+384]
         lea	r13, QWORD PTR [rsp+384]
         mov	r12, rsp
         mov	rax, QWORD PTR [r12]
@@ -25681,127 +25743,141 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_3072_cond_sub_avx2_24 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+48]
-        mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+48], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+72]
-        mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+72], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+128]
-        mov	r11, QWORD PTR [rdx+128]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+120], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+136]
-        mov	r12, QWORD PTR [rdx+136]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+128], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+144]
-        mov	r10, QWORD PTR [rdx+144]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+136], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+152]
-        mov	r11, QWORD PTR [rdx+152]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+144], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+160]
-        mov	r12, QWORD PTR [rdx+160]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+152], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+168]
-        mov	r10, QWORD PTR [rdx+168]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+160], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+176]
-        mov	r11, QWORD PTR [rdx+176]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+168], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+184]
-        mov	r12, QWORD PTR [rdx+184]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+176], r11
-        sbb	r12, r10
-        mov	QWORD PTR [rcx+184], r12
         sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        mov	r13, QWORD PTR [r8+48]
+        mov	r14, QWORD PTR [r8+56]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
+        mov	r10, QWORD PTR [rdx+48]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+48], r10
+        mov	r10, QWORD PTR [rdx+56]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+56], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+64]
+        mov	r12, QWORD PTR [r8+72]
+        mov	r13, QWORD PTR [r8+80]
+        mov	r14, QWORD PTR [r8+88]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+64]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+64], r10
+        mov	r10, QWORD PTR [rdx+72]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+72], r10
+        mov	r10, QWORD PTR [rdx+80]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+80], r10
+        mov	r10, QWORD PTR [rdx+88]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+88], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+96]
+        mov	r12, QWORD PTR [r8+104]
+        mov	r13, QWORD PTR [r8+112]
+        mov	r14, QWORD PTR [r8+120]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+96]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+96], r10
+        mov	r10, QWORD PTR [rdx+104]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+104], r10
+        mov	r10, QWORD PTR [rdx+112]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+112], r10
+        mov	r10, QWORD PTR [rdx+120]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+120], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+128]
+        mov	r12, QWORD PTR [r8+136]
+        mov	r13, QWORD PTR [r8+144]
+        mov	r14, QWORD PTR [r8+152]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+128]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+128], r10
+        mov	r10, QWORD PTR [rdx+136]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+136], r10
+        mov	r10, QWORD PTR [rdx+144]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+144], r10
+        mov	r10, QWORD PTR [rdx+152]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+152], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+160]
+        mov	r12, QWORD PTR [r8+168]
+        mov	r13, QWORD PTR [r8+176]
+        mov	r14, QWORD PTR [r8+184]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+160]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+160], r10
+        mov	r10, QWORD PTR [rdx+168]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+168], r10
+        mov	r10, QWORD PTR [rdx+176]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+176], r10
+        mov	r10, QWORD PTR [rdx+184]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+184], r10
+        sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_3072_cond_sub_avx2_24 ENDP
@@ -26592,126 +26668,132 @@ L_3072_mont_reduce_avx2_24_loop:
         neg	rbp
         mov	r8, r9
         sub	r9, 192
-        mov	rcx, QWORD PTR [r10]
-        mov	rdx, r14
-        pext	rcx, rcx, rbp
-        sub	rdx, rcx
-        mov	rcx, QWORD PTR [r10+8]
-        mov	rax, r15
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+16]
-        mov	rcx, rdi
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+8], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+24]
-        mov	rdx, rsi
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+16], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+32]
-        mov	rax, QWORD PTR [r8+32]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+24], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+40]
-        mov	rcx, QWORD PTR [r8+40]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+32], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+48]
-        mov	rdx, QWORD PTR [r8+48]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+40], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+56]
-        mov	rax, QWORD PTR [r8+56]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+48], rdx
-        sbb	rax, rcx
+        mov	rdx, QWORD PTR [r10]
+        mov	rax, QWORD PTR [r10+8]
+        mov	rcx, QWORD PTR [r10+16]
+        mov	r11, QWORD PTR [r10+24]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        sub	r14, rdx
+        mov	QWORD PTR [r9], r14
+        sbb	r15, rax
+        mov	QWORD PTR [r9+8], r15
+        sbb	rdi, rcx
+        mov	QWORD PTR [r9+16], rdi
+        sbb	rsi, r11
+        mov	QWORD PTR [r9+24], rsi
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+32]
+        mov	rax, QWORD PTR [r10+40]
+        mov	rcx, QWORD PTR [r10+48]
+        mov	r11, QWORD PTR [r10+56]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+32]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+32], r12
+        mov	r12, QWORD PTR [r8+40]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+40], r12
+        mov	r12, QWORD PTR [r8+48]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+48], r12
+        mov	r12, QWORD PTR [r8+56]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+56], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+64]
-        mov	rcx, QWORD PTR [r8+64]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+56], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+72]
-        mov	rdx, QWORD PTR [r8+72]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+64], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+80]
-        mov	rax, QWORD PTR [r8+80]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+72], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+88]
-        mov	rcx, QWORD PTR [r8+88]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+80], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+96]
-        mov	rdx, QWORD PTR [r8+96]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+88], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+104]
-        mov	rax, QWORD PTR [r8+104]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+96], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+112]
-        mov	rcx, QWORD PTR [r8+112]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+104], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+120]
-        mov	rdx, QWORD PTR [r8+120]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+112], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+128]
-        mov	rax, QWORD PTR [r8+128]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+120], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+136]
-        mov	rcx, QWORD PTR [r8+136]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+128], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+144]
-        mov	rdx, QWORD PTR [r8+144]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+136], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+152]
-        mov	rax, QWORD PTR [r8+152]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+144], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+88]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+64]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+64], r12
+        mov	r12, QWORD PTR [r8+72]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+72], r12
+        mov	r12, QWORD PTR [r8+80]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+80], r12
+        mov	r12, QWORD PTR [r8+88]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+88], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+96]
+        mov	rax, QWORD PTR [r10+104]
+        mov	rcx, QWORD PTR [r10+112]
+        mov	r11, QWORD PTR [r10+120]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+96]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+96], r12
+        mov	r12, QWORD PTR [r8+104]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+104], r12
+        mov	r12, QWORD PTR [r8+112]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+112], r12
+        mov	r12, QWORD PTR [r8+120]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+120], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+128]
+        mov	rax, QWORD PTR [r10+136]
+        mov	rcx, QWORD PTR [r10+144]
+        mov	r11, QWORD PTR [r10+152]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+128]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+128], r12
+        mov	r12, QWORD PTR [r8+136]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+136], r12
+        mov	r12, QWORD PTR [r8+144]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+144], r12
+        mov	r12, QWORD PTR [r8+152]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+152], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+160]
-        mov	rcx, QWORD PTR [r8+160]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+152], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+168]
-        mov	rdx, QWORD PTR [r8+168]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+160], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+176]
-        mov	rax, QWORD PTR [r8+176]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+168], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+184]
-        mov	rcx, QWORD PTR [r8+184]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+176], rax
-        sbb	rcx, rdx
-        mov	QWORD PTR [r9+184], rcx
+        mov	r11, QWORD PTR [r10+184]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+160]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+160], r12
+        mov	r12, QWORD PTR [r8+168]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+168], r12
+        mov	r12, QWORD PTR [r8+176]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+176], r12
+        mov	r12, QWORD PTR [r8+184]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+184], r12
         pop	rbp
         pop	rbx
         pop	rsi
@@ -29029,247 +29111,273 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_3072_cond_sub_avx2_48 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+48]
-        mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+48], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+72]
-        mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+72], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+128]
-        mov	r11, QWORD PTR [rdx+128]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+120], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+136]
-        mov	r12, QWORD PTR [rdx+136]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+128], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+144]
-        mov	r10, QWORD PTR [rdx+144]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+136], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+152]
-        mov	r11, QWORD PTR [rdx+152]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+144], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+160]
-        mov	r12, QWORD PTR [rdx+160]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+152], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+168]
-        mov	r10, QWORD PTR [rdx+168]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+160], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+176]
-        mov	r11, QWORD PTR [rdx+176]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+168], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+184]
-        mov	r12, QWORD PTR [rdx+184]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+176], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+192]
-        mov	r10, QWORD PTR [rdx+192]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+184], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+200]
-        mov	r11, QWORD PTR [rdx+200]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+192], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+208]
-        mov	r12, QWORD PTR [rdx+208]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+200], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+216]
-        mov	r10, QWORD PTR [rdx+216]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+208], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+224]
-        mov	r11, QWORD PTR [rdx+224]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+216], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+232]
-        mov	r12, QWORD PTR [rdx+232]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+224], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+240]
-        mov	r10, QWORD PTR [rdx+240]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+232], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+248]
-        mov	r11, QWORD PTR [rdx+248]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+240], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+256]
-        mov	r12, QWORD PTR [rdx+256]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+248], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+264]
-        mov	r10, QWORD PTR [rdx+264]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+256], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+272]
-        mov	r11, QWORD PTR [rdx+272]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+264], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+280]
-        mov	r12, QWORD PTR [rdx+280]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+272], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+288]
-        mov	r10, QWORD PTR [rdx+288]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+280], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+296]
-        mov	r11, QWORD PTR [rdx+296]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+288], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+304]
-        mov	r12, QWORD PTR [rdx+304]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+296], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+312]
-        mov	r10, QWORD PTR [rdx+312]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+304], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+320]
-        mov	r11, QWORD PTR [rdx+320]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+312], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+328]
-        mov	r12, QWORD PTR [rdx+328]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+320], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+336]
-        mov	r10, QWORD PTR [rdx+336]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+328], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+344]
-        mov	r11, QWORD PTR [rdx+344]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+336], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+352]
-        mov	r12, QWORD PTR [rdx+352]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+344], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+360]
-        mov	r10, QWORD PTR [rdx+360]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+352], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+368]
-        mov	r11, QWORD PTR [rdx+368]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+360], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+376]
-        mov	r12, QWORD PTR [rdx+376]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+368], r11
-        sbb	r12, r10
-        mov	QWORD PTR [rcx+376], r12
         sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        mov	r13, QWORD PTR [r8+48]
+        mov	r14, QWORD PTR [r8+56]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
+        mov	r10, QWORD PTR [rdx+48]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+48], r10
+        mov	r10, QWORD PTR [rdx+56]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+56], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+64]
+        mov	r12, QWORD PTR [r8+72]
+        mov	r13, QWORD PTR [r8+80]
+        mov	r14, QWORD PTR [r8+88]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+64]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+64], r10
+        mov	r10, QWORD PTR [rdx+72]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+72], r10
+        mov	r10, QWORD PTR [rdx+80]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+80], r10
+        mov	r10, QWORD PTR [rdx+88]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+88], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+96]
+        mov	r12, QWORD PTR [r8+104]
+        mov	r13, QWORD PTR [r8+112]
+        mov	r14, QWORD PTR [r8+120]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+96]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+96], r10
+        mov	r10, QWORD PTR [rdx+104]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+104], r10
+        mov	r10, QWORD PTR [rdx+112]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+112], r10
+        mov	r10, QWORD PTR [rdx+120]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+120], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+128]
+        mov	r12, QWORD PTR [r8+136]
+        mov	r13, QWORD PTR [r8+144]
+        mov	r14, QWORD PTR [r8+152]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+128]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+128], r10
+        mov	r10, QWORD PTR [rdx+136]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+136], r10
+        mov	r10, QWORD PTR [rdx+144]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+144], r10
+        mov	r10, QWORD PTR [rdx+152]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+152], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+160]
+        mov	r12, QWORD PTR [r8+168]
+        mov	r13, QWORD PTR [r8+176]
+        mov	r14, QWORD PTR [r8+184]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+160]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+160], r10
+        mov	r10, QWORD PTR [rdx+168]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+168], r10
+        mov	r10, QWORD PTR [rdx+176]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+176], r10
+        mov	r10, QWORD PTR [rdx+184]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+184], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+192]
+        mov	r12, QWORD PTR [r8+200]
+        mov	r13, QWORD PTR [r8+208]
+        mov	r14, QWORD PTR [r8+216]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+192]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+192], r10
+        mov	r10, QWORD PTR [rdx+200]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+200], r10
+        mov	r10, QWORD PTR [rdx+208]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+208], r10
+        mov	r10, QWORD PTR [rdx+216]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+216], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+224]
+        mov	r12, QWORD PTR [r8+232]
+        mov	r13, QWORD PTR [r8+240]
+        mov	r14, QWORD PTR [r8+248]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+224]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+224], r10
+        mov	r10, QWORD PTR [rdx+232]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+232], r10
+        mov	r10, QWORD PTR [rdx+240]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+240], r10
+        mov	r10, QWORD PTR [rdx+248]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+248], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+256]
+        mov	r12, QWORD PTR [r8+264]
+        mov	r13, QWORD PTR [r8+272]
+        mov	r14, QWORD PTR [r8+280]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+256]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+256], r10
+        mov	r10, QWORD PTR [rdx+264]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+264], r10
+        mov	r10, QWORD PTR [rdx+272]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+272], r10
+        mov	r10, QWORD PTR [rdx+280]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+280], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+288]
+        mov	r12, QWORD PTR [r8+296]
+        mov	r13, QWORD PTR [r8+304]
+        mov	r14, QWORD PTR [r8+312]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+288]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+288], r10
+        mov	r10, QWORD PTR [rdx+296]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+296], r10
+        mov	r10, QWORD PTR [rdx+304]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+304], r10
+        mov	r10, QWORD PTR [rdx+312]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+312], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+320]
+        mov	r12, QWORD PTR [r8+328]
+        mov	r13, QWORD PTR [r8+336]
+        mov	r14, QWORD PTR [r8+344]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+320]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+320], r10
+        mov	r10, QWORD PTR [rdx+328]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+328], r10
+        mov	r10, QWORD PTR [rdx+336]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+336], r10
+        mov	r10, QWORD PTR [rdx+344]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+344], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+352]
+        mov	r12, QWORD PTR [r8+360]
+        mov	r13, QWORD PTR [r8+368]
+        mov	r14, QWORD PTR [r8+376]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+352]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+352], r10
+        mov	r10, QWORD PTR [rdx+360]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+360], r10
+        mov	r10, QWORD PTR [rdx+368]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+368], r10
+        mov	r10, QWORD PTR [rdx+376]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+376], r10
+        sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_3072_cond_sub_avx2_48 ENDP
@@ -30010,246 +30118,264 @@ L_3072_mont_reduce_avx2_48_loop:
         neg	rbp
         mov	r8, r9
         sub	r9, 384
-        mov	rcx, QWORD PTR [r10]
-        mov	rdx, r14
-        pext	rcx, rcx, rbp
-        sub	rdx, rcx
-        mov	rcx, QWORD PTR [r10+8]
-        mov	rax, r15
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+16]
-        mov	rcx, rdi
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+8], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+24]
-        mov	rdx, rsi
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+16], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+32]
-        mov	rax, QWORD PTR [r8+32]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+24], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+40]
-        mov	rcx, QWORD PTR [r8+40]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+32], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+48]
-        mov	rdx, QWORD PTR [r8+48]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+40], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+56]
-        mov	rax, QWORD PTR [r8+56]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+48], rdx
-        sbb	rax, rcx
+        mov	rdx, QWORD PTR [r10]
+        mov	rax, QWORD PTR [r10+8]
+        mov	rcx, QWORD PTR [r10+16]
+        mov	r11, QWORD PTR [r10+24]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        sub	r14, rdx
+        mov	QWORD PTR [r9], r14
+        sbb	r15, rax
+        mov	QWORD PTR [r9+8], r15
+        sbb	rdi, rcx
+        mov	QWORD PTR [r9+16], rdi
+        sbb	rsi, r11
+        mov	QWORD PTR [r9+24], rsi
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+32]
+        mov	rax, QWORD PTR [r10+40]
+        mov	rcx, QWORD PTR [r10+48]
+        mov	r11, QWORD PTR [r10+56]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+32]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+32], r12
+        mov	r12, QWORD PTR [r8+40]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+40], r12
+        mov	r12, QWORD PTR [r8+48]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+48], r12
+        mov	r12, QWORD PTR [r8+56]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+56], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+64]
-        mov	rcx, QWORD PTR [r8+64]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+56], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+72]
-        mov	rdx, QWORD PTR [r8+72]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+64], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+80]
-        mov	rax, QWORD PTR [r8+80]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+72], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+88]
-        mov	rcx, QWORD PTR [r8+88]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+80], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+96]
-        mov	rdx, QWORD PTR [r8+96]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+88], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+104]
-        mov	rax, QWORD PTR [r8+104]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+96], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+112]
-        mov	rcx, QWORD PTR [r8+112]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+104], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+120]
-        mov	rdx, QWORD PTR [r8+120]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+112], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+128]
-        mov	rax, QWORD PTR [r8+128]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+120], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+136]
-        mov	rcx, QWORD PTR [r8+136]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+128], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+144]
-        mov	rdx, QWORD PTR [r8+144]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+136], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+152]
-        mov	rax, QWORD PTR [r8+152]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+144], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+88]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+64]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+64], r12
+        mov	r12, QWORD PTR [r8+72]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+72], r12
+        mov	r12, QWORD PTR [r8+80]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+80], r12
+        mov	r12, QWORD PTR [r8+88]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+88], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+96]
+        mov	rax, QWORD PTR [r10+104]
+        mov	rcx, QWORD PTR [r10+112]
+        mov	r11, QWORD PTR [r10+120]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+96]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+96], r12
+        mov	r12, QWORD PTR [r8+104]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+104], r12
+        mov	r12, QWORD PTR [r8+112]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+112], r12
+        mov	r12, QWORD PTR [r8+120]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+120], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+128]
+        mov	rax, QWORD PTR [r10+136]
+        mov	rcx, QWORD PTR [r10+144]
+        mov	r11, QWORD PTR [r10+152]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+128]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+128], r12
+        mov	r12, QWORD PTR [r8+136]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+136], r12
+        mov	r12, QWORD PTR [r8+144]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+144], r12
+        mov	r12, QWORD PTR [r8+152]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+152], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+160]
-        mov	rcx, QWORD PTR [r8+160]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+152], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+168]
-        mov	rdx, QWORD PTR [r8+168]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+160], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+176]
-        mov	rax, QWORD PTR [r8+176]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+168], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+184]
-        mov	rcx, QWORD PTR [r8+184]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+176], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+192]
-        mov	rdx, QWORD PTR [r8+192]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+184], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+200]
-        mov	rax, QWORD PTR [r8+200]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+192], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+208]
-        mov	rcx, QWORD PTR [r8+208]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+200], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+216]
-        mov	rdx, QWORD PTR [r8+216]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+208], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+224]
-        mov	rax, QWORD PTR [r8+224]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+216], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+232]
-        mov	rcx, QWORD PTR [r8+232]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+224], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+240]
-        mov	rdx, QWORD PTR [r8+240]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+232], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+248]
-        mov	rax, QWORD PTR [r8+248]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+240], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+184]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+160]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+160], r12
+        mov	r12, QWORD PTR [r8+168]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+168], r12
+        mov	r12, QWORD PTR [r8+176]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+176], r12
+        mov	r12, QWORD PTR [r8+184]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+184], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+192]
+        mov	rax, QWORD PTR [r10+200]
+        mov	rcx, QWORD PTR [r10+208]
+        mov	r11, QWORD PTR [r10+216]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+192]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+192], r12
+        mov	r12, QWORD PTR [r8+200]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+200], r12
+        mov	r12, QWORD PTR [r8+208]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+208], r12
+        mov	r12, QWORD PTR [r8+216]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+216], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+224]
+        mov	rax, QWORD PTR [r10+232]
+        mov	rcx, QWORD PTR [r10+240]
+        mov	r11, QWORD PTR [r10+248]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+224]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+224], r12
+        mov	r12, QWORD PTR [r8+232]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+232], r12
+        mov	r12, QWORD PTR [r8+240]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+240], r12
+        mov	r12, QWORD PTR [r8+248]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+248], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+256]
-        mov	rcx, QWORD PTR [r8+256]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+248], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+264]
-        mov	rdx, QWORD PTR [r8+264]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+256], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+272]
-        mov	rax, QWORD PTR [r8+272]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+264], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+280]
-        mov	rcx, QWORD PTR [r8+280]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+272], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+288]
-        mov	rdx, QWORD PTR [r8+288]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+280], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+296]
-        mov	rax, QWORD PTR [r8+296]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+288], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+304]
-        mov	rcx, QWORD PTR [r8+304]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+296], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+312]
-        mov	rdx, QWORD PTR [r8+312]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+304], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+320]
-        mov	rax, QWORD PTR [r8+320]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+312], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+328]
-        mov	rcx, QWORD PTR [r8+328]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+320], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+336]
-        mov	rdx, QWORD PTR [r8+336]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+328], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+344]
-        mov	rax, QWORD PTR [r8+344]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+336], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+280]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+256]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+256], r12
+        mov	r12, QWORD PTR [r8+264]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+264], r12
+        mov	r12, QWORD PTR [r8+272]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+272], r12
+        mov	r12, QWORD PTR [r8+280]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+280], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+288]
+        mov	rax, QWORD PTR [r10+296]
+        mov	rcx, QWORD PTR [r10+304]
+        mov	r11, QWORD PTR [r10+312]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+288]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+288], r12
+        mov	r12, QWORD PTR [r8+296]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+296], r12
+        mov	r12, QWORD PTR [r8+304]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+304], r12
+        mov	r12, QWORD PTR [r8+312]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+312], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+320]
+        mov	rax, QWORD PTR [r10+328]
+        mov	rcx, QWORD PTR [r10+336]
+        mov	r11, QWORD PTR [r10+344]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+320]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+320], r12
+        mov	r12, QWORD PTR [r8+328]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+328], r12
+        mov	r12, QWORD PTR [r8+336]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+336], r12
+        mov	r12, QWORD PTR [r8+344]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+344], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+352]
-        mov	rcx, QWORD PTR [r8+352]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+344], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+360]
-        mov	rdx, QWORD PTR [r8+360]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+352], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+368]
-        mov	rax, QWORD PTR [r8+368]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+360], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+376]
-        mov	rcx, QWORD PTR [r8+376]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+368], rax
-        sbb	rcx, rdx
-        mov	QWORD PTR [r9+376], rcx
+        mov	r11, QWORD PTR [r10+376]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+352]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+352], r12
+        mov	r12, QWORD PTR [r8+360]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+360], r12
+        mov	r12, QWORD PTR [r8+368]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+368], r12
+        mov	r12, QWORD PTR [r8+376]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+376], r12
         pop	rbp
         pop	rbx
         pop	rsi
@@ -31341,128 +31467,117 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_3072_cond_add_avx2_24 PROC
         push	r12
+        push	r13
+        push	r14
         mov	rax, 0
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        add	r10, r12
-        mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r10, QWORD PTR [r8]
+        mov	r11, QWORD PTR [r8+8]
+        mov	r12, QWORD PTR [r8+16]
+        mov	r13, QWORD PTR [r8+24]
+        mov	r14, QWORD PTR [r8+32]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	r10, QWORD PTR [rdx]
         mov	QWORD PTR [rcx], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
+        adc	r11, QWORD PTR [rdx+8]
         mov	QWORD PTR [rcx+8], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+24]
-        mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
+        adc	r12, QWORD PTR [rdx+16]
         mov	QWORD PTR [rcx+16], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+24], r10
-        adc	r11, r12
+        adc	r13, QWORD PTR [rdx+24]
+        mov	QWORD PTR [rcx+24], r13
+        adc	r14, QWORD PTR [rdx+32]
+        mov	QWORD PTR [rcx+32], r14
+        sbb	rax, rax
         mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        adc	r12, r10
         mov	r11, QWORD PTR [r8+48]
-        mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        adc	r10, r11
         mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+48], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+72]
-        mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+72], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+128]
-        mov	r11, QWORD PTR [rdx+128]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+64]
+        mov	r14, QWORD PTR [r8+72]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+40]
+        mov	QWORD PTR [rcx+40], r10
+        adc	r11, QWORD PTR [rdx+48]
+        mov	QWORD PTR [rcx+48], r11
+        adc	r12, QWORD PTR [rdx+56]
+        mov	QWORD PTR [rcx+56], r12
+        adc	r13, QWORD PTR [rdx+64]
+        mov	QWORD PTR [rcx+64], r13
+        adc	r14, QWORD PTR [rdx+72]
+        mov	QWORD PTR [rcx+72], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+80]
+        mov	r11, QWORD PTR [r8+88]
+        mov	r12, QWORD PTR [r8+96]
+        mov	r13, QWORD PTR [r8+104]
+        mov	r14, QWORD PTR [r8+112]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+80]
+        mov	QWORD PTR [rcx+80], r10
+        adc	r11, QWORD PTR [rdx+88]
+        mov	QWORD PTR [rcx+88], r11
+        adc	r12, QWORD PTR [rdx+96]
+        mov	QWORD PTR [rcx+96], r12
+        adc	r13, QWORD PTR [rdx+104]
+        mov	QWORD PTR [rcx+104], r13
+        adc	r14, QWORD PTR [rdx+112]
+        mov	QWORD PTR [rcx+112], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+120]
+        mov	r11, QWORD PTR [r8+128]
+        mov	r12, QWORD PTR [r8+136]
+        mov	r13, QWORD PTR [r8+144]
+        mov	r14, QWORD PTR [r8+152]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+120]
         mov	QWORD PTR [rcx+120], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+136]
-        mov	r12, QWORD PTR [rdx+136]
-        pext	r10, r10, r9
+        adc	r11, QWORD PTR [rdx+128]
         mov	QWORD PTR [rcx+128], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+144]
-        mov	r10, QWORD PTR [rdx+144]
-        pext	r11, r11, r9
+        adc	r12, QWORD PTR [rdx+136]
         mov	QWORD PTR [rcx+136], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+152]
-        mov	r11, QWORD PTR [rdx+152]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+144], r10
-        adc	r11, r12
+        adc	r13, QWORD PTR [rdx+144]
+        mov	QWORD PTR [rcx+144], r13
+        adc	r14, QWORD PTR [rdx+152]
+        mov	QWORD PTR [rcx+152], r14
+        sbb	rax, rax
         mov	r10, QWORD PTR [r8+160]
-        mov	r12, QWORD PTR [rdx+160]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+152], r11
-        adc	r12, r10
         mov	r11, QWORD PTR [r8+168]
-        mov	r10, QWORD PTR [rdx+168]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+160], r12
-        adc	r10, r11
         mov	r12, QWORD PTR [r8+176]
-        mov	r11, QWORD PTR [rdx+176]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+168], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+184]
-        mov	r12, QWORD PTR [rdx+184]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+176], r11
-        adc	r12, r10
-        mov	QWORD PTR [rcx+184], r12
+        mov	r13, QWORD PTR [r8+184]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+160]
+        mov	QWORD PTR [rcx+160], r10
+        adc	r11, QWORD PTR [rdx+168]
+        mov	QWORD PTR [rcx+168], r11
+        adc	r12, QWORD PTR [rdx+176]
+        mov	QWORD PTR [rcx+176], r12
+        adc	r13, QWORD PTR [rdx+184]
+        mov	QWORD PTR [rcx+184], r13
+        mov	rax, 0
         adc	rax, 0
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_3072_cond_add_avx2_24 ENDP
@@ -34150,207 +34265,226 @@ IFDEF _WIN64
 ENDIF
         mov	r15, QWORD PTR [rsp+1560]
         mov	rdi, QWORD PTR [rsp+1568]
-        mov	rsi, QWORD PTR [rsp+1536]
         mov	r11, r15
         lea	r12, QWORD PTR [rsp+1024]
         lea	r13, QWORD PTR [rsp+1280]
         and	r11, rdi
         neg	r15
         neg	rdi
-        add	rsi, 512
         mov	rax, QWORD PTR [r12]
-        mov	r9, QWORD PTR [r13]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        add	rax, r9
+        mov	r14, QWORD PTR [r13]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+8]
-        mov	r10, QWORD PTR [r13+8]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+8]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+16]
-        mov	rax, QWORD PTR [r13+16]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+8], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+16]
+        and	r10, rdi
+        and	r8, r15
+        add	rax, r14
+        mov	QWORD PTR [rcx+512], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+520], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+528], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+24]
-        mov	r9, QWORD PTR [r13+24]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+16], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+24]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+32]
-        mov	r10, QWORD PTR [r13+32]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+24], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+32]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+40]
-        mov	rax, QWORD PTR [r13+40]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+32], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+40]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+536], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+544], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+552], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+48]
-        mov	r9, QWORD PTR [r13+48]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+40], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+48]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+56]
-        mov	r10, QWORD PTR [r13+56]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+48], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+56]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+64]
-        mov	rax, QWORD PTR [r13+64]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+56], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+64]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+560], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+568], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+576], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+72]
-        mov	r9, QWORD PTR [r13+72]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+64], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+72]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+80]
-        mov	r10, QWORD PTR [r13+80]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+72], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+80]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+88]
-        mov	rax, QWORD PTR [r13+88]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+80], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+88]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+584], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+592], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+600], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+96]
-        mov	r9, QWORD PTR [r13+96]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+88], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+96]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+104]
-        mov	r10, QWORD PTR [r13+104]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+96], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+104]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+112]
-        mov	rax, QWORD PTR [r13+112]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+104], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+112]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+608], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+616], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+624], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+120]
-        mov	r9, QWORD PTR [r13+120]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+112], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+120]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+128]
-        mov	r10, QWORD PTR [r13+128]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+120], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+128]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+136]
-        mov	rax, QWORD PTR [r13+136]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+128], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+136]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+632], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+640], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+648], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+144]
-        mov	r9, QWORD PTR [r13+144]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+136], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+144]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+152]
-        mov	r10, QWORD PTR [r13+152]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+144], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+152]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+160]
-        mov	rax, QWORD PTR [r13+160]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+152], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+160]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+656], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+664], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+672], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+168]
-        mov	r9, QWORD PTR [r13+168]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+160], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+168]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+176]
-        mov	r10, QWORD PTR [r13+176]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+168], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+176]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+184]
-        mov	rax, QWORD PTR [r13+184]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+176], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+184]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+680], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+688], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+696], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+192]
-        mov	r9, QWORD PTR [r13+192]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+184], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+192]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+200]
-        mov	r10, QWORD PTR [r13+200]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+192], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+200]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+208]
-        mov	rax, QWORD PTR [r13+208]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+200], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+208]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+704], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+712], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+720], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+216]
-        mov	r9, QWORD PTR [r13+216]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+208], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+216]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+224]
-        mov	r10, QWORD PTR [r13+224]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+216], rax
-        adc	r9, r10
+        mov	rdx, QWORD PTR [r13+224]
+        and	r9, rdi
+        and	rdx, r15
         mov	r10, QWORD PTR [r12+232]
-        mov	rax, QWORD PTR [r13+232]
-        pext	r10, r10, rdi
-        pext	rax, rax, r15
-        mov	QWORD PTR [rsi+224], r9
-        adc	r10, rax
+        mov	r8, QWORD PTR [r13+232]
+        and	r10, rdi
+        and	r8, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+728], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+736], r9
+        adc	r10, r8
+        mov	QWORD PTR [rcx+744], r10
+        sbb	rsi, rsi
         mov	rax, QWORD PTR [r12+240]
-        mov	r9, QWORD PTR [r13+240]
-        pext	rax, rax, rdi
-        pext	r9, r9, r15
-        mov	QWORD PTR [rsi+232], r10
-        adc	rax, r9
+        mov	r14, QWORD PTR [r13+240]
+        and	rax, rdi
+        and	r14, r15
         mov	r9, QWORD PTR [r12+248]
-        mov	r10, QWORD PTR [r13+248]
-        pext	r9, r9, rdi
-        pext	r10, r10, r15
-        mov	QWORD PTR [rsi+240], rax
-        adc	r9, r10
-        mov	QWORD PTR [rsi+248], r9
+        mov	rdx, QWORD PTR [r13+248]
+        and	r9, rdi
+        and	rdx, r15
+        add	rsi, rsi
+        adc	rax, r14
+        mov	QWORD PTR [rcx+752], rax
+        adc	r9, rdx
+        mov	QWORD PTR [rcx+760], r9
         adc	r11, 0
+        lea	rsi, QWORD PTR [rcx+512]
         lea	r13, QWORD PTR [rsp+512]
         mov	r12, rsp
         mov	rax, QWORD PTR [r12]
@@ -39458,327 +39592,361 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_4096_cond_sub_avx2_64 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+48]
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        mov	r13, QWORD PTR [r8+48]
+        mov	r14, QWORD PTR [r8+56]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
         mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
+        sbb	r10, r13
         mov	QWORD PTR [rcx+48], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+72]
+        mov	r10, QWORD PTR [rdx+56]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+56], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+64]
+        mov	r12, QWORD PTR [r8+72]
+        mov	r13, QWORD PTR [r8+80]
+        mov	r14, QWORD PTR [r8+88]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+64]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+64], r10
         mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
+        sbb	r10, r12
         mov	QWORD PTR [rcx+72], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        sbb	r12, r10
+        mov	r10, QWORD PTR [rdx+80]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+80], r10
+        mov	r10, QWORD PTR [rdx+88]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+88], r10
+        sbb	rax, rax
         mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        sbb	r10, r11
         mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+112]
+        mov	r14, QWORD PTR [r8+120]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+96]
+        sbb	r10, r11
         mov	QWORD PTR [rcx+96], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+120]
+        mov	r10, QWORD PTR [rdx+104]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+104], r10
+        mov	r10, QWORD PTR [rdx+112]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+112], r10
         mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+128]
-        mov	r11, QWORD PTR [rdx+128]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+120], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+136]
-        mov	r12, QWORD PTR [rdx+136]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+128], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+144]
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+128]
+        mov	r12, QWORD PTR [r8+136]
+        mov	r13, QWORD PTR [r8+144]
+        mov	r14, QWORD PTR [r8+152]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+128]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+128], r10
+        mov	r10, QWORD PTR [rdx+136]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+136], r10
         mov	r10, QWORD PTR [rdx+144]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+136], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+152]
-        mov	r11, QWORD PTR [rdx+152]
-        pext	r12, r12, r9
+        sbb	r10, r13
         mov	QWORD PTR [rcx+144], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+160]
-        mov	r12, QWORD PTR [rdx+160]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+152], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+168]
+        mov	r10, QWORD PTR [rdx+152]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+152], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+160]
+        mov	r12, QWORD PTR [r8+168]
+        mov	r13, QWORD PTR [r8+176]
+        mov	r14, QWORD PTR [r8+184]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+160]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+160], r10
         mov	r10, QWORD PTR [rdx+168]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+160], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+176]
-        mov	r11, QWORD PTR [rdx+176]
-        pext	r12, r12, r9
+        sbb	r10, r12
         mov	QWORD PTR [rcx+168], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+184]
-        mov	r12, QWORD PTR [rdx+184]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+176], r11
-        sbb	r12, r10
+        mov	r10, QWORD PTR [rdx+176]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+176], r10
+        mov	r10, QWORD PTR [rdx+184]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+184], r10
+        sbb	rax, rax
         mov	r11, QWORD PTR [r8+192]
-        mov	r10, QWORD PTR [rdx+192]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+184], r12
-        sbb	r10, r11
         mov	r12, QWORD PTR [r8+200]
-        mov	r11, QWORD PTR [rdx+200]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+208]
+        mov	r14, QWORD PTR [r8+216]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+192]
+        sbb	r10, r11
         mov	QWORD PTR [rcx+192], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+208]
-        mov	r12, QWORD PTR [rdx+208]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+200], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+216]
+        mov	r10, QWORD PTR [rdx+200]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+200], r10
+        mov	r10, QWORD PTR [rdx+208]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+208], r10
         mov	r10, QWORD PTR [rdx+216]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+208], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+224]
-        mov	r11, QWORD PTR [rdx+224]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+216], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+232]
-        mov	r12, QWORD PTR [rdx+232]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+224], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+240]
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+224]
+        mov	r12, QWORD PTR [r8+232]
+        mov	r13, QWORD PTR [r8+240]
+        mov	r14, QWORD PTR [r8+248]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+224]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+224], r10
+        mov	r10, QWORD PTR [rdx+232]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+232], r10
         mov	r10, QWORD PTR [rdx+240]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+232], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+248]
-        mov	r11, QWORD PTR [rdx+248]
-        pext	r12, r12, r9
+        sbb	r10, r13
         mov	QWORD PTR [rcx+240], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+256]
-        mov	r12, QWORD PTR [rdx+256]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+248], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+264]
+        mov	r10, QWORD PTR [rdx+248]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+248], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+256]
+        mov	r12, QWORD PTR [r8+264]
+        mov	r13, QWORD PTR [r8+272]
+        mov	r14, QWORD PTR [r8+280]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+256]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+256], r10
         mov	r10, QWORD PTR [rdx+264]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+256], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+272]
-        mov	r11, QWORD PTR [rdx+272]
-        pext	r12, r12, r9
+        sbb	r10, r12
         mov	QWORD PTR [rcx+264], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+280]
-        mov	r12, QWORD PTR [rdx+280]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+272], r11
-        sbb	r12, r10
+        mov	r10, QWORD PTR [rdx+272]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+272], r10
+        mov	r10, QWORD PTR [rdx+280]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+280], r10
+        sbb	rax, rax
         mov	r11, QWORD PTR [r8+288]
-        mov	r10, QWORD PTR [rdx+288]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+280], r12
-        sbb	r10, r11
         mov	r12, QWORD PTR [r8+296]
-        mov	r11, QWORD PTR [rdx+296]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+304]
+        mov	r14, QWORD PTR [r8+312]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+288]
+        sbb	r10, r11
         mov	QWORD PTR [rcx+288], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+304]
-        mov	r12, QWORD PTR [rdx+304]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+296], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+312]
+        mov	r10, QWORD PTR [rdx+296]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+296], r10
+        mov	r10, QWORD PTR [rdx+304]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+304], r10
         mov	r10, QWORD PTR [rdx+312]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+304], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+320]
-        mov	r11, QWORD PTR [rdx+320]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+312], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+328]
-        mov	r12, QWORD PTR [rdx+328]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+320], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+336]
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+320]
+        mov	r12, QWORD PTR [r8+328]
+        mov	r13, QWORD PTR [r8+336]
+        mov	r14, QWORD PTR [r8+344]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+320]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+320], r10
+        mov	r10, QWORD PTR [rdx+328]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+328], r10
         mov	r10, QWORD PTR [rdx+336]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+328], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+344]
-        mov	r11, QWORD PTR [rdx+344]
-        pext	r12, r12, r9
+        sbb	r10, r13
         mov	QWORD PTR [rcx+336], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+352]
-        mov	r12, QWORD PTR [rdx+352]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+344], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+360]
+        mov	r10, QWORD PTR [rdx+344]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+344], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+352]
+        mov	r12, QWORD PTR [r8+360]
+        mov	r13, QWORD PTR [r8+368]
+        mov	r14, QWORD PTR [r8+376]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+352]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+352], r10
         mov	r10, QWORD PTR [rdx+360]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+352], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+368]
-        mov	r11, QWORD PTR [rdx+368]
-        pext	r12, r12, r9
+        sbb	r10, r12
         mov	QWORD PTR [rcx+360], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+376]
-        mov	r12, QWORD PTR [rdx+376]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+368], r11
-        sbb	r12, r10
+        mov	r10, QWORD PTR [rdx+368]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+368], r10
+        mov	r10, QWORD PTR [rdx+376]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+376], r10
+        sbb	rax, rax
         mov	r11, QWORD PTR [r8+384]
-        mov	r10, QWORD PTR [rdx+384]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+376], r12
-        sbb	r10, r11
         mov	r12, QWORD PTR [r8+392]
-        mov	r11, QWORD PTR [rdx+392]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+400]
+        mov	r14, QWORD PTR [r8+408]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+384]
+        sbb	r10, r11
         mov	QWORD PTR [rcx+384], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+400]
-        mov	r12, QWORD PTR [rdx+400]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+392], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+408]
+        mov	r10, QWORD PTR [rdx+392]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+392], r10
+        mov	r10, QWORD PTR [rdx+400]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+400], r10
         mov	r10, QWORD PTR [rdx+408]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+400], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+416]
-        mov	r11, QWORD PTR [rdx+416]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+408], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+424]
-        mov	r12, QWORD PTR [rdx+424]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+416], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+432]
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+416]
+        mov	r12, QWORD PTR [r8+424]
+        mov	r13, QWORD PTR [r8+432]
+        mov	r14, QWORD PTR [r8+440]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+416]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+416], r10
+        mov	r10, QWORD PTR [rdx+424]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+424], r10
         mov	r10, QWORD PTR [rdx+432]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+424], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+440]
-        mov	r11, QWORD PTR [rdx+440]
-        pext	r12, r12, r9
+        sbb	r10, r13
         mov	QWORD PTR [rcx+432], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+448]
-        mov	r12, QWORD PTR [rdx+448]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+440], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+456]
+        mov	r10, QWORD PTR [rdx+440]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+440], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+448]
+        mov	r12, QWORD PTR [r8+456]
+        mov	r13, QWORD PTR [r8+464]
+        mov	r14, QWORD PTR [r8+472]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+448]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+448], r10
         mov	r10, QWORD PTR [rdx+456]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+448], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+464]
-        mov	r11, QWORD PTR [rdx+464]
-        pext	r12, r12, r9
+        sbb	r10, r12
         mov	QWORD PTR [rcx+456], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+472]
-        mov	r12, QWORD PTR [rdx+472]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+464], r11
-        sbb	r12, r10
+        mov	r10, QWORD PTR [rdx+464]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+464], r10
+        mov	r10, QWORD PTR [rdx+472]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+472], r10
+        sbb	rax, rax
         mov	r11, QWORD PTR [r8+480]
-        mov	r10, QWORD PTR [rdx+480]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+472], r12
-        sbb	r10, r11
         mov	r12, QWORD PTR [r8+488]
-        mov	r11, QWORD PTR [rdx+488]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+480], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+496]
-        mov	r12, QWORD PTR [rdx+496]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+488], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+504]
-        mov	r10, QWORD PTR [rdx+504]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+496], r12
+        mov	r13, QWORD PTR [r8+496]
+        mov	r14, QWORD PTR [r8+504]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+480]
         sbb	r10, r11
+        mov	QWORD PTR [rcx+480], r10
+        mov	r10, QWORD PTR [rdx+488]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+488], r10
+        mov	r10, QWORD PTR [rdx+496]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+496], r10
+        mov	r10, QWORD PTR [rdx+504]
+        sbb	r10, r14
         mov	QWORD PTR [rcx+504], r10
         sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_4096_cond_sub_avx2_64 ENDP
@@ -40743,326 +40911,352 @@ L_4096_mont_reduce_avx2_64_loop:
         neg	rbp
         mov	r8, r9
         sub	r9, 512
-        mov	rcx, QWORD PTR [r10]
-        mov	rdx, r14
-        pext	rcx, rcx, rbp
-        sub	rdx, rcx
-        mov	rcx, QWORD PTR [r10+8]
-        mov	rax, r15
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+16]
-        mov	rcx, rdi
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+8], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+24]
-        mov	rdx, rsi
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+16], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+32]
-        mov	rax, QWORD PTR [r8+32]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+24], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+40]
-        mov	rcx, QWORD PTR [r8+40]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+32], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+48]
-        mov	rdx, QWORD PTR [r8+48]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+40], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+56]
-        mov	rax, QWORD PTR [r8+56]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+48], rdx
-        sbb	rax, rcx
+        mov	rdx, QWORD PTR [r10]
+        mov	rax, QWORD PTR [r10+8]
+        mov	rcx, QWORD PTR [r10+16]
+        mov	r11, QWORD PTR [r10+24]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        sub	r14, rdx
+        mov	QWORD PTR [r9], r14
+        sbb	r15, rax
+        mov	QWORD PTR [r9+8], r15
+        sbb	rdi, rcx
+        mov	QWORD PTR [r9+16], rdi
+        sbb	rsi, r11
+        mov	QWORD PTR [r9+24], rsi
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+32]
+        mov	rax, QWORD PTR [r10+40]
+        mov	rcx, QWORD PTR [r10+48]
+        mov	r11, QWORD PTR [r10+56]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+32]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+32], r12
+        mov	r12, QWORD PTR [r8+40]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+40], r12
+        mov	r12, QWORD PTR [r8+48]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+48], r12
+        mov	r12, QWORD PTR [r8+56]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+56], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+64]
-        mov	rcx, QWORD PTR [r8+64]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+56], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+72]
-        mov	rdx, QWORD PTR [r8+72]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+64], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+80]
-        mov	rax, QWORD PTR [r8+80]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+72], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+88]
-        mov	rcx, QWORD PTR [r8+88]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+80], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+96]
-        mov	rdx, QWORD PTR [r8+96]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+88], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+104]
-        mov	rax, QWORD PTR [r8+104]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+96], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+112]
-        mov	rcx, QWORD PTR [r8+112]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+104], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+120]
-        mov	rdx, QWORD PTR [r8+120]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+112], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+128]
-        mov	rax, QWORD PTR [r8+128]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+120], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+136]
-        mov	rcx, QWORD PTR [r8+136]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+128], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+144]
-        mov	rdx, QWORD PTR [r8+144]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+136], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+152]
-        mov	rax, QWORD PTR [r8+152]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+144], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+88]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+64]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+64], r12
+        mov	r12, QWORD PTR [r8+72]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+72], r12
+        mov	r12, QWORD PTR [r8+80]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+80], r12
+        mov	r12, QWORD PTR [r8+88]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+88], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+96]
+        mov	rax, QWORD PTR [r10+104]
+        mov	rcx, QWORD PTR [r10+112]
+        mov	r11, QWORD PTR [r10+120]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+96]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+96], r12
+        mov	r12, QWORD PTR [r8+104]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+104], r12
+        mov	r12, QWORD PTR [r8+112]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+112], r12
+        mov	r12, QWORD PTR [r8+120]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+120], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+128]
+        mov	rax, QWORD PTR [r10+136]
+        mov	rcx, QWORD PTR [r10+144]
+        mov	r11, QWORD PTR [r10+152]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+128]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+128], r12
+        mov	r12, QWORD PTR [r8+136]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+136], r12
+        mov	r12, QWORD PTR [r8+144]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+144], r12
+        mov	r12, QWORD PTR [r8+152]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+152], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+160]
-        mov	rcx, QWORD PTR [r8+160]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+152], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+168]
-        mov	rdx, QWORD PTR [r8+168]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+160], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+176]
-        mov	rax, QWORD PTR [r8+176]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+168], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+184]
-        mov	rcx, QWORD PTR [r8+184]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+176], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+192]
-        mov	rdx, QWORD PTR [r8+192]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+184], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+200]
-        mov	rax, QWORD PTR [r8+200]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+192], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+208]
-        mov	rcx, QWORD PTR [r8+208]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+200], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+216]
-        mov	rdx, QWORD PTR [r8+216]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+208], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+224]
-        mov	rax, QWORD PTR [r8+224]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+216], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+232]
-        mov	rcx, QWORD PTR [r8+232]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+224], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+240]
-        mov	rdx, QWORD PTR [r8+240]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+232], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+248]
-        mov	rax, QWORD PTR [r8+248]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+240], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+184]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+160]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+160], r12
+        mov	r12, QWORD PTR [r8+168]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+168], r12
+        mov	r12, QWORD PTR [r8+176]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+176], r12
+        mov	r12, QWORD PTR [r8+184]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+184], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+192]
+        mov	rax, QWORD PTR [r10+200]
+        mov	rcx, QWORD PTR [r10+208]
+        mov	r11, QWORD PTR [r10+216]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+192]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+192], r12
+        mov	r12, QWORD PTR [r8+200]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+200], r12
+        mov	r12, QWORD PTR [r8+208]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+208], r12
+        mov	r12, QWORD PTR [r8+216]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+216], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+224]
+        mov	rax, QWORD PTR [r10+232]
+        mov	rcx, QWORD PTR [r10+240]
+        mov	r11, QWORD PTR [r10+248]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+224]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+224], r12
+        mov	r12, QWORD PTR [r8+232]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+232], r12
+        mov	r12, QWORD PTR [r8+240]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+240], r12
+        mov	r12, QWORD PTR [r8+248]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+248], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+256]
-        mov	rcx, QWORD PTR [r8+256]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+248], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+264]
-        mov	rdx, QWORD PTR [r8+264]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+256], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+272]
-        mov	rax, QWORD PTR [r8+272]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+264], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+280]
-        mov	rcx, QWORD PTR [r8+280]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+272], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+288]
-        mov	rdx, QWORD PTR [r8+288]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+280], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+296]
-        mov	rax, QWORD PTR [r8+296]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+288], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+304]
-        mov	rcx, QWORD PTR [r8+304]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+296], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+312]
-        mov	rdx, QWORD PTR [r8+312]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+304], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+320]
-        mov	rax, QWORD PTR [r8+320]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+312], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+328]
-        mov	rcx, QWORD PTR [r8+328]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+320], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+336]
-        mov	rdx, QWORD PTR [r8+336]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+328], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+344]
-        mov	rax, QWORD PTR [r8+344]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+336], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+280]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+256]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+256], r12
+        mov	r12, QWORD PTR [r8+264]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+264], r12
+        mov	r12, QWORD PTR [r8+272]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+272], r12
+        mov	r12, QWORD PTR [r8+280]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+280], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+288]
+        mov	rax, QWORD PTR [r10+296]
+        mov	rcx, QWORD PTR [r10+304]
+        mov	r11, QWORD PTR [r10+312]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+288]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+288], r12
+        mov	r12, QWORD PTR [r8+296]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+296], r12
+        mov	r12, QWORD PTR [r8+304]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+304], r12
+        mov	r12, QWORD PTR [r8+312]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+312], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+320]
+        mov	rax, QWORD PTR [r10+328]
+        mov	rcx, QWORD PTR [r10+336]
+        mov	r11, QWORD PTR [r10+344]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+320]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+320], r12
+        mov	r12, QWORD PTR [r8+328]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+328], r12
+        mov	r12, QWORD PTR [r8+336]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+336], r12
+        mov	r12, QWORD PTR [r8+344]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+344], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+352]
-        mov	rcx, QWORD PTR [r8+352]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+344], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+360]
-        mov	rdx, QWORD PTR [r8+360]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+352], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+368]
-        mov	rax, QWORD PTR [r8+368]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+360], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+376]
-        mov	rcx, QWORD PTR [r8+376]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+368], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+384]
-        mov	rdx, QWORD PTR [r8+384]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+376], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+392]
-        mov	rax, QWORD PTR [r8+392]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+384], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+400]
-        mov	rcx, QWORD PTR [r8+400]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+392], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+408]
-        mov	rdx, QWORD PTR [r8+408]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+400], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+416]
-        mov	rax, QWORD PTR [r8+416]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+408], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+424]
-        mov	rcx, QWORD PTR [r8+424]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+416], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+432]
-        mov	rdx, QWORD PTR [r8+432]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+424], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+440]
-        mov	rax, QWORD PTR [r8+440]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+432], rdx
-        sbb	rax, rcx
+        mov	r11, QWORD PTR [r10+376]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+352]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+352], r12
+        mov	r12, QWORD PTR [r8+360]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+360], r12
+        mov	r12, QWORD PTR [r8+368]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+368], r12
+        mov	r12, QWORD PTR [r8+376]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+376], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+384]
+        mov	rax, QWORD PTR [r10+392]
+        mov	rcx, QWORD PTR [r10+400]
+        mov	r11, QWORD PTR [r10+408]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+384]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+384], r12
+        mov	r12, QWORD PTR [r8+392]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+392], r12
+        mov	r12, QWORD PTR [r8+400]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+400], r12
+        mov	r12, QWORD PTR [r8+408]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+408], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+416]
+        mov	rax, QWORD PTR [r10+424]
+        mov	rcx, QWORD PTR [r10+432]
+        mov	r11, QWORD PTR [r10+440]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+416]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+416], r12
+        mov	r12, QWORD PTR [r8+424]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+424], r12
+        mov	r12, QWORD PTR [r8+432]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+432], r12
+        mov	r12, QWORD PTR [r8+440]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+440], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+448]
-        mov	rcx, QWORD PTR [r8+448]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+440], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+456]
-        mov	rdx, QWORD PTR [r8+456]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+448], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+464]
-        mov	rax, QWORD PTR [r8+464]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+456], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+472]
-        mov	rcx, QWORD PTR [r8+472]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+464], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+480]
-        mov	rdx, QWORD PTR [r8+480]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+472], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+488]
-        mov	rax, QWORD PTR [r8+488]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+480], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+496]
-        mov	rcx, QWORD PTR [r8+496]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+488], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+504]
-        mov	rdx, QWORD PTR [r8+504]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+496], rcx
-        sbb	rdx, rax
-        mov	QWORD PTR [r9+504], rdx
+        mov	r11, QWORD PTR [r10+472]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+448]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+448], r12
+        mov	r12, QWORD PTR [r8+456]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+456], r12
+        mov	r12, QWORD PTR [r8+464]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+464], r12
+        mov	r12, QWORD PTR [r8+472]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+472], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+480]
+        mov	rax, QWORD PTR [r10+488]
+        mov	rcx, QWORD PTR [r10+496]
+        mov	r11, QWORD PTR [r10+504]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+480]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+480], r12
+        mov	r12, QWORD PTR [r8+488]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+488], r12
+        mov	r12, QWORD PTR [r8+496]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+496], r12
+        mov	r12, QWORD PTR [r8+504]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+504], r12
         pop	rbp
         pop	rbx
         pop	rsi
@@ -42494,168 +42688,153 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_4096_cond_add_avx2_32 PROC
         push	r12
+        push	r13
+        push	r14
         mov	rax, 0
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        add	r10, r12
-        mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r10, QWORD PTR [r8]
+        mov	r11, QWORD PTR [r8+8]
+        mov	r12, QWORD PTR [r8+16]
+        mov	r13, QWORD PTR [r8+24]
+        mov	r14, QWORD PTR [r8+32]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	r10, QWORD PTR [rdx]
         mov	QWORD PTR [rcx], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
+        adc	r11, QWORD PTR [rdx+8]
         mov	QWORD PTR [rcx+8], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+24]
-        mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
+        adc	r12, QWORD PTR [rdx+16]
         mov	QWORD PTR [rcx+16], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+24], r10
-        adc	r11, r12
+        adc	r13, QWORD PTR [rdx+24]
+        mov	QWORD PTR [rcx+24], r13
+        adc	r14, QWORD PTR [rdx+32]
+        mov	QWORD PTR [rcx+32], r14
+        sbb	rax, rax
         mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        adc	r12, r10
         mov	r11, QWORD PTR [r8+48]
-        mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        adc	r10, r11
         mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+48], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+72]
-        mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+72], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+128]
-        mov	r11, QWORD PTR [rdx+128]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+64]
+        mov	r14, QWORD PTR [r8+72]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+40]
+        mov	QWORD PTR [rcx+40], r10
+        adc	r11, QWORD PTR [rdx+48]
+        mov	QWORD PTR [rcx+48], r11
+        adc	r12, QWORD PTR [rdx+56]
+        mov	QWORD PTR [rcx+56], r12
+        adc	r13, QWORD PTR [rdx+64]
+        mov	QWORD PTR [rcx+64], r13
+        adc	r14, QWORD PTR [rdx+72]
+        mov	QWORD PTR [rcx+72], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+80]
+        mov	r11, QWORD PTR [r8+88]
+        mov	r12, QWORD PTR [r8+96]
+        mov	r13, QWORD PTR [r8+104]
+        mov	r14, QWORD PTR [r8+112]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+80]
+        mov	QWORD PTR [rcx+80], r10
+        adc	r11, QWORD PTR [rdx+88]
+        mov	QWORD PTR [rcx+88], r11
+        adc	r12, QWORD PTR [rdx+96]
+        mov	QWORD PTR [rcx+96], r12
+        adc	r13, QWORD PTR [rdx+104]
+        mov	QWORD PTR [rcx+104], r13
+        adc	r14, QWORD PTR [rdx+112]
+        mov	QWORD PTR [rcx+112], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+120]
+        mov	r11, QWORD PTR [r8+128]
+        mov	r12, QWORD PTR [r8+136]
+        mov	r13, QWORD PTR [r8+144]
+        mov	r14, QWORD PTR [r8+152]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+120]
         mov	QWORD PTR [rcx+120], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+136]
-        mov	r12, QWORD PTR [rdx+136]
-        pext	r10, r10, r9
+        adc	r11, QWORD PTR [rdx+128]
         mov	QWORD PTR [rcx+128], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+144]
-        mov	r10, QWORD PTR [rdx+144]
-        pext	r11, r11, r9
+        adc	r12, QWORD PTR [rdx+136]
         mov	QWORD PTR [rcx+136], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+152]
-        mov	r11, QWORD PTR [rdx+152]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+144], r10
-        adc	r11, r12
+        adc	r13, QWORD PTR [rdx+144]
+        mov	QWORD PTR [rcx+144], r13
+        adc	r14, QWORD PTR [rdx+152]
+        mov	QWORD PTR [rcx+152], r14
+        sbb	rax, rax
         mov	r10, QWORD PTR [r8+160]
-        mov	r12, QWORD PTR [rdx+160]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+152], r11
-        adc	r12, r10
         mov	r11, QWORD PTR [r8+168]
-        mov	r10, QWORD PTR [rdx+168]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+160], r12
-        adc	r10, r11
         mov	r12, QWORD PTR [r8+176]
-        mov	r11, QWORD PTR [rdx+176]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+168], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+184]
-        mov	r12, QWORD PTR [rdx+184]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+176], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+192]
-        mov	r10, QWORD PTR [rdx+192]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+184], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+200]
-        mov	r11, QWORD PTR [rdx+200]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+192], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+208]
-        mov	r12, QWORD PTR [rdx+208]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+200], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+216]
-        mov	r10, QWORD PTR [rdx+216]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+208], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+224]
-        mov	r11, QWORD PTR [rdx+224]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+216], r10
-        adc	r11, r12
-        mov	r10, QWORD PTR [r8+232]
-        mov	r12, QWORD PTR [rdx+232]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+224], r11
-        adc	r12, r10
-        mov	r11, QWORD PTR [r8+240]
-        mov	r10, QWORD PTR [rdx+240]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+232], r12
-        adc	r10, r11
-        mov	r12, QWORD PTR [r8+248]
-        mov	r11, QWORD PTR [rdx+248]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+184]
+        mov	r14, QWORD PTR [r8+192]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+160]
+        mov	QWORD PTR [rcx+160], r10
+        adc	r11, QWORD PTR [rdx+168]
+        mov	QWORD PTR [rcx+168], r11
+        adc	r12, QWORD PTR [rdx+176]
+        mov	QWORD PTR [rcx+176], r12
+        adc	r13, QWORD PTR [rdx+184]
+        mov	QWORD PTR [rcx+184], r13
+        adc	r14, QWORD PTR [rdx+192]
+        mov	QWORD PTR [rcx+192], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+200]
+        mov	r11, QWORD PTR [r8+208]
+        mov	r12, QWORD PTR [r8+216]
+        mov	r13, QWORD PTR [r8+224]
+        mov	r14, QWORD PTR [r8+232]
+        and	r10, r9
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+200]
+        mov	QWORD PTR [rcx+200], r10
+        adc	r11, QWORD PTR [rdx+208]
+        mov	QWORD PTR [rcx+208], r11
+        adc	r12, QWORD PTR [rdx+216]
+        mov	QWORD PTR [rcx+216], r12
+        adc	r13, QWORD PTR [rdx+224]
+        mov	QWORD PTR [rcx+224], r13
+        adc	r14, QWORD PTR [rdx+232]
+        mov	QWORD PTR [rcx+232], r14
+        sbb	rax, rax
+        mov	r10, QWORD PTR [r8+240]
+        mov	r11, QWORD PTR [r8+248]
+        and	r10, r9
+        and	r11, r9
+        add	rax, rax
+        adc	r10, QWORD PTR [rdx+240]
         mov	QWORD PTR [rcx+240], r10
-        adc	r11, r12
+        adc	r11, QWORD PTR [rdx+248]
         mov	QWORD PTR [rcx+248], r11
+        mov	rax, 0
         adc	rax, 0
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_4096_cond_add_avx2_32 ENDP
@@ -49041,36 +49220,37 @@ L_mont_loop_order_avx2_6:
         neg	r15
         mov	r8, rcx
         add	rcx, 48
-        mov	r10, QWORD PTR [rax]
-        mov	rdx, r14
-        pext	r10, r10, r15
-        sub	rdx, r10
-        mov	r10, QWORD PTR [rax+8]
-        mov	r9, QWORD PTR [rcx+8]
-        pext	r10, r10, r15
-        mov	QWORD PTR [r8], rdx
-        sbb	r9, r10
-        mov	rdx, QWORD PTR [rax+16]
-        mov	r10, QWORD PTR [rcx+16]
-        pext	rdx, rdx, r15
-        mov	QWORD PTR [r8+8], r9
-        sbb	r10, rdx
-        mov	r9, QWORD PTR [rax+24]
-        mov	rdx, QWORD PTR [rcx+24]
-        pext	r9, r9, r15
-        mov	QWORD PTR [r8+16], r10
-        sbb	rdx, r9
-        mov	r10, QWORD PTR [rax+32]
-        mov	r9, QWORD PTR [rcx+32]
-        pext	r10, r10, r15
-        mov	QWORD PTR [r8+24], rdx
-        sbb	r9, r10
-        mov	rdx, QWORD PTR [rax+40]
-        mov	r10, QWORD PTR [rcx+40]
-        pext	rdx, rdx, r15
-        mov	QWORD PTR [r8+32], r9
-        sbb	r10, rdx
-        mov	QWORD PTR [r8+40], r10
+        mov	rdx, QWORD PTR [rax]
+        mov	r9, QWORD PTR [rax+8]
+        mov	r10, QWORD PTR [rax+16]
+        mov	r11, QWORD PTR [rax+24]
+        and	rdx, r15
+        and	r9, r15
+        and	r10, r15
+        and	r11, r15
+        sub	r14, rdx
+        mov	QWORD PTR [r8], r14
+        mov	r12, QWORD PTR [rcx+8]
+        sbb	r12, r9
+        mov	QWORD PTR [r8+8], r12
+        mov	r12, QWORD PTR [rcx+16]
+        sbb	r12, r10
+        mov	QWORD PTR [r8+16], r12
+        mov	r12, QWORD PTR [rcx+24]
+        sbb	r12, r11
+        mov	QWORD PTR [r8+24], r12
+        sbb	r13, r13
+        mov	rdx, QWORD PTR [rax+32]
+        mov	r9, QWORD PTR [rax+40]
+        and	rdx, r15
+        and	r9, r15
+        add	r13, r13
+        mov	r12, QWORD PTR [rcx+32]
+        sbb	r12, rdx
+        mov	QWORD PTR [r8+32], r12
+        mov	r12, QWORD PTR [rcx+40]
+        sbb	r12, r9
+        mov	QWORD PTR [r8+40], r12
         pop	r15
         pop	r14
         pop	r13
@@ -49092,37 +49272,43 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_384_cond_sub_avx2_6 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	QWORD PTR [rcx+40], r12
         sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        and	r11, r9
+        and	r12, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
+        sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_384_cond_sub_avx2_6 ENDP
@@ -49140,40 +49326,35 @@ sp_384_mont_div2_avx2_6 PROC
         push	r12
         push	r13
         mov	r13, QWORD PTR [rdx]
-        xor	r12, r12
-        mov	r10, r13
         and	r13, 1
         neg	r13
         mov	rax, QWORD PTR [r8]
         mov	r9, QWORD PTR [r8+8]
-        mov	r10, QWORD PTR [rdx]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        add	r10, rax
-        adc	r11, r9
-        mov	QWORD PTR [rcx], r10
-        mov	QWORD PTR [rcx+8], r11
-        mov	rax, QWORD PTR [r8+16]
-        mov	r9, QWORD PTR [r8+24]
-        mov	r10, QWORD PTR [rdx+16]
-        mov	r11, QWORD PTR [rdx+24]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
+        mov	r10, QWORD PTR [r8+16]
+        mov	r11, QWORD PTR [r8+24]
+        and	rax, r13
+        and	r9, r13
+        and	r10, r13
+        and	r11, r13
+        add	rax, QWORD PTR [rdx]
+        mov	QWORD PTR [rcx], rax
+        adc	r9, QWORD PTR [rdx+8]
+        mov	QWORD PTR [rcx+8], r9
+        adc	r10, QWORD PTR [rdx+16]
         mov	QWORD PTR [rcx+16], r10
+        adc	r11, QWORD PTR [rdx+24]
         mov	QWORD PTR [rcx+24], r11
+        sbb	r12, r12
         mov	rax, QWORD PTR [r8+32]
         mov	r9, QWORD PTR [r8+40]
-        mov	r10, QWORD PTR [rdx+32]
-        mov	r11, QWORD PTR [rdx+40]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
-        mov	QWORD PTR [rcx+32], r10
-        mov	QWORD PTR [rcx+40], r11
+        and	rax, r13
+        and	r9, r13
+        add	r12, r12
+        adc	rax, QWORD PTR [rdx+32]
+        mov	QWORD PTR [rcx+32], rax
+        adc	r9, QWORD PTR [rdx+40]
+        mov	QWORD PTR [rcx+40], r9
+        mov	r12, 0
         adc	r12, 0
         mov	r10, QWORD PTR [rcx]
         mov	r11, QWORD PTR [rcx+8]
@@ -55390,52 +55571,60 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_521_cond_sub_avx2_9 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+48]
-        mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+48], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        sbb	r12, r10
-        mov	QWORD PTR [rcx+64], r12
         sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        mov	r13, QWORD PTR [r8+48]
+        mov	r14, QWORD PTR [r8+56]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
+        mov	r10, QWORD PTR [rdx+48]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+48], r10
+        mov	r10, QWORD PTR [rdx+56]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+56], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+64]
+        and	r11, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+64]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+64], r10
+        sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_521_cond_sub_avx2_9 ENDP
@@ -55697,51 +55886,55 @@ L_521_mont_reduce_order_avx2_9_loop:
         mov	rbp, QWORD PTR [r9+64]
         shr	rbp, 9
         neg	rbp
-        mov	rcx, QWORD PTR [r10]
-        mov	rdx, QWORD PTR [r9]
-        pext	rcx, rcx, rbp
-        sub	rdx, rcx
-        mov	rcx, QWORD PTR [r10+8]
-        mov	rax, QWORD PTR [r9+8]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+16]
-        mov	rcx, QWORD PTR [r9+16]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+8], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+24]
-        mov	rdx, QWORD PTR [r9+24]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+16], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+32]
-        mov	rax, QWORD PTR [r9+32]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+24], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+40]
-        mov	rcx, QWORD PTR [r9+40]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+32], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+48]
-        mov	rdx, QWORD PTR [r9+48]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+40], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+56]
-        mov	rax, QWORD PTR [r9+56]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+48], rdx
-        sbb	rax, rcx
+        mov	rdx, QWORD PTR [r10]
+        mov	rax, QWORD PTR [r10+8]
+        mov	rcx, QWORD PTR [r10+16]
+        mov	r11, QWORD PTR [r10+24]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        mov	r13, QWORD PTR [r9]
+        sub	r13, rdx
+        mov	QWORD PTR [r9], r13
+        mov	r13, QWORD PTR [r9+8]
+        sbb	r13, rax
+        mov	QWORD PTR [r9+8], r13
+        mov	r13, QWORD PTR [r9+16]
+        sbb	r13, rcx
+        mov	QWORD PTR [r9+16], r13
+        mov	r13, QWORD PTR [r9+24]
+        sbb	r13, r11
+        mov	QWORD PTR [r9+24], r13
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+32]
+        mov	rax, QWORD PTR [r10+40]
+        mov	rcx, QWORD PTR [r10+48]
+        mov	r11, QWORD PTR [r10+56]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r13, QWORD PTR [r9+32]
+        sbb	r13, rdx
+        mov	QWORD PTR [r9+32], r13
+        mov	r13, QWORD PTR [r9+40]
+        sbb	r13, rax
+        mov	QWORD PTR [r9+40], r13
+        mov	r13, QWORD PTR [r9+48]
+        sbb	r13, rcx
+        mov	QWORD PTR [r9+48], r13
+        mov	r13, QWORD PTR [r9+56]
+        sbb	r13, r11
+        mov	QWORD PTR [r9+56], r13
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+64]
-        mov	rcx, QWORD PTR [r9+64]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+56], rax
-        sbb	rcx, rdx
-        mov	QWORD PTR [r9+64], rcx
+        and	rdx, rbp
+        add	rbx, rbx
+        mov	r13, QWORD PTR [r9+64]
+        sbb	r13, rdx
+        mov	QWORD PTR [r9+64], r13
         pop	rbp
         pop	rbx
         pop	rsi
@@ -62937,87 +63130,97 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_1024_cond_sub_avx2_16 PROC
         push	r12
-        mov	r12, QWORD PTR [r8]
-        mov	r10, QWORD PTR [rdx]
-        pext	r12, r12, r9
-        sub	r10, r12
+        push	r13
+        push	r14
+        mov	r11, QWORD PTR [r8]
         mov	r12, QWORD PTR [r8+8]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	r12, r12, r9
+        mov	r13, QWORD PTR [r8+16]
+        mov	r14, QWORD PTR [r8+24]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        mov	r10, QWORD PTR [rdx]
+        sub	r10, r11
         mov	QWORD PTR [rcx], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+16]
-        mov	r12, QWORD PTR [rdx+16]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+8], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+24]
+        mov	r10, QWORD PTR [rdx+8]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], r10
+        mov	r10, QWORD PTR [rdx+16]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+16], r10
         mov	r10, QWORD PTR [rdx+24]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+16], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+32]
-        mov	r11, QWORD PTR [rdx+32]
-        pext	r12, r12, r9
+        sbb	r10, r14
         mov	QWORD PTR [rcx+24], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+40]
-        mov	r12, QWORD PTR [rdx+40]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+32], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+48]
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+32]
+        mov	r12, QWORD PTR [r8+40]
+        mov	r13, QWORD PTR [r8+48]
+        mov	r14, QWORD PTR [r8+56]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+32]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+32], r10
+        mov	r10, QWORD PTR [rdx+40]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+40], r10
         mov	r10, QWORD PTR [rdx+48]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+40], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+56]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	r12, r12, r9
+        sbb	r10, r13
         mov	QWORD PTR [rcx+48], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+64]
-        mov	r12, QWORD PTR [rdx+64]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+56], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+72]
+        mov	r10, QWORD PTR [rdx+56]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+56], r10
+        sbb	rax, rax
+        mov	r11, QWORD PTR [r8+64]
+        mov	r12, QWORD PTR [r8+72]
+        mov	r13, QWORD PTR [r8+80]
+        mov	r14, QWORD PTR [r8+88]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+64]
+        sbb	r10, r11
+        mov	QWORD PTR [rcx+64], r10
         mov	r10, QWORD PTR [rdx+72]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+64], r12
-        sbb	r10, r11
-        mov	r12, QWORD PTR [r8+80]
-        mov	r11, QWORD PTR [rdx+80]
-        pext	r12, r12, r9
+        sbb	r10, r12
         mov	QWORD PTR [rcx+72], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+88]
-        mov	r12, QWORD PTR [rdx+88]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+80], r11
-        sbb	r12, r10
+        mov	r10, QWORD PTR [rdx+80]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+80], r10
+        mov	r10, QWORD PTR [rdx+88]
+        sbb	r10, r14
+        mov	QWORD PTR [rcx+88], r10
+        sbb	rax, rax
         mov	r11, QWORD PTR [r8+96]
-        mov	r10, QWORD PTR [rdx+96]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+88], r12
-        sbb	r10, r11
         mov	r12, QWORD PTR [r8+104]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	r12, r12, r9
-        mov	QWORD PTR [rcx+96], r10
-        sbb	r11, r12
-        mov	r10, QWORD PTR [r8+112]
-        mov	r12, QWORD PTR [rdx+112]
-        pext	r10, r10, r9
-        mov	QWORD PTR [rcx+104], r11
-        sbb	r12, r10
-        mov	r11, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+120]
-        pext	r11, r11, r9
-        mov	QWORD PTR [rcx+112], r12
+        mov	r13, QWORD PTR [r8+112]
+        mov	r14, QWORD PTR [r8+120]
+        and	r11, r9
+        and	r12, r9
+        and	r13, r9
+        and	r14, r9
+        add	rax, rax
+        mov	r10, QWORD PTR [rdx+96]
         sbb	r10, r11
+        mov	QWORD PTR [rcx+96], r10
+        mov	r10, QWORD PTR [rdx+104]
+        sbb	r10, r12
+        mov	QWORD PTR [rcx+104], r10
+        mov	r10, QWORD PTR [rdx+112]
+        sbb	r10, r13
+        mov	QWORD PTR [rcx+112], r10
+        mov	r10, QWORD PTR [rdx+120]
+        sbb	r10, r14
         mov	QWORD PTR [rcx+120], r10
         sbb	rax, rax
+        pop	r14
+        pop	r13
         pop	r12
         ret
 sp_1024_cond_sub_avx2_16 ENDP
@@ -65111,86 +65314,88 @@ L_1024_mont_reduce_avx2_16_loop:
         neg	rbp
         or	rbp, rax
         sub	r9, 128
-        mov	rcx, QWORD PTR [r10]
-        mov	rdx, r14
-        pext	rcx, rcx, rbp
-        sub	rdx, rcx
-        mov	rcx, QWORD PTR [r10+8]
-        mov	rax, r15
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+16]
-        mov	rcx, rdi
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+8], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+24]
-        mov	rdx, rsi
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+16], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+32]
-        mov	rax, QWORD PTR [r8+32]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+24], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+40]
-        mov	rcx, QWORD PTR [r8+40]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+32], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+48]
-        mov	rdx, QWORD PTR [r8+48]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+40], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+56]
-        mov	rax, QWORD PTR [r8+56]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+48], rdx
-        sbb	rax, rcx
+        mov	rdx, QWORD PTR [r10]
+        mov	rax, QWORD PTR [r10+8]
+        mov	rcx, QWORD PTR [r10+16]
+        mov	r11, QWORD PTR [r10+24]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        sub	r14, rdx
+        mov	QWORD PTR [r9], r14
+        sbb	r15, rax
+        mov	QWORD PTR [r9+8], r15
+        sbb	rdi, rcx
+        mov	QWORD PTR [r9+16], rdi
+        sbb	rsi, r11
+        mov	QWORD PTR [r9+24], rsi
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+32]
+        mov	rax, QWORD PTR [r10+40]
+        mov	rcx, QWORD PTR [r10+48]
+        mov	r11, QWORD PTR [r10+56]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+32]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+32], r12
+        mov	r12, QWORD PTR [r8+40]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+40], r12
+        mov	r12, QWORD PTR [r8+48]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+48], r12
+        mov	r12, QWORD PTR [r8+56]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+56], r12
+        sbb	rbx, rbx
         mov	rdx, QWORD PTR [r10+64]
-        mov	rcx, QWORD PTR [r8+64]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+56], rax
-        sbb	rcx, rdx
         mov	rax, QWORD PTR [r10+72]
-        mov	rdx, QWORD PTR [r8+72]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+64], rcx
-        sbb	rdx, rax
         mov	rcx, QWORD PTR [r10+80]
-        mov	rax, QWORD PTR [r8+80]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+72], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+88]
-        mov	rcx, QWORD PTR [r8+88]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+80], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+96]
-        mov	rdx, QWORD PTR [r8+96]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+88], rcx
-        sbb	rdx, rax
-        mov	rcx, QWORD PTR [r10+104]
-        mov	rax, QWORD PTR [r8+104]
-        pext	rcx, rcx, rbp
-        mov	QWORD PTR [r9+96], rdx
-        sbb	rax, rcx
-        mov	rdx, QWORD PTR [r10+112]
-        mov	rcx, QWORD PTR [r8+112]
-        pext	rdx, rdx, rbp
-        mov	QWORD PTR [r9+104], rax
-        sbb	rcx, rdx
-        mov	rax, QWORD PTR [r10+120]
-        mov	rdx, QWORD PTR [r8+120]
-        pext	rax, rax, rbp
-        mov	QWORD PTR [r9+112], rcx
-        sbb	rdx, rax
-        mov	QWORD PTR [r9+120], rdx
+        mov	r11, QWORD PTR [r10+88]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+64]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+64], r12
+        mov	r12, QWORD PTR [r8+72]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+72], r12
+        mov	r12, QWORD PTR [r8+80]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+80], r12
+        mov	r12, QWORD PTR [r8+88]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+88], r12
+        sbb	rbx, rbx
+        mov	rdx, QWORD PTR [r10+96]
+        mov	rax, QWORD PTR [r10+104]
+        mov	rcx, QWORD PTR [r10+112]
+        mov	r11, QWORD PTR [r10+120]
+        and	rdx, rbp
+        and	rax, rbp
+        and	rcx, rbp
+        and	r11, rbp
+        add	rbx, rbx
+        mov	r12, QWORD PTR [r8+96]
+        sbb	r12, rdx
+        mov	QWORD PTR [r9+96], r12
+        mov	r12, QWORD PTR [r8+104]
+        sbb	r12, rax
+        mov	QWORD PTR [r9+104], r12
+        mov	r12, QWORD PTR [r8+112]
+        sbb	r12, rcx
+        mov	QWORD PTR [r9+112], r12
+        mov	r12, QWORD PTR [r8+120]
+        sbb	r12, r11
+        mov	QWORD PTR [r9+120], r12
         pop	rbp
         pop	rbx
         pop	rsi
@@ -65215,6 +65420,7 @@ _TEXT SEGMENT READONLY PARA
 sp_1024_mont_add_avx2_16 PROC
         push	r12
         push	r13
+        push	r14
         mov	rax, QWORD PTR [rdx]
         mov	r10, QWORD PTR [rdx+8]
         mov	r11, QWORD PTR [rdx+16]
@@ -65269,86 +65475,97 @@ sp_1024_mont_add_avx2_16 PROC
         sub	r11, r12
         sbb	r11, r11
         or	r13, r11
-        mov	r11, QWORD PTR [r9]
-        mov	r12, QWORD PTR [r9+8]
+        mov	r10, QWORD PTR [r9]
+        mov	r11, QWORD PTR [r9+8]
+        mov	r12, QWORD PTR [r9+16]
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
         mov	rax, QWORD PTR [rcx]
-        mov	r10, QWORD PTR [rcx+8]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        sub	rax, r11
-        sbb	r10, r12
+        sub	rax, r10
         mov	QWORD PTR [rcx], rax
-        mov	QWORD PTR [rcx+8], r10
-        mov	r11, QWORD PTR [r9+16]
-        mov	r12, QWORD PTR [r9+24]
-        mov	rax, QWORD PTR [rcx+16]
-        mov	r10, QWORD PTR [rcx+24]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
+        mov	rax, QWORD PTR [rcx+8]
         sbb	rax, r11
-        sbb	r10, r12
+        mov	QWORD PTR [rcx+8], rax
+        mov	rax, QWORD PTR [rcx+16]
+        sbb	rax, r12
         mov	QWORD PTR [rcx+16], rax
-        mov	QWORD PTR [rcx+24], r10
+        sbb	r14, r14
+        mov	r10, QWORD PTR [r9+24]
         mov	r11, QWORD PTR [r9+32]
         mov	r12, QWORD PTR [r9+40]
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	r14, r14
+        mov	rax, QWORD PTR [rcx+24]
+        sbb	rax, r10
+        mov	QWORD PTR [rcx+24], rax
         mov	rax, QWORD PTR [rcx+32]
-        mov	r10, QWORD PTR [rcx+40]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
         sbb	rax, r11
-        sbb	r10, r12
         mov	QWORD PTR [rcx+32], rax
-        mov	QWORD PTR [rcx+40], r10
-        mov	r11, QWORD PTR [r9+48]
-        mov	r12, QWORD PTR [r9+56]
+        mov	rax, QWORD PTR [rcx+40]
+        sbb	rax, r12
+        mov	QWORD PTR [rcx+40], rax
+        sbb	r14, r14
+        mov	r10, QWORD PTR [r9+48]
+        mov	r11, QWORD PTR [r9+56]
+        mov	r12, QWORD PTR [r9+64]
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	r14, r14
         mov	rax, QWORD PTR [rcx+48]
-        mov	r10, QWORD PTR [rcx+56]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        sbb	rax, r11
-        sbb	r10, r12
+        sbb	rax, r10
         mov	QWORD PTR [rcx+48], rax
-        mov	QWORD PTR [rcx+56], r10
-        mov	r11, QWORD PTR [r9+64]
-        mov	r12, QWORD PTR [r9+72]
-        mov	rax, QWORD PTR [rcx+64]
-        mov	r10, QWORD PTR [rcx+72]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
+        mov	rax, QWORD PTR [rcx+56]
         sbb	rax, r11
-        sbb	r10, r12
+        mov	QWORD PTR [rcx+56], rax
+        mov	rax, QWORD PTR [rcx+64]
+        sbb	rax, r12
         mov	QWORD PTR [rcx+64], rax
-        mov	QWORD PTR [rcx+72], r10
+        sbb	r14, r14
+        mov	r10, QWORD PTR [r9+72]
         mov	r11, QWORD PTR [r9+80]
         mov	r12, QWORD PTR [r9+88]
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	r14, r14
+        mov	rax, QWORD PTR [rcx+72]
+        sbb	rax, r10
+        mov	QWORD PTR [rcx+72], rax
         mov	rax, QWORD PTR [rcx+80]
-        mov	r10, QWORD PTR [rcx+88]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
         sbb	rax, r11
-        sbb	r10, r12
         mov	QWORD PTR [rcx+80], rax
-        mov	QWORD PTR [rcx+88], r10
-        mov	r11, QWORD PTR [r9+96]
-        mov	r12, QWORD PTR [r9+104]
+        mov	rax, QWORD PTR [rcx+88]
+        sbb	rax, r12
+        mov	QWORD PTR [rcx+88], rax
+        sbb	r14, r14
+        mov	r10, QWORD PTR [r9+96]
+        mov	r11, QWORD PTR [r9+104]
+        mov	r12, QWORD PTR [r9+112]
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	r14, r14
         mov	rax, QWORD PTR [rcx+96]
-        mov	r10, QWORD PTR [rcx+104]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        sbb	rax, r11
-        sbb	r10, r12
+        sbb	rax, r10
         mov	QWORD PTR [rcx+96], rax
-        mov	QWORD PTR [rcx+104], r10
-        mov	r11, QWORD PTR [r9+112]
-        mov	r12, QWORD PTR [r9+120]
-        mov	rax, QWORD PTR [rcx+112]
-        mov	r10, QWORD PTR [rcx+120]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
+        mov	rax, QWORD PTR [rcx+104]
         sbb	rax, r11
-        sbb	r10, r12
+        mov	QWORD PTR [rcx+104], rax
+        mov	rax, QWORD PTR [rcx+112]
+        sbb	rax, r12
         mov	QWORD PTR [rcx+112], rax
-        mov	QWORD PTR [rcx+120], r10
+        sbb	r14, r14
+        mov	r10, QWORD PTR [r9+120]
+        and	r10, r13
+        add	r14, r14
+        mov	rax, QWORD PTR [rcx+120]
+        sbb	rax, r10
+        mov	QWORD PTR [rcx+120], rax
+        pop	r14
         pop	r13
         pop	r12
         ret
@@ -65365,6 +65582,7 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_1024_mont_dbl_avx2_16 PROC
         push	r12
+        push	r13
         mov	rax, QWORD PTR [rdx]
         mov	r9, QWORD PTR [rdx+8]
         mov	r10, QWORD PTR [rdx+16]
@@ -65419,86 +65637,97 @@ sp_1024_mont_dbl_avx2_16 PROC
         sub	r10, r11
         sbb	r10, r10
         or	r12, r10
-        mov	r10, QWORD PTR [r8]
-        mov	r11, QWORD PTR [r8+8]
+        mov	r9, QWORD PTR [r8]
+        mov	r10, QWORD PTR [r8+8]
+        mov	r11, QWORD PTR [r8+16]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
         mov	rax, QWORD PTR [rcx]
-        mov	r9, QWORD PTR [rcx+8]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sub	rax, r10
-        sbb	r9, r11
+        sub	rax, r9
         mov	QWORD PTR [rcx], rax
-        mov	QWORD PTR [rcx+8], r9
-        mov	r10, QWORD PTR [r8+16]
-        mov	r11, QWORD PTR [r8+24]
-        mov	rax, QWORD PTR [rcx+16]
-        mov	r9, QWORD PTR [rcx+24]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+8]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+8], rax
+        mov	rax, QWORD PTR [rcx+16]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+16], rax
-        mov	QWORD PTR [rcx+24], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+24]
         mov	r10, QWORD PTR [r8+32]
         mov	r11, QWORD PTR [r8+40]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+24]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+24], rax
         mov	rax, QWORD PTR [rcx+32]
-        mov	r9, QWORD PTR [rcx+40]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
         sbb	rax, r10
-        sbb	r9, r11
         mov	QWORD PTR [rcx+32], rax
-        mov	QWORD PTR [rcx+40], r9
-        mov	r10, QWORD PTR [r8+48]
-        mov	r11, QWORD PTR [r8+56]
+        mov	rax, QWORD PTR [rcx+40]
+        sbb	rax, r11
+        mov	QWORD PTR [rcx+40], rax
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+48]
+        mov	r10, QWORD PTR [r8+56]
+        mov	r11, QWORD PTR [r8+64]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
         mov	rax, QWORD PTR [rcx+48]
-        mov	r9, QWORD PTR [rcx+56]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sbb	rax, r10
-        sbb	r9, r11
+        sbb	rax, r9
         mov	QWORD PTR [rcx+48], rax
-        mov	QWORD PTR [rcx+56], r9
-        mov	r10, QWORD PTR [r8+64]
-        mov	r11, QWORD PTR [r8+72]
-        mov	rax, QWORD PTR [rcx+64]
-        mov	r9, QWORD PTR [rcx+72]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+56]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+56], rax
+        mov	rax, QWORD PTR [rcx+64]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+64], rax
-        mov	QWORD PTR [rcx+72], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+72]
         mov	r10, QWORD PTR [r8+80]
         mov	r11, QWORD PTR [r8+88]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+72]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+72], rax
         mov	rax, QWORD PTR [rcx+80]
-        mov	r9, QWORD PTR [rcx+88]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
         sbb	rax, r10
-        sbb	r9, r11
         mov	QWORD PTR [rcx+80], rax
-        mov	QWORD PTR [rcx+88], r9
-        mov	r10, QWORD PTR [r8+96]
-        mov	r11, QWORD PTR [r8+104]
+        mov	rax, QWORD PTR [rcx+88]
+        sbb	rax, r11
+        mov	QWORD PTR [rcx+88], rax
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+96]
+        mov	r10, QWORD PTR [r8+104]
+        mov	r11, QWORD PTR [r8+112]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
         mov	rax, QWORD PTR [rcx+96]
-        mov	r9, QWORD PTR [rcx+104]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sbb	rax, r10
-        sbb	r9, r11
+        sbb	rax, r9
         mov	QWORD PTR [rcx+96], rax
-        mov	QWORD PTR [rcx+104], r9
-        mov	r10, QWORD PTR [r8+112]
-        mov	r11, QWORD PTR [r8+120]
-        mov	rax, QWORD PTR [rcx+112]
-        mov	r9, QWORD PTR [rcx+120]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+104]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+104], rax
+        mov	rax, QWORD PTR [rcx+112]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+112], rax
-        mov	QWORD PTR [rcx+120], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+120]
+        and	r9, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+120]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+120], rax
+        pop	r13
         pop	r12
         ret
 sp_1024_mont_dbl_avx2_16 ENDP
@@ -65514,6 +65743,7 @@ IFDEF HAVE_INTEL_AVX2
 _TEXT SEGMENT READONLY PARA
 sp_1024_mont_tpl_avx2_16 PROC
         push	r12
+        push	r13
         mov	rax, QWORD PTR [rdx]
         mov	r9, QWORD PTR [rdx+8]
         mov	r10, QWORD PTR [rdx+16]
@@ -65568,86 +65798,96 @@ sp_1024_mont_tpl_avx2_16 PROC
         sub	r10, r11
         sbb	r10, r10
         or	r12, r10
-        mov	r10, QWORD PTR [r8]
-        mov	r11, QWORD PTR [r8+8]
+        mov	r9, QWORD PTR [r8]
+        mov	r10, QWORD PTR [r8+8]
+        mov	r11, QWORD PTR [r8+16]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
         mov	rax, QWORD PTR [rcx]
-        mov	r9, QWORD PTR [rcx+8]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sub	rax, r10
-        sbb	r9, r11
+        sub	rax, r9
         mov	QWORD PTR [rcx], rax
-        mov	QWORD PTR [rcx+8], r9
-        mov	r10, QWORD PTR [r8+16]
-        mov	r11, QWORD PTR [r8+24]
-        mov	rax, QWORD PTR [rcx+16]
-        mov	r9, QWORD PTR [rcx+24]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+8]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+8], rax
+        mov	rax, QWORD PTR [rcx+16]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+16], rax
-        mov	QWORD PTR [rcx+24], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+24]
         mov	r10, QWORD PTR [r8+32]
         mov	r11, QWORD PTR [r8+40]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+24]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+24], rax
         mov	rax, QWORD PTR [rcx+32]
-        mov	r9, QWORD PTR [rcx+40]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
         sbb	rax, r10
-        sbb	r9, r11
         mov	QWORD PTR [rcx+32], rax
-        mov	QWORD PTR [rcx+40], r9
-        mov	r10, QWORD PTR [r8+48]
-        mov	r11, QWORD PTR [r8+56]
+        mov	rax, QWORD PTR [rcx+40]
+        sbb	rax, r11
+        mov	QWORD PTR [rcx+40], rax
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+48]
+        mov	r10, QWORD PTR [r8+56]
+        mov	r11, QWORD PTR [r8+64]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
         mov	rax, QWORD PTR [rcx+48]
-        mov	r9, QWORD PTR [rcx+56]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sbb	rax, r10
-        sbb	r9, r11
+        sbb	rax, r9
         mov	QWORD PTR [rcx+48], rax
-        mov	QWORD PTR [rcx+56], r9
-        mov	r10, QWORD PTR [r8+64]
-        mov	r11, QWORD PTR [r8+72]
-        mov	rax, QWORD PTR [rcx+64]
-        mov	r9, QWORD PTR [rcx+72]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+56]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+56], rax
+        mov	rax, QWORD PTR [rcx+64]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+64], rax
-        mov	QWORD PTR [rcx+72], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+72]
         mov	r10, QWORD PTR [r8+80]
         mov	r11, QWORD PTR [r8+88]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+72]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+72], rax
         mov	rax, QWORD PTR [rcx+80]
-        mov	r9, QWORD PTR [rcx+88]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
         sbb	rax, r10
-        sbb	r9, r11
         mov	QWORD PTR [rcx+80], rax
-        mov	QWORD PTR [rcx+88], r9
-        mov	r10, QWORD PTR [r8+96]
-        mov	r11, QWORD PTR [r8+104]
+        mov	rax, QWORD PTR [rcx+88]
+        sbb	rax, r11
+        mov	QWORD PTR [rcx+88], rax
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+96]
+        mov	r10, QWORD PTR [r8+104]
+        mov	r11, QWORD PTR [r8+112]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
         mov	rax, QWORD PTR [rcx+96]
-        mov	r9, QWORD PTR [rcx+104]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sbb	rax, r10
-        sbb	r9, r11
+        sbb	rax, r9
         mov	QWORD PTR [rcx+96], rax
-        mov	QWORD PTR [rcx+104], r9
-        mov	r10, QWORD PTR [r8+112]
-        mov	r11, QWORD PTR [r8+120]
-        mov	rax, QWORD PTR [rcx+112]
-        mov	r9, QWORD PTR [rcx+120]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+104]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+104], rax
+        mov	rax, QWORD PTR [rcx+112]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+112], rax
-        mov	QWORD PTR [rcx+120], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+120]
+        and	r9, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+120]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+120], rax
         mov	rax, QWORD PTR [rcx]
         mov	r9, QWORD PTR [rcx+8]
         mov	r10, QWORD PTR [rcx+16]
@@ -65702,86 +65942,97 @@ sp_1024_mont_tpl_avx2_16 PROC
         sub	r10, r11
         sbb	r10, r10
         or	r12, r10
-        mov	r10, QWORD PTR [r8]
-        mov	r11, QWORD PTR [r8+8]
+        mov	r9, QWORD PTR [r8]
+        mov	r10, QWORD PTR [r8+8]
+        mov	r11, QWORD PTR [r8+16]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
         mov	rax, QWORD PTR [rcx]
-        mov	r9, QWORD PTR [rcx+8]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sub	rax, r10
-        sbb	r9, r11
+        sub	rax, r9
         mov	QWORD PTR [rcx], rax
-        mov	QWORD PTR [rcx+8], r9
-        mov	r10, QWORD PTR [r8+16]
-        mov	r11, QWORD PTR [r8+24]
-        mov	rax, QWORD PTR [rcx+16]
-        mov	r9, QWORD PTR [rcx+24]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+8]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+8], rax
+        mov	rax, QWORD PTR [rcx+16]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+16], rax
-        mov	QWORD PTR [rcx+24], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+24]
         mov	r10, QWORD PTR [r8+32]
         mov	r11, QWORD PTR [r8+40]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+24]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+24], rax
         mov	rax, QWORD PTR [rcx+32]
-        mov	r9, QWORD PTR [rcx+40]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
         sbb	rax, r10
-        sbb	r9, r11
         mov	QWORD PTR [rcx+32], rax
-        mov	QWORD PTR [rcx+40], r9
-        mov	r10, QWORD PTR [r8+48]
-        mov	r11, QWORD PTR [r8+56]
+        mov	rax, QWORD PTR [rcx+40]
+        sbb	rax, r11
+        mov	QWORD PTR [rcx+40], rax
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+48]
+        mov	r10, QWORD PTR [r8+56]
+        mov	r11, QWORD PTR [r8+64]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
         mov	rax, QWORD PTR [rcx+48]
-        mov	r9, QWORD PTR [rcx+56]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sbb	rax, r10
-        sbb	r9, r11
+        sbb	rax, r9
         mov	QWORD PTR [rcx+48], rax
-        mov	QWORD PTR [rcx+56], r9
-        mov	r10, QWORD PTR [r8+64]
-        mov	r11, QWORD PTR [r8+72]
-        mov	rax, QWORD PTR [rcx+64]
-        mov	r9, QWORD PTR [rcx+72]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+56]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+56], rax
+        mov	rax, QWORD PTR [rcx+64]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+64], rax
-        mov	QWORD PTR [rcx+72], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+72]
         mov	r10, QWORD PTR [r8+80]
         mov	r11, QWORD PTR [r8+88]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+72]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+72], rax
         mov	rax, QWORD PTR [rcx+80]
-        mov	r9, QWORD PTR [rcx+88]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
         sbb	rax, r10
-        sbb	r9, r11
         mov	QWORD PTR [rcx+80], rax
-        mov	QWORD PTR [rcx+88], r9
-        mov	r10, QWORD PTR [r8+96]
-        mov	r11, QWORD PTR [r8+104]
+        mov	rax, QWORD PTR [rcx+88]
+        sbb	rax, r11
+        mov	QWORD PTR [rcx+88], rax
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+96]
+        mov	r10, QWORD PTR [r8+104]
+        mov	r11, QWORD PTR [r8+112]
+        and	r9, r12
+        and	r10, r12
+        and	r11, r12
+        add	r13, r13
         mov	rax, QWORD PTR [rcx+96]
-        mov	r9, QWORD PTR [rcx+104]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
-        sbb	rax, r10
-        sbb	r9, r11
+        sbb	rax, r9
         mov	QWORD PTR [rcx+96], rax
-        mov	QWORD PTR [rcx+104], r9
-        mov	r10, QWORD PTR [r8+112]
-        mov	r11, QWORD PTR [r8+120]
-        mov	rax, QWORD PTR [rcx+112]
-        mov	r9, QWORD PTR [rcx+120]
-        pext	r10, r10, r12
-        pext	r11, r11, r12
+        mov	rax, QWORD PTR [rcx+104]
         sbb	rax, r10
-        sbb	r9, r11
+        mov	QWORD PTR [rcx+104], rax
+        mov	rax, QWORD PTR [rcx+112]
+        sbb	rax, r11
         mov	QWORD PTR [rcx+112], rax
-        mov	QWORD PTR [rcx+120], r9
+        sbb	r13, r13
+        mov	r9, QWORD PTR [r8+120]
+        and	r9, r12
+        add	r13, r13
+        mov	rax, QWORD PTR [rcx+120]
+        sbb	rax, r9
+        mov	QWORD PTR [rcx+120], rax
+        pop	r13
         pop	r12
         ret
 sp_1024_mont_tpl_avx2_16 ENDP
@@ -65799,6 +66050,7 @@ _TEXT SEGMENT READONLY PARA
 sp_1024_mont_sub_avx2_16 PROC
         push	r12
         push	r13
+        push	r14
         mov	rax, QWORD PTR [rdx]
         mov	r10, QWORD PTR [rdx+8]
         mov	r11, QWORD PTR [rdx+16]
@@ -65849,86 +66101,77 @@ sp_1024_mont_sub_avx2_16 PROC
         mov	QWORD PTR [rcx+112], r11
         mov	QWORD PTR [rcx+120], r12
         sbb	r13, 0
-        mov	r11, QWORD PTR [r9]
-        mov	r12, QWORD PTR [r9+8]
-        mov	rax, QWORD PTR [rcx]
-        mov	r10, QWORD PTR [rcx+8]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        add	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx], rax
-        mov	QWORD PTR [rcx+8], r10
+        mov	rax, QWORD PTR [r9]
+        mov	r10, QWORD PTR [r9+8]
         mov	r11, QWORD PTR [r9+16]
         mov	r12, QWORD PTR [r9+24]
-        mov	rax, QWORD PTR [rcx+16]
-        mov	r10, QWORD PTR [rcx+24]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        adc	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx+16], rax
-        mov	QWORD PTR [rcx+24], r10
-        mov	r11, QWORD PTR [r9+32]
-        mov	r12, QWORD PTR [r9+40]
-        mov	rax, QWORD PTR [rcx+32]
-        mov	r10, QWORD PTR [rcx+40]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        adc	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx+32], rax
-        mov	QWORD PTR [rcx+40], r10
+        and	rax, r13
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	rax, QWORD PTR [rcx]
+        mov	QWORD PTR [rcx], rax
+        adc	r10, QWORD PTR [rcx+8]
+        mov	QWORD PTR [rcx+8], r10
+        adc	r11, QWORD PTR [rcx+16]
+        mov	QWORD PTR [rcx+16], r11
+        adc	r12, QWORD PTR [rcx+24]
+        mov	QWORD PTR [rcx+24], r12
+        sbb	r14, r14
+        mov	rax, QWORD PTR [r9+32]
+        mov	r10, QWORD PTR [r9+40]
         mov	r11, QWORD PTR [r9+48]
         mov	r12, QWORD PTR [r9+56]
-        mov	rax, QWORD PTR [rcx+48]
-        mov	r10, QWORD PTR [rcx+56]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        adc	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx+48], rax
-        mov	QWORD PTR [rcx+56], r10
-        mov	r11, QWORD PTR [r9+64]
-        mov	r12, QWORD PTR [r9+72]
-        mov	rax, QWORD PTR [rcx+64]
-        mov	r10, QWORD PTR [rcx+72]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        adc	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx+64], rax
-        mov	QWORD PTR [rcx+72], r10
+        and	rax, r13
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	r14, r14
+        adc	rax, QWORD PTR [rcx+32]
+        mov	QWORD PTR [rcx+32], rax
+        adc	r10, QWORD PTR [rcx+40]
+        mov	QWORD PTR [rcx+40], r10
+        adc	r11, QWORD PTR [rcx+48]
+        mov	QWORD PTR [rcx+48], r11
+        adc	r12, QWORD PTR [rcx+56]
+        mov	QWORD PTR [rcx+56], r12
+        sbb	r14, r14
+        mov	rax, QWORD PTR [r9+64]
+        mov	r10, QWORD PTR [r9+72]
         mov	r11, QWORD PTR [r9+80]
         mov	r12, QWORD PTR [r9+88]
-        mov	rax, QWORD PTR [rcx+80]
-        mov	r10, QWORD PTR [rcx+88]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        adc	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx+80], rax
-        mov	QWORD PTR [rcx+88], r10
-        mov	r11, QWORD PTR [r9+96]
-        mov	r12, QWORD PTR [r9+104]
-        mov	rax, QWORD PTR [rcx+96]
-        mov	r10, QWORD PTR [rcx+104]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        adc	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx+96], rax
-        mov	QWORD PTR [rcx+104], r10
+        and	rax, r13
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	r14, r14
+        adc	rax, QWORD PTR [rcx+64]
+        mov	QWORD PTR [rcx+64], rax
+        adc	r10, QWORD PTR [rcx+72]
+        mov	QWORD PTR [rcx+72], r10
+        adc	r11, QWORD PTR [rcx+80]
+        mov	QWORD PTR [rcx+80], r11
+        adc	r12, QWORD PTR [rcx+88]
+        mov	QWORD PTR [rcx+88], r12
+        sbb	r14, r14
+        mov	rax, QWORD PTR [r9+96]
+        mov	r10, QWORD PTR [r9+104]
         mov	r11, QWORD PTR [r9+112]
         mov	r12, QWORD PTR [r9+120]
-        mov	rax, QWORD PTR [rcx+112]
-        mov	r10, QWORD PTR [rcx+120]
-        pext	r11, r11, r13
-        pext	r12, r12, r13
-        adc	rax, r11
-        adc	r10, r12
-        mov	QWORD PTR [rcx+112], rax
-        mov	QWORD PTR [rcx+120], r10
+        and	rax, r13
+        and	r10, r13
+        and	r11, r13
+        and	r12, r13
+        add	r14, r14
+        adc	rax, QWORD PTR [rcx+96]
+        mov	QWORD PTR [rcx+96], rax
+        adc	r10, QWORD PTR [rcx+104]
+        mov	QWORD PTR [rcx+104], r10
+        adc	r11, QWORD PTR [rcx+112]
+        mov	QWORD PTR [rcx+112], r11
+        adc	r12, QWORD PTR [rcx+120]
+        mov	QWORD PTR [rcx+120], r12
+        pop	r14
         pop	r13
         pop	r12
         ret
@@ -65947,90 +66190,79 @@ sp_1024_mont_div2_avx2_16 PROC
         push	r12
         push	r13
         mov	r13, QWORD PTR [rdx]
-        xor	r12, r12
-        mov	r10, r13
         and	r13, 1
         neg	r13
         mov	rax, QWORD PTR [r8]
         mov	r9, QWORD PTR [r8+8]
-        mov	r10, QWORD PTR [rdx]
-        mov	r11, QWORD PTR [rdx+8]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        add	r10, rax
-        adc	r11, r9
-        mov	QWORD PTR [rcx], r10
-        mov	QWORD PTR [rcx+8], r11
-        mov	rax, QWORD PTR [r8+16]
-        mov	r9, QWORD PTR [r8+24]
-        mov	r10, QWORD PTR [rdx+16]
-        mov	r11, QWORD PTR [rdx+24]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
+        mov	r10, QWORD PTR [r8+16]
+        mov	r11, QWORD PTR [r8+24]
+        and	rax, r13
+        and	r9, r13
+        and	r10, r13
+        and	r11, r13
+        add	rax, QWORD PTR [rdx]
+        mov	QWORD PTR [rcx], rax
+        adc	r9, QWORD PTR [rdx+8]
+        mov	QWORD PTR [rcx+8], r9
+        adc	r10, QWORD PTR [rdx+16]
         mov	QWORD PTR [rcx+16], r10
+        adc	r11, QWORD PTR [rdx+24]
         mov	QWORD PTR [rcx+24], r11
+        sbb	r12, r12
         mov	rax, QWORD PTR [r8+32]
         mov	r9, QWORD PTR [r8+40]
-        mov	r10, QWORD PTR [rdx+32]
-        mov	r11, QWORD PTR [rdx+40]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
-        mov	QWORD PTR [rcx+32], r10
-        mov	QWORD PTR [rcx+40], r11
-        mov	rax, QWORD PTR [r8+48]
-        mov	r9, QWORD PTR [r8+56]
-        mov	r10, QWORD PTR [rdx+48]
-        mov	r11, QWORD PTR [rdx+56]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
+        mov	r10, QWORD PTR [r8+48]
+        mov	r11, QWORD PTR [r8+56]
+        and	rax, r13
+        and	r9, r13
+        and	r10, r13
+        and	r11, r13
+        add	r12, r12
+        adc	rax, QWORD PTR [rdx+32]
+        mov	QWORD PTR [rcx+32], rax
+        adc	r9, QWORD PTR [rdx+40]
+        mov	QWORD PTR [rcx+40], r9
+        adc	r10, QWORD PTR [rdx+48]
         mov	QWORD PTR [rcx+48], r10
+        adc	r11, QWORD PTR [rdx+56]
         mov	QWORD PTR [rcx+56], r11
+        sbb	r12, r12
         mov	rax, QWORD PTR [r8+64]
         mov	r9, QWORD PTR [r8+72]
-        mov	r10, QWORD PTR [rdx+64]
-        mov	r11, QWORD PTR [rdx+72]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
-        mov	QWORD PTR [rcx+64], r10
-        mov	QWORD PTR [rcx+72], r11
-        mov	rax, QWORD PTR [r8+80]
-        mov	r9, QWORD PTR [r8+88]
-        mov	r10, QWORD PTR [rdx+80]
-        mov	r11, QWORD PTR [rdx+88]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
+        mov	r10, QWORD PTR [r8+80]
+        mov	r11, QWORD PTR [r8+88]
+        and	rax, r13
+        and	r9, r13
+        and	r10, r13
+        and	r11, r13
+        add	r12, r12
+        adc	rax, QWORD PTR [rdx+64]
+        mov	QWORD PTR [rcx+64], rax
+        adc	r9, QWORD PTR [rdx+72]
+        mov	QWORD PTR [rcx+72], r9
+        adc	r10, QWORD PTR [rdx+80]
         mov	QWORD PTR [rcx+80], r10
+        adc	r11, QWORD PTR [rdx+88]
         mov	QWORD PTR [rcx+88], r11
+        sbb	r12, r12
         mov	rax, QWORD PTR [r8+96]
         mov	r9, QWORD PTR [r8+104]
-        mov	r10, QWORD PTR [rdx+96]
-        mov	r11, QWORD PTR [rdx+104]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
-        mov	QWORD PTR [rcx+96], r10
-        mov	QWORD PTR [rcx+104], r11
-        mov	rax, QWORD PTR [r8+112]
-        mov	r9, QWORD PTR [r8+120]
-        mov	r10, QWORD PTR [rdx+112]
-        mov	r11, QWORD PTR [rdx+120]
-        pext	rax, rax, r13
-        pext	r9, r9, r13
-        adc	r10, rax
-        adc	r11, r9
+        mov	r10, QWORD PTR [r8+112]
+        mov	r11, QWORD PTR [r8+120]
+        and	rax, r13
+        and	r9, r13
+        and	r10, r13
+        and	r11, r13
+        add	r12, r12
+        adc	rax, QWORD PTR [rdx+96]
+        mov	QWORD PTR [rcx+96], rax
+        adc	r9, QWORD PTR [rdx+104]
+        mov	QWORD PTR [rcx+104], r9
+        adc	r10, QWORD PTR [rdx+112]
         mov	QWORD PTR [rcx+112], r10
+        adc	r11, QWORD PTR [rdx+120]
         mov	QWORD PTR [rcx+120], r11
+        mov	r12, 0
         adc	r12, 0
         mov	r10, QWORD PTR [rcx]
         mov	r11, QWORD PTR [rcx+8]
