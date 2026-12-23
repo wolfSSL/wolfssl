@@ -432,6 +432,50 @@ int wc_PKCS7_EncodeSignedData_ex(wc_PKCS7* pkcs7, const byte* hashBuf,
 int  wc_PKCS7_VerifySignedData(wc_PKCS7* pkcs7,
                                        byte* pkiMsg, word32 pkiMsgSz);
 
+/*!
+    \ingroup PKCS7
+
+    \brief This function decodes a PKCS7 SignedData message without requiring
+    its content. Certificates, the signer information and the content type are
+    parsed and stored in the PKCS7 structure like wc_PKCS7_VerifySignedData()
+    does. A message with attached content is verified while decoding. A
+    detached message whose content has not been set is only decoded:
+    pkcs7->detached is set and the signature is verified later by calling
+    wc_PKCS7_VerifySignedData() once the content is available.
+
+    \return 0 Returned on successfully decoding the message
+    \return BAD_FUNC_ARG Returned if pkcs7 is NULL
+    \return Any error returned by wc_PKCS7_VerifySignedData() on a malformed
+    message, or on a failed verification of attached content
+
+    \param pkcs7 pointer to the PKCS7 structure in which to store the parsed
+    certificates and signer information
+    \param pkiMsg pointer to the buffer containing the signed message to decode
+    \param pkiMsgSz size of the signed message
+
+    _Example_
+    \code
+    wc_PKCS7 pkcs7;
+    int ret;
+    byte pkcs7Buff[] = {}; // the PKCS7 signature
+    byte content[] = {};   // the detached content
+
+    wc_PKCS7_InitWithCert(&pkcs7, NULL, 0);
+    ret = wc_PKCS7_DecodeSignedData(&pkcs7, pkcs7Buff, sizeof(pkcs7Buff));
+    if (ret == 0 && pkcs7.detached) {
+        pkcs7.content = content;
+        pkcs7.contentSz = sizeof(content);
+        ret = wc_PKCS7_VerifySignedData(&pkcs7, pkcs7Buff, sizeof(pkcs7Buff));
+    }
+    wc_PKCS7_Free(&pkcs7);
+    \endcode
+
+    \sa wc_PKCS7_VerifySignedData
+    \sa wc_PKCS7_InitWithCert
+*/
+int  wc_PKCS7_DecodeSignedData(wc_PKCS7* pkcs7,
+                                       byte* pkiMsg, word32 pkiMsgSz);
+
 
 /*!
     \ingroup PKCS7
@@ -1132,6 +1176,77 @@ PKCS7* wolfSSL_PKCS7_sign(WOLFSSL_X509* signer, WOLFSSL_EVP_PKEY* pkey,
 int wolfSSL_PKCS7_verify(PKCS7* p7, WOLFSSL_STACK* certs,
                          WOLFSSL_X509_STORE* store, WOLFSSL_BIO* in,
                          WOLFSSL_BIO* out, int flags);
+
+/*!
+    \ingroup PKCS7
+    \brief Checks whether a PKCS7 structure is SignedData. The type is set by
+    wolfSSL_d2i_PKCS7(), wolfSSL_d2i_PKCS7_bio(), wolfSSL_SMIME_read_PKCS7()
+    and wolfSSL_PKCS7_sign(). OpenSSL compatible name: PKCS7_type_is_signed().
+
+    \return 1 if p7 is SignedData
+    \return 0 otherwise, or if p7 is NULL
+
+    \param p7 PKCS7 structure to check
+
+    _Example_
+    \code
+    if (wolfSSL_PKCS7_type_is_signed(p7)) {
+        // p7 is SignedData
+    }
+    \endcode
+
+    \sa wolfSSL_PKCS7_get_detached
+    \sa wolfSSL_PKCS7_is_detached
+*/
+int wolfSSL_PKCS7_type_is_signed(PKCS7* p7);
+
+/*!
+    \ingroup PKCS7
+    \brief Checks whether a SignedData carries no content (a detached
+    signature). The content must then be passed as the in BIO of
+    wolfSSL_PKCS7_verify(). OpenSSL compatible name: PKCS7_get_detached().
+
+    \return 1 if p7 is SignedData without content
+    \return 0 otherwise, or if p7 is NULL or not SignedData
+
+    \param p7 PKCS7 structure to check
+
+    _Example_
+    \code
+    if (wolfSSL_PKCS7_get_detached(p7)) {
+        ret = wolfSSL_PKCS7_verify(p7, NULL, store, contentBio, NULL, 0);
+    }
+    \endcode
+
+    \sa wolfSSL_PKCS7_is_detached
+    \sa wolfSSL_PKCS7_type_is_signed
+    \sa wolfSSL_PKCS7_verify
+*/
+int wolfSSL_PKCS7_get_detached(PKCS7* p7);
+
+/*!
+    \ingroup PKCS7
+    \brief Checks whether a PKCS7 structure is a detached SignedData. Same
+    result as wolfSSL_PKCS7_type_is_signed() && wolfSSL_PKCS7_get_detached().
+    OpenSSL compatible name: PKCS7_is_detached().
+
+    \return 1 if p7 is a detached SignedData
+    \return 0 otherwise, or if p7 is NULL
+
+    \param p7 PKCS7 structure to check
+
+    _Example_
+    \code
+    PKCS7* p7 = wolfSSL_d2i_PKCS7(NULL, &der, derLen);
+    if (p7 != NULL && wolfSSL_PKCS7_is_detached(p7)) {
+        // the content is needed to verify p7
+    }
+    \endcode
+
+    \sa wolfSSL_PKCS7_get_detached
+    \sa wolfSSL_PKCS7_type_is_signed
+*/
+int wolfSSL_PKCS7_is_detached(PKCS7* p7);
 
 /*!
     \ingroup PKCS7
