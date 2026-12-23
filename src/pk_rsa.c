@@ -237,8 +237,6 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
     #endif
     }
     if (doFree) {
-        void* heap = rsa->heap;
-
         /* Dispose of allocated reference counting data. */
         wolfSSL_RefFree(&rsa->ref);
 
@@ -248,11 +246,22 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
     #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
         /* After the ex_data cleanup, which may still use the key. */
         #ifdef WC_RNG_LOCK_ATFORK
-        wc_ForkLock_Free(&rsa->opLock);
+        /* In a child forked while another thread used the key, the key may be
+         * half changed: leave it, as wc_FreeRng() leaves such an RNG. */
+        if (!wolfssl_local_rsa_lock(rsa)) {
+            doFree = 0;
+        }
+        else {
+            wolfssl_local_rsa_unlock(rsa);
+            wc_ForkLock_Free(&rsa->opLock);
+        }
         #else
         wc_FreeMutex(&rsa->opMutex);
         #endif
     #endif
+    }
+    if (doFree) {
+        void* heap = rsa->heap;
 
         if (rsa->internal != NULL) {
         #if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
