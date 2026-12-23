@@ -173,6 +173,17 @@ WOLFSSL_LOCAL int sp_ModExp_3072(const mp_int* base, const mp_int* exp,
 WOLFSSL_LOCAL int sp_ModExp_4096(const mp_int* base, const mp_int* exp,
     const mp_int* mod, mp_int* res);
 
+WOLFSSL_LOCAL int sp_ModExp_1024_ex(const mp_int* base, const mp_int* exp,
+    int bits, const mp_int* mod, mp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_1536_ex(const mp_int* base, const mp_int* exp,
+    int bits, const mp_int* mod, mp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_2048_ex(const mp_int* base, const mp_int* exp,
+    int bits, const mp_int* mod, mp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_3072_ex(const mp_int* base, const mp_int* exp,
+    int bits, const mp_int* mod, mp_int* res);
+WOLFSSL_LOCAL int sp_ModExp_4096_ex(const mp_int* base, const mp_int* exp,
+    int bits, const mp_int* mod, mp_int* res);
+
 #endif /* HAVE_FIPS_VERSION && HAVE_FIPS_VERSION == 2 && !WOLFSSL_SP_ARM[32|64]_ASM */
 
 #endif
