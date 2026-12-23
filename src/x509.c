@@ -6244,59 +6244,48 @@ WOLFSSL_GENERAL_SUBTREE* wolfSSL_sk_GENERAL_SUBTREE_value(
  * gn: GENERAL_NAME containing IP constraint (IP + mask bytes)
  *
  * Return 1 on match, otherwise 0
+ * Return ASN_PARSE_E if name or constraint is malformed
  */
 static int MatchIpName(const char* name, int nameSz, WOLFSSL_GENERAL_NAME* gn)
 {
-    int ipLen = 0;
-    int constraintLen;
+    int ipLen;
     char ipStr[WOLFSSL_MAX_IPSTR];
     unsigned char ipBytes[16]; /* Max 16 bytes for IPv6 */
-    const unsigned char* constraintData;
 
     if (name == NULL || nameSz <= 0 || gn == NULL || gn->d.iPAddress == NULL) {
-        return 0;
-    }
-
-    constraintData = wolfSSL_ASN1_STRING_get0_data(gn->d.iPAddress);
-    constraintLen = wolfSSL_ASN1_STRING_length(gn->d.iPAddress);
-    if (constraintData == NULL || constraintLen <= 0) {
-        return 0;
+        return ASN_PARSE_E;
     }
 
     /* Null-terminate IP string */
     if (nameSz >= (int)sizeof(ipStr)) {
-        return 0;
+        return ASN_PARSE_E;
     }
     XMEMCPY(ipStr, name, nameSz);
     ipStr[nameSz] = '\0';
 
-    /* IPv4 constraint 8 bytes (IP + mask),
-     * IPv6 constraint 32 bytes (IP + mask) */
-    if (constraintLen == 8) {
-    #ifdef FREESCALE_MQX
-        if (XINET_PTON(WOLFSSL_IP4, ipStr, ipBytes, sizeof(ipBytes)) == RTCS_OK) {
-    #else
-        if (XINET_PTON(WOLFSSL_IP4, ipStr, ipBytes) == 1) {
-    #endif
-            ipLen = 4;
-        }
+    /* The name may be either IPv4 or IPv6 */
+#ifdef FREESCALE_MQX
+    if (XINET_PTON(WOLFSSL_IP4, ipStr, ipBytes, sizeof(ipBytes)) == RTCS_OK) {
+#else
+    if (XINET_PTON(WOLFSSL_IP4, ipStr, ipBytes) == 1) {
+#endif
+        ipLen = 4;
     }
-    else if (constraintLen == 32) {
-    #ifdef FREESCALE_MQX
-        if (XINET_PTON(WOLFSSL_IP6, ipStr, ipBytes, sizeof(ipBytes)) == RTCS_OK) {
-    #else
-        if (XINET_PTON(WOLFSSL_IP6, ipStr, ipBytes) == 1) {
-    #endif
-            ipLen = 16;
-        }
+#ifdef FREESCALE_MQX
+    else if (XINET_PTON(WOLFSSL_IP6, ipStr, ipBytes, sizeof(ipBytes)) ==
+            RTCS_OK) {
+#else
+    else if (XINET_PTON(WOLFSSL_IP6, ipStr, ipBytes) == 1) {
+#endif
+        ipLen = 16;
     }
-
-    if (ipLen == 0) {
-        return 0;
+    else {
+        return ASN_PARSE_E;
     }
 
     return wolfssl_local_MatchIpSubnet(ipBytes, ipLen,
-        constraintData, constraintLen);
+        wolfSSL_ASN1_STRING_get0_data(gn->d.iPAddress),
+        wolfSSL_ASN1_STRING_length(gn->d.iPAddress));
 }
 
 /* Helper to check if name string matches a single GENERAL_NAME constraint.
