@@ -648,7 +648,8 @@ wc_static_assert(SESSION_CACHE_HASH_KEY_SZ == SIPHASH_KEY_SIZE);
 #endif
 
 /* Make the HashObject() and session cache key. rng may be NULL. The keys
- * are only written on success. */
+ * are only written on success. A session cache key set by a restore before
+ * the first init is kept. */
 int HashObjectKeyInit(WC_RNG* rng)
 {
     int  ret = 0;
@@ -670,7 +671,15 @@ int HashObjectKeyInit(WC_RNG* rng)
     if (ret == 0) {
         XMEMCPY(hashObjectKey, tmp, sizeof(tmp));
     #ifndef NO_SESSION_CACHE
-        XMEMCPY(sessionCacheHashKey, tmp, sizeof(tmp));
+        {
+            byte acc = 0;
+            int  i;
+
+            for (i = 0; i < SESSION_CACHE_HASH_KEY_SZ; i++)
+                acc |= sessionCacheHashKey[i];
+            if (acc == 0)
+                XMEMCPY(sessionCacheHashKey, tmp, sizeof(tmp));
+        }
     #endif
     }
     ForceZero(tmp, sizeof(tmp));

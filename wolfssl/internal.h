@@ -8622,7 +8622,10 @@ WOLFSSL_LOCAL int     CookieExpired(const byte* issued);
        defined(WOLF_CRYPTO_CB_ONLY_SHA512)) && defined(HAVE_HASHDRBG)) && \
     !(defined(WOLFSSL_STATIC_MEMORY) && defined(WOLFSSL_NO_MALLOC))
     #define WC_HASH_OBJECT_SIPHASH
-    WOLFSSL_LOCAL int  HashObjectKeyInit(WC_RNG* rng);
+    #ifdef WOLFSSL_API_PREFIX_MAP
+        #define HashObjectKeyInit wolfSSL_HashObjectKeyInit
+    #endif
+    WOLFSSL_TEST_VIS int HashObjectKeyInit(WC_RNG* rng);
     WOLFSSL_LOCAL void HashObjectKeyFree(void);
 #endif
 #ifdef WOLFSSL_API_PREFIX_MAP

@@ -3291,6 +3291,11 @@ int test_wolfSSL_session_cache_row(void)
         ExpectIntEQ(wolfSSL_memrestore_session_cache(mem, sz),
             WOLFSSL_SUCCESS);
         ExpectBufEQ(sessionCacheHashKey, savedKey, sizeof(savedKey));
+    #ifdef WC_HASH_OBJECT_SIPHASH
+        /* An init after a restore keeps the restored key. */
+        ExpectIntEQ(HashObjectKeyInit(NULL), 0);
+        ExpectBufEQ(sessionCacheHashKey, savedKey, sizeof(savedKey));
+    #endif
 
         /* A cache saved without a key does not restore where rows are hashed
          * with one, and the other way round. */
