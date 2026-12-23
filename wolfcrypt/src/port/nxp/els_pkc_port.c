@@ -71,6 +71,12 @@
     #define ELS_HAVE_SLOT_KEYS
 #endif
 
+/* ELS resets the SoC on a key or ECC operand that is not 4-byte aligned. */
+#define ELS_ALIGN XALIGNED(4)
+/* XALIGNED() expands to nothing on a compiler it does not know. */
+typedef struct { byte pad; ELS_ALIGN byte b[1]; } ElsAlignCheck;
+typedef char ElsAlignOk[(sizeof(ElsAlignCheck) == 8) ? 1 : -1];
+
 static wolfSSL_Mutex elsLock;
 /* Read from the crypto-callback path, written by init/cleanup. Volatile so a
  * compiler cannot cache the flag across the mutex operations that order them. */
@@ -797,7 +803,7 @@ static void ElsHashAbandon(ElsHashObj* o)
 
 static int ElsHashFinal(ElsHashObj* o, byte* digest, word32 digestSz)
 {
-    ALIGN32 byte tail[2u * ELS_HASH_MAX_BLOCK];
+    byte tail[2u * ELS_HASH_MAX_BLOCK];
     word32 buffered, tailSz;
     word64 bitLen;
     int ret;
@@ -1137,7 +1143,7 @@ static int ElsGcmAad(mcuxClEls_AeadOption_t opt, mcuxClEls_KeyIndex_t keyIdx,
                      const Aes* aes, const byte* aad, word32 aadSz,
                      byte* aeadCtx)
 {
-    ALIGN32 byte block[ELS_GCM_BLOCK];
+    byte block[ELS_GCM_BLOCK];
     word32 full = aadSz & ~(word32)(ELS_GCM_BLOCK - 1u);
     word32 tail = aadSz - full;
     int ret = 0;
@@ -1164,10 +1170,10 @@ static int ElsAesGcm(Aes* aes, byte* out, const byte* in, word32 sz,
     mcuxClEls_AeadOption_t opt;
     mcuxClEls_AeadOption_t stageOpt;
     wc_ElsPkc_KeyRef ref;
-    ALIGN32 byte aeadCtx[MCUXCLELS_AEAD_CONTEXT_SIZE];
-    ALIGN32 byte j0[ELS_GCM_BLOCK];
-    ALIGN32 byte inBlock[ELS_GCM_BLOCK];
-    ALIGN32 byte outBlock[ELS_GCM_BLOCK];
+    byte aeadCtx[MCUXCLELS_AEAD_CONTEXT_SIZE];
+    byte j0[ELS_GCM_BLOCK];
+    byte inBlock[ELS_GCM_BLOCK];
+    byte outBlock[ELS_GCM_BLOCK];
     byte   tag[MCUXCLELS_AEAD_TAG_SIZE];
     word32 full, tail;
     int    slotted = 0;
@@ -1511,7 +1517,7 @@ static int ElsEccKeyGenRun(ecc_key* key, int seeded)
     mcuxClEls_KeyProp_t         prop;
     mcuxClEls_KeyProp_t         cur;
     wc_ElsPkc_KeyRef            ref;
-    ALIGN32 byte pub[ELS_ECC_PUB_SZ];
+    ELS_ALIGN byte pub[ELS_ECC_PUB_SZ];
     int ret;
 
     ret = ElsEccRef(key, &ref);
@@ -1675,8 +1681,8 @@ static int ElsEccSign(const byte* in, word32 inlen, byte* out, word32* outlen,
 {
     mcuxClEls_EccSignOption_t opt;
     wc_ElsPkc_KeyRef ref;
-    ALIGN32 byte hash[ELS_ECC_COORD_SZ];
-    ALIGN32 byte sig[ELS_ECC_SIG_SZ];
+    ELS_ALIGN byte hash[ELS_ECC_COORD_SZ];
+    ELS_ALIGN byte sig[ELS_ECC_SIG_SZ];
     int ret;
 
     if (in == NULL || out == NULL || outlen == NULL) {
@@ -1750,9 +1756,9 @@ static int ElsEccVerify(const byte* sig, word32 siglen, const byte* digest,
                         word32 hashlen, int* res, ecc_key* key)
 {
     mcuxClEls_EccVerifyOption_t opt;
-    ALIGN32 byte sigAndPub[ELS_ECC_SIG_SZ + ELS_ECC_PUB_SZ];
-    ALIGN32 byte hash[ELS_ECC_COORD_SZ];
-    ALIGN32 byte rCalc[ELS_ECC_COORD_SZ];
+    ELS_ALIGN byte sigAndPub[ELS_ECC_SIG_SZ + ELS_ECC_PUB_SZ];
+    ELS_ALIGN byte hash[ELS_ECC_COORD_SZ];
+    ELS_ALIGN byte rCalc[ELS_ECC_COORD_SZ];
     word32 rLen = ELS_ECC_COORD_SZ, sLen = ELS_ECC_COORD_SZ;
     int    ret;
 
@@ -2535,9 +2541,9 @@ static int ElsPkcMontDh(mcuxClSession_Descriptor_t* sess,
 {
     uint32_t privDesc[MCUXCLKEY_DESCRIPTOR_SIZE_IN_WORDS];
     uint32_t pubDesc[MCUXCLKEY_DESCRIPTOR_SIZE_IN_WORDS];
-    ALIGN32 byte privBuf[ELS_X25519_KEY_SZ];
-    ALIGN32 byte pubBuf[ELS_X25519_KEY_SZ];
-    ALIGN32 byte ss[ELS_X25519_KEY_SZ];
+    byte privBuf[ELS_X25519_KEY_SZ];
+    byte pubBuf[ELS_X25519_KEY_SZ];
+    byte ss[ELS_X25519_KEY_SZ];
     uint32_t len = 0u;
     int ret = 0;
 
@@ -2637,11 +2643,11 @@ static int ElsPkcX25519(curve25519_key* privKey, curve25519_key* pubKey,
 /* Curve constants for the operation in flight, kept for the next one on the
  * same built-in curve. Caller holds the lock. */
 static struct {
-    ALIGN32 byte a[ELS_PKC_ECC_MAX_P];
-    ALIGN32 byte b[ELS_PKC_ECC_MAX_P];
-    ALIGN32 byte p[ELS_PKC_ECC_MAX_P];
-    ALIGN32 byte g[2 * ELS_PKC_ECC_MAX_P];
-    ALIGN32 byte n[ELS_PKC_ECC_MAX_N];
+    byte a[ELS_PKC_ECC_MAX_P];
+    byte b[ELS_PKC_ECC_MAX_P];
+    byte p[ELS_PKC_ECC_MAX_P];
+    byte g[2 * ELS_PKC_ECC_MAX_P];
+    byte n[ELS_PKC_ECC_MAX_N];
     const ecc_set_type* set;
 } elsPkcCurve;
 
@@ -2765,9 +2771,9 @@ static int ElsPkcEccSign(const byte* in, word32 inlen, byte* out,
 {
     mcuxClSession_Descriptor_t* sess = NULL;
     mcuxClEcc_Sign_Param_t prm;
-    ALIGN32 byte priv[ELS_PKC_ECC_MAX_N];
-    ALIGN32 byte sig[2 * ELS_PKC_ECC_MAX_N];
-    ALIGN32 byte hash[ELS_PKC_ECC_MAX_N];
+    byte priv[ELS_PKC_ECC_MAX_N];
+    byte sig[2 * ELS_PKC_ECC_MAX_N];
+    byte hash[ELS_PKC_ECC_MAX_N];
     word32 lenP = 0, privSz;
     int ret;
 
@@ -2856,7 +2862,7 @@ static int ElsPkcPointMultRun(mcuxClSession_Descriptor_t* sess,
 /* Keyed on the whole domain, since every explicit-parameter curve reports
  * ECC_CURVE_CUSTOM. */
 static struct {
-    ALIGN32 byte precG[2 * ELS_PKC_ECC_MAX_P];
+    byte precG[2 * ELS_PKC_ECC_MAX_P];
     byte   dom[5 * ELS_PKC_ECC_MAX_P];  /* p || a || b || G */
     word32 lenP;
     byte   valid;
@@ -3220,7 +3226,7 @@ static int ElsPkcPrecGet(mcuxClSession_Descriptor_t* sess,
     int i;
 #ifdef WOLFSSL_CUSTOM_CURVES
     mcuxClEcc_PointMult_Param_t prm;
-    ALIGN32 byte scalar[ELS_PKC_ECC_MAX_N];
+    byte scalar[ELS_PKC_ECC_MAX_N];
     byte dom[5 * ELS_PKC_ECC_MAX_P];
     int ret;
 #endif
@@ -3304,10 +3310,10 @@ static int ElsPkcEccVerify(const byte* sigDer, word32 sigLen,
 {
     mcuxClSession_Descriptor_t* sess = NULL;
     mcuxClEcc_Verify_Param_t prm;
-    ALIGN32 byte sig[2 * ELS_PKC_ECC_MAX_N];
-    ALIGN32 byte hash[ELS_PKC_ECC_MAX_N];
-    ALIGN32 byte pub[2 * ELS_PKC_ECC_MAX_P];
-    ALIGN32 byte rOut[ELS_PKC_ECC_MAX_N];
+    byte sig[2 * ELS_PKC_ECC_MAX_N];
+    byte hash[ELS_PKC_ECC_MAX_N];
+    byte pub[2 * ELS_PKC_ECC_MAX_P];
+    byte rOut[ELS_PKC_ECC_MAX_N];
     byte   x963[1 + 2 * ELS_PKC_ECC_MAX_P];
     const byte* precG = NULL;
     word32 x963Sz = sizeof(x963);
@@ -4094,7 +4100,7 @@ static int ElsRandom(byte* out, word32 sz)
 {
     /* The DRBG takes whole words of at least four bytes, so the tail comes
      * from a scratch word. */
-    ALIGN32 byte tail[MCUXCLELS_RNG_DRBG_TEST_EXTRACT_OUTPUT_MIN_SIZE];
+    byte tail[MCUXCLELS_RNG_DRBG_TEST_EXTRACT_OUTPUT_MIN_SIZE];
     word32 whole;
     word32 rest;
     int ret;
@@ -4174,7 +4180,7 @@ static int ElsCmacChunk(Cmac* cmac, const byte* in, word32 len, int final)
     mcuxClEls_CmacOption_t opt;
     wc_ElsPkc_KeyRef ref;
     wc_ptr_t st = (wc_ptr_t)cmac->devCtx;
-    byte key[2 * WC_AES_BLOCK_SIZE];
+    ELS_ALIGN byte key[2 * WC_AES_BLOCK_SIZE];
     size_t keySz = 0;
     int ret;
 
