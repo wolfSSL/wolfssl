@@ -635,6 +635,8 @@ int  wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7,
     data type
     \return ASN_VERSION_E Returned if the PKCS7 signer info is not version 0
     \return MEMORY_E Returned if there is an error allocating memory
+    \return BUFFER_E Returned if the encrypted content size is invalid, the
+    padding is wrong or output is too small
     \return ALGO_ID_E Returned if the PKCS7 structure is using an unsupported
     algorithm type. Currently, only DESb and DES3b are supported for
     encryption, with RSAk for signature generation
@@ -2130,7 +2132,8 @@ int wc_PKCS7_EncodeEncryptedData(wc_PKCS7* pkcs7, byte* output,
     \return negative on error
 
     \param pkcs7 PKCS7 structure
-    \param decryptionCb Decryption callback
+    \param decryptionCb Decryption callback, returns 0 on success and a
+    negative value on error
 
     _Example_
     \code
