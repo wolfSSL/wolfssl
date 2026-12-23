@@ -3413,6 +3413,11 @@ int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
 
     WOLFSSL_MSG_CERT("\tParsing new CA");
     ret = ParseCert(cert, CA_TYPE, verify, cm);
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    if (ret == 0) {
+        ret = wc_local_CheckAltExtSet(cert);
+    }
+#endif
 
     WOLFSSL_MSG("\tParsed new CA");
 #ifdef WOLFSSL_DEBUG_CERTS
