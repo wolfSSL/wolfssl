@@ -48794,14 +48794,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     {
         int ret;
         int decryptRet = WOLFSSL_TICKET_RET_REJECT;
+        const WOLFSSL_SESSION* sess = NULL;
 
         WOLFSSL_START(WC_FUNC_TICKET_DO);
         WOLFSSL_ENTER("DoClientTicket_ex");
 
         if (psk->identityLen == ID_LEN && IsAtLeastTLSv1_3(ssl->version)) {
-            /* This is a stateful ticket. We can be sure about this because
-             * stateless tickets are much longer. */
-            const WOLFSSL_SESSION* sess = NULL;
+            /* A session ID for a stateful ticket, or a short ticketCb one */
             sess = GetSessionFromCacheOrExt(ssl, psk->identity,
                     &psk->sess_free_cb_ctx);
             if (sess != NULL) {
@@ -48844,16 +48843,24 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 }
             }
         }
-        else {
+        if (sess == NULL) {
             byte* state = NULL;
 
             decryptRet = DoDecryptTicket(ssl, psk->identity, psk->identityLen,
                     &psk->it, &state);
             if (state != NULL) {
-                /* The state replaces the ticket, as for a stateful ticket */
-                XFREE(psk->identity, ssl->heap, DYNAMIC_TYPE_TLSX);
-                psk->identity = state;
-                psk->identityLen = WOLFSSL_TICKET_STATE_SZ;
+                if (decryptRet == WOLFSSL_TICKET_RET_OK) {
+                    /* Use the state as the identity, like a stateful ticket */
+                    XFREE(psk->identity, ssl->heap, DYNAMIC_TYPE_TLSX);
+                    psk->identity = state;
+                    psk->identityLen = WOLFSSL_TICKET_STATE_SZ;
+                }
+                else {
+                    /* Unused in TLS 1.3: FindPsk gets the identity as sent */
+                    FreeTicketState(ssl, state);
+                    psk->it = NULL;
+                    decryptRet = WOLFSSL_TICKET_RET_REJECT;
+                }
             }
         }
         switch (decryptRet) {
@@ -48931,8 +48938,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
 #ifdef WOLFSSL_TLS13
         if (len == ID_LEN && IsAtLeastTLSv1_3(ssl->version)) {
-            /* This is a stateful ticket. We can be sure about this because
-             * stateless tickets are much longer. */
+            /* A session ID for a stateful ticket, or a short ticketCb one */
             sess = GetSessionFromCacheOrExt(ssl, input, &freeCtx);
             if (sess != NULL) {
     #ifdef WOLFSSL_SMALL_STACK
@@ -48950,7 +48956,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 decryptRet = WOLFSSL_TICKET_RET_OK;
             }
         }
-        else
+        if (sess == NULL)
 #endif
         decryptRet = DoDecryptTicket(ssl, input, len, &it, &state);
 

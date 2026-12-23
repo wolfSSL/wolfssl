@@ -15739,7 +15739,7 @@ int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx,
     ticket it may also return WOLFSSL_TICKET_RET_REJECT for a full handshake,
     or, in TLS 1.2 only, WOLFSSL_TICKET_RET_CREATE to use the ticket and send
     a new one. In TLS 1.3 a ticket is used only on WOLFSSL_TICKET_RET_OK, and
-    a ticket of 32 bytes is looked up in the session cache instead of being
+    a ticket of 32 bytes is looked up in the session cache before it is
     passed to the callback. A wolfSSL client uses the last 32 bytes of a TLS
     1.3 ticket as the session ID for its cache, so they should differ for
     every ticket. WC_PENDING_E is not supported: the callback must finish

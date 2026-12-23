@@ -13761,7 +13761,7 @@ enum {
 typedef struct TestTicketCb {
     int    encMode;
     int    decMode;
-    int    shortTicket; /* keep the state here and send a short ticket */
+    int    shortSz;     /* keep the state here, send a ticket this long */
     word32 lifetime;    /* lifetime to return with a new ticket */
     int    encCalls;
     int    decCalls;
@@ -13770,6 +13770,9 @@ typedef struct TestTicketCb {
     word32 clientHint;
     byte   state[WOLFSSL_TICKET_STATE_SZ];
     int    stateSz;
+    int    pskCb;       /* add a server PSK callback for the resumption */
+    int    pskCalls;
+    byte   pskId[TEST_TICKET_CB_HDR_SZ]; /* start of the PSK identity */
 } TestTicketCb;
 
 static const byte testTicketCbHdr[TEST_TICKET_CB_HDR_SZ] = {
@@ -13797,12 +13800,12 @@ static int test_ticket_cb(WOLFSSL* ssl, int enc, const unsigned char* in,
                 TEST_TICKET_CB_HDR_SZ + inSz > room)
             return WOLFSSL_TICKET_RET_FATAL;
         XMEMCPY(out, testTicketCbHdr, TEST_TICKET_CB_HDR_SZ);
-        if (t->shortTicket) {
+        if (t->shortSz > 0) {
             XMEMCPY(t->state, in, (size_t)inSz);
             t->stateSz = inSz;
             XMEMSET(out + TEST_TICKET_CB_HDR_SZ, 0x77,
-                TEST_TICKET_CB_SHORT_SZ - TEST_TICKET_CB_HDR_SZ);
-            *outSz = TEST_TICKET_CB_SHORT_SZ;
+                (size_t)(t->shortSz - TEST_TICKET_CB_HDR_SZ));
+            *outSz = t->shortSz;
         }
         else {
             for (i = 0; i < inSz; i++)
@@ -13823,8 +13826,8 @@ static int test_ticket_cb(WOLFSSL* ssl, int enc, const unsigned char* in,
     if (t->decMode == TEST_TICKET_CB_FAIL || inSz < TEST_TICKET_CB_HDR_SZ ||
             XMEMCMP(in, testTicketCbHdr, TEST_TICKET_CB_HDR_SZ) != 0)
         return WOLFSSL_TICKET_RET_REJECT;
-    if (t->shortTicket) {
-        if (inSz != TEST_TICKET_CB_SHORT_SZ || t->stateSz > room)
+    if (t->shortSz > 0) {
+        if (inSz != t->shortSz || t->stateSz > room)
             return WOLFSSL_TICKET_RET_REJECT;
         XMEMCPY(out, t->state, (size_t)t->stateSz);
         *outSz = t->stateSz;
@@ -13844,6 +13847,24 @@ static int test_ticket_cb(WOLFSSL* ssl, int enc, const unsigned char* in,
         return WOLFSSL_TICKET_RET_CREATE;
     return WOLFSSL_TICKET_RET_OK;
 }
+
+#if !defined(NO_PSK) && defined(WOLFSSL_TLS13)
+/* Records the identity and finds no key */
+static unsigned int test_ticket_cb_psk(WOLFSSL* ssl, const char* identity,
+    unsigned char* key, unsigned int keyMaxLen, const char** cipherName)
+{
+    TestTicketCb* t = (TestTicketCb*)wolfSSL_CTX_get_TicketEncCtx(
+        wolfSSL_get_SSL_CTX(ssl));
+
+    (void)key;
+    (void)keyMaxLen;
+    (void)cipherName;
+
+    t->pskCalls++;
+    XMEMCPY(t->pskId, identity, sizeof(t->pskId));
+    return 0;
+}
+#endif /* !defined(NO_PSK) && defined(WOLFSSL_TLS13) */
 
 /* Returns 1 resumed, 0 not, -1 or -2 when handshake 1 or 2 fails */
 static int test_ticket_cb_resume(method_provider client_meth,
@@ -13878,6 +13899,11 @@ static int test_ticket_cb_resume(method_provider client_meth,
         wolfSSL_free(ssl_s);
         test_memio_clear_buffer(&test_ctx, 0);
         test_memio_clear_buffer(&test_ctx, 1);
+    #if !defined(NO_PSK) && defined(WOLFSSL_TLS13)
+        if (t->pskCb)
+            wolfSSL_CTX_set_psk_server_tls13_callback(ctx_s,
+                test_ticket_cb_psk);
+    #endif
         ssl_c = wolfSSL_new(ctx_c);
         ssl_s = wolfSSL_new(ctx_s);
     }
@@ -13923,29 +13949,29 @@ static const struct {
 };
 #endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && HAVE_SESSION_TICKET */
 
-/* Resume with tickets longer and shorter than the state */
+/* Resume with tickets longer and shorter than the state, and of ID_LEN */
 int test_tls_ticket_cb_resume(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_WOLFSSL_CLIENT)
+    static const int shortSzs[] = { 0, TEST_TICKET_CB_SHORT_SZ, ID_LEN };
     TestTicketCb t;
-    size_t i;
-    int shortTicket;
+    size_t i, j;
 
     for (i = 0; i < XELEM_CNT(testTicketCbMethods); i++) {
-        for (shortTicket = 0; shortTicket <= 1; shortTicket++) {
+        for (j = 0; j < XELEM_CNT(shortSzs); j++) {
             XMEMSET(&t, 0, sizeof(t));
-            t.shortTicket = shortTicket;
+            t.shortSz = shortSzs[j];
             t.lifetime = 1234;
             ExpectIntEQ(test_ticket_cb_resume(testTicketCbMethods[i].client,
                 testTicketCbMethods[i].server, &t), 1);
             ExpectIntGE(t.encCalls, 1);
             ExpectIntGE(t.decCalls, 1);
             ExpectIntGE(t.room, SESSION_TICKET_STATIC_LEN);
-            if (shortTicket)
-                ExpectIntEQ(t.clientTicketSz, TEST_TICKET_CB_SHORT_SZ);
+            if (t.shortSz > 0)
+                ExpectIntEQ(t.clientTicketSz, t.shortSz);
             else
                 ExpectIntGT(t.clientTicketSz, TEST_TICKET_CB_HDR_SZ +
                     (int)WOLFSSL_INTERNAL_TICKET_LEN - 1);
@@ -14144,5 +14170,26 @@ int test_tls_ticket_cb_stateful_hint(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
 #endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && WOLFSSL_TLS13 */
+    return EXPECT_RESULT();
+}
+
+/* A TLS 1.3 ticket read with RET_CREATE reaches the PSK callback as sent. */
+int test_tls_ticket_cb_psk_identity(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13) && \
+    !defined(NO_PSK) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    TestTicketCb t;
+
+    XMEMSET(&t, 0, sizeof(t));
+    t.decMode = TEST_TICKET_CB_CREATE;
+    t.pskCb = 1;
+    ExpectIntEQ(test_ticket_cb_resume(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, &t), 0);
+    ExpectIntGE(t.pskCalls, 1);
+    ExpectBufEQ(t.pskId, testTicketCbHdr, TEST_TICKET_CB_HDR_SZ);
+#endif /* HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES && !NO_PSK */
     return EXPECT_RESULT();
 }
