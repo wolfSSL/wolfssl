@@ -1148,6 +1148,9 @@ static int HashCopy(HS_Hashes* d, HsHashes* s)
 {
     int ret = 0;
 
+    if (d == NULL)
+        ret = BAD_STATE_E;
+
 #ifndef NO_OLD_TLS
 #ifndef NO_SHA
     if (ret == 0)
@@ -3955,8 +3958,9 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
 
     (void)msgSz;
 
-    /* make sure we didn't miss ClientHello */
-    if (session->flags.clientHello == 0 || session->sslClient->arrays == NULL) {
+    /* make sure we didn't miss ClientHello and still hold the handshake state */
+    if (session->flags.clientHello == 0 || session->sslClient->arrays == NULL ||
+            session->sslServer->arrays == NULL) {
         SetError(MISSED_CLIENT_HELLO_STR, error, session, 0);
         return 0; /* do not throw error, just ignore packet */
     }
@@ -4056,6 +4060,10 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
     session->sslClient->options.encThenMac = 0;
 #elif !defined(WOLFSSL_AEAD_ONLY)
     session->flags.etmUnsupported = 0;
+#endif
+
+#ifdef WOLFSSL_TLS13
+    XMEMSET(&session->srvKs, 0, sizeof(session->srvKs));
 #endif
 
     /* extensions */
@@ -4912,8 +4920,13 @@ static int ProcessFinished(const byte* input, int size, int* sslBytes,
 
         #ifdef HAVE_SESSION_TICKET
             /* derive resumption secret for next session - on finished (from client) */
-            ret += DeriveResumptionSecret(session->sslClient,
-                session->sslClient->session->masterSecret);
+            if (session->sslClient->hsHashes == NULL) {
+                ret = BAD_STATE_E;
+            }
+            else {
+                ret += DeriveResumptionSecret(session->sslClient,
+                    session->sslClient->session->masterSecret);
+            }
 
             /* copy resumption secret to server */
             XMEMCPY(session->sslServer->session->masterSecret,
@@ -5480,6 +5493,8 @@ static int DecryptRecord(WOLFSSL* ssl, const byte* input, word32 sz,
 {
 #ifdef WOLFSSL_TLS13
     if (IsAtLeastTLSv1_3(ssl->version)) {
+        if (ssl->specs.cipher_type != aead)
+            return UNSUPPORTED_SUITE;
         if (sz <= ssl->specs.aead_mac_size)
             return BUFFER_ERROR;
         return DecryptTls13(ssl, output, input, sz, (byte*)rh,
@@ -5568,11 +5583,13 @@ static const byte* DecryptMessage(WOLFSSL* ssl, const byte* input, word32 sz,
 
 #ifdef WOLFSSL_TLS13
     if (IsAtLeastTLSv1_3(ssl->version)) {
-        word16 i = (word16)(sz - ssl->keys.padSz);
-        if (i == 0) {
+        word32 i;
+
+        if (ssl->keys.padSz >= sz) {
             *error = BUFFER_ERROR;
             return NULL;
         }
+        i = sz - ssl->keys.padSz;
         /* Remove padding from end of plain text. */
         for (--i; i > 0; i--) {
             if (output[i] != 0)
@@ -6975,6 +6992,12 @@ doPart:
                 word32 inOutIdx = 0;
                 int    ivExtra  = 0;
 
+                if (!decrypted) {
+                    SetError(BAD_APP_DATA_STR, error, session,
+                             FATAL_ERROR_STATE);
+                    return WOLFSSL_FATAL_ERROR;
+                }
+
                 ret = DoApplicationData(ssl, (byte*)sslFrame, &inOutIdx, SNIFF);
                 if (ret == 0) {
                     ret = ssl->buffers.clearOutputBuffer.length;
@@ -6995,11 +7018,8 @@ doPart:
 
                     /* padSz covers the AEAD tag or record MAC, any block
                      * padding and the TLS 1.3 inner content type, matching what
-                     * the non-sniffer read path removes from ssl->curSize.
-                     * Only valid when this record went through
-                     * DecryptMessage(), as in the handshake case above. */
-                    if (decrypted)
-                        ret -= (int)ssl->keys.padSz;
+                     * the non-sniffer read path removes from ssl->curSize. */
+                    ret -= (int)ssl->keys.padSz;
 
                     TraceGotData(ret);
                     if (ret > 0) {  /* may be blank message */
