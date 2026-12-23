@@ -464,6 +464,7 @@ impl RSA {
     ///
     /// let rng = RNG::new().expect("Error creating RNG");
     /// let mut rsa = RSA::generate(2048, 65537, &rng).expect("Error with generate()");
+    /// #[cfg(rsa_key_check)]
     /// rsa.check().expect("Error with check()");
     /// let encrypt_size = rsa.get_encrypt_size().expect("Error with get_encrypt_size()");
     /// assert_eq!(encrypt_size, 256);
@@ -511,6 +512,7 @@ impl RSA {
     ///
     /// let rng = RNG::new().expect("Error creating RNG");
     /// let mut rsa = RSA::generate_ex(2048, 65537, &rng, None, None).expect("Error with generate_ex()");
+    /// #[cfg(rsa_key_check)]
     /// rsa.check().expect("Error with check()");
     /// let encrypt_size = rsa.get_encrypt_size().expect("Error with get_encrypt_size()");
     /// assert_eq!(encrypt_size, 256);
@@ -710,6 +712,8 @@ impl RSA {
 
     /// Check the RSA key.
     ///
+    /// Only available when wolfSSL is built with `WOLFSSL_RSA_KEY_CHECK`.
+    ///
     /// # Returns
     ///
     /// Returns Ok(()) on success or Err(e) containing the wolfSSL library
@@ -718,7 +722,7 @@ impl RSA {
     /// # Example
     ///
     /// ```rust
-    /// #[cfg(all(random, rsa_keygen))]
+    /// #[cfg(all(random, rsa_keygen, rsa_key_check))]
     /// {
     /// use wolfssl_wolfcrypt::random::RNG;
     /// use wolfssl_wolfcrypt::rsa::RSA;
@@ -728,6 +732,7 @@ impl RSA {
     /// rsa.check().expect("Error with check()");
     /// }
     /// ```
+    #[cfg(rsa_key_check)]
     pub fn check(&mut self) -> Result<(), i32> {
         let rc = unsafe { sys::wc_CheckRsaKey(&mut self.wc_rsakey) };
         if rc != 0 {

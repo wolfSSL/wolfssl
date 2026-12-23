@@ -30,6 +30,7 @@ fn test_rsa_generate() {
 
     let rng = RNG::new().expect("Error creating RNG");
     let mut rsa = RSA::generate(2048, 65537, &rng).expect("Error with generate()");
+    #[cfg(rsa_key_check)]
     rsa.check().expect("Error with check()");
 
     let encrypt_size = rsa.get_encrypt_size().expect("Error with get_encrypt_size()");
