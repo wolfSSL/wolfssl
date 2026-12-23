@@ -9543,6 +9543,8 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
                            const byte* buf,word32* inOutIdx, int sz, int verify)
 {
     word32 oid, dateIdx, idx, checkIdx;
+    const byte* nextDate = NULL;
+    int dateLen = 0;
     int length;
     int dateErr = 0;
 #ifdef WOLFSSL_NO_CRL_NEXT_DATE
@@ -9604,7 +9606,8 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
 
     dateIdx = idx;
 
-    if (GetBasicDate(buf, &idx, dcrl->nextDate, &dcrl->nextDateFormat, sz) < 0)
+    if (GetDateInfo(buf, &idx, &nextDate, &dcrl->nextDateFormat, &dateLen,
+                    sz) < 0)
     {
 #ifndef WOLFSSL_NO_CRL_NEXT_DATE
         (void)dateIdx;
@@ -9615,6 +9618,9 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
         idx = dateIdx;
 #endif
     }
+    else {
+        XMEMCPY(dcrl->nextDate, nextDate, dateLen);
+    }
 
 #ifdef WOLFSSL_NO_CRL_NEXT_DATE
     if (doNextDate)
@@ -9622,9 +9628,6 @@ static int ParseCRL_CertList(RevokedCert* rcert, DecodedCRL* dcrl,
     {
 #if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
         if (verify != NO_VERIFY) {
-            int dateLen = (dcrl->nextDateFormat == ASN_UTC_TIME) ?
-                    (ASN_UTC_TIME_SIZE - 1) : (ASN_GENERALIZED_TIME_SIZE - 1);
-
             dateErr = CheckCrlNextDate(dcrl->nextDate, dcrl->nextDateFormat,
                                        dateLen);
             if (dateErr == WC_NO_ERR_TRACE(ASN_PARSE_E))

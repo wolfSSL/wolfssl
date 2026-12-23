@@ -6625,6 +6625,31 @@ int test_wolfSSL_CertParseError(void)
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
     if (cm != NULL) {
 #ifdef WOLFSSL_ASN_TEMPLATE
+#ifdef HAVE_ED25519
+        {
+            byte* der = NULL;
+            size_t sz = 0;
+
+            /* Ed25519 omits algorithm parameters. Empty Validity and
+             * adjust the outer certificate and TBSCertificate lengths. */
+            ExpectIntEQ(load_file("./certs/ed25519/ca-ed25519.der", &der,
+                &sz), 0);
+            ExpectIntGT((int)sz, 216);
+            if (EXPECT_SUCCESS()) {
+                word16 tbsLen;
+                ato16(der + 6, &tbsLen);
+                ExpectIntEQ(der[185], 30);
+                der[185] = 0;
+                XMEMMOVE(der + 186, der + 216, sz - 216);
+                c16toa((word16)(sz - 34), der + 2);
+                c16toa((word16)(tbsLen - 30), der + 6);
+                ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der,
+                    (long)sz - 30, WOLFSSL_FILETYPE_ASN1),
+                    WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E));
+            }
+            XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        }
+#endif
         ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
             "./certs/test/cert-detail/serial-empty.der",
             WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E));
@@ -6679,6 +6704,17 @@ int test_wolfSSL_CertParseError(void)
             size_t i;
 
             ExpectIntEQ(load_file("./certs/server-cert.der", &der, &sz), 0);
+#ifdef WOLFSSL_ASN_TEMPLATE
+            /* An invalid NULL length fails before Validity is reached. */
+            ExpectIntGT((int)sz, 30);
+            if (EXPECT_SUCCESS()) {
+                ExpectIntEQ(der[30], 0);
+                der[30] = 1;
+                ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der, (long)sz,
+                    WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(ASN_CERT_SIGALG_E));
+                der[30] = 0;
+            }
+#endif
             for (i = 0; i < XELEM_CNT(offsets) && EXPECT_SUCCESS(); i++) {
                 ExpectIntGT((int)sz, offsets[i]);
                 if (!EXPECT_SUCCESS())
@@ -6688,6 +6724,31 @@ int test_wolfSSL_CertParseError(void)
                 ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der, (long)sz,
                     WOLFSSL_FILETYPE_ASN1), errors[i]);
                 der[offsets[i]] = ASN_OBJECT_ID;
+#ifdef WOLFSSL_ASN_TEMPLATE
+                /* Extend the commonName over all but the final two bytes
+                 * of the name, leaving an empty SET as the last RDN. */
+                ExpectIntGT((int)sz, offsets[i] + 55);
+                if (EXPECT_SUCCESS()) {
+                    byte* rdn = der + offsets[i] - 4;
+                    byte saved[60];
+
+                    XMEMCPY(saved, rdn, sizeof(saved));
+                    rdn[1] += 32;
+                    rdn[3] += 32;
+                    rdn[10] += 32;
+                    XMEMSET(rdn + 26, 'a', 32);
+                    rdn[58] = ASN_SET | ASN_CONSTRUCTED;
+                    rdn[59] = 0;
+                    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der,
+                        (long)sz, WOLFSSL_FILETYPE_ASN1), errors[i]);
+                    /* Also truncate a second attribute in the same SET. */
+                    rdn[1] += 2;
+                    rdn[58] = ASN_SEQUENCE | ASN_CONSTRUCTED;
+                    ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, der,
+                        (long)sz, WOLFSSL_FILETYPE_ASN1), errors[i]);
+                    XMEMCPY(rdn, saved, sizeof(saved));
+                }
+#endif
             }
 #if !defined(NO_ASN_TIME) && !defined(NO_ASN_TIME_CHECK)
             /* The two UTCTime values end in Z. A malformed value must
@@ -7258,6 +7319,7 @@ static struct {
     int accept;
     int signatureOnly;
     int unregister;
+    WOLFSSL_CERT_MANAGER* installOnMissing;
 } crlDetail;
 
 static int crlDetailCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
@@ -7273,6 +7335,17 @@ static int crlDetailCb(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm,
         return ret == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E);
     return crlDetail.accept ? 1 : 0;
 }
+
+#if !defined(NO_RSA) && !defined(NO_ASN_TIME) && \
+    !defined(WOLFSSL_NO_CRL_DATE_CHECK) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && defined(WOLFSSL_PEM_TO_DER)
+static void crlInstallOnMissing(const char* url)
+{
+    (void)url;
+    (void)wolfSSL_CertManagerSetCRL_ErrorCb(crlDetail.installOnMissing,
+        crlDetailCb, NULL);
+}
+#endif
 
 #endif
 
@@ -7713,6 +7786,10 @@ int test_wolfSSL_CrlLoadWaiver(void)
             XMEMCPY(entry->nextDate, "010101000000Z", 13);
             entry->nextDateFormat = ASN_UTC_TIME;
             crlDetail.calls = 0;
+            /* Install the error callback only after the list scan. */
+            crlDetail.installOnMissing = cm;
+            ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, NULL, NULL), 1);
+            ExpectIntEQ(wolfSSL_CertManagerSetCRL_Cb(cm, crlInstallOnMissing), 1);
             crlDetail.signatureOnly = 1;
             ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
                 sizeof_server_cert_der_2048), WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
@@ -7720,6 +7797,8 @@ int test_wolfSSL_CrlLoadWaiver(void)
             ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
 
             crlDetail.calls = 0;
+            ExpectIntEQ(wolfSSL_CertManagerSetCRL_Cb(cm, NULL), 1);
+            crlDetail.installOnMissing = NULL;
             crlDetail.signatureOnly = 0;
             crlDetail.accept = 1;
             ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,

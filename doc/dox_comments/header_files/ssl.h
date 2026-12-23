@@ -4218,6 +4218,13 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     return can accept ASN_SELF_SIGNED_E and that peer-sent NOT_CA_ERROR.
     Use wolfSSL_X509_STORE_CTX_get_error_overridable() with the extra
     callback option to determine whether this call can accept the error.
+    Applications upgrading from earlier versions should check numeric
+    error codes. Field errors can replace ASN_PARSE_E even without extra
+    callbacks. ASN_SELF_SIGNED_E can replace ASN_NO_SIGNER_E and uses the
+    text "certificate verify failed" with OPENSSL_EXTRA. TLS sends
+    unknown_ca for ASN_SELF_SIGNED_E and NOT_CA_ERROR. DSA and ECDSA
+    processing failures can return parsing, key size or math errors
+    instead of ASN_SIG_CONFIRM_E.
     Pass NULL for verify_callback to omit the callback.
 
     The verification mode of peer certificates is a
@@ -13474,6 +13481,13 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
     signer, or a past nextUpdate. A bad encoding stays a failure. The
     callback receives the error code. For malformed PEM it receives the
     conversion error even though the load returns WOLFSSL_FATAL_ERROR.
+    A mismatch between the inner and outer CRL signature algorithm OIDs
+    returns ASN_SIG_OID_E.
+
+    At use time, accepting a signature or signer error permits use of
+    that CRL. If it has also expired, the callback runs again with
+    CRL_CERT_DATE_ERR. Accepting both errors still leaves a listed
+    certificate revoked.
 
     \return SSL_SUCCESS returned upon successful execution of the function.
     \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER structure is NULL.

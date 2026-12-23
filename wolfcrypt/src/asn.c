@@ -16402,6 +16402,8 @@ static int GetCertNameRDNs(DecodedCert* cert, char* full, word32* fullIdx,
          * multi-valued RDN holds more than one. */
         ret = GetASN_Items(rdnASN, dataASN, rdnASN_Length, 0, input,
                            &srcIdx, maxIdx);
+        if (ret == WC_NO_ERR_TRACE(BUFFER_E))
+            ret = ASN_PARSE_E;
         if (ret == 0) {
             /* SET contents start at its first member. */
             setEnd = dataASN[RDNASN_IDX_ATTR_SEQ].offset +
@@ -16440,6 +16442,8 @@ static int GetCertNameRDNs(DecodedCert* cert, char* full, word32* fullIdx,
             /* avaASN items align onto the rdnASN data items. */
             ret = GetASN_Items(avaASN, dataASN + RDNASN_IDX_ATTR_SEQ,
                                avaASN_Length, 1, input, &srcIdx, setEnd);
+            if (ret == WC_NO_ERR_TRACE(BUFFER_E))
+                ret = ASN_PARSE_E;
             if (ret == 0) {
                 ret = GetRDN(cert, full, fullIdx, &nid, isSubject, dataASN);
             }
@@ -25358,8 +25362,17 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
             ret = ASN_PARSE_E;
         }
 #endif
-        if ((ret < 0) && (ret == WC_NO_ERR_TRACE(ASN_PARSE_E))) {
-            int specific = CertFailTemplateField(failedItem);
+        if (ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) {
+            int specific;
+
+            /* Choice 2 is shared by optional algorithm parameters and
+             * notBefore. An unmet choice points to the first use even
+             * when parsing reached an empty Validity sequence. */
+            if (failedItem == X509CERTASN_IDX_TBS_ALGOID_PARAMS_NULL &&
+                    dataASN[X509CERTASN_IDX_TBS_VALIDITY_SEQ].tag != 0) {
+                failedItem = X509CERTASN_IDX_TBS_VALIDITY_SEQ;
+            }
+            specific = CertFailTemplateField(failedItem);
 
             if (specific < 0) {
                 ret = specific;

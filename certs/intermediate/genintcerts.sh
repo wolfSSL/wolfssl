@@ -372,6 +372,7 @@ openssl x509 -req -in ./certs/intermediate/ca-ecc-same-dn.csr -signkey ./certs/c
 check_result $?
 cp ./certs/intermediate/server-chain-ecc.pem ./certs/intermediate/server-chain-alt-same-dn-ecc.pem
 openssl x509 -in ./certs/intermediate/ca-ecc-same-dn-cert.pem >> ./certs/intermediate/server-chain-alt-same-dn-ecc.pem
+# Keep the issuer DN but use a different key (P-384) for the alternate CA.
 openssl x509 -in ./certs/ca-ecc-cert.pem -x509toreq -signkey ./certs/ca-ecc384-key.pem -out ./certs/intermediate/ca-ecc-same-dn.csr
 check_result $?
 cp ./certs/intermediate/server-chain-ecc.pem ./certs/intermediate/server-chain-alt-same-dn-ecc384.pem

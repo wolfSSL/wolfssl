@@ -678,8 +678,9 @@ static int CheckCertCRLList(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
     }
 
     /* The callback runs after unlocking. Save checks skipped by a failed
-     * signature or signer lookup while the matching entry is still valid. */
-    if (!foundEntry && CrlUseCanWaive(ret) && cm != NULL && cm->crlCb != NULL) {
+     * signature or signer lookup while the matching entry is still valid.
+     * cbMissingCRL may install crlCb after this scan. */
+    if (!foundEntry && CrlUseCanWaive(ret)) {
         if (crle == NULL)
             crle = expired;
         if (crle != NULL) {
