@@ -937,58 +937,113 @@ static int wolfssl_pkcs7_may_issue(const Signer* s, const DecodedCert* cert)
     return ret;
 }
 
-/* Find the CA in the CertManager that issued cert, parsed from the self-issued
- * x: one whose key signed it. *ca is NULL when cert is an anchor itself, which
- * nothing else vouches for, or when no CA could have issued it. */
-static int wolfssl_pkcs7_self_issued_ca(WOLFSSL_CERT_MANAGER* cm,
-        const WOLFSSL_X509* x, const DecodedCert* cert, Signer** ca)
+/* A CA's key and extendedKeyUsage, copied out from under caLock. */
+typedef struct Pkcs7IssuerKey {
+    byte*  key;
+    word32 keySz;
+    word32 keyOID;
+    byte   eku;
+    byte   ekuSet;
+} Pkcs7IssuerKey;
+
+/* Copy to iss the kth CA of cm, from 0, other than an anchor trusted as itself
+ * only, that may have issued cert. 1 when there is none, or when cert is an
+ * anchor itself and *isAnchor is set. Call with caLock held. */
+static int wolfssl_pkcs7_issuer_candidate(WOLFSSL_CERT_MANAGER* cm,
+        const DecodedCert* cert, const byte* sigHash, int k, int* isAnchor,
+        Pkcs7IssuerKey* iss)
 {
+    Signer* found = NULL;
     Signer* s;
-    byte sigHash[SIGNER_DIGEST_SIZE];
-    int isAnchor = 0;
-    int tried = 0;
-    int ret;
     word32 row;
+    int ret = 0;
 
-    *ca = NULL;
-    ret = CalcHashId_ex(cert->signature, cert->sigLength, sigHash,
-        HashIdAlg(cert->signatureOID));
-    if (ret != 0)
-        return ret;
-    if (wc_LockMutex(&cm->caLock) != 0)
-        return BAD_MUTEX_E;
-
-    for (row = 0; !isAnchor && (row < CA_TABLE_SIZE); row++) {
-        for (s = cm->caTable[row]; !isAnchor && (s != NULL); s = s->next) {
+    for (row = 0; !*isAnchor && (row < CA_TABLE_SIZE); row++) {
+        for (s = cm->caTable[row]; !*isAnchor && (s != NULL); s = s->next) {
             if ((s->publicKey == NULL) || !wolfssl_pkcs7_may_issue(s, cert)) {
                 continue;
             }
             /* Only the very cert is the anchor: another with its name, key
              * and extendedKeyUsage has the anchor as its issuer. */
             if (XMEMCMP(s->sigHash, sigHash, SIGNER_DIGEST_SIZE) == 0) {
-                isAnchor = 1;
+                *isAnchor = 1;
             }
-            else if (!s->selfOnly && (*ca == NULL)) {
-                if (wc_CheckCertSigPubKey(x->derCert->buffer,
-                        x->derCert->length, cm->heap, s->publicKey,
-                        s->pubKeySize, (int)s->keyOID) == 0) {
-                    *ca = s;
-                }
-                else {
-                    tried = 1;
-                }
+            else if (!s->selfOnly && (found == NULL) && (k-- == 0)) {
+                found = s;
             }
         }
     }
-    wc_UnLockMutex(&cm->caLock);
-
-    if (isAnchor) {
-        *ca = NULL;
+    if (*isAnchor || (found == NULL)) {
+        ret = 1;
     }
-    else if ((*ca == NULL) && tried) {
+    else {
+        iss->key = (byte*)XMALLOC(found->pubKeySize, cm->heap,
+            DYNAMIC_TYPE_PUBLIC_KEY);
+        if (iss->key == NULL) {
+            ret = MEMORY_E;
+        }
+        else {
+            XMEMCPY(iss->key, found->publicKey, found->pubKeySize);
+            iss->keySz = found->pubKeySize;
+            iss->keyOID = found->keyOID;
+            iss->eku = found->extKeyUsage;
+            iss->ekuSet = (byte)found->extExtKeyUsageSet;
+        }
+    }
+    return ret;
+}
+
+/* Find the CA in the CertManager that issued cert, parsed from the self-issued
+ * x: one whose key signed it. 1 with its extendedKeyUsage, and whether it has
+ * one, when found. 0 when cert is an anchor itself, which nothing else vouches
+ * for, or when no CA could have issued it. */
+static int wolfssl_pkcs7_self_issued_ca(WOLFSSL_CERT_MANAGER* cm,
+        const WOLFSSL_X509* x, const DecodedCert* cert, byte* eku, int* ekuSet)
+{
+    Pkcs7IssuerKey iss;
+    byte sigHash[SIGNER_DIGEST_SIZE];
+    int isAnchor = 0;
+    int found = 0;
+    int tried = 0;
+    int k = 0;
+    int ret;
+
+    XMEMSET(&iss, 0, sizeof(iss));
+    ret = CalcHashId_ex(cert->signature, cert->sigLength, sigHash,
+        HashIdAlg(cert->signatureOID));
+    while ((ret == 0) && !found) {
+        if (wc_LockMutex(&cm->caLock) != 0) {
+            ret = BAD_MUTEX_E;
+        }
+        else {
+            ret = wolfssl_pkcs7_issuer_candidate(cm, cert, sigHash, k++,
+                &isAnchor, &iss);
+            wc_UnLockMutex(&cm->caLock);
+        }
+        /* Check the signature outside caLock, with the copied key: other
+         * lookups need not wait on a public key operation. */
+        if (ret == 0) {
+            if (wc_CheckCertSigPubKey(x->derCert->buffer, x->derCert->length,
+                    cm->heap, iss.key, iss.keySz, (int)iss.keyOID) == 0) {
+                *eku = iss.eku;
+                *ekuSet = iss.ekuSet;
+                found = 1;
+            }
+            else {
+                tried = 1;
+            }
+            XFREE(iss.key, cm->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+            iss.key = NULL;
+        }
+    }
+
+    if (found) {
+        ret = 1;
+    }
+    else if (ret == 1) {
         /* Verification found the issuer: a check here that cannot, as when
          * it runs out of memory, must not skip the issuer's purpose. */
-        ret = ASN_NO_SIGNER_E;
+        ret = (!isAnchor && tried) ? ASN_NO_SIGNER_E : 0;
     }
     return ret;
 }
@@ -1013,7 +1068,7 @@ static int wolfssl_pkcs7_cm_issuer_eku(WOLFSSL_CERT_MANAGER* cm,
         ca = cert->ca;
     }
     else {
-        ret = wolfssl_pkcs7_self_issued_ca(cm, x, cert, &ca);
+        ret = wolfssl_pkcs7_self_issued_ca(cm, x, cert, eku, ekuSet);
     }
     if ((ret == 0) && (ca != NULL)) {
         *eku = ca->extKeyUsage;
