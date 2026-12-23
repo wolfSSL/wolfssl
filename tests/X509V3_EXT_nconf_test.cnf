@@ -81,6 +81,9 @@ extendedKeyUsage = any, serverAuth
 [ eku_any ]
 extendedKeyUsage = any
 
+[ eku_any_sn ]
+extendedKeyUsage = anyExtendedKeyUsage
+
 [ bc_ca_pathlen ]
 basicConstraints = critical, CA:TRUE, pathlen:1
 

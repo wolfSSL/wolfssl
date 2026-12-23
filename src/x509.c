@@ -19334,6 +19334,9 @@ static int x509v3_conf_eku(WOLFSSL_X509* cert, const char* value, int crit)
     word32 count = 0;
     size_t i;
 
+    if (XSTRCASECMP(value, "anyExtendedKeyUsage") == 0) {
+        value = "any";
+    }
     if (ParseExtKeyUsageStr(value, &usage, cert->heap) != 0) {
         return WOLFSSL_FAILURE;
     }

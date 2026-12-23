@@ -1547,6 +1547,7 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
         ExpectIntEQ(bc->ca, 0);
     }
     BASIC_CONSTRAINTS_free(bc);
+    bc = NULL;
     /* Criticality is as configured after signing and parsing. */
     crit = -1;
     ASN1_STRING_free((ASN1_STRING*)X509_get_ext_d2i(decoded, NID_key_usage,
@@ -1661,6 +1662,10 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
     ExpectIntEQ(X509_set1_notAfter(anyCert, X509_get0_notAfter(srvCert)),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(X509V3_EXT_add_nconf(conf, NULL, "eku_any", anyCert),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_get_extended_key_usage(anyCert), XKU_ANYEKU);
+    /* The OpenSSL short name is accepted too. */
+    ExpectIntEQ(X509V3_EXT_add_nconf(conf, NULL, "eku_any_sn", anyCert),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(X509_get_extended_key_usage(anyCert), XKU_ANYEKU);
     ExpectIntGT(X509_sign(anyCert, caKey, EVP_sha256()), 0);
