@@ -12,7 +12,7 @@ Everything in [IDE/MCUEXPRESSO/RW612](../RW612/README.md) applies here - what el
 | Part number macro | `CPU_RW612ETA2I` | `CPU_MCXN947VDF_cm33_core0` (match your package) |
 | Core flags | `-mcpu=cortex-m33+nodsp` | `-mcpu=cortex-m33 -mfpu=fpv5-sp-d16 -mfloat-abi=hard` (the N947 has DSP and FPU) |
 | PKC peripheral / RAM | `PKC`, 8 KB at `0x5015A000` | `PKC0`, 4 KB at `0x500B3000` |
-| Die KEK derivation | NXP_DIE_KEK_SK constant | MCX N constant from NXP's PSA driver, plus `SYSCON->ELS_KDF_MASK` |
+| Die KEK derivation | NXP_DIE_KEK_SK constant | MCX N constant from NXP's PSA driver, plus `SYSCON0->ELS_KDF_MASK` |
 | Zephyr | `CONFIG_WOLFSSL_ELS_PKC=y` | not yet: the els_pkc Zephyr glue only wires RW6XX |
 
 The port picks all of these up from the els_pkc platform headers, so the source needs no configuration beyond the settings file. The PKC RAM window lies outside the `m_data` region of the SDK's MCXN947 linker scripts, so nothing has to be reserved for it; a custom linker script must keep it out as well. `PKC_PowerDownWakeupInit()`, which the port calls, also sets `SYSCON->RAM_INTERLEAVE`, which only changes how the PKC RAM is addressed.
@@ -49,6 +49,6 @@ arm-none-eabi-nm src/.libs/libwolfssl.a | grep wc_ElsPkc
 ## Key store notes for MCX N
 
 - Slot 0/1 hold `NXP_DIE_MK_SK`. `wc_ElsPkc_DeriveDieKek()` derives NXP's MCX N die KEK from it with the constant NXP's own PSA driver uses. It has not been checked against a blob that NXP provisioning tooling wrapped on a real part.
-- Before every CKDF the port writes `SYSCON->ELS_KDF_MASK` with the value NXP's driver uses, `0x07001FCF`. Define `WOLFSSL_ELS_PKC_KDF_MASK` to change it. The register is global, so code outside wolfSSL that derives keys with ELS sees the same mask.
+- Before every CKDF the port writes `SYSCON0->ELS_KDF_MASK` with the value NXP's driver uses, `0x07001FCF`. Define `WOLFSSL_ELS_PKC_KDF_MASK` to change it. The register is global, so the port puts back the value it found once the derivation finishes.
 - The derivation rules in the port README (only slot 0 may parent a wrap-capable KWK, and the parent's protection bits are copied) were measured on RW612. The port enforces them on MCX N as well, which is the safe side.
 - EdgeLock 2GO keys on MCX N do not sit in a ROM slot; see the port README.

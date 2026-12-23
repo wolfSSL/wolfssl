@@ -3464,17 +3464,15 @@ static const byte elsDieKekDeriv[ELS_KS_DERIV_SZ] = {
 #endif
 };
 
-/* MCX N feeds the CKDF property word through SYSCON ELS_KDF_MASK. NXP's PSA
+/* MCX N feeds the CKDF property word through SYSCON0 ELS_KDF_MASK. NXP's PSA
  * driver writes this value before every derivation, so the port does too,
- * or derived keys would not match the ones NXP's key chains produce. */
+ * or derived keys would not match the ones NXP's key chains produce. The
+ * register is global, so the port puts the previous value back afterwards. */
 #if defined(MCUXCL_FEATURE_PLATFORM_MCXN)
     #ifndef WOLFSSL_ELS_PKC_KDF_MASK
         #define WOLFSSL_ELS_PKC_KDF_MASK 0x07001FCFu
     #endif
-    #define ElsKsSetKdfMask() \
-        (SYSCON->ELS_KDF_MASK = (uint32_t)WOLFSSL_ELS_PKC_KDF_MASK)
-#else
-    #define ElsKsSetKdfMask() WC_DO_NOTHING
+    #define ELS_KS_HAVE_KDF_MASK
 #endif
 
 /* Map a stored key's ELS properties onto the facility's vocabulary. */
@@ -3697,18 +3695,36 @@ static int ElsKsExportRun(byte wrapSlot, byte keySlot, byte* out)
 static int ElsKsDeriveRun(byte srcSlot, byte targetSlot,
                           mcuxClEls_KeyProp_t prop, const byte* deriv)
 {
-    ElsKsSetKdfMask();
+    int ret;
+#ifdef ELS_KS_HAVE_KDF_MASK
+    uint32_t savedMask = SYSCON0->ELS_KDF_MASK;
+
+    SYSCON0->ELS_KDF_MASK = (uint32_t)WOLFSSL_ELS_PKC_KDF_MASK;
+#endif
 
     MCUX_CSSL_FP_FUNCTION_CALL_BEGIN(r, t, mcuxClEls_Ckdf_Sp800108_Async(
         (mcuxClEls_KeyIndex_t)srcSlot, (mcuxClEls_KeyIndex_t)targetSlot,
         prop, deriv));
     if ((MCUX_CSSL_FP_FUNCTION_CALLED(mcuxClEls_Ckdf_Sp800108_Async) != t) ||
         (MCUXCLELS_STATUS_OK_WAIT != r)) {
-        return WC_NO_ERR_TRACE(WC_HW_E);
+        ret = WC_NO_ERR_TRACE(WC_HW_E);
+    }
+    else {
+        ret = 0;
     }
     MCUX_CSSL_FP_FUNCTION_CALL_END();
 
-    return ElsWait();
+    /* ElsWait() returns only once the ELS is idle, so the derivation no
+     * longer reads the mask when it is put back. */
+    if (ret == 0) {
+        ret = ElsWait();
+    }
+
+#ifdef ELS_KS_HAVE_KDF_MASK
+    SYSCON0->ELS_KDF_MASK = savedMask;
+#endif
+
+    return ret;
 }
 
 /* Check the imported key carries the target class's permission. Caller holds
