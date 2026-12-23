@@ -13118,14 +13118,12 @@ int VerifyForTxDtlsMsgDelete(WOLFSSL* ssl, DtlsMsg* item)
 }
 
 
-/* DtlsMsgPoolSend() will send the stored transmit list. The stored list is
- * updated with new sequence numbers, and will be re-encrypted if needed. */
-int DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket)
+static int DtlsMsgPoolSendRecords(WOLFSSL* ssl, int sendOnlyFirstPacket)
 {
     int ret = 0;
     DtlsMsg* pool;
 
-    WOLFSSL_ENTER("DtlsMsgPoolSend");
+    WOLFSSL_ENTER("DtlsMsgPoolSendRecords");
 
     pool = ssl->dtls_tx_msg == NULL ? ssl->dtls_tx_msg_list : ssl->dtls_tx_msg;
 
@@ -13252,7 +13250,21 @@ int DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket)
             ret = SendBuffered(ssl);
     }
 
-    WOLFSSL_LEAVE("DtlsMsgPoolSend()", ret);
+    WOLFSSL_LEAVE("DtlsMsgPoolSendRecords", ret);
+    return ret;
+}
+
+/* DtlsMsgPoolSend() will send the stored transmit list. The stored list is
+ * updated with new sequence numbers, and will be re-encrypted if needed. */
+int DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket)
+{
+    int  ret;
+    byte sendBlocked = ssl->options.sendBlocked;
+
+    ret = DtlsMsgPoolSendRecords(ssl, sendOnlyFirstPacket);
+    /* A retransmission isn't a step of connect or accept. */
+    ssl->options.sendBlocked = sendBlocked;
+
     return ret;
 }
 

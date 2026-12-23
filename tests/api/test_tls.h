@@ -33,6 +33,7 @@ int test_tls13_write_after_blocked_send(void);
 int test_tls13_blocked_session_tickets(void);
 int test_tls13_session_ticket_retry(void);
 int test_dtls13_ticket_retransmit(void);
+int test_dtls12_ticket_after_blocked_retransmit(void);
 int test_dtls13_ticket_after_blocked_ack(void);
 int test_tls12_rehandshake_after_blocked_write(void);
 int test_tls12_rehandshake_after_blocked_finished(void);
@@ -183,6 +184,7 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls13_blocked_session_tickets),            \
         TEST_DECL_GROUP("tls", test_tls13_session_ticket_retry),               \
         TEST_DECL_GROUP("tls", test_dtls13_ticket_retransmit),                 \
+        TEST_DECL_GROUP("tls", test_dtls12_ticket_after_blocked_retransmit),   \
         TEST_DECL_GROUP("tls", test_dtls13_ticket_after_blocked_ack),          \
         TEST_DECL_GROUP("tls", test_tls12_rehandshake_after_blocked_write),    \
         TEST_DECL_GROUP("tls", test_tls12_rehandshake_after_blocked_finished), \

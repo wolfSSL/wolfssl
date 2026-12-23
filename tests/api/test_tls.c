@@ -1634,6 +1634,81 @@ int test_dtls13_ticket_retransmit(void)
     return EXPECT_RESULT();
 }
 
+/* The client gets a session ticket when a blocked retransmit of the server was
+ * followed by a failed ticket and wolfSSL_accept() is called again. */
+int test_dtls12_ticket_after_blocked_retransmit(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_TICKET_RETRY) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT)
+    int group;
+
+    for (group = 0; group < 2 && EXPECT_SUCCESS(); group++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+        SessionTicketEncCb encCb = NULL;
+        char data[2048];
+        int helloSz = (int)sizeof(data);
+        int flightSz = 0;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_group_messages(ssl_c), WOLFSSL_SUCCESS);
+        if (group)
+            ExpectIntEQ(wolfSSL_set_group_messages(ssl_s), WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS())
+            encCb = ctx_s->ticketEncCb;
+        ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, fail_ticket_enc_cb),
+            WOLFSSL_SUCCESS);
+
+        /* ClientHello, HelloVerifyRequest, ClientHello, server's flight */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, data, &helloSz, 0),
+            0);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+        /* One datagram has the ClientHello again and the client's flight. */
+        ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+        flightSz = (int)sizeof(data) - helloSz;
+        ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, data + helloSz,
+            &flightSz, 0), 0);
+        test_memio_clear_buffer(&test_ctx, 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, data,
+            helloSz + flightSz), 0);
+        test_memio_simulate_want_write(&test_ctx, 0, 1);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntGT(ssl_s->buffers.outputBuffer.length, 0);
+            ExpectIntEQ(ssl_s->options.acceptState, ACCEPT_SECOND_REPLY_DONE);
+        }
+        ExpectIntNE(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+
+        test_memio_simulate_want_write(&test_ctx, 0, 0);
+        ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, encCb),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS())
+            ExpectIntGT(ssl_c->session->ticketLen, 0);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(TEST_TICKET_RETRY) && defined(WOLFSSL_DTLS13)
 #define TEST_TICKET_BLOCKED_ACK
 
