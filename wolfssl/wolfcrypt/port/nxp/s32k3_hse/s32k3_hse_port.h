@@ -241,11 +241,11 @@ enum WcHashAllocHse {
 /* AES-CMAC CryptoCB and streaming/Fast-CMAC entry points. */
 #ifdef WOLFSSL_S32K3_CMAC
     #if defined(BUILDING_WOLFSSL) || defined(WC_HSE_PUBLIC)
-        /* CMAC CryptoCB (Init, Update, Final; keyed one-shot on a bound Cmac
-         * re-imports key unless SKIP_IMPORT is set, or returns
-         * CRYPTOCB_UNAVAILABLE for unbound objects). Returns 0,
-         * CRYPTOCB_UNAVAILABLE, BAD_FUNC_ARG / BAD_STATE_E, MEMORY_E, or HW
-         * err. */
+        /* CMAC CryptoCB (Init, Update, Final). Keyed one-shots (key != NULL)
+         * decline with CRYPTOCB_UNAVAILABLE for software fallback without
+         * reading Cmac; HSE one-shot uses wc_InitCmac_Id() then key == NULL,
+         * keySz == 0. Returns 0, CRYPTOCB_UNAVAILABLE, BAD_FUNC_ARG /
+         * BAD_STATE_E, MEMORY_E, or HW err. */
         WC_HSE_API int wc_S32K3_CryptoCb_Cmac(wc_CryptoInfo* info);
         #define WC_S32_CRYPTOCB_CMAC wc_S32K3_CryptoCb_Cmac
 

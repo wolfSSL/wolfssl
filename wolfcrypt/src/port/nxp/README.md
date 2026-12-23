@@ -1666,13 +1666,12 @@ if (ret == 0) {
 }
 ```
 
-- **One-shot `wc_AesCmacGenerate_ex()` / `wc_AesCmacVerify_ex()` note:** When
-  called on a `wc_InitCmac_Id()`-bound `Cmac` with `key != NULL`, the port
-  re-imports `key` into the bound HSE slot (unless `WC_HSE_CTRL_SKIP_IMPORT` is
-  set) before running Update + Final on HSE; with `key == NULL` it reuses the
-  already-imported key. Non-ID callers passing a plain `Cmac` to
-  `wc_AesCmacGenerate_ex()` with `WOLFSSL_S32_DEVID` should zero-initialize the
-  `Cmac` struct first.
+- **One-shot `wc_AesCmacGenerate_ex()` / `wc_AesCmacVerify_ex()` note:** Keyed
+  one-shot calls (`key != NULL`) decline to software (`CRYPTOCB_UNAVAILABLE`)
+  without reading `Cmac`, because `cmac.c` dispatches before initializing the
+  caller's `Cmac`. For one-shot CMAC on HSE, bind the HSE key slot first with
+  `wc_InitCmac_Id()` and then call `wc_AesCmacGenerate_ex()` /
+  `wc_AesCmacVerify_ex()` with `key == NULL, keySz == 0`.
 
 - **Upgrade note (auto-enable when `WOLFSSL_CMAC` or `HAVE_CMAC_KDF` is set):**
   When `WOLFSSL_CMAC` or `HAVE_CMAC_KDF` is defined (and none of `NO_AES`,
@@ -1731,14 +1730,11 @@ if (ret == 0) {
   reclaimed by `wc_HSE_ReclaimAbandoned()` (or `UnRegisterDevice()`).
 - **One-shot, streaming, Fast CMAC, and heap usage:** Keyed one-shot
   `wc_AesCmacGenerate_ex()` / `wc_AesCmacVerify_ex()` calls (`key != NULL` and
-  either `in != NULL` or `out != NULL`) on a `Cmac` already bound via
-  `wc_InitCmac_Id()` reset any buffered message state, re-import `key` into
-  HSE unless `WC_HSE_CTRL_SKIP_IMPORT` is set, and execute in HSE (unbound
-  objects return `CRYPTOCB_UNAVAILABLE` and run in software via
-  `wc_InitCmac_ex()`).
+  either `in != NULL` or `out != NULL`) return `CRYPTOCB_UNAVAILABLE` without
+  inspecting `Cmac` and run in software via `wc_InitCmac_ex()`.
   Callers using HSE should initialize a bound slot with `wc_InitCmac_Id()` and
-  then call `wc_CmacUpdate()`/`wc_CmacFinal()` or
-  `wc_AesCmacGenerate_ex()` (note that when
+  then call `wc_CmacUpdate()`/`wc_CmacFinal()` or keyless
+  `wc_AesCmacGenerate_ex(..., NULL, 0, ...)` (note that when
   `in == NULL && inSz == 0`, upstream `cmac.c` returns from the CryptoCB Final
   branch directly without calling `wc_CmacFree()`, so call `wc_CmacFree()`
   afterwards or pass a non-NULL `in` pointer). Streaming acquires a
@@ -1935,9 +1931,11 @@ must not collide with any `WOLFSSL_S32K3_DEVID_RNG_*` or
   NVM-touching HSE services
 - `WC_HSE_DISABLE_TIMEOUT_QUARANTINE` (default: off): Compile out the
   per-(MU, channel) timeout quarantine table (`s_abandoned`, `-544 B` `.bss`,
-  `-~1.3 KB` flash, `-64 B` acquire stack). Timed-out requests immediately free
-  their descriptor/bounce buffer and release any stream instead of holding them
-  until late HSE completion; `wc_HSE_ReclaimAbandoned()` and
+  `-~1.3 KB` flash, `-64 B` acquire stack). Timed-out requests intentionally
+  leak heap-backed descriptors/bounce buffers (so late HSE DMA cannot write
+  into freed heap memory) and release any stream immediately; polling builds
+  still drain stale `RRn` on unclaimed TX-idle channels;
+  `wc_HSE_ReclaimAbandoned()` and
   `wc_HSE_IsPtrQuarantined()` return `0`. Only enable when HSE timeouts are
   fatal/reset-handled by the system and late-DMA overwrite protection is not
   needed

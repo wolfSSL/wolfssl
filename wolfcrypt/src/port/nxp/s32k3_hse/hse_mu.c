@@ -313,7 +313,23 @@ int wc_HSE_TryReclaimAbandoned(uint8_t muInstance, int8_t channel,
 #ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
     (void)reclaimedChOut;
     if (checkClean) {
+#ifdef WC_HSE_DISABLE_IRQ
+        uint32_t muBase = wc_MU_GetChannelBase(muInstance, channel);
+        uint32_t mask   = WC_MU_CH_MASK(channel);
+
+        if (muBase == 0U || !WC_MU_TX_IDLE(muBase, mask)) {
+            return 0;
+        }
+        /* In polling mode without quarantine, no ISR drains late responses;
+         * discard any stale RRn on an unclaimed TX-idle channel so RSR does
+         * not wedge the channel forever. */
+        if (WC_MU_RX_READY(muBase, mask)) {
+            (void)WC_MU_REG_READ32(WC_MU_RR_ADDR(muBase, channel));
+        }
+        return 1;
+#else
         return (int)wc_MU_IsChannelClean(muInstance, channel);
+#endif
     }
     return 1;
 #else
@@ -414,9 +430,14 @@ void wc_HSE_AbandonChannelUser_ex(uint8_t muInstance, int8_t channel,
 #ifdef WC_HSE_DISABLE_TIMEOUT_QUARANTINE
     (void)muInstance;
     (void)channel;
+    (void)srvDesc;
+    (void)dmaBuf;
+    (void)dmaBufOrigSize;
+    (void)heap;
     (void)userBuf;
-    wc_HSE_Cleanup_ex(srvDesc, heap);
-    wc_HSE_DmaFree(dmaBuf, dmaBufOrigSize, heap);
+    /* Intentionally leak heap-backed srvDesc/dmaBuf on timeout when the
+     * quarantine table is compiled out: HSE still references them until late
+     * completion, so freeing them here would risk DMA use-after-free. */
     wc_HSE_WipeDmaOutput(userWipe, userWipeLen);
     return;
 #else

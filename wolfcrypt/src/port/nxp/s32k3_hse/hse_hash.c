@@ -66,10 +66,12 @@ typedef struct {
     int8_t channel;
     int8_t streamId;
     uint8_t autoAcquire;
+    uint8_t owner;
 } wc_HSE_ShaRoute;
 
 #define WC_HSE_SHA_DEFAULT_ROUTE \
-    { WC_DEFAULT_SHA_MU, WC_HSE_CHANNEL_ANY, WC_HSE_STREAM_NONE, 1U }
+    { WC_DEFAULT_SHA_MU, WC_HSE_CHANNEL_ANY, WC_HSE_STREAM_NONE, 1U, \
+      WC_HSE_SHA_OWNER_NONE }
 #define WC_HSE_SHA_BUF_BUFFERED         0
 #define WC_HSE_SHA_BUF_FLUSH_READY      1
 #define WC_HSE_SHA_CTX_IS_CORRUPT(c) \
@@ -135,7 +137,9 @@ static uint32_t wc_s32k3_sha_child_live_count(uint8_t mu);
 static int wc_s32k3_sha256_is_own_devid(int devId);
 static void wc_s32k3_sha256_mark_failed(wc_Sha256* sha256);
 static int wc_s32k3_sha256_validate_ctx(const wc_Sha256* sha256);
-static wc_HSE_Context_t* wc_s32k3_sha256_ensure_ctx(wc_Sha256* sha256);
+static wc_HSE_Context_t* wc_s32k3_sha256_ensure_ctx(wc_Sha256* sha256,
+                                                    uint32_t owner);
+static int wc_s32k3_sha_cb_run(int devId, uint32_t owner, wc_CryptoInfo* info);
 static WC_INLINE int wc_s32k3_sha256_update_buffer(wc_Sha256* sha256,
                                                    const unsigned char** data,
                                                    unsigned int* len);
@@ -312,6 +316,10 @@ int wc_s32k3_sha256_update_ex(wc_Sha256* sha256, const unsigned char* data,
     route.channel = channel;
     route.streamId = streamId;
     route.autoAcquire = 0U;
+    route.owner = WC_HSE_SHA_OWNER_NONE;
+    if (sha256 != NULL) {
+        route.owner = (uint8_t)wc_s32k3_sha_owner_from_devid(sha256->devId);
+    }
     return wc_s32k3_sha256_update_impl(sha256, data, len, route);
 }
 
@@ -327,6 +335,7 @@ int wc_s32k3_sha256_final_ex(wc_Sha256* sha256, unsigned char* hash,
     route.channel = channel;
     route.streamId = streamId;
     route.autoAcquire = 0U;
+    route.owner = WC_HSE_SHA_OWNER_NONE;
     return wc_s32k3_sha256_final_impl(sha256, hash, route);
 }
 #endif /* WC_HSE_PUBLIC */
@@ -407,6 +416,9 @@ int wc_s32k3_sha256_update(wc_Sha256* sha256, const unsigned char* data,
 {
     wc_HSE_ShaRoute route = WC_HSE_SHA_DEFAULT_ROUTE;
 
+    if (sha256 != NULL) {
+        route.owner = (uint8_t)wc_s32k3_sha_owner_from_devid(sha256->devId);
+    }
     return wc_s32k3_sha256_update_impl(sha256, data, len, route);
 }
 
@@ -420,15 +432,22 @@ int wc_s32k3_sha256_final(wc_Sha256* sha256, unsigned char* hash)
 
 int wc_S32K3_CryptoCb_Sha(wc_CryptoInfo* info)
 {
-    return wc_S32K3_CryptoCb_ShaPerMU(WC_DEFAULT_SHA_DEVID, info, NULL);
+    return wc_s32k3_sha_cb_run(WC_DEFAULT_SHA_DEVID, WC_HSE_SHA_OWNER_NONE,
+                               info);
 }
 
 int wc_S32K3_CryptoCb_ShaPerMU(int devId, wc_CryptoInfo* info, void* ctx)
 {
+    (void)ctx;
+    return wc_s32k3_sha_cb_run(devId, wc_s32k3_sha_owner_from_devid(devId),
+                               info);
+}
+
+static int wc_s32k3_sha_cb_run(int devId, uint32_t owner, wc_CryptoInfo* info)
+{
     int ret = 0;
     wc_HSE_ShaRoute route = WC_HSE_SHA_DEFAULT_ROUTE;
 
-    (void)ctx;
     if (info == NULL) {
         return BAD_FUNC_ARG;
     }
@@ -445,6 +464,7 @@ int wc_S32K3_CryptoCb_ShaPerMU(int devId, wc_CryptoInfo* info, void* ctx)
         default:
             return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     }
+    route.owner = (uint8_t)owner;
 
 #ifdef WOLF_CRYPTO_CB_CMD
     if (info->algo_type == WC_ALGO_TYPE_NONE &&
@@ -774,7 +794,11 @@ static int wc_s32k3_sha256_validate_ctx(const wc_Sha256* sha256)
 {
     const wc_HSE_Context_t* hseCtx;
 
-    if (sha256 == NULL || sha256->devId == INVALID_DEVID) {
+    if (sha256 == NULL
+#ifndef WOLF_CRYPTO_CB_FIND
+        || sha256->devId == INVALID_DEVID
+#endif
+    ) {
         return BAD_FUNC_ARG;
     }
     if (sha256->buffLen >= WC_SHA256_BLOCK_SIZE) {
@@ -795,7 +819,8 @@ static int wc_s32k3_sha256_validate_ctx(const wc_Sha256* sha256)
 
 /* Allocate host-side streaming context on first full block; HSE stream slots
  * are pooled per-call and persisted via Export/Import. */
-static wc_HSE_Context_t* wc_s32k3_sha256_ensure_ctx(wc_Sha256* sha256)
+static wc_HSE_Context_t* wc_s32k3_sha256_ensure_ctx(wc_Sha256* sha256,
+                                                    uint32_t owner)
 {
     wc_HSE_Context_t* hseCtx;
 
@@ -814,7 +839,7 @@ static wc_HSE_Context_t* wc_s32k3_sha256_ensure_ctx(wc_Sha256* sha256)
         return NULL;
     }
     hseCtx->hseInternalContextSize = WC_MAX_STREAMING_CONTEXT_SIZE;
-    hseCtx->hseKeySlot = wc_s32k3_sha_owner_from_devid(sha256->devId);
+    hseCtx->hseKeySlot = owner;
     wc_s32k3_sha_owner_adjust(hseCtx->hseKeySlot, 1);
     sha256->devCtx = (void*)hseCtx;
     return hseCtx;
@@ -883,7 +908,7 @@ static int wc_s32k3_sha256_update_impl(wc_Sha256* sha256,
         wc_s32k3_sha256_mark_failed(sha256);
         return ret;
     }
-    hseCtx = wc_s32k3_sha256_ensure_ctx(sha256);
+    hseCtx = wc_s32k3_sha256_ensure_ctx(sha256, route.owner);
     if (hseCtx == NULL) {
         ret = MEMORY_E;
     }
@@ -1031,7 +1056,7 @@ static int wc_s32k3_sha256_copy_hse_ctx(const wc_HSE_Context_t* srcCtx,
 {
     wc_HSE_Context_t* dstCtx;
 
-    dstCtx = wc_s32k3_sha256_ensure_ctx(dst);
+    dstCtx = wc_s32k3_sha256_ensure_ctx(dst, srcCtx->hseKeySlot);
     if (dstCtx == NULL) {
         return MEMORY_E;
     }

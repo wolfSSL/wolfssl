@@ -54,7 +54,6 @@ wc_static_assert(WC_HSE_ID_MIN_LEN <= AES_MAX_ID_LEN);
 #define WC_HSE_CMAC_CTX_FAILED          2U
 #define WC_HSE_CMAC_RESET_CLEAR         0
 #define WC_HSE_CMAC_RESET_FAIL          1
-#define WC_HSE_CMAC_INIT_ID             1
 
 #define WC_HSE_CMAC_TAG_SZ_BAD(sz, minSz) \
     ((sz) < (minSz) || (sz) > WC_HSE_CMAC_TAG_SIZE)
@@ -119,9 +118,8 @@ static WC_NO_INLINE int wc_s32k3_cmac_feed_blocks(Cmac* cmac, const byte* in,
                                                   word32 inSz, int8_t channel,
                                                   uint8_t streamId,
                                                   int dmaMode);
-static int      wc_s32k3_cmac_is_bound(const Cmac* cmac);
-static WC_NO_INLINE int wc_s32k3_cmac_keyed(Cmac* cmac,
-    const wc_CryptoInfo* info, int oneShot);
+static WC_NO_INLINE int wc_s32k3_cmac_init(Cmac* cmac,
+    const wc_CryptoInfo* info);
 
 /* =============================================================================
  *  Callable Functions
@@ -411,13 +409,12 @@ int wc_S32K3_CryptoCb_Cmac(wc_CryptoInfo* info)
     }
     cmac = info->cmac.cmac;
 
-    /* 1. Keyed one-shot (wc_AesCmacGenerate_ex with key != NULL): if cmac was
-     *    pre-bound via wc_InitCmac_Id, re-import key (unless SKIP_IMPORT) and
-     *    run on HSE; otherwise decline to software. Non-ID callers passing a
-     *    Cmac to wc_AesCmacGenerate_ex with WOLFSSL_S32_DEVID should zero-init
-     *    it first. */
+    /* 1. Keyed one-shot (wc_AesCmacGenerate_ex/Verify_ex with key != NULL):
+     *    cmac.c dispatches before initializing cmac, so callers may pass an
+     *    uninitialized Cmac. Decline without reading cmac so software handles
+     *    raw-key one-shots; HSE one-shot uses wc_InitCmac_Id() + NULL key. */
     if (WC_HSE_CMAC_CB_IS_ONESHOT(info)) {
-        return wc_s32k3_cmac_keyed(cmac, info, 1);
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
     }
     if (cmac->idLen == 0) {
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
@@ -425,7 +422,7 @@ int wc_S32K3_CryptoCb_Cmac(wc_CryptoInfo* info)
 
     /* 2. Init (wc_InitCmac_Id). */
     if (WC_HSE_CMAC_CB_IS_INIT(info)) {
-        return wc_s32k3_cmac_keyed(cmac, info, 0);
+        return wc_s32k3_cmac_init(cmac, info);
     }
     if (cmac->aes.devCtx == NULL) {
         return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
@@ -961,20 +958,8 @@ int wc_s32k3_cmac_final_impl(Cmac* cmac, byte* out, word32* outSz, int isFast)
     return ret;
 }
 
-static int wc_s32k3_cmac_is_bound(const Cmac* cmac)
-{
-    return (cmac->type == WC_CMAC_AES &&
-            cmac->aesInitType == WC_HSE_CMAC_INIT_ID &&
-            cmac->idLen == WC_HSE_ID_MIN_LEN &&
-            cmac->aes.idLen == WC_HSE_ID_MIN_LEN &&
-            cmac->devCtx != NULL &&
-            cmac->devCtx == cmac->aes.devCtx &&
-            cmac->aes.devId == INVALID_DEVID &&
-            XMEMCMP(cmac->id, cmac->aes.id, WC_HSE_ID_MIN_LEN) == 0);
-}
-
-static WC_NO_INLINE int wc_s32k3_cmac_keyed(Cmac* cmac,
-    const wc_CryptoInfo* info, int oneShot)
+static WC_NO_INLINE int wc_s32k3_cmac_init(Cmac* cmac,
+    const wc_CryptoInfo* info)
 {
     Aes*              aes = &cmac->aes;
     wc_HSE_Context_t* hseCtx;
@@ -986,54 +971,29 @@ static WC_NO_INLINE int wc_s32k3_cmac_keyed(Cmac* cmac,
     int8_t            channel;
     void*             heap;
 
-    if (oneShot && !wc_s32k3_cmac_is_bound(cmac)) {
-        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
-    }
     heap = aes->heap;
     skipImport = (cmac->id[WC_HSE_ID_CTRL] & WC_HSE_CTRL_SKIP_IMPORT) != 0;
-    if (oneShot) {
-        if (info->cmac.out == NULL || info->cmac.outSz == NULL ||
-            WC_HSE_CMAC_TAG_SZ_BAD(*info->cmac.outSz, WC_CMAC_TAG_MIN_SZ) ||
-            (info->cmac.in == NULL && info->cmac.inSz > 0U)) {
-            return BAD_FUNC_ARG;
-        }
-        mu = cmac->id[WC_HSE_ID_MU];
-        if (mu >= WC_HSE_NUM_MU_INSTANCES) {
-            return BAD_FUNC_ARG;
-        }
-        hseCtx = (wc_HSE_Context_t*)cmac->aes.devCtx;
-        if (!skipImport && !WC_HSE_AES_VALID_KEY_SZ(info->cmac.keySz)) {
-            return BAD_FUNC_ARG;
-        }
-        if (skipImport && hseCtx->hseContextValid == WC_HSE_CMAC_CTX_FAILED) {
-            return WC_HW_E;
-        }
-        wc_s32k3_cmac_reset(cmac, WC_HSE_CMAC_RESET_CLEAR);
-        ret = 0;
+    if (aes->devCtx != NULL) {
+        return BAD_STATE_E;
     }
-    else {
-        if (aes->devCtx != NULL) {
-            return BAD_STATE_E;
-        }
-        if (cmac->idLen != WC_HSE_ID_MIN_LEN ||
-            cmac->id[WC_HSE_ID_MU] >= WC_HSE_NUM_MU_INSTANCES ||
-            !WC_HSE_AES_VALID_KEY_SZ(info->cmac.keySz) ||
-            (!skipImport && info->cmac.key == NULL)) {
-            cmac->type = WC_CMAC_NONE;
-            return BAD_FUNC_ARG;
-        }
-        wc_ForceZero(cmac->buffer, sizeof(cmac->buffer));
-        cmac->bufferSz = 0U;
-        cmac->totalSz  = 0U;
+    if (cmac->idLen != WC_HSE_ID_MIN_LEN ||
+        cmac->id[WC_HSE_ID_MU] >= WC_HSE_NUM_MU_INSTANCES ||
+        !WC_HSE_AES_VALID_KEY_SZ(info->cmac.keySz) ||
+        (!skipImport && info->cmac.key == NULL)) {
+        cmac->type = WC_CMAC_NONE;
+        return BAD_FUNC_ARG;
+    }
+    wc_ForceZero(cmac->buffer, sizeof(cmac->buffer));
+    cmac->bufferSz = 0U;
+    cmac->totalSz  = 0U;
 
-        ret = wc_AesInit_Id(aes, cmac->id, cmac->idLen, heap, INVALID_DEVID);
-        if (ret == 0) {
-            ret = wc_HSE_KeyParseRef(aes->id, (word32)aes->idLen, &handle, &mu,
-                                     NULL);
-        }
-        if (ret == 0) {
-            ret = wc_HSE_KeyBindCtx(&aes->devCtx, handle, heap);
-        }
+    ret = wc_AesInit_Id(aes, cmac->id, cmac->idLen, heap, INVALID_DEVID);
+    if (ret == 0) {
+        ret = wc_HSE_KeyParseRef(aes->id, (word32)aes->idLen, &handle, &mu,
+                                 NULL);
+    }
+    if (ret == 0) {
+        ret = wc_HSE_KeyBindCtx(&aes->devCtx, handle, heap);
     }
     if (ret == 0 && !skipImport) {
         ret = wc_MU_AcquireChannel(mu, WC_HSE_CHANNEL_ANY, &channel);
@@ -1045,30 +1005,6 @@ static WC_NO_INLINE int wc_s32k3_cmac_keyed(Cmac* cmac,
             WC_HSE_DMA_MODE_BOUNCE, aes->heap);
         wc_MU_ReleaseChannel(mu, channel);
         ret = wc_HSE_MapRsp(rsp);
-    }
-    if (oneShot) {
-        if (rsp != WC_HSE_SRV_RSP_OK) {
-            hseCtx->hseContextValid = WC_HSE_CMAC_CTX_FAILED;
-            if (rsp == WC_HSE_SRV_RSP_TIMEOUT) {
-                return WC_TIMEOUT_E;
-            }
-            return ret;
-        }
-        if (ret != 0) {
-            return ret;
-        }
-        if (!skipImport) {
-            hseCtx->hseContextValid = WC_HSE_CMAC_CTX_NONE;
-            aes->keylen = (int)info->cmac.keySz;
-        }
-        ret = wc_CmacUpdate(cmac, info->cmac.in, info->cmac.inSz);
-        if (ret == 0) {
-            ret = wc_CmacFinal(cmac, info->cmac.out, info->cmac.outSz);
-        }
-        else {
-            (void)wc_CmacFree(cmac);
-        }
-        return ret;
     }
     if (ret != 0 && rsp != WC_HSE_SRV_RSP_TIMEOUT) {
         wc_hse_context_free_ext(hseCtx, heap);
