@@ -922,7 +922,8 @@ int test_wolfSSL_X509_get_pubkey_key_types(void)
 }
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_CERTS) && !defined(SINGLE_THREADED)
+    !defined(NO_CERTS) && !defined(SINGLE_THREADED) && \
+    (defined(WOLFSSL_ATOMIC_OPS) || defined(WOLFSSL_MUTEX_INITIALIZER))
 #define X509_PUBKEY_THREADS 4
 
 typedef struct X509PubKeyThreadData {
@@ -950,7 +951,8 @@ int test_wolfSSL_X509_get0_pubkey_threads(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
-    !defined(NO_CERTS) && !defined(SINGLE_THREADED)
+    !defined(NO_CERTS) && !defined(SINGLE_THREADED) && \
+    (defined(WOLFSSL_ATOMIC_OPS) || defined(WOLFSSL_MUTEX_INITIALIZER))
     X509PubKeyThreadData data[X509_PUBKEY_THREADS];
     THREAD_TYPE threads[X509_PUBKEY_THREADS];
     X509* x509 = NULL;
