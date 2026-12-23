@@ -1680,7 +1680,7 @@ int test_ocsp_status_request_scr(void)
 #if defined(HAVE_OCSP) && defined(HAVE_SSL_MEMIO_TESTS_DEPENDENCIES) &&        \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(WOLFSSL_NO_TLS12) &&  \
     defined(OPENSSL_ALL) && !defined(WOLFSSL_SMALL_CERT_VERIFY) &&             \
-    defined(WOLFSSL_TLS13)
+    defined(WOLFSSL_TLS13) && defined(HAVE_PKCS8)
 /* First and last response sizes tried. The first is the smallest whose TLS 1.3
  * extension block no longer fits 16 bits; the last is already refused by the
  * size check. */
