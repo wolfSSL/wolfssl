@@ -26125,3 +26125,68 @@ int test_tls13_key_share_pend(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_PK_CALLBACKS) && defined(WOLFSSL_ASYNC_REINVOKE) && \
+    defined(HAVE_SUPPORTED_CURVES) && !defined(NO_DH) && \
+    defined(HAVE_FFDHE_2048) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && \
+    WOLFSSL_MIN_DHKEY_BITS <= 2048 && WOLFSSL_MAX_DHKEY_BITS >= 2048 && \
+    !defined(TEST_TLS13_BIND_CB_ONLY) && \
+    (!defined(WOLF_CRYPTO_CB_ASYNC_POLL) || defined(WC_ASYNC_ENABLE_DH))
+#define TEST_TLS13_FFDHE_KEYGEN_PEND
+
+static int test_tls13_dh_keygen_calls;
+
+/* Pends three times, then leaves the key generation to software. */
+static int test_tls13_dh_keygen_pend_cb(DhKey* key, WC_RNG* rng, byte* priv,
+    word32* privSz, byte* pub, word32* pubSz)
+{
+    (void)key;
+    (void)rng;
+    (void)priv;
+    (void)privSz;
+    (void)pub;
+    (void)pubSz;
+    if (test_tls13_dh_keygen_calls++ < 3)
+        return WC_PENDING_E;
+    return WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+}
+#endif
+
+/* An FFDHE key generation that pends in a PK callback is completed by calling
+ * the callback again, on the client and on the server. */
+int test_tls13_ffdhe_keygen_pend(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_FFDHE_KEYGEN_PEND
+    int group = WOLFSSL_FFDHE_2048;
+    int server;
+
+    for (server = 0; server <= 1; server++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_tls13_dh_keygen_calls = 0;
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_CTX_SetDhGenerateKeyPair(server ? ctx_s : ctx_c,
+            test_tls13_dh_keygen_pend_cb);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+        ExpectIntEQ(test_tls13_dh_keygen_calls, 4);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}

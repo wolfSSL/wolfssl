@@ -9259,7 +9259,11 @@ static int TLSX_KeyShare_GenDhKey(WOLFSSL *ssl, KeyShareEntry* kse)
 #endif
 
     /* Trigger Key Generation */
-    if (kse->pubKey == NULL || kse->privKey == NULL) {
+    if (kse->pubKey == NULL || kse->privKey == NULL
+    #ifdef WOLFSSL_ASYNC_REINVOKE
+        || kse->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E)
+    #endif
+    ) {
         if (kse->key == NULL) {
             kse->key = (DhKey*)XMALLOC(sizeof(DhKey), ssl->heap,
                 DYNAMIC_TYPE_DH);
@@ -9336,8 +9340,8 @@ static int TLSX_KeyShare_GenDhKey(WOLFSSL *ssl, KeyShareEntry* kse)
         #endif
             {
                 /* Generate a new key pair */
-                /* For async this is called once and when event is done, the
-                 *   provided buffers will be populated.
+                /* The poll populates the buffers of a pending operation, except
+                 * with WOLFSSL_ASYNC_REINVOKE, where this is called again.
                  * Final processing is zero pad below. */
                 kse->pubKeyLen = pSz;
                 kse->keyLen = pvtSz;
