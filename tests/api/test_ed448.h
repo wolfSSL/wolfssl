@@ -32,6 +32,7 @@ int test_wc_ed448_sign_msg(void);
 int test_wc_ed448_verify_sig_S_range(void);
 int test_wc_ed448_sign_msg_pubonly_fails(void);
 int test_wc_ed448_import_public(void);
+int test_wc_ed448_import_uncompressed(void);
 int test_wc_ed448_import_private_key(void);
 int test_wc_ed448_export(void);
 int test_wc_ed448_size(void);
@@ -62,6 +63,7 @@ int test_wc_ed448_separate_import_roundtrip(void);
     TEST_DECL_GROUP("ed448", test_wc_ed448_verify_sig_S_range),   \
     TEST_DECL_GROUP("ed448", test_wc_ed448_sign_msg_pubonly_fails), \
     TEST_DECL_GROUP("ed448", test_wc_ed448_import_public),        \
+    TEST_DECL_GROUP("ed448", test_wc_ed448_import_uncompressed),  \
     TEST_DECL_GROUP("ed448", test_wc_ed448_import_private_key),   \
     TEST_DECL_GROUP("ed448", test_wc_ed448_export),               \
     TEST_DECL_GROUP("ed448", test_wc_ed448_size),                 \

@@ -576,9 +576,15 @@ void wc_ed25519_free(ed25519_key* key);
     uncompressed keys. The public key is checked that it matches the private
     key when one is present.
 
+    The accepted formats are the 32-byte RFC 8032 encoding, 0x40 followed by
+    the 32-byte encoding, and the uncompressed form 0x04 || x || y (65 bytes).
+    In the uncompressed form x and y are each 32 bytes, big-endian and less
+    than p = 2^255 - 19. The key is stored as the RFC 8032 encoding of (x, y).
+
     \return 0 Returned on successfully importing the ed25519_key.
-    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, or inLen is
-    less than the size of an Ed25519 key.
+    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, inLen is
+    less than the size of an Ed25519 key, the format is not supported or an
+    uncompressed x or y is not less than p.
 
     \param [in] in Pointer to the buffer containing the public key.
     \param [in] inLen Length of the buffer containing the public key.
@@ -614,9 +620,15 @@ int wc_ed25519_import_public(const byte* in, word32 inLen, ed25519_key* key);
     uncompressed keys. Check public key matches private key, when present,
     when not trusted.
 
+    The accepted formats are the 32-byte RFC 8032 encoding, 0x40 followed by
+    the 32-byte encoding, and the uncompressed form 0x04 || x || y (65 bytes).
+    In the uncompressed form x and y are each 32 bytes, big-endian and less
+    than p = 2^255 - 19. The key is stored as the RFC 8032 encoding of (x, y).
+
     \return 0 Returned on successfully importing the ed25519_key.
-    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, or inLen is
-    less than the size of an Ed25519 key.
+    \return BAD_FUNC_ARG Returned if in or key evaluate to NULL, inLen is
+    less than the size of an Ed25519 key, the format is not supported or an
+    uncompressed x or y is not less than p.
 
     \param [in] in Pointer to the buffer containing the public key.
     \param [in] inLen Length of the buffer containing the public key.
