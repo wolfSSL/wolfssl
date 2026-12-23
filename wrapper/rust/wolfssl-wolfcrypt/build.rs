@@ -745,6 +745,10 @@ fn scan_cfg() -> Result<()> {
      * unable to do OAEP.  Require the OAEP sentinel from headers.h too. */
     check_cfg_if(&binding, "wc_RsaPublicEncrypt_ex", "rsa_oaep",
                  has_symbol(&binding, "WOLFSSL_RUST_HAVE_RSA_OAEP"));
+    /* wc_CheckRsaKey() is declared unconditionally in rsa.h but only defined
+     * with WOLFSSL_RSA_KEY_CHECK.  Require the sentinel from headers.h too. */
+    check_cfg_if(&binding, "wc_CheckRsaKey", "rsa_key_check",
+                 has_symbol(&binding, "WOLFSSL_RUST_HAVE_RSA_KEY_CHECK"));
     // Builds without RSA blinding, such as FIPS v5 and v6, have no
     // wc_RsaSetRNG. Crates that depend on this one see it as
     // DEP_WOLFSSL_RSA_SETRNG.

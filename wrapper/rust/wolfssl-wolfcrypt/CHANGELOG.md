@@ -1,5 +1,12 @@
 # wolfssl-wolfcrypt Change Log
 
+## Unreleased
+
+Fixes and improvements:
+
+- RSA::check() is now only available when wolfSSL is built with
+  WOLFSSL_RSA_KEY_CHECK. Previously calling it in other builds failed to link
+
 ## v3.0.0
 
 Breaking changes:
