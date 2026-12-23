@@ -1868,7 +1868,9 @@ int test_wolfSSL_RSA_fork_seed_cb(void)
     XMEMSET(&test_RSA_seedRng, 0, sizeof(test_RSA_seedRng));
     WOLFSSL_ATOMIC_STORE(test_RSA_seedStage, 0);
     test_RSA_seedPid = -1;
-    ExpectIntEQ(wc_InitRng(&test_RSA_seedRng), 0);
+    /* Shared between threads, so locked even where that is not the default. */
+    ExpectIntEQ(wc_InitRng_ex2(&test_RSA_seedRng, HEAP_HINT, INVALID_DEVID,
+        WC_RNG_INIT_FLAG_USE_AUTO_LOCK), 0);
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_SEED_DEVID,
         test_RSA_seed_cryptocb, NULL), 0);
     registered = EXPECT_SUCCESS();
@@ -2006,7 +2008,9 @@ static int test_RSA_fork_gate(int otherKey)
     XMEMSET(&rngData, 0, sizeof(rngData));
     XMEMSET(&test_RSA_gateRng, 0, sizeof(test_RSA_gateRng));
     WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
-    ExpectIntEQ(wc_InitRng(&test_RSA_gateRng), 0);
+    /* Shared between threads, so locked even where that is not the default. */
+    ExpectIntEQ(wc_InitRng_ex2(&test_RSA_gateRng, HEAP_HINT, INVALID_DEVID,
+        WC_RNG_INIT_FLAG_USE_AUTO_LOCK), 0);
     ExpectIntEQ(wc_InitMutex(&test_RSA_gateMutex), 0);
     mutexInit = EXPECT_SUCCESS();
     ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_GATE_DEVID,
