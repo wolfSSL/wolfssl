@@ -292,6 +292,8 @@ int test_tls13_hrr_then_sh_no_supported_versions(void);
 int test_tls13_pha_reused_context(void);
 int test_tls13_resume_sni_mismatch(void);
 int test_tls13_resume_sni_ctx_changed(void);
+int test_tls13_pha_blank_cert_want_write(void);
+int test_tls12_resume_sni_secret_cb(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
@@ -562,6 +564,8 @@ int test_tls13_resume_sni_ctx_changed(void);
     TEST_DECL_GROUP("tls13", test_tls13_hrr_then_sh_no_supported_versions), \
     TEST_DECL_GROUP("tls13", test_tls13_pha_reused_context), \
     TEST_DECL_GROUP("tls13", test_tls13_resume_sni_mismatch), \
-    TEST_DECL_GROUP("tls13", test_tls13_resume_sni_ctx_changed)
+    TEST_DECL_GROUP("tls13", test_tls13_resume_sni_ctx_changed), \
+    TEST_DECL_GROUP("tls13", test_tls13_pha_blank_cert_want_write), \
+    TEST_DECL_GROUP("tls13", test_tls12_resume_sni_secret_cb)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */

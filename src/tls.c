@@ -2845,6 +2845,11 @@ int wolfssl_local_ClientSniCapture(WOLFSSL* ssl)
  * session was established with. */
 int wolfssl_local_ClientSniMatchesSession(const WOLFSSL* ssl)
 {
+#ifdef HAVE_SECRET_CALLBACK
+    /* The application manages a secret callback session (EAP-FAST). */
+    if (ssl->sessionSecretCb != NULL)
+        return 1;
+#endif
     return XMEMCMP(ssl->clientSniHash, ssl->session->sniHash,
                    TICKET_BINDING_HASH_SZ) == 0;
 }
@@ -12920,10 +12925,12 @@ static word16 TLSX_KeyShare_PreferredGroup(const WOLFSSL* ssl, TLSX* extensions)
     return name;
 }
 
-/* Returns 1 when the peer's supported_groups holds a group we can use. */
-int wolfssl_local_TLSX_KeyShare_HaveMutualGroup(const WOLFSSL* ssl)
+/* Returns 1 when the peer's supported_groups in extensions holds a group we
+ * can use. */
+int wolfssl_local_TLSX_KeyShare_HaveMutualGroup(const WOLFSSL* ssl,
+                                                TLSX* extensions)
 {
-    return TLSX_KeyShare_PreferredGroup(ssl, ssl->extensions) !=
+    return TLSX_KeyShare_PreferredGroup(ssl, extensions) !=
         WOLFSSL_NAMED_GROUP_INVALID;
 }
 

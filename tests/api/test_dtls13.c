@@ -12816,3 +12816,103 @@ int test_dtls13_allow_ch_frag_arg_checks(void)
     return TEST_SKIPPED;
 }
 #endif
+
+#if defined(WOLFSSL_DTLS13) && !defined(NO_PSK) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    (!defined(WOLFSSL_SP_MATH) || (defined(WOLFSSL_SP_521) && \
+     !defined(WOLFSSL_SP_NO_256) && defined(WOLFSSL_SP_384)))
+#define TEST_DTLS13_PSK_KE_FALLBACK
+
+static const unsigned char test_dtls13_psk_ke_key[] = {
+    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+    0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10
+};
+
+static unsigned int test_dtls13_psk_ke_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int id_max_len,
+    unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    (void)hint;
+    if (id_max_len == 0 || key_max_len < sizeof(test_dtls13_psk_ke_key))
+        return 0;
+    XSTRNCPY(identity, "dtls13_psk_ke", id_max_len);
+    XMEMCPY(key, test_dtls13_psk_ke_key, sizeof(test_dtls13_psk_ke_key));
+    return (unsigned int)sizeof(test_dtls13_psk_ke_key);
+}
+
+static unsigned int test_dtls13_psk_ke_server_cb(WOLFSSL* ssl, const char* id,
+    unsigned char* key, unsigned int key_max_len)
+{
+    (void)ssl;
+    if (id == NULL || key_max_len < sizeof(test_dtls13_psk_ke_key))
+        return 0;
+    if (XSTRCMP(id, "dtls13_psk_ke") != 0)
+        return 0;
+    XMEMCPY(key, test_dtls13_psk_ke_key, sizeof(test_dtls13_psk_ke_key));
+    return (unsigned int)sizeof(test_dtls13_psk_ke_key);
+}
+#endif
+
+/* RFC 8446 4.1.1 (RFC 9147): with no mutual group, a server falls back to
+ * psk_ke when the client offered it. The stateless cookie reply must make the
+ * same choice as the stateful pass. */
+int test_dtls13_psk_ke_no_mutual_group(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_PSK_KE_FALLBACK
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    int client_group[] = {WOLFSSL_ECC_SECP521R1};
+    int server_group[] = {WOLFSSL_ECC_SECP384R1, WOLFSSL_ECC_SECP256R1};
+    int mode;
+
+    /* mode 0: no mutual group, the server falls back to psk_ke.
+     * mode 1: no mutual group, the server requires psk_dhe_ke and fails.
+     * mode 2: a mutual group, the server keeps psk_dhe_ke. */
+    for (mode = 0; mode < 3 && EXPECT_SUCCESS(); mode++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method),
+            0);
+        wolfSSL_set_psk_client_callback(ssl_c, test_dtls13_psk_ke_client_cb);
+        wolfSSL_set_psk_server_callback(ssl_s, test_dtls13_psk_ke_server_cb);
+        if (mode < 2) {
+            ExpectIntEQ(wolfSSL_set_groups(ssl_c, client_group,
+                XELEM_CNT(client_group)), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_set_groups(ssl_c, server_group,
+                XELEM_CNT(server_group)), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, server_group,
+            XELEM_CNT(server_group)), WOLFSSL_SUCCESS);
+        if (mode == 1)
+            ExpectIntEQ(wolfSSL_only_dhe_psk(ssl_s), 0);
+
+        if (mode == 1) {
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        }
+        else {
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            if (ssl_s != NULL) {
+                ExpectIntEQ(ssl_s->options.pskNegotiated, 1);
+                ExpectIntEQ(ssl_s->options.noPskDheKe, mode == 0);
+            }
+        }
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}

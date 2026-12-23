@@ -4495,7 +4495,7 @@ WOLFSSL_LOCAL int TLSX_KeyShare_Empty(WOLFSSL* ssl);
 WOLFSSL_LOCAL int TLSX_KeyShare_SetSupported(const WOLFSSL* ssl,
         TLSX** extensions);
 WOLFSSL_LOCAL int wolfssl_local_TLSX_KeyShare_HaveMutualGroup(
-        const WOLFSSL* ssl);
+        const WOLFSSL* ssl, TLSX* extensions);
 WOLFSSL_LOCAL int TLSX_KeyShare_GenKey(WOLFSSL *ssl, KeyShareEntry *kse);
 WOLFSSL_LOCAL int TLSX_KeyShare_Choose(const WOLFSSL *ssl, TLSX* extensions,
         byte cipherSuite0, byte cipherSuite, KeyShareEntry** kse,
@@ -8195,6 +8195,12 @@ WOLFSSL_LOCAL int TicketAlpnHash(WOLFSSL* ssl, byte* dst);
 WOLFSSL_LOCAL int VerifyTicketBinding(WOLFSSL* ssl);
 #endif
 #endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
+    defined(HAVE_SUPPORTED_CURVES)
+WOLFSSL_LOCAL int wolfssl_local_PskKeOnlyFallback(const WOLFSSL* ssl,
+        TLSX* extensions, word32 modes, int resuming);
+#endif
 #if defined(HAVE_SNI) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS)
 WOLFSSL_LOCAL int wolfssl_local_ClientSniCapture(WOLFSSL* ssl);
 WOLFSSL_LOCAL int wolfssl_local_ClientSniMatchesSession(const WOLFSSL* ssl);

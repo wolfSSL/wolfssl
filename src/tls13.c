@@ -7603,16 +7603,24 @@ static int PskModesUsable(const WOLFSSL* ssl, const Suites* clSuites)
 }
 
 #ifdef HAVE_SUPPORTED_CURVES
-/* Returns 1 when psk_ke must be used because no group is mutual.
+/* Returns 1 when policy requires (EC)DHE with the PSK. A mandatory external
+ * PSK (failNoPSK) needs it, except on session-ticket resumption. */
+static int PskDheRequired(const WOLFSSL* ssl, int resuming)
+{
+    return ssl->options.onlyPskDheKe ||
+           (ssl->options.failNoPSK && !resuming);
+}
+
+/* Returns 1 when psk_ke must be used because no group in extensions is mutual.
  * RFC 8446 4.1.1: without a mutual group psk_ke still works if offered. A
  * policy that requires (EC)DHE keeps that path, which then fails with
- * handshake_failure. */
-static int PskKeOnlyFallback(const WOLFSSL* ssl, word32 modes,
-                             int dheRequired)
+ * handshake_failure. Shared with the DTLS 1.3 stateless reply. */
+int wolfssl_local_PskKeOnlyFallback(const WOLFSSL* ssl, TLSX* extensions,
+                                    word32 modes, int resuming)
 {
-    if (dheRequired || (modes & (1 << PSK_KE)) == 0)
+    if (PskDheRequired(ssl, resuming) || (modes & (1 << PSK_KE)) == 0)
         return 0;
-    return !wolfssl_local_TLSX_KeyShare_HaveMutualGroup(ssl);
+    return !wolfssl_local_TLSX_KeyShare_HaveMutualGroup(ssl, extensions);
 }
 #endif
 
@@ -7895,15 +7903,13 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     #endif
 #endif
     #ifdef HAVE_SUPPORTED_CURVES
-        /* A mandatory external PSK (failNoPSK) needs (EC)DHE, except on
-         * session-ticket resumption. */
-        dheRequired = ssl->options.onlyPskDheKe ||
-                      (ssl->options.failNoPSK && !ssl->options.resuming);
+        dheRequired = PskDheRequired(ssl, ssl->options.resuming);
         ext = TLSX_Find(ssl->extensions, TLSX_KEY_SHARE);
         /* Use (EC)DHE for forward-security if possible. */
         if (((modes & (1 << PSK_DHE_KE)) != 0 &&
              !ssl->options.noPskDheKePolicy && ext != NULL &&
-             !PskKeOnlyFallback(ssl, modes, dheRequired))
+             !wolfssl_local_PskKeOnlyFallback(ssl, ssl->extensions, modes,
+                                              ssl->options.resuming))
 #ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
              || usingCertWithExternPsk
 #endif
@@ -11508,16 +11514,19 @@ static int SendTls13Certificate(WOLFSSL* ssl)
         ssl->fragOffset = 0;
         if (ssl->options.side == WOLFSSL_SERVER_END)
             ssl->options.serverState = SERVER_CERT_COMPLETE;
-    #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-        /* A WANT_WRITE retry still sizes the message from this context. */
-        if (ssl->options.side == WOLFSSL_CLIENT_END &&
-                ssl->certReqCtx != NULL) {
-            CertReqCtx* ctx = ssl->certReqCtx;
-            ssl->certReqCtx = ssl->certReqCtx->next;
-            XFREE(ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        }
-    #endif
     }
+
+#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+    /* A WANT_WRITE retry with fragOffset set still sizes the message from this
+     * context. At zero the message is built: the handshake flushes it without
+     * calling here again. */
+    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->certReqCtx != NULL &&
+            ssl->fragOffset == 0) {
+        CertReqCtx* ctx = ssl->certReqCtx;
+        ssl->certReqCtx = ssl->certReqCtx->next;
+        XFREE(ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+#endif
 
     WOLFSSL_LEAVE("SendTls13Certificate", ret);
     WOLFSSL_END(WC_FUNC_CERTIFICATE_SEND);
