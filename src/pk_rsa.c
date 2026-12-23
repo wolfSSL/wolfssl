@@ -248,11 +248,10 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
         #ifdef WC_RNG_LOCK_ATFORK
         /* In a child forked while another thread used the key, the key may be
          * half changed: leave it, as wc_FreeRng() leaves such an RNG. */
-        if (!wolfssl_local_rsa_lock(rsa)) {
+        if (wc_ForkLock_Broken(rsa->opLock)) {
             doFree = 0;
         }
         else {
-            wolfssl_local_rsa_unlock(rsa);
             wc_ForkLock_Free(&rsa->opLock);
         }
         #else

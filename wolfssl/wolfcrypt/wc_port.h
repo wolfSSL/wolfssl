@@ -1201,6 +1201,8 @@ WOLFSSL_API   int  wc_ForkLock_Enter(wc_ForkLock* lock);
 WOLFSSL_API   void wc_ForkLock_Exit(wc_ForkLock* lock);
 /* For tests: force the lock to fail closed. */
 WOLFSSL_API   void wc_ForkLock_SetBroken(wc_ForkLock* lock, int broken);
+/* Failing closed, as in a child forked while another thread held it. */
+WOLFSSL_LOCAL int  wc_ForkLock_Broken(wc_ForkLock* lock);
 WOLFSSL_LOCAL void wc_PinImage(void* fn);          /* keeps fn's image mapped */
 /* Cancellation off while a lock is held: a reseed reads a device, which is a
  * cancellation point.  Both are no-ops where the platform has no cancel. */

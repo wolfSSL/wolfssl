@@ -1028,6 +1028,11 @@ WOLFSSL_API   void wc_ForkLock_SetBroken(wc_ForkLock* lock, int broken)
     if (lock != NULL)
         WOLFSSL_ATOMIC_STORE(lock->broken, broken);
 }
+
+WOLFSSL_LOCAL int wc_ForkLock_Broken(wc_ForkLock* lock)
+{
+    return (lock != NULL) && WOLFSSL_ATOMIC_LOAD(lock->broken);
+}
 #endif
 
 #ifdef WC_BARRIER_DATA_USES_SINK
