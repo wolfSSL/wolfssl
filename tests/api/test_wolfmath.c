@@ -2403,7 +2403,7 @@ int test_mp_div_d_word_half_boundary(void)
     XMEMSET(&q, 0, sizeof(q));
     ExpectIntEQ(mp_init_multi(&a, &q, NULL, NULL, NULL, NULL), MP_OKAY);
 
-    /* d = (1 << (SP_WORD_SIZE / 2)) | SP_HALF_MAX, a = (d - 1)*B + (B - 1). */
+    /* Case 1: d = (1 << H) | SP_HALF_MAX, a = (d - 1)*B + (B - 1). */
     d = ((mp_digit)1 << (SP_WORD_SIZE / 2)) |
         (((mp_digit)1 << (SP_WORD_SIZE / 2)) - 1);
     ExpectIntEQ(mp_set(&a, d - 1), MP_OKAY);
@@ -2415,6 +2415,31 @@ int test_mp_div_d_word_half_boundary(void)
     ExpectIntEQ(q.used, 1);
     ExpectTrue(q.dp[0] == (mp_digit)-1);
     ExpectTrue(rem == (d - 1));
+
+    /* Case 2: unnormalised d = (1 << H) | SP_HALF_MAX, hi = 1 << H,
+     * lo = 1 << (SP_WORD_SIZE - 1). Without normalisation, both correction
+     * loops iterate ~(1 << (H - 1)) times even with r2 clamped.
+     */
+    a.dp[1] = (mp_digit)1 << (SP_WORD_SIZE / 2);
+    a.dp[0] = (mp_digit)1 << (SP_WORD_SIZE - 1);
+    a.used = 2;
+
+    ExpectIntEQ(mp_div_d(&a, d, &q, &rem), MP_OKAY);
+    ExpectIntEQ(q.used, 1);
+    ExpectTrue(q.dp[0] == (((mp_digit)1 << (SP_WORD_SIZE - 1)) |
+                           ((mp_digit)1 << ((SP_WORD_SIZE / 2) - 1))));
+    ExpectTrue(rem == ((mp_digit)1 << ((SP_WORD_SIZE / 2) - 1)));
+
+    /* Case 3: small unnormalised divisor d = 3, a = 2*B + (B - 1). */
+    d = 3;
+    a.dp[1] = 2;
+    a.dp[0] = (mp_digit)-1;
+    a.used = 2;
+
+    ExpectIntEQ(mp_div_d(&a, d, &q, &rem), MP_OKAY);
+    ExpectIntEQ(q.used, 1);
+    ExpectTrue(q.dp[0] == (mp_digit)-1);
+    ExpectTrue(rem == 2);
 
     mp_clear(&q);
     mp_clear(&a);

@@ -7065,12 +7065,48 @@ static WC_INLINE sp_int_digit sp_div_word(sp_int_digit hi, sp_int_digit lo,
         r = lo / d;
     }
     else {
-        /* Half the bits of d. */
-        sp_int_digit divh = d >> SP_HALF_SIZE;
         /* Number to divide in one value. */
         sp_int_word w = ((sp_int_word)hi << SP_WORD_SIZE) | lo;
         sp_int_word trial;
+        sp_int_digit divh;
         sp_int_digit r2;
+        int shift = 0;
+
+        /* Normalise divisor so its top bit is set (Knuth Algorithm D).
+         * With divh >= 2^(SP_HALF_SIZE - 1), each trial quotient overestimates
+         * by at most 2, bounding both correction loops to O(1) iterations.
+         * Since hi < d, shifting w left by the same amount cannot overflow
+         * sp_int_word and preserves floor(w / d).
+         */
+    #ifdef SP_ASM_HI_BIT_SET_IDX
+        {
+            sp_int_digit hb;
+            SP_ASM_HI_BIT_SET_IDX(d, hb);
+            shift = (SP_WORD_SIZE - 1) - (int)hb;
+        }
+    #elif defined(SP_ASM_LZCNT)
+        {
+            sp_int_digit lz;
+            SP_ASM_LZCNT(d, lz);
+            shift = (int)lz;
+        }
+    #else
+        if ((d & ((sp_int_digit)1 << (SP_WORD_SIZE - 1))) == 0) {
+            sp_int_digit dt = d;
+            while ((dt & ((sp_int_digit)1 << (SP_WORD_SIZE - 1))) == 0) {
+                dt <<= 1;
+                shift++;
+            }
+        }
+    #endif
+        if (shift > 0) {
+            d <<= shift;
+            w <<= shift;
+            hi = (sp_int_digit)(w >> SP_WORD_SIZE);
+        }
+
+        /* Half the bits of normalised d. */
+        divh = d >> SP_HALF_SIZE;
 
         /* Calculation for top SP_WORD_SIZE / 2 bits of dividend. */
         /* Divide high word by top half of divisor. */
@@ -7105,13 +7141,6 @@ static WC_INLINE sp_int_digit sp_div_word(sp_int_digit hi, sp_int_digit lo,
             r2--;
             trial -= d;
         }
-        /* Subtract trial. */
-        w -= trial;
-        /* Update result. */
-        r += r2;
-
-        /* Calculation for remaining bottom SP_WORD_SIZE bits. */
-        r2 = ((sp_int_digit)w) / d;
         /* Update result. */
         r += r2;
     }
