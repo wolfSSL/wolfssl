@@ -5414,7 +5414,10 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input,
             if (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_ccm ||
                 ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm) {
                 if (ssl->decrypt.nonce == NULL)
-                    ssl->decrypt.nonce = (byte*)XMALLOC(AESGCM_NONCE_SZ,
+                    /* Size for the largest nonce any later record can reuse
+                     * this buffer for: a TLS 1.3 integrity-only suite builds
+                     * an iv_size nonce here, which exceeds AESGCM_NONCE_SZ. */
+                    ssl->decrypt.nonce = (byte*)XMALLOC(AEAD_MAX_IMP_SZ,
                                             ssl->heap, DYNAMIC_TYPE_AES_BUFFER);
                 if (ssl->decrypt.nonce == NULL) {
                     return MEMORY_E;
@@ -6775,7 +6778,10 @@ doMessage:
         if (GetRecordHeader(sslFrame, &rh, &rhSize) != 0) {
             /* ignore packet if record header errors */
             SetError(BAD_RECORD_HDR_STR, error, session, 0);
-            return 0;
+            /* Return any data already decoded this segment and clear the
+             * reassembled record so later segments do not re-decode it. */
+            ssl->buffers.inputBuffer.length = 0;
+            return decoded;
         }
     }
     else {
@@ -6892,8 +6898,11 @@ doMessage:
                 SetError(BAD_DECRYPT, error, session, FATAL_ERROR_STATE);
                 return WOLFSSL_FATAL_ERROR;
             }
-            /* do not end session for failures on handshake packets */
-            return 0;
+            /* do not end session for failures on handshake packets, but
+             * return any data already decoded this segment and clear the
+             * reassembled record so later segments do not re-decode it. */
+            ssl->buffers.inputBuffer.length = 0;
+            return decoded;
         }
     }
 
