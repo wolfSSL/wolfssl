@@ -26570,12 +26570,11 @@ int test_tls13_pha_blank_cert_want_write(void)
     return EXPECT_RESULT();
 }
 
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
     !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
     defined(HAVE_SNI) && defined(HAVE_SECRET_CALLBACK) && \
     !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
-#define TEST_TLS12_RESUME_SNI_SECRET_CB
 
 /* Supplies the session's master secret, as an EAP-FAST peer would. */
 static int test_tls12_resume_sni_secret_cb_cb(WOLFSSL* ssl, void* secret,
@@ -26595,7 +26594,11 @@ static int test_tls12_resume_sni_secret_cb_cb(WOLFSSL* ssl, void* secret,
 int test_tls12_resume_sni_secret_cb(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_TLS12_RESUME_SNI_SECRET_CB
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_SESSION_TICKET) && \
+    defined(HAVE_SNI) && defined(HAVE_SECRET_CALLBACK) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     WOLFSSL_SESSION* sess = NULL;
