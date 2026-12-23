@@ -20006,7 +20006,9 @@ enum TestTls13PendTarget {
     TEST_TLS13_PEND_ECDSA_VERIFY,
     TEST_TLS13_PEND_KDF,
     TEST_TLS13_PEND_HMAC,
-    TEST_TLS13_PEND_RSA
+    TEST_TLS13_PEND_RSA,
+    TEST_TLS13_PEND_X25519,
+    TEST_TLS13_PEND_DH
 };
 
 typedef struct TestTls13PendCtx {
@@ -20055,6 +20057,14 @@ static int TestTls13PendMatches(int target, wc_CryptoInfo* info)
         case TEST_TLS13_PEND_RSA:
             match = (info->algo_type == WC_ALGO_TYPE_PK) &&
                     (info->pk.type == WC_PK_TYPE_RSA);
+            break;
+        case TEST_TLS13_PEND_X25519:
+            match = (info->algo_type == WC_ALGO_TYPE_PK) &&
+                    (info->pk.type == WC_PK_TYPE_CURVE25519);
+            break;
+        case TEST_TLS13_PEND_DH:
+            match = (info->algo_type == WC_ALGO_TYPE_PK) &&
+                    (info->pk.type == WC_PK_TYPE_DH);
             break;
         default:
             break;
@@ -26033,6 +26043,85 @@ int test_tls13_mldsa_peer_verify_pending(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
     wc_CryptoCb_UnRegisterDevice(TEST_TLS13_MLDSA_PEND_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_TLS13_CB_PEND_DEVID_C) && !defined(TEST_TLS13_BIND_CB_ONLY)
+    /* Without the per-algorithm async support a poll build can't resume. */
+    #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256 && \
+        (!defined(WOLF_CRYPTO_CB_ASYNC_POLL) || defined(WC_ASYNC_ENABLE_X25519))
+        #define TEST_TLS13_KS_PEND_X25519
+    #endif
+    #if !defined(NO_DH) && defined(HAVE_FFDHE_2048) && !defined(HAVE_FIPS) && \
+        !defined(WOLFSSL_KCAPI_DH) && \
+        WOLFSSL_MIN_DHKEY_BITS <= 2048 && WOLFSSL_MAX_DHKEY_BITS >= 2048 && \
+        (!defined(WOLF_CRYPTO_CB_ASYNC_POLL) || defined(WC_ASYNC_ENABLE_DH))
+        #define TEST_TLS13_KS_PEND_FFDHE
+    #endif
+#endif
+
+#if defined(TEST_TLS13_KS_PEND_X25519) || defined(TEST_TLS13_KS_PEND_FFDHE)
+/* Only one peer uses the device, so a wrong secret fails the handshake. */
+static int test_tls13_key_share_pend_once(int group, int target, int server)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    TestTls13PendCtx pend;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&pend, 0, sizeof(pend));
+    pend.target = target;
+    pend.depth = 3;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_CB_PEND_DEVID_C,
+        TestTls13PendCb, &pend), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetDevId(server ? ssl_s : ssl_c,
+        TEST_TLS13_CB_PEND_DEVID_C), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, (word16)group), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(pend.pended, 3);
+    ExpectIntEQ(pend.seen, 4);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_CB_PEND_DEVID_C);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A shared secret that pends in a crypto callback is completed by repeating the
+ * same request. */
+int test_tls13_key_share_pend(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_KS_PEND_X25519
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_ECC_X25519,
+        TEST_TLS13_PEND_X25519, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_ECC_X25519,
+        TEST_TLS13_PEND_X25519, 0), TEST_SUCCESS);
+#ifdef TEST_TLS13_BAD_KS_X25519MLKEM768
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_X25519MLKEM768,
+        TEST_TLS13_PEND_X25519, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_X25519MLKEM768,
+        TEST_TLS13_PEND_X25519, 0), TEST_SUCCESS);
+#endif
+#endif
+#ifdef TEST_TLS13_KS_PEND_FFDHE
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_FFDHE_2048,
+        TEST_TLS13_PEND_DH, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_FFDHE_2048,
+        TEST_TLS13_PEND_DH, 0), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }

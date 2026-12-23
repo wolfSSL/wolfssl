@@ -234,6 +234,7 @@ int test_tls13_psk_cb_no_cipher_name(void);
 int test_tls13_mldsa_peer_min_key_size(void);
 int test_tls13_falcon_peer_min_key_size(void);
 int test_tls13_mldsa_peer_verify_pending(void);
+int test_tls13_key_share_pend(void);
 int test_tls13_send_session_ticket_psk_modes(void);
 int test_tls13_new_session_ticket_ext_framing(void);
 int test_tls13_new_session_ticket_keeps_ems(void);
@@ -538,6 +539,7 @@ int test_tls12_sct_ext_placement(void);
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_min_key_size), \
     TEST_DECL_GROUP("tls13", test_tls13_falcon_peer_min_key_size), \
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_verify_pending), \
+    TEST_DECL_GROUP("tls13", test_tls13_key_share_pend), \
     TEST_DECL_GROUP("tls13", test_tls12_sct_clear_keeps_own_list), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_sni_ctx_switch), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_set_in_sni_cb), \
