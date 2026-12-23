@@ -86,3 +86,6 @@ basicConstraints = critical, CA:TRUE, pathlen:1
 
 [ bc_ca ]
 basicConstraints = critical, CA:TRUE
+
+[ bc_noca_crit ]
+basicConstraints = critical, CA:FALSE

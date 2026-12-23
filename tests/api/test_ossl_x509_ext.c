@@ -1443,6 +1443,9 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
     int derSz = 0;
     DNS_entry* dns = NULL;
     int sanCnt = 0;
+#ifdef WOLFSSL_ASN_TEMPLATE
+    int i;
+#endif
     int crit = -1;
     WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)* eku = NULL;
     X509* anyCert = NULL;
@@ -1689,14 +1692,44 @@ int test_wolfSSL_X509V3_EXT_add_nconf(void)
     ExpectNotNull(decoded = d2i_X509(NULL, &p, derSz));
     ExpectIntEQ(wolfSSL_X509_get_isCA(decoded), 1);
     ExpectIntEQ(wolfSSL_X509_get_isSet_pathLength(decoded), 0);
+    crit = -1;
     ExpectNotNull(bc = (BASIC_CONSTRAINTS*)X509_get_ext_d2i(decoded,
-        NID_basic_constraints, NULL, NULL));
+        NID_basic_constraints, &crit, NULL));
+#ifdef WOLFSSL_ASN_TEMPLATE
+    /* The non-template encoder never marks basicConstraints critical. */
+    ExpectIntEQ(crit, 1);
+#endif
     if (bc != NULL) {
         ExpectIntEQ(bc->ca, 1);
         ExpectNull(bc->pathlen);
     }
     BASIC_CONSTRAINTS_free(bc);
     bc = NULL;
+#ifdef WOLFSSL_ASN_TEMPLATE
+    /* Criticality is encoded with a pathlen and with CA:FALSE too. */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(X509V3_EXT_add_nconf(conf, NULL,
+            (i == 0) ? "bc_ca_pathlen" : "bc_noca_crit", anyCert),
+            WOLFSSL_SUCCESS);
+        ExpectIntGT(X509_sign(anyCert, caKey, EVP_sha256()), 0);
+        XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
+        der = NULL;
+        X509_free(decoded);
+        decoded = NULL;
+        ExpectIntGT(derSz = i2d_X509(anyCert, &der), 0);
+        p = der;
+        ExpectNotNull(decoded = d2i_X509(NULL, &p, derSz));
+        ExpectIntEQ(wolfSSL_X509_get_isCA(decoded), (i == 0) ? 1 : 0);
+        ExpectIntEQ(wolfSSL_X509_get_isSet_pathLength(decoded),
+            (i == 0) ? 1 : 0);
+        crit = -1;
+        ExpectNotNull(bc = (BASIC_CONSTRAINTS*)X509_get_ext_d2i(decoded,
+            NID_basic_constraints, &crit, NULL));
+        ExpectIntEQ(crit, 1);
+        BASIC_CONSTRAINTS_free(bc);
+        bc = NULL;
+    }
+#endif
     X509_free(anyCert);
     /* subjectKeyIdentifier = hash for each way a public key is held. */
     ExpectIntEQ(test_X509V3_EXT_add_nconf_skid_hash(conf,
