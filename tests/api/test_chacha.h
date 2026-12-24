@@ -32,6 +32,7 @@ int test_wc_Chacha_CounterOverflow(void);
 int test_wc_Chacha_XChachaCounterCarry(void);
 int test_wc_Chacha_InPlace(void);
 int test_wc_Chacha_UnalignedBuffers(void);
+int test_wc_Chacha_CachedAlignment(void);
 int test_wc_Chacha_XChachaSetKey(void);
 int test_wc_Chacha_MissingKey(void);
 
@@ -44,6 +45,7 @@ int test_wc_Chacha_MissingKey(void);
     TEST_DECL_GROUP("chacha", test_wc_Chacha_XChachaCounterCarry),      \
     TEST_DECL_GROUP("chacha", test_wc_Chacha_InPlace),                  \
     TEST_DECL_GROUP("chacha", test_wc_Chacha_UnalignedBuffers),         \
+    TEST_DECL_GROUP("chacha", test_wc_Chacha_CachedAlignment),          \
     TEST_DECL_GROUP("chacha", test_wc_Chacha_XChachaSetKey),            \
     TEST_DECL_GROUP("chacha", test_wc_Chacha_MissingKey)
 
