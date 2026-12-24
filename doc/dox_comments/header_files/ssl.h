@@ -2911,7 +2911,13 @@ int wolfSSL_set_dtls_fd_connected(WOLFSSL* ssl, int fd);
            WOLFSSL_DTLS13_NO_HRR_ON_RESUME), the peer's return-routability is
            not verified either. The object becomes stateful while the
            ClientHello is processed. In DTLS 1.3 the callback is then called
-           before the PSK binder of the ClientHello is checked.
+           before the PSK binder of the ClientHello is checked. In DTLS 1.2
+           the exchange is only skipped for a session the server can tell it
+           will resume. Should it not be resumed after all, for example because
+           the callback changed what the server asks of a client, the peer is
+           sent a HelloVerifyRequest and the accept call fails with
+           COOKIE_ERROR, also when the send would block: free the object and
+           take the peer's next or repeated ClientHello on a new one.
            Returning 0 accepts the ClientHello and the handshake continues.
            Any negative return stops the accept call with that error and leaves
            the accept state machine at the ClientHello, so nothing is sent to
@@ -16038,7 +16044,9 @@ int wolfSSL_DeriveTlsKeys(unsigned char* key_data, word32 keyLen,
     \param ssl pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param hsCb HandShake Callback function pointer.
     \param toCb Timeout Callback function pointer.
-    \param timeout timeout value to use with the Timeout Callback.
+    \param timeout timeout value to use with the Timeout Callback. It runs on
+    the process's one ITIMER_REAL timer: use it for one handshake at a time. A
+    timer already running that expires sooner ends the handshake then.
 
     _Example_
     \code
@@ -16073,7 +16081,9 @@ int wolfSSL_connect_ex(WOLFSSL* ssl, HandShakeCallBack hsCb,
     \param ssl pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param hsCb HandShake Callback function pointer.
     \param toCb Timeout Callback function pointer.
-    \param timeout timeout value to use with the Timeout Callback.
+    \param timeout timeout value to use with the Timeout Callback. It runs on
+    the process's one ITIMER_REAL timer: use it for one handshake at a time. A
+    timer already running that expires sooner ends the handshake then.
 
     _Example_
     \code
