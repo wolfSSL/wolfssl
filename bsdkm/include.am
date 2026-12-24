@@ -2,10 +2,12 @@
 # included from Top Level Makefile.am
 # All paths should be given relative to the root
 
-EXTRA_DIST += m4/ax_bsdkm.m4       \
-	      bsdkm/Makefile       \
-	      bsdkm/README.md      \
-	      bsdkm/wolfkmod.c     \
-	      bsdkm/wolfkmod_aes.c \
-	      bsdkm/x86_vecreg.c   \
-	      bsdkm/bsdkm_wc_port.h
+EXTRA_DIST += m4/ax_bsdkm.m4            \
+	      bsdkm/Makefile            \
+	      bsdkm/README.md           \
+	      bsdkm/wolfkmod.c          \
+	      bsdkm/wolfkmod_aes.c      \
+	      bsdkm/wolfkmod_fips.c     \
+	      bsdkm/x86_vecreg.c        \
+	      bsdkm/bsdkm_wc_port.h     \
+	      bsdkm/fips_reloc_tool.c

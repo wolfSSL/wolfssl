@@ -61,6 +61,20 @@ static inline time_t wolfkmod_time(time_t * tloc) {
 #define wc_km_printf            printf
 #define WOLFSSL_DEBUG_PRINTF_FN printf
 
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    defined(WOLFKMOD_FIPS_RELOC_TAB)
+    /* Make the FIPS in-core hash independent of the module load address.
+     * See bsdkm/wolfkmod_fips.c. */
+    ssize_t wolfkmod_fips_canon_seg(const unsigned char *seg_in,
+                                    size_t *seg_in_out_len,
+                                    unsigned char *seg_out,
+                                    ssize_t *cur_index_p);
+    #define WOLFSSL_SEGMENT_CANONICALIZER(seg_in, seg_in_out_len, seg_out, \
+                                          cur_index_p)                     \
+        wolfkmod_fips_canon_seg((seg_in), (seg_in_out_len), (seg_out),     \
+                                (cur_index_p))
+#endif
+
 /* str and char utility functions */
 #define XATOI(s) ({                                                          \
       const char * _str = (s);                                               \

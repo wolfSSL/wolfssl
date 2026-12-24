@@ -29,6 +29,8 @@
 #if defined(BSDKM_CRYPTO_REGISTER)
     #include <opencrypto/cryptodev.h>
     #include <sys/bus.h>
+    #include <sys/eventhandler.h>
+    #include <sys/linker.h>
     #include "cryptodev_if.h"
 #endif
 
@@ -58,6 +60,11 @@
 
 MALLOC_DEFINE(M_WOLFSSL, "libwolfssl", "wolfSSL kernel memory");
 
+/* Define WOLFKDRIV_NO_AES_CBC to offer AES-GCM only, for example with an
+ * aes.c that allocates memory while the vector registers are in use for
+ * AES-CBC (encrypting unaligned input, and setting up a decryption key in
+ * small-stack builds). */
+
 #if defined(BSDKM_CRYPTO_REGISTER)
     #include "bsdkm/wolfkmod_aes.c"
 #endif
@@ -85,6 +92,11 @@ static int  wolfkdriv_process(device_t dev, struct cryptop *crp, int hint);
 
 #if defined(WOLFSSL_AESNI) || defined(WOLFSSL_KERNEL_BENCHMARKS)
     #include "bsdkm/x86_vecreg.c"
+    #define wolfkmod_selftest_begin() wolfkmod_vecreg_selftest_begin()
+    #define wolfkmod_selftest_end()   wolfkmod_vecreg_selftest_end()
+#else
+    #define wolfkmod_selftest_begin() (0)
+    #define wolfkmod_selftest_end()   do { } while (0)
 #endif /* WOLFSSL_AESNI || WOLFSSL_KERNEL_BENCHMARKS*/
 
 #ifdef HAVE_FIPS
@@ -109,6 +121,8 @@ static int  wolfkdriv_process(device_t dev, struct cryptop *crp, int hint);
             WOLFKMOD_FIPS_ERR_MSG(hash);
         }
     }
+
+    #include "bsdkm/wolfkmod_fips.c"
 #endif /* HAVE_FIPS */
 
 static int wolfkmod_init(void)
@@ -247,6 +261,11 @@ static int wolfkmod_load(void)
 {
     int error = 0;
 
+    error = wolfkmod_selftest_begin();
+    if (error != 0) {
+        return (ECANCELED);
+    }
+
     error = wolfkmod_init();
     if (error != 0) {
         goto wolfkmod_load_out;
@@ -272,6 +291,7 @@ static int wolfkmod_load(void)
     printf("info: libwolfssl loaded\n");
 
 wolfkmod_load_out:
+    wolfkmod_selftest_end();
     if (error != 0) {
         (void)wolfkmod_cleanup();
         error = ECANCELED;
@@ -285,7 +305,11 @@ static int wolfkmod_unload(void)
     int error = 0;
 
     #ifdef HAVE_FIPS
-    error = wc_RunAllCast_fips();
+    error = wolfkmod_selftest_begin();
+    if (error == 0) {
+        error = wc_RunAllCast_fips();
+        wolfkmod_selftest_end();
+    }
     if (error != 0) {
         printf("error: wc_RunAllCast_fips failed at shutdown with "
                "return value %d\n", error);
@@ -352,8 +376,9 @@ wolfkmod_event(struct module * m, int what, void * arg)
 #if defined(BSDKM_CRYPTO_REGISTER)
 /* wolfkdriv device driver software context. */
 struct wolfkdriv_softc {
-    int32_t  crid;
-    device_t dev;
+    int32_t          crid;
+    device_t         dev;
+    eventhandler_tag kld_load_tag;
 };
 
 struct km_aes_ctx {
@@ -372,6 +397,25 @@ struct wolfkdriv_session {
 };
 
 typedef struct wolfkdriv_session wolfkdriv_session_t;
+
+/* crypto(9) places the driver session right after its own struct
+ * crypto_session, which is 72 bytes on amd64, so the session is only 8-byte
+ * aligned. Aes needs 16-byte alignment for AES-NI: with a misaligned Aes,
+ * wc_AesSetKey() fails its kernel-mode alignment check and
+ * WC_C_DYNAMIC_FALLBACK silently selects the C implementation. Ask for
+ * extra space and align the session by hand. */
+#define WOLFKDRIV_SESSION_ALIGN 64
+#define WOLFKDRIV_SESSION_SIZE \
+    (sizeof(wolfkdriv_session_t) + WOLFKDRIV_SESSION_ALIGN - 1)
+
+static wolfkdriv_session_t * wolfkdriv_get_session(crypto_session_t cses)
+{
+    void *    p = crypto_get_driver_session(cses);
+    uintptr_t a = ((uintptr_t)p + (WOLFKDRIV_SESSION_ALIGN - 1)) &
+                  ~((uintptr_t)WOLFKDRIV_SESSION_ALIGN - 1);
+
+    return ((wolfkdriv_session_t *)a);
+}
 
 static void km_AesFree(Aes * aes) {
     if (aes == NULL) {
@@ -430,6 +474,36 @@ static void wolfkdriv_unregister(struct wolfkdriv_softc * softc)
     return;
 }
 
+/*
+ * pfSense Plus has an IPsec-MB accelerator module, iimb.ko. While it is
+ * loaded, the kernel offers new crypto sessions to it before any crypto(9)
+ * driver, so IPsec would not use wolfCrypt.
+ */
+static int wolfkdriv_is_iimb(linker_file_t lf, void * arg)
+{
+    (void)arg;
+    return (strcmp(lf->filename, "iimb.ko") == 0);
+}
+
+/* iimb.ko can also load after this driver. An event handler cannot stop
+ * that, so only report it. */
+static void wolfkdriv_kld_load(void * arg, linker_file_t lf)
+{
+    if (wolfkdriv_is_iimb(lf, NULL)) {
+        device_printf((device_t)arg, "error: iimb.ko (IPsec-MB) was loaded: "
+                      "IPsec may not use wolfCrypt. Turn off IPsec-MB and "
+                      "reboot.\n");
+    }
+}
+
+static void wolfkdriv_unwatch_iimb(struct wolfkdriv_softc * softc)
+{
+    if (softc->kld_load_tag != NULL) {
+        EVENTHANDLER_DEREGISTER(kld_load, softc->kld_load_tag);
+        softc->kld_load_tag = NULL;
+    }
+}
+
 static int wolfkdriv_attach(device_t dev)
 {
     struct wolfkdriv_softc * softc = NULL;
@@ -439,7 +513,29 @@ static int wolfkdriv_attach(device_t dev)
     int crid = 0;
     int error = 0;
 
+    softc = device_get_softc(dev);
+    softc->dev = dev;
+    softc->crid = -1;
+
+    /* Watch before checking, so that iimb.ko cannot load unnoticed in
+     * between. */
+    softc->kld_load_tag = EVENTHANDLER_REGISTER(kld_load, wolfkdriv_kld_load,
+                                                dev, EVENTHANDLER_PRI_ANY);
+
+    if (linker_file_foreach(wolfkdriv_is_iimb, NULL) != 0) {
+        device_printf(dev, "error: iimb.ko (IPsec-MB) is loaded: not "
+                      "attaching. Turn off IPsec-MB and reboot.\n");
+        wolfkdriv_unwatch_iimb(softc);
+        return (ENXIO);
+    }
+
+    ret = wolfkmod_selftest_begin();
+    if (ret != 0) {
+        error = ECANCELED;
+        goto attach_out;
+    }
     ret = wolfkmod_init();
+    wolfkmod_selftest_end();
     if (ret != 0) {
         error = ECANCELED;
         goto attach_out;
@@ -452,10 +548,7 @@ static int wolfkdriv_attach(device_t dev)
      *   - crid >= 0 is valid.
      *   - crid <  0 is error.
      * */
-    softc = device_get_softc(dev);
-    softc->dev = dev;
-
-    softc->crid = crypto_get_driverid(dev, sizeof(wolfkdriv_session_t), flags);
+    softc->crid = crypto_get_driverid(dev, WOLFKDRIV_SESSION_SIZE, flags);
     if (softc->crid < 0) {
         device_printf(dev, "error: crypto_get_driverid failed: %d\n",
                softc->crid);
@@ -478,7 +571,11 @@ static int wolfkdriv_attach(device_t dev)
     }
 
     /* 2. test various algs */
-    error = wolfkdriv_test_aes(dev, crid);
+    error = wolfkmod_selftest_begin();
+    if (error == 0) {
+        error = wolfkdriv_test_aes(dev, crid);
+        wolfkmod_selftest_end();
+    }
 
     if (error) {
         device_printf(dev, "error: attach: test_aes: %d\n", error);
@@ -495,6 +592,7 @@ static int wolfkdriv_attach(device_t dev)
 attach_out:
     if (error) {
         device_printf(dev, "error: attach_out: %d\n", error);
+        wolfkdriv_unwatch_iimb(softc);
         wolfkdriv_unregister(softc);
         (void)wolfkmod_cleanup();
     }
@@ -509,6 +607,7 @@ static int wolfkdriv_detach(device_t dev)
 
     /* unregister wolfcrypt algs */
     softc = device_get_softc(dev);
+    wolfkdriv_unwatch_iimb(softc);
     wolfkdriv_unregister(softc);
     ret = wolfkmod_cleanup();
     #if defined(WOLFSSL_BSDKM_VERBOSE_DEBUG)
@@ -533,9 +632,13 @@ static int wolfkdriv_probesession(device_t dev,
     case CSP_MODE_CIPHER:
         switch (csp->csp_cipher_alg) {
         case CRYPTO_AES_CBC:
+        #ifdef WOLFKDRIV_NO_AES_CBC
+            error = EINVAL;
+        #else
             if (csp->csp_ivlen != AES_BLOCK_LEN) {
                 error = EINVAL;
             }
+        #endif /* WOLFKDRIV_NO_AES_CBC */
             break;
         default:
             error = EINVAL;
@@ -697,7 +800,7 @@ static int wolfkdriv_newsession(device_t dev, crypto_session_t cses,
     int error = 0;
 
     /* get the wolfkdriv_session_t context */
-    session = crypto_get_driver_session(cses);
+    session = wolfkdriv_get_session(cses);
 
     switch (csp->csp_mode) {
     case CSP_MODE_DIGEST:
@@ -729,7 +832,7 @@ wolfkdriv_freesession(device_t dev, crypto_session_t cses)
     (void)dev;
 
     /* get the wolfkdriv_session_t context */
-    session = crypto_get_driver_session(cses);
+    session = wolfkdriv_get_session(cses);
     csp = crypto_get_params(cses);
 
     /* clean it up */
@@ -1130,7 +1233,7 @@ static int wolfkdriv_process(device_t dev, struct cryptop * crp, int hint)
     int error = 0;
     (void)hint;
 
-    session = crypto_get_driver_session(crp->crp_session);
+    session = wolfkdriv_get_session(crp->crp_session);
     csp = crypto_get_params(crp->crp_session);
 
     switch (csp->csp_mode) {
