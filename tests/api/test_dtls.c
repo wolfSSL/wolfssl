@@ -8996,6 +8996,285 @@ static int _test_wolfSSL_dtls_stateless_resume(byte useticket, byte bad)
     return EXPECT_RESULT();
 }
 
+/* A server object that resumed with no cookie exchange takes a full handshake
+ * once it is cleared for another connection. */
+static int _test_wolfSSL_dtls_stateless_resume_reuse(void)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+        &ssl_s, wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+        &ssl_s, wolfDTLSv1_2_client_method, wolfDTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), 1);
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+
+    test_memio_clear_buffer(&test_ctx, 1);
+    test_memio_clear_buffer(&test_ctx, 0);
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_disable_cookie(ssl_s), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+    wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
+#ifdef WOLFSSL_EXTRA_ALERTS
+    /* The peer is told of any other cookie error. */
+    test_memio_clear_buffer(&test_ctx, 0);
+    ExpectIntEQ(SendFatalAlertOnly(ssl_c, COOKIE_ERROR), 0);
+    ExpectIntGT(test_ctx.s_len, 0);
+#endif
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
+/* What the server has against the session when it is offered. */
+enum {
+    RESUME_OK,
+    RESUME_NO_AUTH,     /* it asks for client authentication now */
+    RESUME_LATE,        /* the same, from the ClientHello callback */
+    RESUME_NO_EMS,      /* it has the extension turned off now */
+    RESUME_EXPIRED,
+    RESUME_VERSION      /* its options do not allow the version now */
+};
+
+typedef struct test_dtls_resume_case {
+    byte why;
+    byte dtls13;        /* the server can do every version */
+    byte hvr;           /* a cookie exchange is expected */
+    byte reused;        /* the session is resumed in the end */
+    byte plainServer;   /* the server takes neither SNI nor ALPN */
+    const char* sni[2]; /* server name at issue, and when resuming */
+    const char* alpn[2];
+} test_dtls_resume_case;
+
+static void test_dtls_resume_no_auth(WOLFSSL* ssl)
+{
+    wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+}
+
+static int test_dtls_resume_ch_good(WOLFSSL* ssl, void* ctx)
+{
+    if (*(int*)ctx < 0)
+        test_dtls_resume_no_auth(ssl);
+    else
+        (*(int*)ctx)++;
+    return 0;
+}
+
+static int test_dtls_resume_names(const test_dtls_resume_case* c, int i,
+    WOLFSSL* ssl_c, WOLFSSL* ssl_s)
+{
+    EXPECT_DECLS;
+#ifdef HAVE_SNI
+    if (c->sni[i] != NULL) {
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, c->sni[i],
+            (word16)XSTRLEN(c->sni[i])), WOLFSSL_SUCCESS);
+    }
+    if (!c->plainServer) {
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, "a.test", 6),
+            WOLFSSL_SUCCESS);
+        wolfSSL_SNI_SetOptions(ssl_s, WOLFSSL_SNI_HOST_NAME,
+            WOLFSSL_SNI_CONTINUE_ON_MISMATCH);
+    }
+#endif
+#ifdef HAVE_ALPN
+    if (c->alpn[i] != NULL) {
+        ExpectIntEQ(wolfSSL_UseALPN(ssl_c, (char*)c->alpn[i],
+            (word32)XSTRLEN(c->alpn[i]), WOLFSSL_ALPN_CONTINUE_ON_MISMATCH),
+            WOLFSSL_SUCCESS);
+    }
+    if (!c->plainServer) {
+        ExpectIntEQ(wolfSSL_UseALPN(ssl_s, (char*)"x", 1,
+            WOLFSSL_ALPN_CONTINUE_ON_MISMATCH), WOLFSSL_SUCCESS);
+    }
+#endif
+    (void)c;
+    (void)i;
+    (void)ssl_c;
+    (void)ssl_s;
+    return EXPECT_RESULT();
+}
+
+/* The cookie exchange is skipped only for a session the server is sure to
+ * resume. One it declines gets no full handshake without the exchange. */
+static int test_dtls_resume_run(const test_dtls_resume_case* c, byte useticket)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    method_provider serverMethod = wolfDTLSv1_2_server_method;
+    int chGood = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    if (c->dtls13)
+        serverMethod = wolfDTLS_server_method;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+        &ssl_s, wolfDTLSv1_2_client_method, serverMethod), 0);
+#if !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_FILESYSTEM)
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+#endif
+    if (useticket) {
+#ifdef HAVE_SESSION_TICKET
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+#endif
+    }
+    ExpectIntEQ(test_dtls_resume_names(c, 0, ssl_c, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    ssl_c = NULL;
+    ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+        &ssl_s, wolfDTLSv1_2_client_method, serverMethod), 0);
+    ExpectIntEQ(test_dtls_resume_names(c, 1, ssl_c, ssl_s), TEST_SUCCESS);
+    ExpectIntEQ(wolfDTLS_SetChGoodCb(ssl_s, test_dtls_resume_ch_good, &chGood),
+        WOLFSSL_SUCCESS);
+    if (c->why == RESUME_NO_AUTH)
+        test_dtls_resume_no_auth(ssl_s);
+    if (c->why == RESUME_LATE)
+        chGood = -1;
+#ifdef HAVE_EXTENDED_MASTER
+    if (c->why == RESUME_NO_EMS) {
+        ExpectIntEQ(wolfSSL_DisableExtendedMasterSecret(ssl_s),
+            WOLFSSL_SUCCESS);
+    }
+#endif
+    if (c->why == RESUME_EXPIRED) {
+        /* Wraps around to ten seconds before the session was made. */
+        ExpectIntEQ(wolfSSL_set_timeout(ssl_s, (unsigned int)-10),
+            WOLFSSL_SUCCESS);
+    }
+#ifdef OPENSSL_EXTRA
+    if (c->why == RESUME_VERSION)
+        (void)wolfSSL_set_options(ssl_s, WOLFSSL_OP_NO_TLSv1_2);
+#endif
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(buf_is_hvr(test_ctx.c_buff, test_ctx.c_len), c->hvr);
+    /* Nothing else goes to an address that is not verified. */
+    ExpectTrue(!c->hvr || test_ctx.c_msg_count == 1);
+    if (c->why == RESUME_LATE) {
+        /* That object is done: the peer goes on with another one. */
+        ExpectIntEQ(wolfSSL_accept(ssl_s),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(COOKIE_ERROR));
+        ExpectIntEQ(test_ctx.c_msg_count, 1);
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+        wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+        wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+        if (ssl_s != NULL)
+            test_dtls_resume_no_auth(ssl_s);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        ExpectIntEQ(wolfSSL_is_stateful(ssl_s), !c->hvr);
+        ExpectIntEQ(chGood, !c->hvr);
+    }
+    /* The client has no other version to go on with. */
+    if (c->why != RESUME_VERSION) {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), c->reused);
+        ExpectIntEQ(chGood, (c->why == RESUME_LATE) ? -1 : 1);
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
+static int test_dtls_resume_cases(void)
+{
+    EXPECT_DECLS;
+#define NONE { NULL, NULL }
+    static const test_dtls_resume_case cases[] = {
+        { RESUME_OK, 0, 0, 1, 0, NONE, NONE },
+        { RESUME_OK, 1, 0, 1, 0, NONE, NONE },
+    #if !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+        !defined(WOLFSSL_NO_CLIENT_AUTH)
+        { RESUME_NO_AUTH, 0, 1, 0, 0, NONE, NONE },
+        { RESUME_NO_AUTH, 1, 1, 0, 0, NONE, NONE },
+        { RESUME_LATE, 0, 1, 0, 0, NONE, NONE },
+        { RESUME_LATE, 1, 1, 0, 0, NONE, NONE },
+    #endif
+    #ifdef HAVE_EXTENDED_MASTER
+        { RESUME_NO_EMS, 0, 1, 0, 0, NONE, NONE },
+    #endif
+    #if !defined(WOLFSSL_NO_TICKET_EXPIRE) && !defined(NO_ASN_TIME)
+        { RESUME_EXPIRED, 0, 1, 0, 0, NONE, NONE },
+    #endif
+    #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_DTLS13)
+        { RESUME_VERSION, 1, 1, 0, 0, NONE, NONE },
+    #endif
+    #ifdef HAVE_SNI
+        { RESUME_OK, 0, 0, 1, 0, { "a.test", "a.test" }, NONE },
+        { RESUME_OK, 0, 1, 0, 0, { NULL, "a.test" }, NONE },
+        { RESUME_OK, 0, 1, 0, 0, { "a.test", NULL }, NONE },
+    #endif
+    #ifdef HAVE_ALPN
+        { RESUME_OK, 0, 0, 1, 0, NONE, { "x", "x" } },
+        { RESUME_OK, 0, 1, 0, 0, NONE, { NULL, "x" } },
+        /* Of two protocols it is not known yet which one is taken. */
+        { RESUME_OK, 0, 1, 1, 0, NONE, { "x", "x,y" } },
+        { RESUME_OK, 0, 0, 1, 1, NONE, { "x", "x,y" } },
+    #endif
+    };
+#undef NONE
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        ExpectIntEQ(test_dtls_resume_run(&cases[i], 0), TEST_SUCCESS);
+    #ifdef HAVE_SESSION_TICKET
+        ExpectIntEQ(test_dtls_resume_run(&cases[i], 1), TEST_SUCCESS);
+    #endif
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "DTLS resumption case %d\n", (int)i);
+            break;
+        }
+    }
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_dtls_stateless_resume(void)
 {
     EXPECT_DECLS;
@@ -9005,6 +9284,8 @@ int test_wolfSSL_dtls_stateless_resume(void)
 #endif /* HAVE_SESION_TICKET */
     ExpectIntEQ(_test_wolfSSL_dtls_stateless_resume(0, 0), TEST_SUCCESS);
     ExpectIntEQ(_test_wolfSSL_dtls_stateless_resume(0, 1), TEST_SUCCESS);
+    ExpectIntEQ(_test_wolfSSL_dtls_stateless_resume_reuse(), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls_resume_cases(), TEST_SUCCESS);
     return EXPECT_RESULT();
 }
 #else

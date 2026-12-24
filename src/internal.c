@@ -24595,6 +24595,13 @@ int SendFatalAlertOnly(WOLFSSL *ssl, int error)
     case WC_NO_ERR_TRACE(CHAIN_VERIFY_WANT_E):
 #endif
         return 0;
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME)
+    case WC_NO_ERR_TRACE(COOKIE_ERROR):
+        why = handshake_failure;
+        if (ssl->options.dtlsHvrSkipped)
+            return 0; /* the peer goes on with the cookie it was sent */
+        break;
+#endif
 
     /* peer already disconnected and ssl is possibly in bad state
      * don't try to send an alert */
@@ -47080,6 +47087,18 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             }
         }
 
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME)
+        /* The cookie exchange was skipped for a resumption that is not
+         * happening: this peer gets no full handshake without it. */
+        if (ssl->options.dtlsHvrSkipped) {
+            if (!IsSCR(ssl)) {
+                ret = wolfssl_local_DtlsCookieOwed(ssl, input + begin, helloSz);
+                /* Another accept call must not go on from here. */
+                ssl->options.clientState = NULL_STATE;
+                goto out;
+            }
+        }
+#endif
 
 #if defined(HAVE_TLS_EXTENSIONS) && !defined(WOLFSSL_QT)
     #if !defined(NO_DH) && defined(HAVE_SUPPORTED_CURVES)

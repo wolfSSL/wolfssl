@@ -6342,6 +6342,9 @@ struct Options {
 #ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
     word16            ownCertSigAlgo:1;   /* ssl list overrides ctx list */
 #endif
+#if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME)
+    word16            dtlsHvrSkipped:1;   /* stateful with no cookie exchange */
+#endif
 #ifdef WOLFSSL_DTLS
     byte              haveMcast;          /* using multicast ? */
 #endif
@@ -8201,7 +8204,10 @@ WOLFSSL_LOCAL int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek);
 WOLFSSL_LOCAL int SendFinished(WOLFSSL* ssl);
 WOLFSSL_LOCAL int RetrySendAlert(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendAlert(WOLFSSL* ssl, int severity, int type);
-WOLFSSL_LOCAL int SendFatalAlertOnly(WOLFSSL *ssl, int error);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define SendFatalAlertOnly wolfSSL_SendFatalAlertOnly
+#endif
+WOLFSSL_TEST_VIS int SendFatalAlertOnly(WOLFSSL *ssl, int error);
 WOLFSSL_LOCAL int ProcessReply(WOLFSSL* ssl);
 WOLFSSL_LOCAL int ProcessReplyEx(WOLFSSL* ssl, int allowSocketErr);
 
@@ -8495,6 +8501,10 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 #if !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_LOCAL int DoClientHelloStateless(WOLFSSL* ssl,
             const byte* input, word32 fragSz, word32 msgSz);
+#if defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME) && !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_LOCAL int wolfssl_local_DtlsCookieOwed(WOLFSSL* ssl,
+            const byte* input, word32 helloSz);
+#endif
     WOLFSSL_LOCAL void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13);
     WOLFSSL_LOCAL int DtlsChGoodCb(WOLFSSL* ssl);
 #ifdef WOLFSSL_DTLS_CH_FRAG

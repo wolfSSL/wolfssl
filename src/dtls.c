@@ -291,6 +291,9 @@ typedef struct WolfSSL_CH {
     WolfSSL_ConstVector cookieExt;
     const byte* raw;
     word32 length;
+#ifdef WOLFSSL_DTLS_NO_HVR_ON_RESUME
+    byte hvrSkipped;
+#endif
 } WolfSSL_CH;
 
 static word32 ReadVector8(const byte* input, WolfSSL_ConstVector* v)
@@ -482,10 +485,9 @@ static int ParseClientHello(const byte* input, word32 helloSz, WolfSSL_CH* ch,
     return 0;
 }
 
-#if (defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME) && defined(HAVE_SESSION_TICKET)) \
-    || defined(WOLFSSL_DTLS13)
-static int FindExtByType(WolfSSL_ConstVector* ret, word16 extType,
-    WolfSSL_ConstVector exts, int* tlsxFound)
+#if defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME) || defined(WOLFSSL_DTLS13)
+WC_MAYBE_UNUSED static int FindExtByType(WolfSSL_ConstVector* ret,
+    word16 extType, WolfSSL_ConstVector exts, int* tlsxFound)
 {
     word32 len, idx = 0;
     word16 type;
@@ -514,10 +516,141 @@ static int FindExtByType(WolfSSL_ConstVector* ret, word16 extType,
 #endif
 
 #if defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME)
+/* What decides whether a session is resumed for a ClientHello. */
+typedef struct TlsResumeInfo {
+#ifdef HAVE_SNI
+    const byte* sniHash;
+#endif
+#ifdef HAVE_ALPN
+    const byte* alpnHash;
+#endif
+    word32 bornOn;
+    byte minor;
+    byte suite[SUITE_LEN];
+    byte haveEMS;
+    byte peerAuthOk;
+} TlsResumeInfo;
+
+#if defined(HAVE_SNI) || defined(HAVE_ALPN)
+/* Whether the server name or ALPN protocol is still the one the session is
+ * bound to. used: the server takes the extension. skip: bytes before the
+ * first name. Of several names it is not known yet which one is taken. */
+static int TlsResumeNameHolds(WolfSSL_ConstVector exts, word16 type,
+    word32 skip, int used, const byte* bound)
+{
+    WolfSSL_ConstVector ext;
+    byte hash[TICKET_BINDING_HASH_SZ];
+    int found;
+
+    XMEMSET(hash, 0, sizeof(hash));
+    if (FindExtByType(&ext, type, exts, &found) != 0)
+        return 0;
+    if (found) {
+        if (used) {
+            if (ext.size <= skip)
+                return 0;
+            if (ext.elements[skip - 1] != ext.size - skip)
+                return 0;
+            if (wc_Hash(TICKET_BINDING_HASH_TYPE, ext.elements + skip,
+                    ext.size - skip, hash, sizeof(hash)) != 0) {
+                return 0;
+            }
+        }
+    }
+    return XMEMCMP(hash, bound, sizeof(hash)) == 0;
+}
+
+static int TlsResumeExtUsed(const WOLFSSL* ssl, TLSX_Type type)
+{
+    if (TLSX_Find(ssl->extensions, type) != NULL)
+        return 1;
+    return TLSX_Find(ssl->ctx->extensions, type) != NULL;
+}
+#endif
+
+/* Returns 1 when the server is sure to resume the session for this
+ * ClientHello, by the rules of HandleTlsResumption(). 0 only costs the peer a
+ * cookie exchange, after which the session can still be resumed. */
+static int TlsResumeAccepted(const WOLFSSL* ssl, const WolfSSL_CH* ch,
+    const TlsResumeInfo* info)
+{
+    byte minor = ch->pv->minor;
+    byte peerAuthOk = info->peerAuthOk;
+    int psk = CipherRequires(info->suite[0], info->suite[1], REQUIRES_PSK);
+    int used = 0;
+#ifdef HAVE_EXTENDED_MASTER
+    WolfSSL_ConstVector ext;
+    int ems = 0;
+#endif
+
+    /* DTLS minor versions count down. */
+    if (minor < ssl->version.minor)
+        minor = ssl->version.minor;
+    if (ssl->options.downgrade)
+        minor = DtlsAllowedMinor(ssl, minor, ssl->options.minDowngrade);
+    if (info->minor != minor)
+        return 0;
+#if !defined(WOLFSSL_NO_TICKET_EXPIRE) && !defined(NO_ASN_TIME)
+    if (LowResTimer() > info->bornOn + ssl->timeout)
+        return 0;
+#endif
+#ifdef HAVE_EXTENDED_MASTER
+    if (!ssl->options.disableEMS) {
+        if (FindExtByType(&ext, HELLO_EXT_EXTMS, ch->extension, &ems) != 0)
+            return 0;
+    }
+    if (ems != info->haveEMS)
+        return 0;
+#endif
+#ifdef HAVE_SECRET_CALLBACK
+    /* The callback is yet to say whether it takes the ticket. */
+    if (ssl->ticketParseCb != NULL)
+        return 0;
+    /* A secret from the callback says nothing about client authentication. */
+    if (ssl->sessionSecretCb != NULL) {
+        peerAuthOk = 0;
+        psk = 0;
+    }
+#endif
+    if (!peerAuthOk) {
+        if (ClientAuthRequired(ssl, psk))
+            return 0;
+    }
+#ifdef HAVE_SNI
+    used = TlsResumeExtUsed(ssl, TLSX_SERVER_NAME);
+#ifdef WOLFSSL_ALWAYS_KEEP_SNI
+    used = 1;
+#endif
+    if (ssl->ctx->sniRecvCb != NULL)
+        used = 1;
+    /* List length, name type and name length come first. */
+    if (!TlsResumeNameHolds(ch->extension, TLSX_SERVER_NAME,
+            OPAQUE16_LEN + OPAQUE8_LEN + OPAQUE16_LEN, used, info->sniHash)) {
+        return 0;
+    }
+#endif
+#ifdef HAVE_ALPN
+    used = TlsResumeExtUsed(ssl, TLSX_APPLICATION_LAYER_PROTOCOL);
+#if defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || \
+    defined(WOLFSSL_HAPROXY) || defined(WOLFSSL_QUIC)
+    if (ssl->alpnSelect != NULL)
+        used = 1;
+#endif
+    /* List length and protocol length come first. */
+    if (!TlsResumeNameHolds(ch->extension, TLSX_APPLICATION_LAYER_PROTOCOL,
+            OPAQUE16_LEN + OPAQUE8_LEN, used, info->alpnHash)) {
+        return 0;
+    }
+#endif
+    (void)used;
+    return 1;
+}
+
 #ifdef HAVE_SESSION_TICKET
-static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
+static int TlsTicketIsValid(const WOLFSSL* ssl, const WolfSSL_CH* ch,
                             int* resume, int* skipSessionIdCheck)
 {
+    TlsResumeInfo info;
     WolfSSL_ConstVector tlsxSessionTicket;
     byte tempTicket[SESSION_TICKET_LEN];
     InternalTicket* it = NULL;
@@ -526,7 +659,7 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
 
     *resume = FALSE;
 
-    ret = FindExtByType(&tlsxSessionTicket, TLSX_SESSION_TICKET, exts,
+    ret = FindExtByType(&tlsxSessionTicket, TLSX_SESSION_TICKET, ch->extension,
                          &tlsxFound);
     if (ret != 0)
         return ret;
@@ -545,8 +678,20 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
     ret = DoDecryptTicket(ssl, tempTicket, (word32)tlsxSessionTicket.size, &it);
     if (ret == WOLFSSL_TICKET_RET_OK || ret == WOLFSSL_TICKET_RET_CREATE) {
         /* This logic is only for TLS <= 1.2 tickets. Don't accept TLS 1.3. */
-        if (!IsAtLeastTLSv1_3(it->pv))
-            *resume = TRUE;
+        if (!IsAtLeastTLSv1_3(it->pv)) {
+            info.minor = it->pv.minor;
+            XMEMCPY(info.suite, it->suite, SUITE_LEN);
+            info.haveEMS = it->haveEMS;
+            info.peerAuthOk = it->peerAuthOk;
+            ato32(it->timestamp, &info.bornOn);
+        #ifdef HAVE_SNI
+            info.sniHash = it->sniHash;
+        #endif
+        #ifdef HAVE_ALPN
+            info.alpnHash = it->alpnHash;
+        #endif
+            *resume = TlsResumeAccepted(ssl, ch, &info);
+        }
     }
     /* `it` points into tempTicket on successful decryption so clearing it will
      * also satisfy the WOLFSSL_CHECK_MEM_ZERO check. */
@@ -555,9 +700,44 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
 }
 #endif /* HAVE_SESSION_TICKET */
 
-static int TlsSessionIdIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector sessionID,
+WC_MAYBE_UNUSED static int TlsSessionAccepted(const WOLFSSL* ssl,
+    const WolfSSL_CH* ch, const WOLFSSL_SESSION* sess)
+{
+    TlsResumeInfo info;
+
+#ifdef OPENSSL_EXTRA
+    if (ssl->sessionCtxSz > 0) {
+        if (ssl->sessionCtxSz != sess->sessionCtxSz)
+            return 0;
+        if (XMEMCMP(ssl->sessionCtx, sess->sessionCtx, sess->sessionCtxSz) != 0)
+            return 0;
+    }
+#endif
+    if (LowResTimer() >= sess->bornOn + sess->timeout)
+        return 0;
+    XMEMSET(&info, 0, sizeof(info));
+    info.bornOn = sess->bornOn;
+    info.minor = sess->version.minor;
+#if defined(SESSION_CERTS) || !defined(NO_RESUME_SUITE_CHECK) || \
+    (defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET))
+    info.suite[0] = sess->cipherSuite0;
+    info.suite[1] = sess->cipherSuite;
+#endif
+    info.haveEMS = (sess->haveEMS != 0);
+    info.peerAuthOk = sess->peerAuthOk;
+#ifdef HAVE_SNI
+    info.sniHash = sess->sniHash;
+#endif
+#ifdef HAVE_ALPN
+    info.alpnHash = sess->alpnHash;
+#endif
+    return TlsResumeAccepted(ssl, ch, &info);
+}
+
+static int TlsSessionIdIsValid(const WOLFSSL* ssl, const WolfSSL_CH* ch,
                                int* resume)
 {
+    WolfSSL_ConstVector sessionID = ch->sessionId;
 #ifndef NO_SESSION_CACHE
     const WOLFSSL_SESSION* sess;
     word32 sessRow;
@@ -585,7 +765,7 @@ static int TlsSessionIdIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector sessionID
              * TLS 1.3. */
             if (!IsAtLeastTLSv1_3(extSess->version))
 #endif
-                *resume = TRUE;
+                *resume = TlsSessionAccepted(ssl, ch, extSess);
             if (!copy)
                 wolfSSL_FreeSession(ssl->ctx, extSess);
             if (*resume)
@@ -607,7 +787,7 @@ static int TlsSessionIdIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector sessionID
          * TLS 1.3. */
         if (!IsAtLeastTLSv1_3(sess->version))
 #endif
-            *resume = TRUE;
+            *resume = TlsSessionAccepted(ssl, ch, sess);
         TlsSessionCacheUnlockRow(sessRow);
     }
 #endif /* !NO_SESSION_CACHE */
@@ -622,13 +802,13 @@ static int TlsResumptionIsValid(const WOLFSSL* ssl, WolfSSL_CH* ch,
 #ifdef HAVE_SESSION_TICKET
     int skipSessionIdCheck = FALSE;
 
-    ret = TlsTicketIsValid(ssl, ch->extension, resume, &skipSessionIdCheck);
+    ret = TlsTicketIsValid(ssl, ch, resume, &skipSessionIdCheck);
     if (ret != 0)
         return ret;
     if (*resume || skipSessionIdCheck)
         return 0;
 #endif /* HAVE_SESSION_TICKET */
-    ret = TlsSessionIdIsValid(ssl, ch->sessionId, resume);
+    ret = TlsSessionIdIsValid(ssl, ch, resume);
     return ret;
 }
 #endif /* WOLFSSL_DTLS13 || WOLFSSL_DTLS_NO_HVR_ON_RESUME */
@@ -1179,11 +1359,16 @@ static int ClientHelloStatelessVerdict(const WOLFSSL* ssl, const byte* input,
 #ifdef WOLFSSL_DTLS_NO_HVR_ON_RESUME
     if (!*isTls13 && !isFirstCHFrag) {
         int resume = FALSE;
-        ret = TlsResumptionIsValid(ssl, ch, &resume);
-        if (ret != 0)
-            return ret;
-        if (resume)
+        /* A peer that returns a cookie has been asked for it. */
+        if (ch->cookie.size == 0) {
+            ret = TlsResumptionIsValid(ssl, ch, &resume);
+            if (ret != 0)
+                return ret;
+        }
+        if (resume) {
+            ch->hvrSkipped = 1;
             return 0;
+        }
     }
 #endif
 
@@ -1214,6 +1399,9 @@ void ClientHelloStatelessCommit(WOLFSSL* ssl, byte isTls13)
 {
     (void)isTls13;
     ssl->options.dtlsStateful = 1;
+#ifdef WOLFSSL_DTLS_NO_HVR_ON_RESUME
+    ssl->options.dtlsHvrSkipped = 0;
+#endif
 #ifdef WOLFSSL_DTLS13
     /* A DTLS 1.3 peer can be sent ACKs before the ServerHello */
     ssl->options.dtls13ChVerified = !!isTls13;
@@ -1267,12 +1455,37 @@ int DoClientHelloStateless(WOLFSSL* ssl, const byte* input, word32 fragSz,
     ssl->options.dtlsStateful = 0;
     ret = ClientHelloStatelessVerdict(ssl, input, fragSz, isFrag, &ch,
         &isTls13);
-    if (ret == 0)
+    if (ret == 0) {
         ClientHelloStatelessCommit(ssl, isTls13);
+#ifdef WOLFSSL_DTLS_NO_HVR_ON_RESUME
+        ssl->options.dtlsHvrSkipped = ch.hvrSkipped;
+#endif
+    }
     else if (ret == WC_NO_ERR_TRACE(COOKIE_ERROR) && !isFrag)
         ret = SendStatelessReply(ssl, &ch, isTls13);
     return ret;
 }
+
+#if defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME) && !defined(WOLFSSL_NO_TLS12)
+/* For a ClientHello let in with no cookie whose session is not resumed after
+ * all. Always returns COOKIE_ERROR: this object takes no other ClientHello. A
+ * send that stalls counts as a lost datagram, after which the peer retries. */
+int wolfssl_local_DtlsCookieOwed(WOLFSSL* ssl, const byte* input,
+        word32 helloSz)
+{
+    WolfSSL_CH ch;
+    int ret;
+
+    XMEMSET(&ch, 0, sizeof(ch));
+    ret = ParseClientHello(input, helloSz, &ch, 0);
+    if (ret == 0)
+        ret = SendStatelessReply(ssl, &ch, 0);
+    if (ret != 0)
+        WOLFSSL_MSG("HelloVerifyRequest not sent");
+    WOLFSSL_ERROR_VERBOSE(COOKIE_ERROR);
+    return COOKIE_ERROR;
+}
+#endif
 
 #ifdef WOLFSSL_DTLS_CH_FRAG
 /* The verdict on the first headSz bytes of a msgSz byte ClientHello, headSz
