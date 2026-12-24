@@ -32,6 +32,7 @@
 #include <wolfssl/openssl/ecdh.h>
 #include <wolfssl/openssl/pem.h>
 #include <wolfssl/wolfcrypt/types.h>
+#include <tests/utils.h>
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_ec.h>
 
@@ -2250,6 +2251,66 @@ int test_d2i_ECPrivateKey_no_pubkey(void)
     EC_KEY_free(key);
 #endif /* OPENSSL_EXTRA && !NO_ECC256 && !NO_ECC_SECP && HAVE_ECC_KEY_IMPORT
         * && HAVE_ECC_MAKE_PUB */
+    return EXPECT_RESULT();
+}
+
+/* Debug builds first allocate strings to log, and ignore a failure there. */
+#if defined(TEST_HAVE_OOM) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_ECC256) && !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 256 && \
+    defined(WOLFSSL_SMALL_STACK) && !defined(DEBUG_WOLFSSL) && \
+    !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
+    !defined(WOLFSSL_MICROCHIP_TA100) && \
+    !defined(HAVE_SELFTEST) && !defined(WOLFSSL_SP_MATH) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW)
+#define TEST_EC_POINT_OOM
+static int ec_point_oom(int failAt, int add)
+{
+    EC_GROUP* group = EC_GROUP_new_by_curve_name(NID_X9_62_prime256v1);
+    EC_POINT* r = NULL;
+    EC_POINT* p = NULL;
+    BIGNUM* n = BN_new();
+    int ret = 0;
+
+    if (group != NULL) {
+        r = EC_POINT_new(group);
+        p = EC_POINT_new(group);
+    }
+    if (r != NULL && p != NULL && n != NULL && BN_set_word(n, 5) == 1 &&
+            EC_POINT_mul(group, p, n, NULL, NULL, NULL) == 1) {
+        test_oom_arm(failAt);
+        if (add)
+            ret = EC_POINT_add(group, r, p, p, NULL);
+        else
+            ret = EC_POINT_mul(group, r, n, NULL, NULL, NULL);
+        test_oom_arm(0);
+    }
+    BN_free(n);
+    EC_POINT_free(p);
+    EC_POINT_free(r);
+    EC_GROUP_free(group);
+    return ret;
+}
+
+static int ec_point_mul_oom_op(int failAt)
+{
+    return ec_point_oom(failAt, 0);
+}
+
+static int ec_point_add_oom_op(int failAt)
+{
+    return ec_point_oom(failAt, 1);
+}
+#endif
+
+/* The curve parameters are the first allocations of both calls: failing one
+ * must not clear another that was not initialized. */
+int test_EC_POINT_oom(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_EC_POINT_OOM
+    ExpectIntEQ(test_oom_sweep(ec_point_mul_oom_op, 4), 4);
+    ExpectIntEQ(test_oom_sweep(ec_point_add_oom_op, 4), 4);
+#endif
     return EXPECT_RESULT();
 }
 

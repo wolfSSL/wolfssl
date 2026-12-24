@@ -7333,3 +7333,35 @@ int test_wolfSSL_sys_ca_x509_held_intermediate_oom(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(TEST_HAVE_OOM) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_WOLFSSL_DIR) && !defined(NO_RSA) && defined(WOLFSSL_PEM_TO_DER)
+#define TEST_X509_STORE_LOAD_OOM
+static int x509_store_load_oom_op(int failAt)
+{
+    X509_STORE* store = X509_STORE_new();
+    int usable = 0;
+
+    if (store != NULL) {
+        test_oom_arm(failAt);
+        (void)X509_STORE_load_locations(store, NULL, "./certs/no-such-dir");
+        test_oom_arm(0);
+        usable = X509_STORE_load_locations(store, caCertFile, NULL) == 1;
+    }
+    X509_STORE_free(store);
+    /* The directory never loads, so the result is whether the store is usable
+     * in both cases. */
+    return test_oom_failed() ? !usable : usable;
+}
+#endif
+
+/* A store stays usable after an allocation fails while loading a directory. */
+int test_X509_STORE_load_locations_oom(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_X509_STORE_LOAD_OOM
+    ExpectIntGT(test_oom_sweep(x509_store_load_oom_op, 256), 0);
+#endif
+    return EXPECT_RESULT();
+}

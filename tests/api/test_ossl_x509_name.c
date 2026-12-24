@@ -30,6 +30,7 @@
 
 #include <wolfssl/ssl.h>
 #include <wolfssl/internal.h>
+#include <tests/utils.h>
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_x509_name.h>
 
@@ -1581,6 +1582,39 @@ int test_wolfSSL_X509_NAME_printable_attrs(void)
     ExpectBufEQ(der, utf8Name, sizeof(utf8Name));
     X509_NAME_free(copy);
     X509_NAME_free(name);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_HAVE_OOM) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_CERTS) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_SMALL_STACK)
+#define TEST_I2D_X509_NAME_OOM
+static int i2d_x509_name_oom_op(int failAt)
+{
+    X509_NAME* name = X509_NAME_new();
+    unsigned char* der = NULL;
+    int ret = 0;
+
+    if (name != NULL && X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_UTF8,
+            (const unsigned char*)"wolfSSL", 7, -1, 0) == 1) {
+        test_oom_arm(failAt);
+        ret = i2d_X509_NAME(name, &der);
+        test_oom_arm(0);
+    }
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
+    X509_NAME_free(name);
+    return ret > 0;
+}
+#endif
+
+/* Every failed allocation while encoding a name is reported and leaks
+ * nothing. */
+int test_i2d_X509_NAME_oom(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_I2D_X509_NAME_OOM
+    ExpectIntGT(test_oom_sweep(i2d_x509_name_oom_op, 16), 0);
 #endif
     return EXPECT_RESULT();
 }

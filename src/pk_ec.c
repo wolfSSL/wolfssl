@@ -2130,6 +2130,9 @@ static int wolfssl_ec_point_add(int curveIdx, ecc_point* r, ecc_point* p1,
             WOLFSSL_MSG("Failed to allocate memory for mp_int a");
             ret = 0;
         }
+        else {
+            XMEMSET(a, 0, sizeof(mp_int));
+        }
     }
     if (ret == 1) {
         /* Allocate memory for curve parameter: prime. */
@@ -2137,6 +2140,9 @@ static int wolfssl_ec_point_add(int curveIdx, ecc_point* r, ecc_point* p1,
         if (prime == NULL) {
             WOLFSSL_MSG("Failed to allocate memory for mp_int prime");
             ret = 0;
+        }
+        else {
+            XMEMSET(prime, 0, sizeof(mp_int));
         }
     }
     if (ret == 1) {
@@ -2146,12 +2152,9 @@ static int wolfssl_ec_point_add(int curveIdx, ecc_point* r, ecc_point* p1,
             WOLFSSL_MSG("Failed to allocate memory for mp_int mu");
             ret = 0;
         }
-    }
-    if (ret == 1) {
-        /* Zero out all MP int data in case initialization fails. */
-        XMEMSET(a, 0, sizeof(mp_int));
-        XMEMSET(prime, 0, sizeof(mp_int));
-        XMEMSET(mu, 0, sizeof(mp_int));
+        else {
+            XMEMSET(mu, 0, sizeof(mp_int));
+        }
     }
 #endif
 
@@ -2422,11 +2425,17 @@ static int wolfssl_ec_point_mul(int curveIdx, ecc_point* r, mp_int* n,
     if (a == NULL) {
         ret = 0;
     }
+    else {
+        XMEMSET(a, 0, sizeof(mp_int));
+    }
     if (ret == 1) {
         /* Allocate MP integer for curve parameter: prime. */
         prime = (mp_int*)XMALLOC(sizeof(mp_int), NULL, DYNAMIC_TYPE_BIGINT);
         if (prime == NULL)  {
             ret = 0;
+        }
+        else {
+            XMEMSET(prime, 0, sizeof(mp_int));
         }
     }
 #endif

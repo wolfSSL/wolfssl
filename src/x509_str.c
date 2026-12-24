@@ -2950,6 +2950,7 @@ int wolfSSL_X509_STORE_load_locations(WOLFSSL_X509_STORE *str,
                 != WOLFSSL_SUCCESS ||
                 wolfSSL_CertManagerDisableCRL(str->cm) != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("Enable CRL failed");
+            ctx->cm = NULL;
             wolfSSL_CTX_free(ctx);
             return WOLFSSL_FAILURE;
         }
@@ -2974,6 +2975,7 @@ int wolfSSL_X509_STORE_load_locations(WOLFSSL_X509_STORE *str,
                                                     DYNAMIC_TYPE_TMP_BUFFER);
             if (readCtx == NULL) {
                 WOLFSSL_MSG("Memory error");
+                ctx->cm = NULL;
                 wolfSSL_CTX_free(ctx);
                 return WOLFSSL_FAILURE;
             }

@@ -84,6 +84,7 @@ int test_X509_STORE_No_SSL_CTX(void);
 int test_wolfSSL_CTX_set_cert_store(void);
 int test_wolfSSL_sys_ca_x509_held_intermediate(void);
 int test_wolfSSL_sys_ca_x509_held_intermediate_oom(void);
+int test_X509_STORE_load_locations_oom(void);
 
 #define TEST_OSSL_X509_STORE_DECLS                                             \
     TEST_DECL_GROUP("ossl_x509_store", test_wolfSSL_X509_STORE_CTX_set_time),  \
@@ -187,6 +188,7 @@ int test_wolfSSL_sys_ca_x509_held_intermediate_oom(void);
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                     test_wolfSSL_sys_ca_x509_held_intermediate),               \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
-                    test_wolfSSL_sys_ca_x509_held_intermediate_oom)
+                    test_wolfSSL_sys_ca_x509_held_intermediate_oom),           \
+    TEST_DECL_GROUP("ossl_x509_store", test_X509_STORE_load_locations_oom)
 
 #endif /* WOLFCRYPT_TEST_OSSL_X509_STR_H */

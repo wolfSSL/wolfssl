@@ -780,8 +780,10 @@ WOLFSSL_CTX* wolfSSL_CTX_new_ex(WOLFSSL_METHOD* method, void* heap)
 #endif
     }
     else {
-        WOLFSSL_MSG("Alloc CTX failed, method freed");
+        WOLFSSL_MSG("Alloc CTX failed");
+    #ifndef NO_TLS /* gNoTlsMethod is static */
         XFREE(method, heap, DYNAMIC_TYPE_METHOD);
+    #endif
     }
 
 #ifdef OPENSSL_COMPATIBLE_DEFAULTS

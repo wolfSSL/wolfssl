@@ -60,6 +60,7 @@ int test_wolfSSL_hs_retry_alert_fail(void);
 int test_wolfSSL_connect_ex_no_side(void);
 int test_wolfSSL_hs_done_cb_error(void);
 int test_wolfSSL_hs_info_cb(void);
+int test_wolfSSL_CTX_new_oom(void);
 
 #define TEST_SSL_HS_DECLS                                                      \
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_state_string_long),             \
@@ -97,6 +98,7 @@ int test_wolfSSL_hs_info_cb(void);
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_hs_info_cb),                    \
         TEST_DECL_GROUP("ssl_hs", test_tls_wire_mangle),                       \
         TEST_DECL_GROUP("ssl_hs", test_tls_wire_sequence),                     \
-        TEST_DECL_GROUP("ssl_hs", test_wolfSSL_VerifyMacCb_padding)
+        TEST_DECL_GROUP("ssl_hs", test_wolfSSL_VerifyMacCb_padding),           \
+        TEST_DECL_GROUP("ssl_hs", test_wolfSSL_CTX_new_oom)
 
 #endif /* TESTS_API_SSL_HS_H */
