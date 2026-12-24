@@ -599,9 +599,13 @@ static void wb_digestinfo_contentstream(void)
         pkcs7.encodeStream = 0; /* non-stream path: hits :3438/:3447 */
 
         ret = wc_PKCS7_EncodeContentStream(&pkcs7, NULL, NULL, content,
-                (int)sizeof(content), NULL, WC_CIPHER_NONE);
+                (int)sizeof(content), NULL, WC_CIPHER_AES_CBC);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG),
                 ":3438 both true (out==NULL, non-stream)");
+        ret = wc_PKCS7_EncodeContentStream(&pkcs7, NULL, NULL, content,
+                (int)sizeof(content), NULL, WC_CIPHER_NONE);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E),
+                "out==NULL, non-stream, no cipher and no stream out callback");
         ret = wc_PKCS7_EncodeContentStream(&pkcs7, NULL, NULL, NULL,
                 (int)sizeof(content), out, WC_CIPHER_NONE);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG),

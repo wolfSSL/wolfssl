@@ -32,6 +32,12 @@ int test_wc_PKCS7_InitWithCert_guardrails(void);
 int test_wc_PKCS7_EncodeData(void);
 int test_wc_PKCS7_EncodeSignedData(void);
 int test_wc_PKCS7_EncodeSignedData_SKID(void);
+int test_wc_PKCS7_EncodeSignedData_StreamOut(void);
+int test_wc_PKCS7_EncodeSignedData_StreamSize(void);
+int test_wc_PKCS7_EncodeSignedData_PureSignContent(void);
+int test_wc_PKCS7_EncodeSignedData_GetContent(void);
+int test_wc_PKCS7_EncodeSignedData_AttribOrderSkid(void);
+int test_wc_PKCS7_EncodeEnvelopedData_CallbackError(void);
 int test_wc_PKCS7_VerifySignedData_ExplicitSKID(void);
 int test_wc_PKCS7_SkidParseDecisionCoverage(void);
 int test_wc_PKCS7_CertFooterDecisionCoverage(void);
@@ -180,6 +186,11 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeData),              \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData),        \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_SKID),   \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_StreamOut), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_StreamSize), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_PureSignContent), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_GetContent), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_AttribOrderSkid), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_VerifySignedData_ExplicitSKID), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_SkidParseDecisionCoverage), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_CertFooterDecisionCoverage), \
@@ -259,6 +270,7 @@ int test_wc_PKCS7_VerifySignedData_NestedSameObject(void);
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_SetAESKeyWrapUnwrapCb),       \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_MultipleRecipients),          \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_GetEnvelopedDataKariRid),     \
+    TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_EncodeEnvelopedData_CallbackError), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_EncodeEncryptedData),         \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_EncodeEncryptedData_AttribOverflow), \
     TEST_DECL_GROUP("pkcs7_ed", test_wc_PKCS7_EncodeAuthEnvelopedData_AttribOverflow), \
