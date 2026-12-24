@@ -1774,8 +1774,7 @@ static int BuildTls13HandshakeHmac(WOLFSSL* ssl, byte* key, byte* hash,
         return ret;
 
 #ifdef WOLFSSL_DEBUG_TLS
-    WOLFSSL_MSG("  Key");
-    WOLFSSL_BUFFER(key, ssl->specs.hash_size);
+    WOLFSSL_DEBUG_TLS_SECRET("  Key", key, ssl->specs.hash_size);
     WOLFSSL_MSG("  Msg Hash");
     WOLFSSL_BUFFER(hash, hashSz);
 #endif
@@ -3039,8 +3038,7 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
         case CIPHER_STATE_BEGIN:
         {
         #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Data to encrypt");
-            WOLFSSL_BUFFER(input, dataSz);
+            WOLFSSL_DEBUG_TLS_SECRET("Data to encrypt", input, dataSz);
             WOLFSSL_MSG("Additional Authentication Data");
             WOLFSSL_BUFFER(aad, aadSz);
         #endif
@@ -3236,8 +3234,8 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
         {
         #ifdef WOLFSSL_DEBUG_TLS
             #ifdef CIPHER_NONCE
-                WOLFSSL_MSG("Nonce");
-                WOLFSSL_BUFFER(ssl->encrypt.nonce, ssl->specs.iv_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Nonce", ssl->encrypt.nonce,
+                    ssl->specs.iv_size);
             #endif
                 WOLFSSL_MSG("Encrypted data");
                 WOLFSSL_BUFFER(output, dataSz);
@@ -3604,11 +3602,10 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
         {
         #ifdef WOLFSSL_DEBUG_TLS
             #ifdef CIPHER_NONCE
-                WOLFSSL_MSG("Nonce");
-                WOLFSSL_BUFFER(ssl->decrypt.nonce, ssl->specs.iv_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Nonce", ssl->decrypt.nonce,
+                    ssl->specs.iv_size);
             #endif
-                WOLFSSL_MSG("Decrypted data");
-                WOLFSSL_BUFFER(output, dataSz);
+                WOLFSSL_DEBUG_TLS_SECRET("Decrypted data", output, dataSz);
         #endif
         #ifdef WOLFSSL_CHECK_MEM_ZERO
             if ((ssl->specs.bulk_cipher_algorithm != wolfssl_cipher_null) &&
