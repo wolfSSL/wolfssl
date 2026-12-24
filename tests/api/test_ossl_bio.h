@@ -40,6 +40,7 @@ int test_wolfSSL_BIO_write_large_len(void);
 int test_wolfSSL_BIO_printf(void);
 int test_wolfSSL_BIO_f_md(void);
 int test_wolfSSL_BIO_up_ref(void);
+int test_wolfSSL_BIO_free_all_up_ref(void);
 int test_wolfSSL_BIO_reset(void);
 int test_wolfSSL_BIO_get_len(void);
 int test_wolfSSL_BIO_read_filename(void);
@@ -66,6 +67,7 @@ int test_wolfSSL_BIO_get_new_index_threaded(void);
     TEST_DECL_GROUP("ossl_bio", test_wolfSSL_BIO_printf),         \
     TEST_DECL_GROUP("ossl_bio", test_wolfSSL_BIO_f_md),           \
     TEST_DECL_GROUP("ossl_bio", test_wolfSSL_BIO_up_ref),         \
+    TEST_DECL_GROUP("ossl_bio", test_wolfSSL_BIO_free_all_up_ref), \
     TEST_DECL_GROUP("ossl_bio", test_wolfSSL_BIO_reset),          \
     TEST_DECL_GROUP("ossl_bio", test_wolfSSL_BIO_get_len),        \
     TEST_DECL_GROUP("ossl_bio", test_wolfSSL_BIO_read_filename),  \
