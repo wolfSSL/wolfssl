@@ -679,20 +679,17 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
         return BUFFER_ERROR;
     }
 
-#ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
-    /* Skip CRL verification in case no CDP in peer cert */
-    if (!extCrlInfo) {
-        return ret;
-    }
-#endif
-
     if (crl != NULL) {
         ret = CheckCertCRLList(crl, issuerHash, serial, serialSz, serialHash,
                 &foundEntry, cm, extraCa);
     }
 
 #ifdef HAVE_CRL_IO
-    if (foundEntry == 0 && crl != NULL) {
+    if (foundEntry == 0 && crl != NULL
+    #ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
+            && extCrlInfo != NULL
+    #endif
+            ) {
         /* perform embedded lookup */
         if (crl->crlIOCb) {
             int cbRet = crl->crlIOCb(crl, (const char*)extCrlInfo,
@@ -725,6 +722,12 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                         serialHash, &foundEntry, cm, extraCa);
             }
         }
+    }
+#endif
+#ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
+    /* No loaded CRL covers the cert and it names no CDP */
+    if ((foundEntry == 0) && (ret == 0) && (extCrlInfo == NULL)) {
+        return ret;
     }
 #endif
     /* A fetch that would block is retried, not a CRL found missing. */
@@ -816,6 +819,77 @@ int CheckCertCRLFromCm(WOLFSSL_CERT_MANAGER* cm, WOLFSSL_CRL* crl,
         DecodedCert* cert, Signer* extraCa)
 {
     return CheckDecodedCertCRL(crl, cert, cm, 0, extraCa);
+}
+
+/* Returns 1 for a root, which is not checked against its own CRL. A key
+ * renewal is self-issued but signed by the previous key, so it is not a
+ * root. */
+static int ChainCRLCheckIsRoot(const Signer* ca)
+{
+    int ret = 0;
+
+    if (ca->type != WOLFSSL_CHAIN_CA && ca->type != WOLFSSL_TEMP_CA) {
+        ret = XMEMCMP(ca->subjectNameHash, ca->issuerNameHash,
+            SIGNER_DIGEST_SIZE) == 0;
+    }
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    if (ret && ca->authKeyIdSet)
+        ret = XMEMCMP(ca->authKeyIdHash, ca->subjectKeyIdHash,
+            SIGNER_DIGEST_SIZE) == 0;
+    else if (ret)
+        ret = ca->selfSigned;
+#else
+    /* No authority key ID is held: a self-issued CA the application loaded
+     * as trusted is a trust anchor. */
+    if (ret && !ca->selfSigned)
+        ret = (ca->type == WOLFSSL_USER_CA);
+#endif
+    return ret;
+}
+
+/* Check ca and the CAs above it in cm, below the root, against cm's CRLs.
+ * Any error but CRL_MISSING or CRL_CERT_DATE_ERR ends the walk and is
+ * returned; else CRL_CERT_DATE_ERR is returned over CRL_MISSING. */
+int wolfssl_local_CheckSignerChainCRL(WOLFSSL_CERT_MANAGER* cm, Signer* ca,
+        int crlRet)
+{
+    int ret = crlRet;
+    int caRet;
+    int depth = 0;
+    Signer* parent;
+    Signer* prev = NULL;
+
+    while ((ca != NULL) && ((ret == 0) ||
+            (ret == WC_NO_ERR_TRACE(CRL_MISSING)) ||
+            (ret == WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR))) &&
+            !ChainCRLCheckIsRoot(ca)) {
+        if (depth++ >= WOLFSSL_MAX_CHAIN_DEPTH) {
+            ret = MAX_CHAIN_ERROR;
+            break;
+        }
+        caRet = CheckCertCRLCm(cm->crl, ca->issuerNameHash, NULL, 0,
+                ca->serialHash, NULL, 0, NULL, cm, 0, NULL);
+        if ((caRet != 0) && ((ret == 0) ||
+                (caRet != WC_NO_ERR_TRACE(CRL_MISSING)))) {
+            ret = caRet;
+        }
+    #ifndef IGNORE_NAME_CONSTRAINTS
+        /* No side: a CA barred for one side is still checked. */
+        parent = wc_local_FindSignerByAkidOrName(cm, NULL, ca, 0);
+    #elif !defined(NO_SKID)
+        parent = GetCAByNameSkip(cm, ca->issuerNameHash, ca);
+    #else
+        parent = GetCA(cm, ca->issuerNameHash);
+    #endif
+        /* Stop on a self-loop or an A->B->A cycle. */
+        if ((parent == ca) || (parent == prev)) {
+            break;
+        }
+        prev = ca;
+        ca = parent;
+    }
+
+    return ret;
 }
 
 #ifdef HAVE_CRL_UPDATE_CB

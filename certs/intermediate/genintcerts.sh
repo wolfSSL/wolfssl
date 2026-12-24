@@ -382,3 +382,21 @@ cp ./certs/intermediate/server-chain-ecc.pem ./certs/intermediate/server-chain-a
 openssl x509 -in ./certs/intermediate/ca-ecc-same-dn-akid-name-cert.pem >> ./certs/intermediate/server-chain-alt-same-dn-akid-name-ecc.pem
 cp ./certs/intermediate/server-chain-ecc.pem ./certs/intermediate/server-chain-alt-same-dn-int-ecc.pem
 openssl x509 -in ./certs/intermediate/ca-ecc-same-dn-int-cert.pem >> ./certs/intermediate/server-chain-alt-same-dn-int-ecc.pem
+
+echo "Make a self-issued renewal of the intermediate CA and a server under it"
+# ca-int-rollover-cert.pem: ca-int key -> same name as ca-int-cert.pem with
+# a new key. server-int-rollover-cert.pem: new key -> server.
+rodir=./certs/intermediate/rollover-tmp
+rm -rf $rodir
+mkdir -p $rodir
+trap 'rm -f ./certs/intermediate/ca-ecc-same-dn.csr ./certs/intermediate/ca-ecc-same-dn.cnf; rm -rf ./certs/intermediate/rollover-tmp' EXIT
+printf "[v3_ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n[v3_server]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n" > $rodir/ext.cnf
+# Copy the subject from ca-int-cert.pem so both names encode the same.
+openssl x509 -in ./certs/intermediate/ca-int-cert.pem -x509toreq -key ./certs/intermediate/ca-int-key.pem -out $rodir/ca.csr
+check_result $?
+openssl x509 -req -in $rodir/ca.csr -force_pubkey ./certs/client-key.pem -CA ./certs/intermediate/ca-int-cert.pem -CAkey ./certs/intermediate/ca-int-key.pem -set_serial 0x5201 -days 7300 -sha256 -extfile $rodir/ext.cnf -extensions v3_ca -out ./certs/intermediate/ca-int-rollover-cert.pem
+check_result $?
+openssl req -new -key ./certs/server-key.pem -subj "/C=US/ST=Washington/L=Seattle/O=wolfSSL/OU=Development/CN=wolfSSL Rollover Server" -out $rodir/server.csr
+check_result $?
+openssl x509 -req -in $rodir/server.csr -CA ./certs/intermediate/ca-int-rollover-cert.pem -CAkey ./certs/client-key.pem -set_serial 0x5202 -days 7300 -sha256 -extfile $rodir/ext.cnf -extensions v3_server -out ./certs/intermediate/server-int-rollover-cert.pem
+check_result $?

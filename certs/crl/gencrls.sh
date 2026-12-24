@@ -110,7 +110,8 @@ cp blank.index.txt demoCA/index.txt
 echo "Step 12"
 # revoke an intermediate cert
 openssl ca -config ../renewcerts/wolfssl.cnf -revoke ../intermediate/ca-int-cert.pem -keyfile ../ca-key.pem -cert ../ca-cert.pem
-openssl ca -config ../renewcerts/wolfssl.cnf -gencrl -crldays 1000 -out extra-crls/ca-int-cert-revoked.pem -keyfile ../ca-key.pem -cert ../ca-cert.pem
+# Outlives ca-int.pem, so a test can check it after ca-int.pem expires
+openssl ca -config ../renewcerts/wolfssl.cnf -gencrl -crldays 7300 -out extra-crls/ca-int-cert-revoked.pem -keyfile ../ca-key.pem -cert ../ca-cert.pem
 
 # remove revoked so next time through the normal CA won't have server revoked
 cp blank.index.txt demoCA/index.txt

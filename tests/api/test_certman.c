@@ -3287,6 +3287,229 @@ int test_wolfSSL_CertManagerVerify_crl_date_callback(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+
+/* Accept a missing CRL and nothing else, as a soft-fail policy does. */
+static int test_cm_crl_soft_fail_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+#ifndef OPENSSL_COMPATIBLE_DEFAULTS
+    return preverify || (store->error == WC_NO_ERR_TRACE(CRL_MISSING));
+#else
+    return preverify ||
+        (store->error == WOLFSSL_X509_V_ERR_UNABLE_TO_GET_CRL);
+#endif
+}
+
+static int test_cm_crl_missing_cnt = 0;
+
+static void test_cm_crl_missing_count_cb(const char* url)
+{
+    (void)url;
+    test_cm_crl_missing_cnt++;
+}
+
+#ifndef NO_ASN_TIME
+/* 2037-12-31, after ca-int.pem expires and before ca-int-cert-revoked.pem
+ * does. */
+static time_t test_cm_crl_checkall_time_cb(time_t* t)
+{
+    if (t != NULL)
+        *t = (time_t)2145830400L;
+    return (time_t)2145830400L;
+}
+#endif
+#endif
+
+/* Result when a CA in the chain has no CRL. The test CAs carry no CDP. */
+#ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
+    #define TEST_CM_CRL_CHECKALL_NO_CRL WOLFSSL_SUCCESS
+    #define TEST_CM_CRL_CHECKALL_NO_CRL_CBS 0
+#else
+    #define TEST_CM_CRL_CHECKALL_NO_CRL WC_NO_ERR_TRACE(CRL_MISSING)
+    #define TEST_CM_CRL_CHECKALL_NO_CRL_CBS 1
+#endif
+
+int test_wolfSSL_CertManagerVerify_crl_checkall(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && defined(HAVE_CRL) && \
+    !defined(NO_RSA) && defined(WOLFSSL_PEM_TO_DER) && \
+    !defined(NO_WOLFSSL_CM_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    const char* rootCert = "./certs/ca-cert.pem";
+    const char* intCert = "./certs/intermediate/ca-int-cert.pem";
+    const char* int2Cert = "./certs/intermediate/ca-int2-cert.pem";
+    const char* intCrl = "./certs/crl/ca-int.pem";
+    const char* rolloverCert = "./certs/intermediate/ca-int-rollover-cert.pem";
+    const char* rolloverServer =
+        "./certs/intermediate/server-int-rollover-cert.pem";
+    const char* serverIntCert = "./certs/intermediate/server-int-cert.pem";
+    const char* int2Crl = "./certs/crl/ca-int2.pem";
+    static const struct {
+        int options;
+        int loadRoot;
+        int loadIntCrl;
+        const char* rootCrl;
+        int softFail;
+        /* 0 verifies int2, 1 the rollover server and 2 server-int with int2
+         * held. */
+        int leaf;
+        /* Verify at test_cm_crl_checkall_time_cb()'s time. */
+        int late;
+        int expected;
+        /* Expect TEST_CM_CRL_CHECKALL_NO_CRL_CBS missing-CRL callbacks. */
+        int countMissing;
+    } vec[] = {
+        /* The root's CRL revokes the intermediate that issued int2. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 1,
+          "./certs/crl/extra-crls/ca-int-cert-revoked.pem", 0, 0, 0,
+          WC_NO_ERR_TRACE(CRL_CERT_REVOKED), 0 },
+        { WOLFSSL_CRL_CHECK, 1, 1,
+          "./certs/crl/extra-crls/ca-int-cert-revoked.pem", 0, 0, 0,
+          WOLFSSL_SUCCESS, 0 },
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 1,
+          "./certs/crl/crl.pem", 0, 0, 0, WOLFSSL_SUCCESS, 0 },
+        /* The root is not checked against its own missing CRL. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 1, NULL, 0, 0, 0,
+          TEST_CM_CRL_CHECKALL_NO_CRL, 1 },
+        /* Waiving the missing CRL of int2 leaves the revoked issuer. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 0,
+          "./certs/crl/extra-crls/ca-int-cert-revoked.pem", 1, 0, 0,
+          WC_NO_ERR_TRACE(CRL_CERT_REVOKED), 0 },
+    #ifndef NO_ASN_TIME
+        /* The expired CRL of int2 leaves the revoked issuer. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 1,
+          "./certs/crl/extra-crls/ca-int-cert-revoked.pem", 0, 0, 1,
+          WC_NO_ERR_TRACE(CRL_CERT_REVOKED), 0 },
+    #endif
+        /* The intermediate is the trust anchor and its issuer is not held. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 0, 1, NULL, 0, 0, 0,
+          TEST_CM_CRL_CHECKALL_NO_CRL, 0 },
+        /* As above, with the walk passing int2 before it reaches int. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 0, 1, NULL, 0, 2, 0,
+          TEST_CM_CRL_CHECKALL_NO_CRL, 0 },
+        /* The CRLs of int and the root, above int2, are both missing. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 0, NULL, 0, 2, 0,
+          TEST_CM_CRL_CHECKALL_NO_CRL, 0 },
+    #if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+        /* The revoked intermediate is above its self-issued key renewal.
+         * Without SKIDs the renewal is a duplicate name and is not added;
+         * without AKIDs it is a loaded self-issued CA, so a root. */
+        { WOLFSSL_CRL_CHECK | WOLFSSL_CRL_CHECKALL, 1, 1,
+          "./certs/crl/extra-crls/ca-int-cert-revoked.pem", 0, 1, 0,
+          WC_NO_ERR_TRACE(CRL_CERT_REVOKED), 0 },
+    #endif
+    };
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_STDIO_FILESYSTEM)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* storeCtx = NULL;
+    WOLFSSL_X509_CRL* crl = NULL;
+    WOLFSSL_X509* x509 = NULL;
+    XFILE fp = XBADFILE;
+#endif
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(vec); i++) {
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        if (vec[i].loadRoot) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, rootCert, NULL),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, intCert, NULL),
+            WOLFSSL_SUCCESS);
+        if (vec[i].leaf == 1) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, rolloverCert, NULL),
+                WOLFSSL_SUCCESS);
+        }
+        else if (vec[i].leaf == 2) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, int2Cert, NULL),
+                WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, vec[i].options),
+            WOLFSSL_SUCCESS);
+        if (vec[i].loadIntCrl) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, intCrl,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        if (vec[i].leaf == 2) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, int2Crl,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        if (vec[i].rootCrl != NULL) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, vec[i].rootCrl,
+                WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        }
+        if (vec[i].softFail) {
+            wolfSSL_CertManagerSetVerify(cm, test_cm_crl_soft_fail_cb);
+        }
+        test_cm_crl_missing_cnt = 0;
+        if (vec[i].countMissing) {
+            ExpectIntEQ(wolfSSL_CertManagerSetCRL_Cb(cm,
+                test_cm_crl_missing_count_cb), WOLFSSL_SUCCESS);
+        }
+    #ifndef NO_ASN_TIME
+        if (vec[i].late) {
+            ExpectIntEQ(wc_SetTimeCb(test_cm_crl_checkall_time_cb), 0);
+        }
+    #endif
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            (vec[i].leaf == 1) ? rolloverServer :
+            (vec[i].leaf == 2) ? serverIntCert : int2Cert,
+            WOLFSSL_FILETYPE_PEM), vec[i].expected);
+        if (vec[i].countMissing) {
+            ExpectIntEQ(test_cm_crl_missing_cnt,
+                TEST_CM_CRL_CHECKALL_NO_CRL_CBS);
+        }
+    #ifndef NO_ASN_TIME
+        wc_SetTimeCb(NULL);
+    #endif
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+        if (!EXPECT_SUCCESS()) {
+            fprintf(stderr, "test_wolfSSL_CertManagerVerify_crl_checkall: "
+                "vector %d failed\n", (int)i);
+            break;
+        }
+    }
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_STDIO_FILESYSTEM)
+    /* A store that asked for leaf checks verifies without the root's CRL. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, rootCert, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx, intCert, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(store = wolfSSL_CTX_get_cert_store(ctx));
+    ExpectIntEQ(wolfSSL_X509_STORE_set_flags(store,
+        WOLFSSL_X509_V_FLAG_CRL_CHECK), WOLFSSL_SUCCESS);
+    ExpectTrue((fp = XFOPEN(intCrl, "rb")) != XBADFILE);
+    ExpectNotNull(crl = wolfSSL_PEM_read_X509_CRL(fp, NULL, NULL, NULL));
+    if (fp != XBADFILE)
+        XFCLOSE(fp);
+    ExpectIntEQ(wolfSSL_X509_STORE_add_crl(store, crl), WOLFSSL_SUCCESS);
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(int2Cert,
+        WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(storeCtx = wolfSSL_X509_STORE_CTX_new());
+    ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(storeCtx, store, x509, NULL),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_verify_cert(storeCtx), WOLFSSL_SUCCESS);
+    wolfSSL_X509_STORE_CTX_free(storeCtx);
+    wolfSSL_X509_free(x509);
+    wolfSSL_X509_CRL_free(crl);
+    wolfSSL_CTX_free(ctx);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CRL_reason_extensions_cleanup(void)
 {
     EXPECT_DECLS;

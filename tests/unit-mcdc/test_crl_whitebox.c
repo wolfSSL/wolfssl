@@ -681,6 +681,76 @@ static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
 }
 #endif
 
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+/* ChainCRLCheckIsRoot() and the self-loop stop in
+ * wolfssl_local_CheckSignerChainCRL(). CertManagerVerify() cannot place a
+ * WOLFSSL_CHAIN_CA, a WOLFSSL_TEMP_CA or a self-issued CA with no AKID. */
+static int wb_chain_crl_root(void)
+{
+    static const struct {
+        int type;
+        byte akid;
+        int root;
+    } cases[] = {
+        { WOLFSSL_CHAIN_CA, 1, 0 }, /* cached from a peer chain */
+        { WOLFSSL_TEMP_CA,  1, 0 },
+        { WOLFSSL_USER_CA,  1, 1 }, /* AKID names its own key */
+        { WOLFSSL_USER_CA,  0, 1 }  /* no AKID, own key verified it */
+    };
+    WOLFSSL_CERT_MANAGER* cm;
+    Signer ca;
+    Signer child;
+    int expected;
+    int ret;
+    int failed = 0;
+    size_t i;
+
+    /* All-zero hashes: self-issued, AKID == SKID, and in caTable[0]. */
+    XMEMSET(&ca, 0, sizeof(ca));
+    ca.selfSigned = 1;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ca.type = cases[i].type;
+        ca.authKeyIdSet = cases[i].akid;
+        if (ChainCRLCheckIsRoot(&ca) != cases[i].root) {
+            printf("crl white-box: root case %u failed\n", (unsigned)i);
+            failed = 1;
+        }
+    }
+
+    /* The walk goes from child up to a self-issued WOLFSSL_CHAIN_CA, which
+     * is checked and then is its own parent. */
+#ifdef WOLFSSL_CRL_ALLOW_MISSING_CDP
+    expected = 0;
+#else
+    expected = WC_NO_ERR_TRACE(CRL_MISSING);
+#endif
+    ca.type = WOLFSSL_CHAIN_CA;
+    ca.authKeyIdSet = 1;
+    XMEMSET(&child, 0, sizeof(child));
+    child.type = WOLFSSL_USER_INTER;
+    child.authKeyIdSet = 1;
+    XMEMSET(child.subjectNameHash, 0x01, sizeof(child.subjectNameHash));
+    cm = wolfSSL_CertManagerNew();
+    if (cm == NULL ||
+            wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) !=
+                WOLFSSL_SUCCESS) {
+        failed = 1;
+    }
+    else {
+        cm->caTable[0] = &ca;
+        ret = wolfssl_local_CheckSignerChainCRL(cm, &child, 0);
+        cm->caTable[0] = NULL;
+        if (ret != expected) {
+            printf("crl white-box: self-loop walk returned %d\n", ret);
+            failed = 1;
+        }
+    }
+    if (cm != NULL)
+        wolfSSL_CertManagerFree(cm);
+    return failed;
+}
+#endif
+
 #if !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 static int wb_reject_unverified_crl(void)
@@ -785,6 +855,10 @@ int main(void)
 #endif
 #if !defined(NO_SKID) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
     if (wb_select_crl_signer(cm))
+        failed = 1;
+#endif
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    if (wb_chain_crl_root())
         failed = 1;
 #endif
 #if !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \

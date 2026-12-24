@@ -26681,9 +26681,9 @@ Signer* findSignerByName(Signer *list, byte *hash)
  * with name-hash validation. Fall back to name-only when AKID is
  * absent. A CA of cm that system trust bars for any of the WOLFSSL_CA_*
  * bits in side is passed over. */
-static Signer* FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
-                                      Signer* extraCAList, Signer* cert,
-                                      byte side)
+Signer* wc_local_FindSignerByAkidOrName(WOLFSSL_CERT_MANAGER* cm,
+                                        Signer* extraCAList, Signer* cert,
+                                        byte side)
 {
     Signer* signer = NULL;
 #ifndef NO_SKID
@@ -28000,10 +28000,11 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
             if (SignerIsTrustAnchor(ncSigner))
                 break;
         #ifdef WOLFSSL_SYS_CA_CERTS
-            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner,
-                sysCaSide);
+            ncParent = wc_local_FindSignerByAkidOrName(cm, extraCAList,
+                ncSigner, sysCaSide);
         #else
-            ncParent = FindSignerByAkidOrName(cm, extraCAList, ncSigner, 0);
+            ncParent = wc_local_FindSignerByAkidOrName(cm, extraCAList,
+                ncSigner, 0);
         #endif
             /* Stop on missing parent, self-loop, or A->B->A cycle. */
             if (ncParent == NULL || ncParent == ncSigner ||
