@@ -4294,11 +4294,11 @@ static int ProcessServerHello(int msgSz, const byte* input, int* sslBytes,
         session->pendSeq == 0)
 #endif
     {
-        /* hash server_hello */
+        /* hash server_hello only, DoHandShake() hashes the messages after it */
         HashRaw(session->sslServer, inputHello - HANDSHAKE_HEADER_SZ,
-            initialBytes + HANDSHAKE_HEADER_SZ);
+            msgSz + HANDSHAKE_HEADER_SZ);
         HashRaw(session->sslClient, inputHello - HANDSHAKE_HEADER_SZ,
-            initialBytes + HANDSHAKE_HEADER_SZ);
+            msgSz + HANDSHAKE_HEADER_SZ);
     }
 
     if (doResume) {
