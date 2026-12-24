@@ -34557,7 +34557,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
     FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
             /* Tripwire for the RngSourceAllowed() gate class: an
              * SSP-producing consumer refuses the user-stratum
-             * instance outright. */
+             * instance outright with BAD_FUNC_ARG. */
             if (lret == 0) {
                 WC_DECLARE_VAR(eck, ecc_key, 1, HEAP_HINT);
                 WC_ALLOC_VAR(eck, ecc_key, 1, HEAP_HINT);
@@ -34571,7 +34571,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
                     }
                     else {
                         ret = wc_ecc_make_key(&u_seed, 32, eck);
-                        if (ret != WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E))
+                        if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
                             lret = WC_TEST_RET_ENC_I(ret);
                         (void)wc_ecc_free(eck);
                     }
