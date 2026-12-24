@@ -3124,6 +3124,7 @@ static Signer* GetCAByNameEx(WOLFSSL_CERT_MANAGER* cm, byte* hash,
     const Signer* skip, byte side)
 {
     Signer* ret = NULL;
+    Signer* cached = NULL;
     Signer* signers;
     word32  row;
 
@@ -3133,20 +3134,27 @@ static Signer* GetCAByNameEx(WOLFSSL_CERT_MANAGER* cm, byte* hash,
     if (wc_LockMutex(&cm->caLock) != 0)
         return ret;
 
+    /* A CA the application loaded wins over one cached from a peer. */
     for (row = 0; row < CA_TABLE_SIZE && ret == NULL; row++) {
         signers = cm->caTable[row];
         while (signers && ret == NULL) {
             if (signers != skip && XMEMCMP(hash, signers->subjectNameHash,
                         SIGNER_DIGEST_SIZE) == 0 &&
                     (SIGNER_NO_SIDES(signers) & side) == 0) {
-                ret = signers;
+                if (signers->type != WOLFSSL_CHAIN_CA &&
+                        signers->type != WOLFSSL_TEMP_CA) {
+                    ret = signers;
+                }
+                else if (cached == NULL) {
+                    cached = signers;
+                }
             }
             signers = signers->next;
         }
     }
     wc_UnLockMutex(&cm->caLock);
 
-    return ret;
+    return (ret != NULL) ? ret : cached;
 }
 
 /* As GetCAByName() but never returns skip. */

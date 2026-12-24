@@ -830,6 +830,120 @@ int test_wolfSSL_CertManagerSetVerify(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
+    !defined(NO_SKID) && (!defined(NO_WOLFSSL_CLIENT) || \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) || defined(OPENSSL_EXTRA))
+#define TEST_CM_NAME_SHADOW
+/* Self-signed when issuerDer is NULL. No AKID is written. */
+static int test_cm_shadow_gen(byte* out, int outSz, RsaKey* subjKey,
+    RsaKey* signKey, const byte* issuerDer, int issuerSz, const char* cn,
+    const byte* skid, WC_RNG* rng)
+{
+    Cert cert;
+    int ret;
+
+    if (wc_InitCert(&cert) != 0)
+        return WOLFSSL_FATAL_ERROR;
+    cert.isCA = (issuerDer == NULL);
+    cert.sigType = CTC_SHA256wRSA;
+    XSTRNCPY(cert.subject.country, "US", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.org, "wolfSSL_test", CTC_NAME_SIZE - 1);
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    ret = 0;
+    if (skid != NULL) {
+        XMEMCPY(cert.skid, skid, KEYID_SIZE);
+        cert.skidSz = KEYID_SIZE;
+    }
+    else if (cert.isCA) {
+        ret = wc_SetSubjectKeyIdFromPublicKey(&cert, subjKey, NULL);
+    }
+    if (ret == 0 && cert.isCA)
+        ret = wc_SetKeyUsage(&cert, "keyCertSign,cRLSign");
+    if (ret == 0 && issuerDer != NULL)
+        ret = wc_SetIssuerBuffer(&cert, issuerDer, issuerSz);
+    if (ret == 0)
+        ret = wc_MakeCert(&cert, out, (word32)outSz, subjKey, NULL, rng);
+    if (ret >= 0)
+        ret = wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outSz,
+            signKey, NULL, rng);
+#ifdef WOLFSSL_CERT_GEN_CACHE
+    wc_SetCert_Free(&cert);
+#endif
+    return ret;
+}
+#endif
+
+int test_wolfSSL_CertManager_name_shadow(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CM_NAME_SHADOW
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    RsaKey rootKey;
+    RsaKey fakeKey;
+    RsaKey leafKey;
+    WC_RNG rng;
+    byte rootDer[2048];
+    byte fakeDer[2048];
+    byte leafDer[2048];
+    byte skid[KEYID_SIZE];
+    int rootSz = 0;
+    int fakeSz = 0;
+    int leafSz = 0;
+    word32 idx;
+    int i;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&rootKey, 0, sizeof(rootKey));
+    XMEMSET(&fakeKey, 0, sizeof(fakeKey));
+    XMEMSET(&leafKey, 0, sizeof(leafKey));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_InitRsaKey(&rootKey, NULL), 0);
+    ExpectIntEQ(wc_InitRsaKey(&fakeKey, NULL), 0);
+    ExpectIntEQ(wc_InitRsaKey(&leafKey, NULL), 0);
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(ca_key_der_2048, &idx, &rootKey,
+        sizeof_ca_key_der_2048), 0);
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(server_key_der_2048, &idx, &fakeKey,
+        sizeof_server_key_der_2048), 0);
+    idx = 0;
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(client_key_der_2048, &idx, &leafKey,
+        sizeof_client_key_der_2048), 0);
+
+    ExpectIntGT(rootSz = test_cm_shadow_gen(rootDer, sizeof(rootDer),
+        &rootKey, &rootKey, NULL, 0, "Shadow Root", NULL, &rng), 0);
+    ExpectIntGT(leafSz = test_cm_shadow_gen(leafDer, sizeof(leafDer),
+        &leafKey, &rootKey, rootDer, rootSz, "Shadow Leaf", NULL, &rng), 0);
+
+    /* The zero key id puts this CA in the first table row searched. */
+    XMEMSET(skid, 0, sizeof(skid));
+    ExpectIntGT(fakeSz = test_cm_shadow_gen(fakeDer, sizeof(fakeDer),
+        &fakeKey, &fakeKey, NULL, 0, "Shadow Root", skid, &rng), 0);
+
+    /* A cached CA with the root's name and another key must not stand in
+     * for the loaded root. */
+    for (i = 0; i < 2; i++) {
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, rootDer, rootSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABufferType(cm, fakeDer, fakeSz,
+            WOLFSSL_FILETYPE_ASN1, 0, WOLFSSL_LOAD_VERIFY_DEFAULT_FLAGS,
+            (i == 0) ? WOLFSSL_CHAIN_CA : WOLFSSL_TEMP_CA), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, leafDer, leafSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+    }
+
+    wc_FreeRsaKey(&leafKey);
+    wc_FreeRsaKey(&fakeKey);
+    wc_FreeRsaKey(&rootKey);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CertManagerNameConstraint(void)
 {
     EXPECT_DECLS;
