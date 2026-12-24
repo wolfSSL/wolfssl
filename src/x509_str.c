@@ -765,7 +765,7 @@ static int X509StoreVerifyClosed(int ret)
  * into a retry with another issuer, and must not be cleared by the
  * partial-chain fallback in wolfSSL_X509_verify_cert(). */
 static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
-        WOLFSSL_X509* issuer, int issuerChecked, int* cbRejected,
+        WOLFSSL_X509* issuer, int issuerChecked, int* cbRejected, int retry,
         WOLFSSL_X509_STORE_CTX_verify_cb verifyCb)
 {
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
@@ -804,6 +804,12 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                     crlRet = 0;
                 }
             }
+        }
+        /* A trusted issuer can still validate the child after a candidate
+         * mismatch. If none exists, return before a callback can waive it. */
+        if (retry && (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+                      ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E))) {
+            return ret;
         }
         datesChecked = (ret == WOLFSSL_SUCCESS) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
@@ -1426,6 +1432,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     orig = ctx->current_cert;
     origDepth = depth;
     while(done == 0 && depth > 0) {
+        /* Preserve callback errors from the retained part of the path. */
+        int priorError = ctx->error;
+        int priorErrorDepth = ctx->error_depth;
         issuer = NULL;
 
         /* Try to find an untrusted issuer first. Skip certs already on the
@@ -1435,13 +1444,6 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         ret = X509StoreGetIssuerSkip(&issuer, certsToUse,
                                      ctx->current_cert, ctx->chain,
                                      ctx->setTrustedSk != NULL);
-        /* Once a candidate failed with a key mismatch, exhausting the
-         * alternatives must report that error, even after other retries. */
-        if (depth == retryDepth && ret != WOLFSSL_SUCCESS) {
-            ctx->error = savedError;
-            ctx->error_depth = savedErrorDepth;
-            goto exit;
-        }
         if (ret == WOLFSSL_SUCCESS) {
             if (ctx->current_cert == issuer) {
                 ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
@@ -1515,7 +1517,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         #endif
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
-            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, verifyCb);
+            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, 0,
+                verifyCb);
         #ifdef WOLFSSL_SYS_CA_CERTS
             if (pathSigner != NULL) {
                 if (ctx->extraCa == pathSigner) {
@@ -1607,7 +1610,14 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             issuerChecked = X509StoreCertPartialChainEnabled(ctx) &&
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
             ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
-                verifyCb);
+                depth == retryDepth, verifyCb);
+            if (depth == retryDepth &&
+                    (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+                     ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E))) {
+                ctx->error = savedError;
+                ctx->error_depth = savedErrorDepth;
+                goto exit;
+            }
             if (X509StoreVerifyClosed(ret))
                 goto closedError;
             if (cbRejected) {
@@ -1676,8 +1686,8 @@ closedError:
         retryDepth = depth;
         savedError = ctx->error;
         savedErrorDepth = ctx->error_depth;
-        ctx->error = WOLFSSL_X509_V_OK;
-        ctx->error_depth = 0;
+        ctx->error = priorError;
+        ctx->error_depth = priorErrorDepth;
     }
 
     /* Success requires the path to have reached a configured trust anchor
@@ -1711,7 +1721,7 @@ closedError:
                     ret = WOLFSSL_FATAL_ERROR;
                     goto exit;
                 }
-                ret = X509StoreVerifyCert(ctx, NULL, 1, &cbRejected,
+                ret = X509StoreVerifyCert(ctx, NULL, 1, &cbRejected, 0,
                     verifyCb);
                 if (X509StoreVerifyClosed(ret))
                     goto exit;

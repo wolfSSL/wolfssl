@@ -2487,6 +2487,68 @@ static int test_untrusted_inter_sanity(X509* leaf, X509* inter, X509* root)
     return EXPECT_RESULT();
 }
 
+/* Model a waived error retained on the leaf while an issuer two levels
+ * above it is retried. A missing-issuer waiver must not rescue the path. */
+static int retryLeafSeen;
+static int retryMissing;
+static int retryPathCb(int ok, X509_STORE_CTX* ctx)
+{
+    if (ok && !retryLeafSeen && ctx->error_depth == 0) {
+        retryLeafSeen = 1;
+        ctx->error = X509_V_ERR_CERT_HAS_EXPIRED;
+    }
+    if (!ok && ctx->error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY)
+        retryMissing++;
+    return 1;
+}
+
+static int test_inter_key_retry(X509* leaf, X509* inter, X509* inter2,
+    X509* root, int trusted)
+{
+    EXPECT_DECLS;
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    STACK_OF(X509)* untrusted = NULL;
+    int i;
+    Signer* signer = NULL;
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, root), 1);
+    if (EXPECT_SUCCESS()) {
+        for (i = 0; i < CA_TABLE_SIZE && signer == NULL; i++)
+            signer = store->cm->caTable[i];
+        ExpectNotNull(signer);
+    }
+    /* Trust the intermediate directly in the CM only. The copy in the
+     * untrusted list still leads to the incompatible root first. */
+    if (trusted && EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
+            inter->derCert->buffer, (long)inter->derCert->length,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+    ExpectNotNull(untrusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(untrusted, inter), 0);
+    ExpectIntGT(sk_X509_push(untrusted, inter2), 0);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, untrusted), 1);
+    if (EXPECT_SUCCESS()) {
+        signer->keyOID = 0;
+        retryLeafSeen = retryMissing = 0;
+        X509_STORE_CTX_set_verify_cb(ctx, retryPathCb);
+        ExpectIntEQ(X509_verify_cert(ctx), trusted);
+        ExpectIntEQ(retryLeafSeen, 1);
+        ExpectIntEQ(retryMissing, 0);
+        ExpectIntEQ(X509_STORE_CTX_get_error(ctx), trusted ?
+            X509_V_ERR_CERT_HAS_EXPIRED :
+            X509_V_ERR_CERT_SIGNATURE_FAILURE);
+        ExpectIntEQ(ctx->error_depth, trusted ? 0 : 2);
+    }
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    sk_X509_free(untrusted);
+    return EXPECT_RESULT();
+}
+
 /* Positive control with two untrusted intermediates:
  *     leaf-deep <- int-ca2 <- int-ca <- root  (root trusted).
  * A legitimate multi-level chain that genuinely reaches the trusted root must
@@ -3428,6 +3490,8 @@ int test_X509_verify_cert_untrusted_inter(void)
 #endif
         storeStackRes = test_untrusted_inter_store_stack_unchanged(leaf, inter,
                             tamperedInter, inter2, root);
+        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root, 0), 1);
+        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root, 1), 1);
         ExpectIntEQ(sanityRes, 1);
         ExpectIntEQ(twoLevelRes, 1);
         ExpectIntEQ(emptyStoreRes, 1);
