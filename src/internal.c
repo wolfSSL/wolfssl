@@ -48502,7 +48502,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             /* make sure idSz is not larger than ID_LEN */
             if (idSz > ID_LEN)
                 idSz = ID_LEN;
-            XMEMCPY(it->id, id, idSz);
+            if (id != NULL)
+                XMEMCPY(it->id, id, idSz);
         }
 #endif
 
