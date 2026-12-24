@@ -3614,6 +3614,10 @@ int wolfssl_local_Dtls13DoScheduledWork(WOLFSSL* ssl)
 
     WOLFSSL_ENTER("wolfssl_local_Dtls13DoScheduledWork");
 
+    /* The work stays scheduled until a suspended write record goes out. */
+    if (AsyncRecordSuspended(ssl))
+        return 0;
+
     ssl->dtls13SendingAckOrRtx = 1;
 
 #ifdef WOLFSSL_RW_THREADED
@@ -3696,6 +3700,11 @@ int wolfssl_local_Dtls13DoScheduledWork(WOLFSSL* ssl)
 int Dtls13RtxTimeout(WOLFSSL* ssl)
 {
     int ret = 0;
+
+    /* Nothing can be sent before a suspended write record: wait for the next
+     * timeout. */
+    if (AsyncRecordSuspended(ssl))
+        return 0;
 
     if (ssl->dtls13Rtx.seenRecords != NULL && Dtls13PeerTakesAcks(ssl)) {
         ssl->dtls13Rtx.sendAcks = 0;
