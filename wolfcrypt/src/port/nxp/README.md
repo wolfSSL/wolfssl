@@ -760,13 +760,13 @@ window from the els_pkc platform layer, so the same source serves both parts:
 still holds the largest CLNS workarea the port asks for (RSA-4096 private,
 3752 bytes). The MCX N ELS has no cipher state-in flag and always reads the
 CTR counter from the IV buffer. Before every CKDF on MCX N the port writes
-`SYSCON0->ELS_KDF_MASK`, as NXP's PSA driver does, with the value that driver
-uses (`0x07001FCF`; override with `WOLFSSL_ELS_PKC_KDF_MASK`), and puts the
-previous value back afterwards. `wc_ElsPkc_DeriveDieKek()` uses the MCX N
-derivation constant from the same driver. The two derivation rules below and
-the parent-copies-protection behaviour were measured on RW612; the port
-enforces them on MCX N too, which is the safe direction, but they have not
-been re-measured there.
+`SYSCON0->ELS_KDF_MASK` with the value NXP's PSA driver writes for the recipe
+steps that set a mask (`0x07001FCF`; override with
+`WOLFSSL_ELS_PKC_KDF_MASK`), and puts the previous value back afterwards.
+`wc_ElsPkc_DeriveDieKek()` uses the MCX N derivation constant from the same
+driver. The two derivation rules below and the parent-copies-protection
+behaviour were measured on RW612; the port enforces them on MCX N too, which
+is the safe direction, but they have not been re-measured there.
 
 **Two derivation rules the hardware enforces.** The ELS mixes the requested
 property word into every CKDF, so the same parent and derivation data give a

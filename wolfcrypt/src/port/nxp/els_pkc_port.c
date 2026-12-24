@@ -3471,9 +3471,9 @@ static const byte elsDieKekDeriv[ELS_KS_DERIV_SZ] = {
 };
 
 /* MCX N feeds the CKDF property word through SYSCON0 ELS_KDF_MASK. NXP's PSA
- * driver writes this value before every derivation, so the port does too,
- * or derived keys would not match the ones NXP's key chains produce. The
- * register is global, so the port puts the previous value back afterwards. */
+ * driver writes this value for the recipe steps that set a mask; the port
+ * writes it before every CKDF. The register is global, so the port puts the
+ * previous value back afterwards. */
 #if defined(MCUXCL_FEATURE_PLATFORM_MCXN)
     #ifndef WOLFSSL_ELS_PKC_KDF_MASK
         #define WOLFSSL_ELS_PKC_KDF_MASK 0x07001FCFu
