@@ -2241,7 +2241,7 @@ static void* certPolFailMalloc(size_t size)
 int test_wolfSSL_X509_get_ext_d2i_certpol_malloc_fail(void)
 {
     EXPECT_DECLS;
-#ifdef TEST_CERTPOL_MALLOC_FAIL
+#if defined(TEST_CERTPOL_MALLOC_FAIL) && defined(USE_WOLFSSL_MEMORY)
     WOLFSSL_X509* x509 = NULL;
     WOLF_STACK_OF(WOLFSSL_ASN1_OBJECT)* sk = NULL;
     wolfSSL_Free_cb prevF = NULL;
