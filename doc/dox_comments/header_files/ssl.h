@@ -15669,7 +15669,9 @@ int wolfSSL_DeriveTlsKeys(unsigned char* key_data, word32 keyLen,
     \param ssl pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param hsCb HandShake Callback function pointer.
     \param toCb Timeout Callback function pointer.
-    \param timeout timeout value to use with the Timeout Callback.
+    \param timeout timeout value to use with the Timeout Callback. It runs on
+    the process's one ITIMER_REAL timer: use it for one handshake at a time. A
+    timer already running that expires sooner ends the handshake then.
 
     _Example_
     \code
@@ -15704,7 +15706,9 @@ int wolfSSL_connect_ex(WOLFSSL* ssl, HandShakeCallBack hsCb,
     \param ssl pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param hsCb HandShake Callback function pointer.
     \param toCb Timeout Callback function pointer.
-    \param timeout timeout value to use with the Timeout Callback.
+    \param timeout timeout value to use with the Timeout Callback. It runs on
+    the process's one ITIMER_REAL timer: use it for one handshake at a time. A
+    timer already running that expires sooner ends the handshake then.
 
     _Example_
     \code

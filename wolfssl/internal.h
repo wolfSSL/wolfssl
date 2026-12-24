@@ -7584,6 +7584,7 @@ struct WOLFSSL {
 #ifdef WOLFSSL_CALLBACKS
     TimeoutInfo     timeoutInfo;        /* info saved during handshake */
     HandShakeInfo   handShakeInfo;      /* info saved during handshake */
+    WOLFSSL_TIMEVAL toExpires;          /* handshake limit, 0 when none */
 #endif
 #ifdef OPENSSL_EXTRA
     SSL_Msg_Cb      protoMsgCb;         /* inspect protocol message callback */

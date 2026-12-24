@@ -2753,6 +2753,210 @@ int test_wolfSSL_connect_ex_no_side(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_CALLBACKS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12) && !defined(USE_WINDOWS_API)
+#define TEST_CONNECT_EX_TIMEOUT
+/* Handshake limit, and how long the first call stays busy: past it. */
+#define TEST_CONNECT_EX_LIMIT_USEC 100000
+#define TEST_CONNECT_EX_BUSY_USEC  150000
+/* How long a call that nothing interrupts waits before giving up. */
+#define TEST_CONNECT_EX_BLOCK_SEC  2
+
+typedef struct test_connect_ex_io {
+    int onSend;     /* the send callback waits, not the receive callback */
+    int busyFirst;  /* first call works until the limit has passed */
+    int stray;      /* first call: 1 is interrupted by a signal of its own,
+                     * 2 another handshake turns the process's timer off */
+    int closed;     /* the peer is gone: no call waits */
+    int calls, timeouts;    /* of the I/O and the timeout callbacks */
+    char name[MAX_TIMEOUT_NAME_SZ + 1];
+} test_connect_ex_io;
+
+static test_connect_ex_io* test_connect_ex_cur = NULL;
+
+static int test_connect_ex_to_cb(TimeoutInfo* info)
+{
+    if (test_connect_ex_cur != NULL) {
+        test_connect_ex_cur->timeouts++;
+        XMEMCPY(test_connect_ex_cur->name, info->timeoutName,
+            sizeof(test_connect_ex_cur->name));
+    }
+    return 0;
+}
+
+/* Blocks as a socket call does: until a signal interrupts it. Returns 1 when
+ * one byte is to be taken as moved. */
+static int test_connect_ex_wait(test_connect_ex_io* io, int sz)
+{
+    struct timeval start;
+    struct timeval now;
+    struct timespec ts;
+    struct itimerval off;
+    long usec = 0;
+
+    io->calls++;
+    if (io->closed) {
+        return WOLFSSL_CBIO_ERR_CONN_CLOSE;
+    }
+    if ((io->stray == 1) && (io->calls == 1)) {
+        (void)raise(SIGALRM);
+        return WOLFSSL_CBIO_ERR_ISR;
+    }
+    if ((io->stray == 2) && (sz > 0)) {
+        XMEMSET(&off, 0, sizeof(off));
+        (void)setitimer(ITIMER_REAL, &off, NULL);
+        io->closed = 1;
+        return 1;
+    }
+    if (io->busyFirst && (io->calls == 1) && (sz > 0)) {
+        /* Never waiting: the timer's signal ends no call here. */
+        (void)gettimeofday(&start, NULL);
+        while (usec < TEST_CONNECT_EX_BUSY_USEC) {
+            (void)gettimeofday(&now, NULL);
+            usec = (long)(now.tv_sec - start.tv_sec) * 1000000 +
+                (long)(now.tv_usec - start.tv_usec);
+        }
+        return 1;
+    }
+    ts.tv_sec = TEST_CONNECT_EX_BLOCK_SEC;
+    ts.tv_nsec = 0;
+    if (nanosleep(&ts, NULL) != 0) {
+        return WOLFSSL_CBIO_ERR_ISR;
+    }
+    return WOLFSSL_CBIO_ERR_CONN_CLOSE;
+}
+
+static int test_connect_ex_send(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    test_connect_ex_io* io = (test_connect_ex_io*)ctx;
+
+    (void)ssl;
+    (void)buf;
+    if (io->onSend) {
+        return test_connect_ex_wait(io, sz);
+    }
+    return sz;
+}
+
+static int test_connect_ex_recv(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    test_connect_ex_io* io = (test_connect_ex_io*)ctx;
+    int ret;
+
+    (void)ssl;
+    ret = test_connect_ex_wait(io, sz);
+    if (ret == 1) {
+        buf[0] = handshake;
+    }
+    return ret;
+}
+
+#ifdef OPENSSL_EXTRA
+static void test_connect_ex_msg_cb(int write_p, int version, int content_type,
+    const void* buf, size_t len, WOLFSSL* ssl, void* arg)
+{
+    (void)write_p;
+    (void)version;
+    (void)content_type;
+    (void)buf;
+    (void)len;
+    (void)ssl;
+    (void)arg;
+}
+#endif
+
+/* Run a handshake that cannot finish. It times out unless something stray
+ * comes first. */
+static int test_connect_ex_timeout_run(int onSend, int busyFirst, int stray)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL_TIMEVAL timeout;
+    test_connect_ex_io io;
+    struct itimerval timer;
+    struct sigaction before;
+    struct sigaction after;
+
+    XMEMSET(&io, 0, sizeof(io));
+    XMEMSET(&before, 0, sizeof(before));
+    XMEMSET(&after, 0, sizeof(after));
+    io.onSend = onSend;
+    io.busyFirst = busyFirst;
+    io.stray = stray;
+    /* What is stray comes long before the limit. */
+    timeout.tv_sec  = stray ? 60 : 0;
+    timeout.tv_usec = stray ? 0 : TEST_CONNECT_EX_LIMIT_USEC;
+
+    ExpectIntEQ(sigaction(SIGALRM, NULL, &before), 0);
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL) {
+        wolfSSL_SSLSetIOSend(ssl, test_connect_ex_send);
+        wolfSSL_SSLSetIORecv(ssl, test_connect_ex_recv);
+        wolfSSL_SetIOReadCtx(ssl, &io);
+        wolfSSL_SetIOWriteCtx(ssl, &io);
+        test_connect_ex_cur = &io;
+        ExpectIntEQ(wolfSSL_connect_ex(ssl, NULL, test_connect_ex_to_cb,
+            timeout), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        test_connect_ex_cur = NULL;
+    }
+    if (stray == 0) {
+        ExpectIntEQ(io.timeouts, 1);
+        ExpectStrEQ(io.name, onSend ? "send() timeout" : "recv() timeout");
+    }
+    else {
+        ExpectIntEQ(io.timeouts, 0);
+        ExpectIntEQ(io.calls, stray);
+    }
+
+    /* Neither the timer nor its signal handler is left behind. */
+    ExpectIntEQ(getitimer(ITIMER_REAL, &timer), 0);
+    ExpectIntEQ(timer.it_value.tv_sec, 0);
+    ExpectIntEQ(timer.it_value.tv_usec, 0);
+    ExpectIntEQ(sigaction(SIGALRM, NULL, &after), 0);
+    ExpectIntEQ(after.sa_handler == before.sa_handler, 1);
+
+#ifdef OPENSSL_EXTRA
+    /* The limit is over: with a message callback set, the next call still
+     * reaches the transport and is not taken for another timeout. */
+    if ((stray == 0) && (ssl != NULL)) {
+        io.closed = 1;
+        io.calls = 0;
+        ExpectIntEQ(wolfSSL_set_msg_callback(ssl, test_connect_ex_msg_cb),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_connect(ssl),
+            WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+        ExpectIntGT(io.calls, 0);
+        ExpectIntNE(wolfSSL_get_error(ssl, 0), WOLFSSL_ERROR_WANT_READ);
+        ExpectIntNE(wolfSSL_get_error(ssl, 0), WOLFSSL_ERROR_WANT_WRITE);
+    }
+#endif
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return EXPECT_RESULT();
+}
+#endif /* TEST_CONNECT_EX_TIMEOUT */
+
+/* The handshake limit holds whether it expires while a receive or a send is
+ * waiting or between two of them. Neither a signal before it nor a timer that
+ * another handshake turned off is taken for it. */
+int test_wolfSSL_connect_ex_timeout(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CONNECT_EX_TIMEOUT
+    ExpectIntEQ(test_connect_ex_timeout_run(0, 0, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_connect_ex_timeout_run(0, 1, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_connect_ex_timeout_run(1, 0, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_connect_ex_timeout_run(1, 1, 0), TEST_SUCCESS);
+    ExpectIntEQ(test_connect_ex_timeout_run(0, 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_connect_ex_timeout_run(0, 0, 2), TEST_SUCCESS);
+    ExpectIntEQ(test_connect_ex_timeout_run(1, 0, 2), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that a failure to send a pending alert is reported.
  *
  * An alert that could not be sent earlier is retried at the start of

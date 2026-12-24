@@ -1449,7 +1449,12 @@ static int wolfSSL_ex_wrapper(WOLFSSL* ssl, HandShakeCallBack hsCb,
     struct sigaction oact;
 
 #define ERR_OUT(x) \
-    do { ssl->hsInfoOn = 0; ssl->toInfoOn = 0; return x; } while (0)
+    do { \
+        ssl->hsInfoOn = 0; \
+        ssl->toInfoOn = 0; \
+        XMEMSET(&ssl->toExpires, 0, sizeof(ssl->toExpires)); \
+        return x; \
+    } while (0)
 
     XMEMSET(&endTime, 0, sizeof(endTime));
 
@@ -1473,6 +1478,12 @@ static int wolfSSL_ex_wrapper(WOLFSSL* ssl, HandShakeCallBack hsCb,
             &oldTimerOn, &oact);
         if (sret != 0) {
             ERR_OUT(sret);
+        }
+        if ((timeout.tv_sec | timeout.tv_usec) != 0) {
+            ssl->toExpires.tv_sec  = startTime.tv_sec + timeout.tv_sec +
+                (startTime.tv_usec + timeout.tv_usec) / 1000000;
+            ssl->toExpires.tv_usec =
+                (startTime.tv_usec + timeout.tv_usec) % 1000000;
         }
     }
 
@@ -1511,6 +1522,7 @@ static int wolfSSL_ex_wrapper(WOLFSSL* ssl, HandShakeCallBack hsCb,
             (toCb)(&ssl->timeoutInfo);
         }
         ssl->toInfoOn = 0;
+        XMEMSET(&ssl->toExpires, 0, sizeof(ssl->toExpires));
     }
 
     /* clean up buffers allocated by AddPacketInfo */
