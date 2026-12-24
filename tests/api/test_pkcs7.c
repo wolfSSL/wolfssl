@@ -1375,14 +1375,21 @@ int test_wc_PKCS7_EncodeSignedData_PureSignContent(void)
     EXPECT_DECLS;
 #if defined(PKCS7_ENCODE_CB_TEST) && !defined(NO_FILESYSTEM) && \
     (defined(PKCS7_TEST_MLDSA_CERT) || defined(PKCS7_TEST_SLHDSA_CERT))
-    static const char* certs[] = {
+    static const struct {
+        const char* file;
+        int hashOID;
+    } certs[] = {
     #ifdef PKCS7_TEST_MLDSA_CERT
-        "./certs/mldsa/mldsa44-cert.der",
-        "./certs/mldsa/mldsa65-cert.der",
-        "./certs/mldsa/mldsa87-cert.der",
+        { "./certs/mldsa/mldsa44-cert.der", SHA256h },
+    #ifdef WOLFSSL_SHA384
+        { "./certs/mldsa/mldsa65-cert.der", SHA384h },
+    #endif
+    #ifdef WOLFSSL_SHA512
+        { "./certs/mldsa/mldsa87-cert.der", SHA512h },
+    #endif
     #endif
     #ifdef PKCS7_TEST_SLHDSA_CERT
-        "./certs/slhdsa/root-slhdsa-sha2-128s.der",
+        { "./certs/slhdsa/root-slhdsa-sha2-128s.der", SHA256h },
     #endif
     };
     static const byte oid[]   = { 0x06, 0x03, 0x2a, 0x03, 0x04 };
@@ -1406,7 +1413,7 @@ int test_wc_PKCS7_EncodeSignedData_PureSignContent(void)
         DYNAMIC_TYPE_TMP_BUFFER));
 
     for (i = 0; EXPECT_SUCCESS() && i < (int)XELEM_CNT(certs); i++) {
-        ExpectTrue((fp = XFOPEN(certs[i], "rb")) != XBADFILE);
+        ExpectTrue((fp = XFOPEN(certs[i].file, "rb")) != XBADFILE);
         ExpectIntGT(certSz = (int)XFREAD(cert, 1, FOURK_BUF * 3, fp), 0);
         if (fp != XBADFILE) {
             XFCLOSE(fp);
@@ -1426,7 +1433,7 @@ int test_wc_PKCS7_EncodeSignedData_PureSignContent(void)
                 pkcs7->content    = (j == 1) ? data : NULL;
                 pkcs7->contentSz  = (j == 2) ? 0 : (word32)sizeof(data);
                 pkcs7->contentOID = DATA;
-                pkcs7->hashOID    = SHA256h;
+                pkcs7->hashOID    = certs[i].hashOID;
                 pkcs7->rng        = &rng;
                 if (j == 3) {
                     pkcs7->signedAttribs   = &attrib;
