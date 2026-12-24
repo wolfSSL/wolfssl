@@ -34915,12 +34915,23 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
             return WC_TEST_RET_ENC_EC(ret);
         XMEMSET(c_buf, 0x3c, sizeof(c_buf));
         ret = wc_RNG_DRBG_Reseed(&c_rng, c_buf, (word32)sizeof(c_buf));
+#if defined(HAVE_FIPS) && defined(WC_RNG_HAVE_FIPS_RESEED_DISPATCH)
+        /* The FIPS dispatch serves the conformant instance: a credited
+         * primary reseed, caller's bytes as additional input only
+         * (SP 800-90Ar1 sec 9.2). */
+        if (ret != 0) {
+#else
         if (ret != WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E)) {
+#endif
             (void)wc_FreeRng(&c_rng);
             return WC_TEST_RET_ENC_I(ret);
         }
         ret = wc_RNG_DRBG_Reseed(&c_rng, c_buf, 0);
+#if defined(HAVE_FIPS) && defined(WC_RNG_HAVE_FIPS_RESEED_DISPATCH)
+        if (ret != 0) {
+#else
         if (ret != WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E)) {
+#endif
             (void)wc_FreeRng(&c_rng);
             return WC_TEST_RET_ENC_I(ret);
         }
@@ -38031,12 +38042,20 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t rng_drbg_svc_test(void)
 
         /* credited reseed resets the counter */
 #if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
-        /* user-class credited reseeds of the conformant root are refused;
-         * probe the counter reset with a credited primary reseed, with the
-         * material as nonce. */
+        /* Where the FIPS dispatch is in place, wc_RNG_DRBG_Reseed() itself
+         * serves the conformant root with a credited primary reseed
+         * (material as additional input only, SP 800-90Ar1 sec 9.2);
+         * elsewhere a user-class credited reseed of the conformant root is
+         * refused, and the counter reset is probed with an explicit
+         * credited primary reseed, with the material as nonce. */
         api_ret = wc_RNG_DRBG_Reseed(root, matter, sizeof(matter));
+#if defined(HAVE_FIPS) && defined(WC_RNG_HAVE_FIPS_RESEED_DISPATCH)
+        if (api_ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#else
         if (api_ret != WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E))
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
+#endif
         api_ret = wc_RNG_DRBG_Reseed_Now(root, matter, sizeof(matter));
         if (api_ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(api_ret), out);
