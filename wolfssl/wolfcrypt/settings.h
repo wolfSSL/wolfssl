@@ -740,14 +740,17 @@
     #define FIPS_NO_WRAPPERS
 #endif
 
-/* SSP taint tracking: indicate that key objects carry a fipsTainted member with
- * provenance/exposure bits (types.h, WC_FIPS_TAINT_*).  The service layer
- * attests actual use with WC_HAVE_FIPS_TAINT (fips.h); v7.1+ fips.h requires
- * WC_FIPS_HAVE_TAINT_TRACKING (else #error), so WC_FIPS_NO_TAINT_TRACKING never
- * reaches a module build. */
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,1,0) && \
-    FIPS_VERSION3_LT(8,0,0) && \
-    !defined(WC_FIPS_HAVE_TAINT_TRACKING) && !defined(WC_FIPS_NO_TAINT_TRACKING)
+/* SSP taint tracking: key objects carry a fipsTainted member with
+ * provenance/exposure bits (types.h, WC_FIPS_TAINT_*), and the treatments
+ * live in wolfCrypt proper (fips_test.h, WC_FIPS_KEY_TAINT_*).  Tainting is
+ * the v8+ (master-lineage) generation's in-boundary semantics,
+ * fips=dev-no-post included; the v7.x line indicates through its own
+ * wrapper-resident point checks instead.  A 7.x lineage that adopts the
+ * taint layer opts in by defining WC_FIPS_HAVE_TAINT_TRACKING; opt out
+ * with WC_FIPS_NO_TAINT_TRACKING. */
+#if ((defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0)) || \
+     defined(WC_FIPS_WANT_TAINT_TRACKING)) && \
+     !defined(WC_FIPS_NO_TAINT_TRACKING)
     #define WC_FIPS_HAVE_TAINT_TRACKING
 #endif
 
@@ -4388,19 +4391,18 @@
     #endif
 #endif
 
-#if defined(HAVE_FIPS) && \
-    (FIPS_VERSION3_LT(7,1,0) || \
-     (FIPS_VERSION3_LT(8,0,0) && !defined(WC_FIPS_HAVE_TAINT_TRACKING))) && \
+#if defined(HAVE_FIPS) && !defined(WC_FIPS_HAVE_TAINT_TRACKING) && \
     defined(HAVE_AESGCM) && defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED) && \
     !defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
     /* Below v7.0 the module does not implement wc_AesGcmEncrypt() as a
      * supported service (wc_compat.h remaps it to equivalent supported
-     * services), and the v7.0.0 module refuses the one-shot external-IV form
-     * outright.  From v7.1.0 the service layer implements it under this knob,
-     * with the key's taint mark and the short-IV admissions carrying the
-     * indication (SP 800-38D sec 8, IG C.H): the external-IV posture is then
-     * the same as wc_AesGcmSetExtIV() + wc_AesGcmEncrypt_ex(). */
-    #error WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED is forbidden for selected FIPS version.
+     * services), and the v7.x modules refuse the one-shot external-IV form
+     * outright.  Under taint tracking the layer implements it under this
+     * knob, with the key's taint mark and the short-IV admissions carrying
+     * the indication (SP 800-38D sec 8, IG C.H): the external-IV posture is
+     * then the same as wc_AesGcmSetExtIV() + wc_AesGcmEncrypt_ex().  So the
+     * knob is permitted exactly where the taint machinery is present. */
+    #error WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED needs taint tracking.
 #endif
 
 /* sniffer requires:

@@ -522,6 +522,11 @@ static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
         if (err == 0) {
             out_len = priv_len;
             err = km_mldsa_stash_priv(tmp_key, ctx->priv, &out_len);
+            /* Under taint tracking (FIPS v7.1+) the establishment indication
+             * is delivered at the first private-material consult -- the
+             * stash's wc_MlDsaKey_ExportPrivRaw() -- rather than at
+             * wc_MlDsaKey_MakeKeyFromSeed(), so absorb here as well. */
+            LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         }
         if ((err == 0) && (out_len != priv_len))
             err = WC_NO_ERR_TRACE(WC_FAILURE);

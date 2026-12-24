@@ -121,6 +121,18 @@ library files.
 
 typedef const char wcchar[];
 
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+/* The type of the key objects' fipsNotApproved member.  The v7.x service
+ * layer (fips.c) hard-codes byte accessors for it, so the member widens to
+ * carry the WC_FIPS_TAINT_* cause bits only at FIPS >= 8.0.0, whose
+ * service layer can follow. */
+#if FIPS_VERSION3_GE(8,0,0)
+typedef word32 wc_fipsTainted_t;
+#else
+typedef byte wc_fipsTainted_t;
+#endif
+#endif /* HAVE_FIPS && FIPS_VERSION3_GE(7,0,0) */
+
 #ifndef WC_BITFIELD
     #ifdef WOLF_C89
         #define WC_BITFIELD unsigned
@@ -3138,7 +3150,7 @@ enum Max_ASN {
 
 
 #ifdef WC_FIPS_HAVE_TAINT_TRACKING
-/* WC_FIPS_TAINT_* bit flags for the key objects' fipsTainted member: why
+/* WC_FIPS_TAINT_* bit flags for the key objects' fipsNotApproved member: why
  * the object's SSP is outside the approved envelope.  Causes only --
  * provenance and exposure classes -- never an event log: a bit is set at
  * non-approved establishment or by an enumerated exposure-class operation
@@ -3150,15 +3162,15 @@ enum Max_ASN {
  * SSP (verification, public-key export), and is cleared only at
  * re-genesis (init, or key generation by an approved method).  Every new
  * bit must name a provenance or exposure class with its own written
- * justification. */
-#define WC_FIPS_TAINT_NONE     0x00000000U /* no recorded cause: the
+ * justification, and must fit the narrowest wc_fipsTainted_t (byte). */
+#define WC_FIPS_TAINT_NONE     0x00U /* no recorded cause: the
                                             * initializer, the cleared state,
                                             * and the no-taint comparand */
-#define WC_FIPS_TAINT_GENESIS  0x00000001U /* established by a non-approved
+#define WC_FIPS_TAINT_GENESIS  0x01U /* established by a non-approved
                                             * method (caller-supplied seed or
                                             * randomness, sub-strength key
                                             * admitted by override) */
-#define WC_FIPS_TAINT_EXPOSURE 0x00000002U /* secrecy possibly compromised by
+#define WC_FIPS_TAINT_EXPOSURE 0x02U /* secrecy possibly compromised by
                                             * a caller-controlled secret
                                             * intermediate (e.g. a staged
                                             * ECDSA k) */

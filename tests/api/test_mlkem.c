@@ -6095,8 +6095,18 @@ int test_wc_mlkem_operation_cleanup(void)
                         sizeof(seeds)), WC_FIPS_SEEDED_BUT_OK);
                 }
                 else if (op == 1) {
+                    /* The pair was established from caller randomness: with
+                     * taint tracking the mark carries onto the minted
+                     * secret; otherwise only the caller-seed indication
+                     * applies. */
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+                    ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct, ss,
+                        seeds, WC_ML_KEM_ENC_RAND_SZ),
+                        WC_FIPS_KEY_TAINTED_BUT_OK);
+#else
                     ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct, ss,
                         seeds, WC_ML_KEM_ENC_RAND_SZ), WC_FIPS_SEEDED_BUT_OK);
+#endif
                 }
                 else if (op == 2) {
                     ExpectIntEQ(wc_MlKemKey_Decapsulate(key, recovered, ct,

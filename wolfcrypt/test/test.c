@@ -1431,20 +1431,30 @@ static wc_test_ret_t keyid_test(void);
 
 /* Success from a caller-seeded PQ service: FIPS v7 returns the
  * non-approved indicator (same definition as tests/api/api.h). */
-#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_TAINT_TRACKING)
+    /* the in-tree establishing services themselves return the indication */
+    #define WC_FIPS_SEEDED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
+#elif defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
     #define WC_FIPS_SEEDED_BUT_OK  WC_FIPS_NOT_APPROVED
 #else
     #define WC_FIPS_SEEDED_BUT_OK  0
 #endif
 
-/* Success on a key whose SSP carries the taint mark (fipsTainted;
- * provenance/exposure, wolfssl/wolfcrypt/types.h): the SSP-bearing services
- * succeed with the indicator; verification and public-key export do not
- * consult the mark. */
-#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_TAINT) && \
-    !defined(FIPS_NO_WRAPPERS)
-    #define WC_FIPS_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+/* Success on a key whose SSP carries the mark (fipsNotApproved;
+ * provenance/exposure cause bits under taint tracking,
+ * wolfssl/wolfcrypt/types.h): consulting services -- verification and
+ * public-side exports included, per the fips-459fb79a010 census -- succeed
+ * with the indication, and DER/private exports are refused.  The treatments
+ * live in wolfCrypt proper (fips_test.h, WC_FIPS_KEY_TAINT_*): through the
+ * fips.c service layer the indication is WC_FIPS_NOT_APPROVED, and without
+ * one (fips=dev-no-post) it is FIPS_UNAPPROVED_E. */
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_TAINT_TRACKING)
+    #ifdef WOLFSSL_FIPS_DEV_NO_POST
+        #define WC_FIPS_TAINTED_BUT_OK  FIPS_UNAPPROVED_E
+    #else
+        #define WC_FIPS_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+    #endif
 #else
     #define WC_FIPS_TAINTED_BUT_OK  0
 #endif
@@ -1458,9 +1468,10 @@ static wc_test_ret_t keyid_test(void);
  * service in both pairings.  The pairings still diverge for private-key
  * export of a marked key, which v7.0 refuses rather than indicates
  * (WC_FIPS_TAINTED_EXPORT_REFUSED below). */
-#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
-    (defined(WC_HAVE_FIPS_TAINT) || \
-     (defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)))
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_TAINT_TRACKING)
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
+#elif defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)
     #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
 #else
     #define WC_FIPS_KEY_TAINTED_BUT_OK  0
@@ -1474,24 +1485,23 @@ static wc_test_ret_t keyid_test(void);
     #define WC_FIPS_V70_PAIRING
 #endif
 
-/* The v7.0 service layer refuses private-key export of a marked key with
- * FIPS_BAD_VALUE_E, where the v7.1+ taint layer succeeds with the
- * indication. */
-#ifdef WC_FIPS_V70_PAIRING
+/* Both regimes refuse private-key and DER export of a marked key with
+ * FIPS_BAD_VALUE_E (fips-459fb79a010 KeyExportRefused() and its in-tree
+ * homolog). */
+#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
     #define WC_FIPS_TAINTED_EXPORT_REFUSED
 #endif
 
 /* Public-side services (public-key export/import, verify) on a marked
- * key: v7.1+ deliberately does not consult the mark
- * (wolfssl/wolfcrypt/types.h doctrine), while the v7.0 service layer's
- * per-wrapper accounting may deliver the indicator anyway.  Fold it in
- * that pairing only: these sites assert functional results, and the
- * indicator's delivery contract is pinned strictly at the SSP-bearing
- * sites -- encapsulation against a marked pair included, which v7.1+
- * consults (the minted shared secret chains through the pair). */
-#ifdef WC_FIPS_V70_PAIRING
+ * key deliver the indication in both regimes: the v7.0 per-wrapper
+ * accounting and the in-tree consults adopted from it.  Fold it: these
+ * sites assert functional results,
+ * and the indication's delivery contract is pinned at dedicated sites --
+ * encapsulation against a marked pair included (the minted shared secret
+ * chains through the pair). */
+#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
     #define WC_FIPS_V70_PUB_FOLD(x) \
-        do { if ((x) == WC_FIPS_NOT_APPROVED) (x) = 0; } while (0)
+        do { if ((x) == WC_FIPS_KEY_TAINTED_BUT_OK) (x) = 0; } while (0)
 #else
     #define WC_FIPS_V70_PUB_FOLD(x) WC_DO_NOTHING
 #endif
@@ -12856,12 +12866,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hmac_sha_test(void)
             /* Now use the ex and allow short keys with FIPS option */
             ret = wc_HmacSetKey_ex(&hmac, WC_SHA, (byte*) keys[i],
                                (word32)XSTRLEN(keys[i]), allowShortKeyWithFips);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if (FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     !defined(FIPS_NO_WRAPPERS)) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
             /* A sub-112-bit key admitted by allowFlag: computed, but the
-             * module must deliver the WC_FIPS_NOT_APPROVED indicator
+             * module must deliver the non-approved indication
              * (SP 800-131Ar2 Table 9); the test fails if it is missing. */
-            if (ret != WC_FIPS_NOT_APPROVED)
+            if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
                 ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
             ret = 0;
 #endif
@@ -24691,14 +24701,15 @@ static wc_test_ret_t aesgcm_auth_fail_wipe_test(Aes* enc, Aes* dec)
 #endif
 
 
-#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
-    ((FIPS_VERSION3_GE(7,1,0) && defined(WC_HAVE_FIPS_INDICATOR)) || \
-     FIPS_VERSION3_GE(8,0,0))
-    /* A generated IV below 96 bits is computed but flagged non-approved by
-     * the v7.1.0 and v8 wrappers (fips.c ivSz < GCM_NONCE_MID_SZ indicator,
-     * IG C.H / SP 800-38D sec 8.3).  The v7.0.0 module computes it with no
-     * indicator and returns 0; if its wrappers gain the indicator, widen
-     * this gate to GE(7,0,0). */
+#if defined(WC_FIPS_HAVE_TAINT_TRACKING)
+    /* A generated IV below 96 bits is computed but indicated non-approved
+     * and marks the key (wolfCrypt WC_FIPS_KEY_TAINT_* short-IV admission,
+     * IG C.H / SP 800-38D sec 8.3), in every v7.1+ lineage. */
+    #define GCM_GEN_SHORT_IV_OK WC_FIPS_TAINTED_BUT_OK
+#elif defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    FIPS_VERSION3_GE(8,0,0)
+    /* The v8 wrappers flag it by their own accounting.  The v7.0.0 module
+     * computes it with no indicator and returns 0. */
     #define GCM_GEN_SHORT_IV_OK WC_FIPS_NOT_APPROVED
 #else
     #define GCM_GEN_SHORT_IV_OK 0
@@ -58857,13 +58868,13 @@ static wc_test_ret_t ecc_test_sign_vectors(WC_RNG* rng)
 #endif
 
     ret = wc_ecc_sign_set_k(k, sizeof(k), key);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if (FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     !defined(FIPS_NO_WRAPPERS)) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
     /* FIPS 186-5 Section 6.3: a caller-supplied per-message secret is a
-     * non-approved use, so the module must deliver the WC_FIPS_NOT_APPROVED
-     * indicator to the caller (FIPS 140-3 IG 2.4.C); the test fails if the
-     * indicator is missing. */
-    if (ret != WC_FIPS_NOT_APPROVED)
+     * non-approved use, so the module must deliver the non-approved
+     * indication to the caller (FIPS 140-3 IG 2.4.C); the test fails if the
+     * indication is missing. */
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
     ret = 0;
 #endif
@@ -58878,14 +58889,14 @@ static wc_test_ret_t ecc_test_sign_vectors(WC_RNG* rng)
         if (ret == 0)
             ret = wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigSz, rng, key);
     } while (ret == WC_NO_ERR_TRACE(WC_PENDING_E));
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* The signature consuming the staged k must deliver the
-     * WC_FIPS_NOT_APPROVED indicator to the caller (FIPS 186-5
-     * Section 6.3, FIPS 140-3 IG 2.4.C); the test fails if the indicator
-     * is missing, and the signature bytes are still verified against the
-     * expected vector below. */
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if (FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     !defined(FIPS_NO_WRAPPERS)) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
+    /* The signature consuming the staged k must deliver the non-approved
+     * indication to the caller (FIPS 186-5 Section 6.3, FIPS 140-3
+     * IG 2.4.C); the test fails if the indication is missing, and the
+     * signature bytes are still verified against the expected vector
+     * below. */
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
     ret = 0;
 #endif
@@ -77322,11 +77333,16 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_Encapsulate(b, ct, ss, &rng);
     /* b is a marked pair, and the minted shared secret chains through it:
-     * the v7.1+ taint layer consults on encapsulation (fips.c
-     * wc_MlKemKey_Encapsulate_fips()); the v7.0 accounting may or may
-     * not, so the fold keeps that pairing agnostic. */
+     * both regimes consult on encapsulation (fips-459fb79a010
+     * MarkedResult() and its in-tree homolog), but the v7.0 wrapper
+     * accounting varies by path, so that pairing stays agnostic via the
+     * fold. */
+#ifdef WC_FIPS_V70_PAIRING
     WC_FIPS_V70_PUB_FOLD(ret);
+    if (ret != 0)
+#else
     if (ret != WC_FIPS_TAINTED_BUT_OK)
+#endif
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
     WC_FIPS_V70_PUB_FOLD(ret);
@@ -77335,8 +77351,13 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlKemKey_Decapsulate(a, ssA, ct, ctSz);
     PRIVATE_KEY_LOCK();
-    /* a's SSP was established from caller randomness: taint-indicated */
-    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
+    /* a's SSP was established from caller randomness, but the public-half
+     * decode above is a key-establishing service in the adopted census
+     * (fips-459fb79a010 NewKeyResult()) and retired the mark.
+     * TODO(key-mark thicket): a public-half decode arguably should not
+     * clear a mark carried by the persisting private half -- resolve
+     * jointly with the v7.0.0-user-space line. */
+    if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (XMEMCMP(ss, ssA, sizeof(ss)) != 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);

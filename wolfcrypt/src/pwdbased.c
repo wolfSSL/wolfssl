@@ -34,6 +34,10 @@
 #endif
 
 #include <wolfssl/wolfcrypt/pwdbased.h>
+
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/hmac.h>
 #include <wolfssl/wolfcrypt/hash.h>
 #include <wolfssl/wolfcrypt/wolfmath.h>
@@ -316,6 +320,16 @@ int wc_PBKDF2_ex(byte* output, const byte* passwd, int pLen, const byte* salt,
             int allowShortPasswd = 1;
             ret = wc_HmacSetKey_ex(hmac, hashType, passwd, (word32)pLen,
                                    allowShortPasswd);
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+            /* The password is this KDF's own input, not an HMAC-service
+             * SSP: the PRF keying is internal, so the admission is neither
+             * marked nor indicated here (SP 800-132 governs the KDF's own
+             * approval accounting). */
+            if (ret == WC_FIPS_KEY_TAINT_INDICATION) {
+                WC_FIPS_KEY_TAINT_CLEAR(hmac);
+                ret = 0;
+            }
+#endif
         }
     #else
         ret = wc_HmacSetKey(hmac, hashType, passwd, (word32)pLen);

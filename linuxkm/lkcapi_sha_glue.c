@@ -1474,12 +1474,11 @@ WC_MAYBE_UNUSED static int linuxkm_hmac_setkey_common(struct crypto_shash *tfm,
     if (! (crypto_shash_alg(tfm)->base.cra_flags & CRYPTO_ALG_TESTED)) {
         ret = wc_HmacSetKey_ex(&p_ctx->wc_hmac, type, key, length,
                                1 /* allowFlag */);
-        #if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-            !defined(FIPS_NO_WRAPPERS)
+        #ifdef LKCAPI_FIPS_APPROVED_MODE_GATES
             /* The v7 allowFlag path carries the short-key indicator
              * (SP 800-131Ar2 Table 9) instead of returning 0; absorb it
              * to complete this branch's success contract. */
-            if (ret == WC_FIPS_NOT_APPROVED)
+            if (ret == LKCAPI_FIPS_INDICATION)
                 ret = 0;
         #endif
     }

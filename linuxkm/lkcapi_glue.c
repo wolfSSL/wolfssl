@@ -130,8 +130,14 @@
  * fips.c) change what the glue sees at the module boundary: refused services
  * must not be registered, and the WC_FIPS_NOT_APPROVED indicator must be
  * absorbed where the LKCAPI calling contract has no ride for it. */
-#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) &&                    \
+    ((defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)) || \
+     defined(WC_FIPS_HAVE_TAINT_TRACKING))
+    /* Presence test, not lineage test: the gates are needed when either the
+     * fips repo attests the indicator (WC_HAVE_FIPS_INDICATOR) or libwolfssl
+     * itself generates indications (WC_FIPS_HAVE_TAINT_TRACKING), since a
+     * fips lineage without the attestation can still pair with a taint-
+     * tracking wolfCrypt that delivers WC_FIPS_NOT_APPROVED to the glue. */
     #define LKCAPI_FIPS_APPROVED_MODE_GATES
 #endif
 
@@ -165,9 +171,17 @@
  * always the registering task).
  */
 #ifdef LKCAPI_FIPS_APPROVED_MODE_GATES
+    /* The indication's spelling follows fips_test.h: through the fips.c
+     * service layer it is WC_FIPS_NOT_APPROVED; without one
+     * (WOLFSSL_FIPS_DEV_NO_POST) it is FIPS_UNAPPROVED_E. */
+    #ifdef WOLFSSL_FIPS_DEV_NO_POST
+        #define LKCAPI_FIPS_INDICATION WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E)
+    #else
+        #define LKCAPI_FIPS_INDICATION WC_FIPS_NOT_APPROVED
+    #endif
     #define LKCAPI_ABSORB_INDICATOR_SELFTEST(err)          \
         do {                                               \
-            if ((err) == WC_FIPS_NOT_APPROVED) {           \
+            if ((err) == LKCAPI_FIPS_INDICATION) {           \
                 int lkcapi_asi_pid_ =                      \
                     (int)WOLFSSL_ATOMIC_LOAD(              \
                         linuxkm_lkcapi_registering_pid);   \
@@ -183,7 +197,7 @@
         } while (0)
     #define LKCAPI_ABSORB_INDICATOR_TFM(err, base_tfm)     \
         do {                                               \
-            if ((err) == WC_FIPS_NOT_APPROVED) {           \
+            if ((err) == LKCAPI_FIPS_INDICATION) {           \
                 if (! ((base_tfm)->__crt_alg->cra_flags &  \
                        CRYPTO_ALG_TESTED))                 \
                     (err) = 0;                             \

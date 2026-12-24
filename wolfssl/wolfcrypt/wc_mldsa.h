@@ -823,8 +823,11 @@ struct wc_MlDsaKey {
     byte h[MLDSA_VERIFY_BLOCK_SZ];
 #endif /* WOLFSSL_MLDSA_VERIFY_NO_MALLOC &&
         * WOLFSSL_MLDSA_VERIFY_SMALL_MEM */
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
-    word32 fipsTainted; /* WC_FIPS_TAINT_* cause bits (types.h) */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    /* set by a non-approved service on this object: nonzero when marked;
+     * under taint tracking the value carries WC_FIPS_TAINT_* cause bits
+     * (types.h). */
+    wc_fipsTainted_t fipsNotApproved;
 #endif
 };
 

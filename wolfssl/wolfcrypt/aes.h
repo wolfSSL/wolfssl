@@ -594,8 +594,11 @@ struct Aes {
      * Always present, so the opt-out cannot change the struct size. */
     word32 tagLen;
 #endif
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
-    word32 fipsTainted; /* WC_FIPS_TAINT_* cause bits (types.h) */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    /* set by a non-approved service on this object: nonzero when marked;
+     * under taint tracking the value carries WC_FIPS_TAINT_* cause bits
+     * (types.h). */
+    wc_fipsTainted_t fipsNotApproved;
 #endif
 };
 

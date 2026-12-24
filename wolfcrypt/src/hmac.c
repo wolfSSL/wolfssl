@@ -51,6 +51,10 @@
 
 #include <wolfssl/wolfcrypt/hmac.h>
 
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #include <wolfssl/wolfcrypt/cryptocb.h>
 
@@ -1186,6 +1190,21 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
     }
 #endif
 
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    if (ret == 0) {
+        if (length < HMAC_FIPS_MIN_KEY) {
+            /* Sub-strength key admitted by override (allowFlag): the SSP
+             * carries the provenance mark and the admission is indicated;
+             * every later MAC on it is indicated too. */
+            WC_FIPS_KEY_TAINT_SET(hmac, WC_FIPS_TAINT_GENESIS);
+            ret = WC_FIPS_KEY_TAINT_INDICATION;
+        }
+        else {
+            WC_FIPS_KEY_TAINT_CLEAR(hmac); /* approved re-genesis */
+        }
+    }
+#endif
+
     return ret;
 }
 
@@ -1368,6 +1387,10 @@ int wc_HmacUpdate(Hmac* hmac, const byte* msg, word32 length)
             ret = BAD_FUNC_ARG;
             break;
     }
+
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(hmac, ret);
+#endif
 
     return ret;
 }
@@ -1727,6 +1750,10 @@ int wc_HmacFinal(Hmac* hmac, byte* hash)
     if (ret == 0) {
         hmac->innerHashKeyed = 0;
     }
+
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(hmac, ret);
+#endif
 
     return ret;
 }
@@ -2175,6 +2202,16 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         #if FIPS_VERSION3_GE(6,0,0)
             ret = wc_HmacSetKey_ex(myHmac, type, localSalt, saltSz,
                                    FIPS_ALLOW_SHORT);
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+            /* The salt is HKDF's own input, not an HMAC-service SSP: the
+             * extract keying is internal, so the admission is neither
+             * marked nor indicated here (SP 800-56C governs the KDF's own
+             * approval accounting). */
+            if (ret == WC_FIPS_KEY_TAINT_INDICATION) {
+                WC_FIPS_KEY_TAINT_CLEAR(myHmac);
+                ret = 0;
+            }
+#endif
         #else
             ret = wc_HmacSetKey(myHmac, type, localSalt, saltSz);
         #endif
