@@ -422,7 +422,8 @@ to the build (alongside the generic `sp_int.c` for sizes without an asm path).
 Enable with `WOLFSSL_ARMASM` + `WOLFSSL_ARMASM_THUMB2` +
 `WOLFSSL_ARMASM_NO_HW_CRYPTO` + `WOLFSSL_ARMASM_NO_NEON` + `WOLFSSL_ARM_ARCH=7`,
 and add `thumb2-aes-asm.S`, `thumb2-sha256-asm.S`, `thumb2-sha512-asm.S`,
-`thumb2-sha3-asm.S`, `thumb2-chacha-asm.S`, `thumb2-poly1305-asm.S`.
+`thumb2-sha3-asm.S`, `thumb2-chacha-asm.S`, `thumb2-poly1305-asm.S`, and
+`thumb2-mldsa-asm.S` when ML-DSA is built.
 `WOLFSSL_ARMASM` is a global switch, so provide the `.S` for every covered
 module. (Curve25519/Ed25519 also have Thumb-2 asm but their `ge_operations.c`
 integration assumes 64-bit and was left on the C path here.)

@@ -29,9 +29,16 @@
  * WOLFSSL_SHAKE256:         Enable SHAKE256 XOF                   default: off
  * SHA3_BY_SPEC:             Use specification Keccak-f order      default: off
  * WC_SHA3_NO_ASM:           Disable SHA-3 assembly optimizations  default: off
- * WC_SHA3_NO_IL:            AArch32 without NEON: keep the standard lane
- *                           layout and BlockSha3 rather than the
- *                           bit-interleaved, lazy-rotation Keccak      default: off
+ * WC_SHA3_NO_IL:            AArch32 without NEON, and Thumb-2 with
+ *                           WC_SHA3_THUMB2_IL: keep the standard lane layout
+ *                           and BlockSha3 rather than the bit-interleaved,
+ *                           lazy-rotation Keccak.             default: off
+ * WC_SHA3_THUMB2_IL:        Thumb-2: hold the state bit-interleaved and use
+ *                           the lazy-rotation Keccak. Faster on single-issue
+ *                           cores such as the Cortex-M4 and M33, slower on
+ *                           the dual-issue Cortex-M7, and about 6 KB more
+ *                           code. Ignored with WOLFSSL_SHA3_SMALL.
+ *                                                                 default: off
  * WC_SHA3_FAULT_HARDEN:     Harden SHA-3 against fault attacks    default: off
  * WC_SHA3_USER_BLOCK:       Name of a user function that replaces the
  *                           Keccak-f[1600] permutation, e.g. to drive a
@@ -1039,13 +1046,58 @@ void BlockSha3(word64* s)
 }
 #endif
 
-/* AArch32 without NEON, ARMv6+: the objects hold the bit-interleaved state of
- * the lazy-rotation Keccak (see WC_SHA3_IL in sha3.h) rather than 25 standard
- * lanes. Only this file touches an object's state on such targets, and lanes
- * are converted only as they are absorbed or squeezed. */
+/* AArch32 without NEON, ARMv6+, and Thumb-2 with WC_SHA3_THUMB2_IL: the
+ * objects hold the bit-interleaved state of the lazy-rotation Keccak (see
+ * WC_SHA3_IL in sha3.h) rather than 25 standard lanes. Only this file touches
+ * an object's state on such targets, and lanes are converted only as they are
+ * absorbed or squeezed. BlockSha3 stays the standard-layout permutation, for
+ * fault hardened builds and callers that keep their own state.
+ */
 #if defined(WC_SHA3_IL) && !defined(WC_SHA3_FAULT_HARDEN) && \
     !defined(WOLFSSL_WIDE_BYTE) && !defined(SHA3_FUNC_PTR)
 #define SHA3_OBJ_IL
+
+#ifdef WOLFSSL_ARMASM_THUMB2
+    /* Permute the bit-interleaved state.
+     *
+     * @param [in, out] s  State as 50 word32.
+     */
+    #define SHA3_IL_BLOCK   sha3_il_block_thumb2
+    /* XOR standard-layout lanes into the bit-interleaved state.
+     *
+     * @param [in, out] s   State as 50 word32.
+     * @param [in]      in  Lanes, 4-byte aligned.
+     * @param [in]      n   Number of lanes.
+     */
+    #define SHA3_IL_XOR     sha3_il_xor_thumb2
+    /* Get standard-layout lanes from the bit-interleaved state.
+     *
+     * @param [out] out  Lanes, 4-byte aligned.
+     * @param [in]  s    State as 50 word32.
+     * @param [in]  n    Number of lanes.
+     */
+    #define SHA3_IL_GET     sha3_il_get_thumb2
+#else
+    /* Permute the bit-interleaved state.
+     *
+     * @param [in, out] s  State as 50 word32.
+     */
+    #define SHA3_IL_BLOCK   sha3_il_block_arm32
+    /* XOR standard-layout lanes into the bit-interleaved state.
+     *
+     * @param [in, out] s   State as 50 word32.
+     * @param [in]      in  Lanes, 4-byte aligned.
+     * @param [in]      n   Number of lanes.
+     */
+    #define SHA3_IL_XOR     sha3_il_xor_arm32
+    /* Get standard-layout lanes from the bit-interleaved state.
+     *
+     * @param [out] out  Lanes, 4-byte aligned.
+     * @param [in]  s    State as 50 word32.
+     * @param [in]  n    Number of lanes.
+     */
+    #define SHA3_IL_GET     sha3_il_get_arm32
+#endif
 
 /* XOR n standard-layout lanes into the interleaved state. The conversion
  * reads whole words, so unaligned data is copied into the free t buffer
@@ -1061,7 +1113,7 @@ static void Sha3IlXorLanes(wc_Sha3* sha3, const byte* in, word32 n)
         XMEMCPY(sha3->t, in, n * 8);
         in = sha3->t;
     }
-    sha3_il_xor_arm32((word32*)sha3->s, (const word32*)in, n);
+    SHA3_IL_XOR((word32*)sha3->s, (const word32*)in, n);
 }
 
 /* Output the first len bytes of the state in the standard layout.
@@ -1073,10 +1125,10 @@ static void Sha3IlXorLanes(wc_Sha3* sha3, const byte* in, word32 n)
 static void Sha3IlOut(wc_Sha3* sha3, byte* out, word32 len)
 {
     if (((((wc_ptr_t)out) & 3) == 0) && ((len & 7) == 0)) {
-        sha3_il_get_arm32((word32*)out, (const word32*)sha3->s, len / 8);
+        SHA3_IL_GET((word32*)out, (const word32*)sha3->s, len / 8);
     }
     else {
-        sha3_il_get_arm32((word32*)sha3->t, (const word32*)sha3->s,
+        SHA3_IL_GET((word32*)sha3->t, (const word32*)sha3->s,
             (len + 7) / 8);
         XMEMCPY(out, sha3->t, len);
         ForceZero(sha3->t, (len + 7) & ~(word32)7);
@@ -1184,7 +1236,7 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
         #ifdef SHA3_FUNC_PTR
             (*sha3_block)(sha3->s);
         #elif defined(SHA3_OBJ_IL)
-            sha3_il_block_arm32((word32*)sha3->s);
+            SHA3_IL_BLOCK((word32*)sha3->s);
         #else
             BlockSha3(sha3->s);
         #endif
@@ -1226,7 +1278,7 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
     #elif defined(SHA3_OBJ_IL)
-        sha3_il_block_arm32((word32*)sha3->s);
+        SHA3_IL_BLOCK((word32*)sha3->s);
     #else
         BlockSha3(sha3->s);
     #endif
@@ -1381,7 +1433,7 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
     #elif defined(SHA3_OBJ_IL)
-        sha3_il_block_arm32((word32*)sha3->s);
+        SHA3_IL_BLOCK((word32*)sha3->s);
     #else
         BlockSha3(sha3->s);
     #endif
@@ -1399,7 +1451,7 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(sha3->s);
     #elif defined(SHA3_OBJ_IL)
-        sha3_il_block_arm32((word32*)sha3->s);
+        SHA3_IL_BLOCK((word32*)sha3->s);
     #else
         BlockSha3(sha3->s);
     #endif
@@ -2690,7 +2742,7 @@ int wc_Shake128_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(shake->s);
     #elif defined(SHA3_OBJ_IL)
-        sha3_il_block_arm32((word32*)shake->s);
+        SHA3_IL_BLOCK((word32*)shake->s);
     #else
         BlockSha3(shake->s);
     #endif
@@ -3042,7 +3094,7 @@ int wc_Shake256_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     #ifdef SHA3_FUNC_PTR
         (*sha3_block)(shake->s);
     #elif defined(SHA3_OBJ_IL)
-        sha3_il_block_arm32((word32*)shake->s);
+        SHA3_IL_BLOCK((word32*)shake->s);
     #else
         BlockSha3(shake->s);
     #endif

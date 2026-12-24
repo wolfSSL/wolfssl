@@ -67,6 +67,7 @@ L_sha3_thumb2_rt:
 	.quad	0x000000000000800a,0x800000008000000a
 	.quad	0x8000000080008081,0x8000000000008080
 	.quad	0x0000000080000001,0x8000000080008008
+#ifndef WOLFSSL_SHA3_SMALL
 	.text
 	.align	4
 	.globl	BlockSha3
@@ -1018,10 +1019,2319 @@ L_sha3_thumb2_begin:
 #else
 	BNE.W	L_sha3_thumb2_begin
 #endif
+	/* Zero the stack frame */
+	MOV	r2, #0
+	MOV	r3, #0
+	MOV	r4, sp
+	MOV	r5, #30
+L_sha3_thumb2_wipe:
+	STRD	r2, r3, [r4], #8
+	SUBS	r5, r5, #1
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BNE	L_sha3_thumb2_wipe
+#else
+	BNE.N	L_sha3_thumb2_wipe
+#endif
+	STR	r2, [r4]
 	ADD	sp, sp, #0xf4
 	POP	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
-	/* Cycle Count = 1319 */
+	/* Cycle Count = 1333 */
 	.size	BlockSha3,.-BlockSha3
+#else
+	.text
+	.align	4
+	.globl	BlockSha3
+	WC_ASM_ATT_HIDDEN(BlockSha3)
+	.type	BlockSha3, %function
+BlockSha3:
+	PUSH	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+	SUB	sp, sp, #0xfc
+	ADR	r1, L_sha3_thumb2_rt
+	MOV	r10, sp
+	STR	r10, [sp, #244]
+	MOV	r10, #24
+L_sha3_thumb2_begin:
+	STR	r0, [sp, #240]
+	STR	r10, [sp, #248]
+	/* Theta: column parities */
+	LDR	r12, [r0]
+	LDR	lr, [r0, #4]
+	LDRD	r2, r3, [r0, #8]
+	LDRD	r4, r5, [r0, #16]
+	LDRD	r6, r7, [r0, #24]
+	LDRD	r8, r9, [r0, #32]
+	LDRD	r10, r11, [r0, #40]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r10, r11, [r0, #48]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r10, r11, [r0, #56]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r10, r11, [r0, #64]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r10, r11, [r0, #72]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	LDRD	r10, r11, [r0, #80]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r10, r11, [r0, #88]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r10, r11, [r0, #96]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r10, r11, [r0, #104]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r10, r11, [r0, #112]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	LDRD	r10, r11, [r0, #120]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r10, r11, [r0, #128]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r10, r11, [r0, #136]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r10, r11, [r0, #144]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r10, r11, [r0, #152]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	LDRD	r10, r11, [r0, #160]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r10, r11, [r0, #168]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r10, r11, [r0, #176]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r10, r11, [r0, #184]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r10, r11, [r0, #192]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	/* Theta: d[x] */
+	EOR	r10, r8, r3, LSR #31
+	EOR	r11, r9, r2, LSR #31
+	EOR	r10, r10, r2, LSL #1
+	EOR	r11, r11, r3, LSL #1
+	STRD	r10, r11, [sp, #200]
+	EOR	r10, r12, r5, LSR #31
+	EOR	r11, lr, r4, LSR #31
+	EOR	r10, r10, r4, LSL #1
+	EOR	r11, r11, r5, LSL #1
+	STRD	r10, r11, [sp, #208]
+	EOR	r10, r2, r7, LSR #31
+	EOR	r11, r3, r6, LSR #31
+	EOR	r10, r10, r6, LSL #1
+	EOR	r11, r11, r7, LSL #1
+	STRD	r10, r11, [sp, #216]
+	EOR	r10, r4, r9, LSR #31
+	EOR	r11, r5, r8, LSR #31
+	EOR	r10, r10, r8, LSL #1
+	EOR	r11, r11, r9, LSL #1
+	STRD	r10, r11, [sp, #224]
+	EOR	r10, r6, lr, LSR #31
+	EOR	r11, r7, r12, LSR #31
+	EOR	r10, r10, r12, LSL #1
+	EOR	r11, r11, lr, LSL #1
+	STRD	r10, r11, [sp, #232]
+	/* Row Mix */
+	/* Row 0 */
+	LDR	r12, [r0]
+	LDR	lr, [r0, #4]
+	LDRD	r10, r11, [sp, #200]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r2, r3, [r0, #48]
+	LDRD	r10, r11, [sp, #208]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r4, r5, [r0, #96]
+	LDRD	r10, r11, [sp, #216]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r6, r7, [r0, #144]
+	LDRD	r10, r11, [sp, #224]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r8, r9, [r0, #192]
+	LDRD	r10, r11, [sp, #232]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	/* s[1] <<< 44 */
+	MOV	r11, r2
+	LSR	r10, r3, #20
+	LSR	r2, r2, #20
+	ORR	r2, r2, r3, LSL #12
+	ORR	r3, r10, r11, LSL #12
+	/* s[2] <<< 43 */
+	MOV	r11, r4
+	LSR	r10, r5, #21
+	LSR	r4, r4, #21
+	ORR	r4, r4, r5, LSL #11
+	ORR	r5, r10, r11, LSL #11
+	/* s[3] <<< 21 */
+	LSR	r10, r7, #11
+	LSR	r11, r6, #11
+	ORR	r6, r10, r6, LSL #21
+	ORR	r7, r11, r7, LSL #21
+	/* s[4] <<< 14 */
+	LSR	r10, r9, #18
+	LSR	r11, r8, #18
+	ORR	r8, r10, r8, LSL #14
+	ORR	r9, r11, r9, LSL #14
+	LDR	r0, [sp, #244]
+	BIC	r10, r6, r4
+	BIC	r11, r7, r5
+	EOR	r10, r10, r2
+	EOR	r11, r11, r3
+	STRD	r10, r11, [r0, #8]
+	BIC	r10, r8, r6
+	BIC	r11, r9, r7
+	EOR	r10, r10, r4
+	EOR	r11, r11, r5
+	STRD	r10, r11, [r0, #16]
+	BIC	r10, r12, r8
+	BIC	r11, lr, r9
+	EOR	r10, r10, r6
+	EOR	r11, r11, r7
+	STRD	r10, r11, [r0, #24]
+	BIC	r10, r2, r12
+	BIC	r11, r3, lr
+	EOR	r10, r10, r8
+	EOR	r11, r11, r9
+	STRD	r10, r11, [r0, #32]
+	/* Get constant */
+	LDRD	r8, r9, [r1]
+	ADD	r1, r1, #8
+	BIC	r10, r4, r2
+	BIC	r11, r5, r3
+	EOR	r10, r10, r12
+	EOR	r11, r11, lr
+	/* XOR in constant */
+	EOR	r10, r10, r8
+	EOR	r11, r11, r9
+	STRD	r10, r11, [r0]
+	/* Row 1 */
+	LDR	r0, [sp, #240]
+	LDR	r12, [r0, #24]
+	LDR	lr, [r0, #28]
+	LDRD	r10, r11, [sp, #224]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r2, r3, [r0, #72]
+	LDRD	r10, r11, [sp, #232]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r4, r5, [r0, #80]
+	LDRD	r10, r11, [sp, #200]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r6, r7, [r0, #128]
+	LDRD	r10, r11, [sp, #208]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r8, r9, [r0, #176]
+	LDRD	r10, r11, [sp, #216]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	/* s[0] <<< 28 */
+	LSR	r10, lr, #4
+	LSR	r11, r12, #4
+	ORR	r12, r10, r12, LSL #28
+	ORR	lr, r11, lr, LSL #28
+	/* s[1] <<< 20 */
+	LSR	r10, r3, #12
+	LSR	r11, r2, #12
+	ORR	r2, r10, r2, LSL #20
+	ORR	r3, r11, r3, LSL #20
+	/* s[2] <<< 3 */
+	LSR	r10, r5, #29
+	LSR	r11, r4, #29
+	ORR	r4, r10, r4, LSL #3
+	ORR	r5, r11, r5, LSL #3
+	/* s[3] <<< 45 */
+	MOV	r11, r6
+	LSR	r10, r7, #19
+	LSR	r6, r6, #19
+	ORR	r6, r6, r7, LSL #13
+	ORR	r7, r10, r11, LSL #13
+	/* s[4] <<< 61 */
+	MOV	r11, r8
+	LSR	r10, r9, #3
+	LSR	r8, r8, #3
+	ORR	r8, r8, r9, LSL #29
+	ORR	r9, r10, r11, LSL #29
+	LDR	r0, [sp, #244]
+	BIC	r10, r6, r4
+	BIC	r11, r7, r5
+	EOR	r10, r10, r2
+	EOR	r11, r11, r3
+	STRD	r10, r11, [r0, #48]
+	BIC	r10, r8, r6
+	BIC	r11, r9, r7
+	EOR	r10, r10, r4
+	EOR	r11, r11, r5
+	STRD	r10, r11, [r0, #56]
+	BIC	r10, r12, r8
+	BIC	r11, lr, r9
+	EOR	r10, r10, r6
+	EOR	r11, r11, r7
+	STRD	r10, r11, [r0, #64]
+	BIC	r10, r2, r12
+	BIC	r11, r3, lr
+	EOR	r10, r10, r8
+	EOR	r11, r11, r9
+	STRD	r10, r11, [r0, #72]
+	BIC	r10, r4, r2
+	BIC	r11, r5, r3
+	EOR	r10, r10, r12
+	EOR	r11, r11, lr
+	STRD	r10, r11, [r0, #40]
+	/* Row 2 */
+	LDR	r0, [sp, #240]
+	LDR	r12, [r0, #8]
+	LDR	lr, [r0, #12]
+	LDRD	r10, r11, [sp, #208]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r2, r3, [r0, #56]
+	LDRD	r10, r11, [sp, #216]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r4, r5, [r0, #104]
+	LDRD	r10, r11, [sp, #224]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r6, r7, [r0, #152]
+	LDRD	r10, r11, [sp, #232]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r8, r9, [r0, #160]
+	LDRD	r10, r11, [sp, #200]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	/* s[0] <<< 1 */
+	LSR	r10, lr, #31
+	LSR	r11, r12, #31
+	ORR	r12, r10, r12, LSL #1
+	ORR	lr, r11, lr, LSL #1
+	/* s[1] <<< 6 */
+	LSR	r10, r3, #26
+	LSR	r11, r2, #26
+	ORR	r2, r10, r2, LSL #6
+	ORR	r3, r11, r3, LSL #6
+	/* s[2] <<< 25 */
+	LSR	r10, r5, #7
+	LSR	r11, r4, #7
+	ORR	r4, r10, r4, LSL #25
+	ORR	r5, r11, r5, LSL #25
+	/* s[3] <<< 8 */
+	LSR	r10, r7, #24
+	LSR	r11, r6, #24
+	ORR	r6, r10, r6, LSL #8
+	ORR	r7, r11, r7, LSL #8
+	/* s[4] <<< 18 */
+	LSR	r10, r9, #14
+	LSR	r11, r8, #14
+	ORR	r8, r10, r8, LSL #18
+	ORR	r9, r11, r9, LSL #18
+	LDR	r0, [sp, #244]
+	BIC	r10, r6, r4
+	BIC	r11, r7, r5
+	EOR	r10, r10, r2
+	EOR	r11, r11, r3
+	STRD	r10, r11, [r0, #88]
+	BIC	r10, r8, r6
+	BIC	r11, r9, r7
+	EOR	r10, r10, r4
+	EOR	r11, r11, r5
+	STRD	r10, r11, [r0, #96]
+	BIC	r10, r12, r8
+	BIC	r11, lr, r9
+	EOR	r10, r10, r6
+	EOR	r11, r11, r7
+	STRD	r10, r11, [r0, #104]
+	BIC	r10, r2, r12
+	BIC	r11, r3, lr
+	EOR	r10, r10, r8
+	EOR	r11, r11, r9
+	STRD	r10, r11, [r0, #112]
+	BIC	r10, r4, r2
+	BIC	r11, r5, r3
+	EOR	r10, r10, r12
+	EOR	r11, r11, lr
+	STRD	r10, r11, [r0, #80]
+	/* Row 3 */
+	LDR	r0, [sp, #240]
+	LDR	r12, [r0, #32]
+	LDR	lr, [r0, #36]
+	LDRD	r10, r11, [sp, #232]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r2, r3, [r0, #40]
+	LDRD	r10, r11, [sp, #200]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r4, r5, [r0, #88]
+	LDRD	r10, r11, [sp, #208]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r6, r7, [r0, #136]
+	LDRD	r10, r11, [sp, #216]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r8, r9, [r0, #184]
+	LDRD	r10, r11, [sp, #224]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	/* s[0] <<< 27 */
+	LSR	r10, lr, #5
+	LSR	r11, r12, #5
+	ORR	r12, r10, r12, LSL #27
+	ORR	lr, r11, lr, LSL #27
+	/* s[1] <<< 36 */
+	MOV	r11, r2
+	LSR	r10, r3, #28
+	LSR	r2, r2, #28
+	ORR	r2, r2, r3, LSL #4
+	ORR	r3, r10, r11, LSL #4
+	/* s[2] <<< 10 */
+	LSR	r10, r5, #22
+	LSR	r11, r4, #22
+	ORR	r4, r10, r4, LSL #10
+	ORR	r5, r11, r5, LSL #10
+	/* s[3] <<< 15 */
+	LSR	r10, r7, #17
+	LSR	r11, r6, #17
+	ORR	r6, r10, r6, LSL #15
+	ORR	r7, r11, r7, LSL #15
+	/* s[4] <<< 56 */
+	MOV	r11, r8
+	LSR	r10, r9, #8
+	LSR	r8, r8, #8
+	ORR	r8, r8, r9, LSL #24
+	ORR	r9, r10, r11, LSL #24
+	LDR	r0, [sp, #244]
+	BIC	r10, r6, r4
+	BIC	r11, r7, r5
+	EOR	r10, r10, r2
+	EOR	r11, r11, r3
+	STRD	r10, r11, [r0, #128]
+	BIC	r10, r8, r6
+	BIC	r11, r9, r7
+	EOR	r10, r10, r4
+	EOR	r11, r11, r5
+	STRD	r10, r11, [r0, #136]
+	BIC	r10, r12, r8
+	BIC	r11, lr, r9
+	EOR	r10, r10, r6
+	EOR	r11, r11, r7
+	STRD	r10, r11, [r0, #144]
+	BIC	r10, r2, r12
+	BIC	r11, r3, lr
+	EOR	r10, r10, r8
+	EOR	r11, r11, r9
+	STRD	r10, r11, [r0, #152]
+	BIC	r10, r4, r2
+	BIC	r11, r5, r3
+	EOR	r10, r10, r12
+	EOR	r11, r11, lr
+	STRD	r10, r11, [r0, #120]
+	/* Row 4 */
+	LDR	r0, [sp, #240]
+	LDR	r12, [r0, #16]
+	LDR	lr, [r0, #20]
+	LDRD	r10, r11, [sp, #216]
+	EOR	r12, r12, r10
+	EOR	lr, lr, r11
+	LDRD	r2, r3, [r0, #64]
+	LDRD	r10, r11, [sp, #224]
+	EOR	r2, r2, r10
+	EOR	r3, r3, r11
+	LDRD	r4, r5, [r0, #112]
+	LDRD	r10, r11, [sp, #232]
+	EOR	r4, r4, r10
+	EOR	r5, r5, r11
+	LDRD	r6, r7, [r0, #120]
+	LDRD	r10, r11, [sp, #200]
+	EOR	r6, r6, r10
+	EOR	r7, r7, r11
+	LDRD	r8, r9, [r0, #168]
+	LDRD	r10, r11, [sp, #208]
+	EOR	r8, r8, r10
+	EOR	r9, r9, r11
+	/* s[0] <<< 62 */
+	MOV	r11, r12
+	LSR	r10, lr, #2
+	LSR	r12, r12, #2
+	ORR	r12, r12, lr, LSL #30
+	ORR	lr, r10, r11, LSL #30
+	/* s[1] <<< 55 */
+	MOV	r11, r2
+	LSR	r10, r3, #9
+	LSR	r2, r2, #9
+	ORR	r2, r2, r3, LSL #23
+	ORR	r3, r10, r11, LSL #23
+	/* s[2] <<< 39 */
+	MOV	r11, r4
+	LSR	r10, r5, #25
+	LSR	r4, r4, #25
+	ORR	r4, r4, r5, LSL #7
+	ORR	r5, r10, r11, LSL #7
+	/* s[3] <<< 41 */
+	MOV	r11, r6
+	LSR	r10, r7, #23
+	LSR	r6, r6, #23
+	ORR	r6, r6, r7, LSL #9
+	ORR	r7, r10, r11, LSL #9
+	/* s[4] <<< 2 */
+	LSR	r10, r9, #30
+	LSR	r11, r8, #30
+	ORR	r8, r10, r8, LSL #2
+	ORR	r9, r11, r9, LSL #2
+	LDR	r0, [sp, #244]
+	BIC	r10, r6, r4
+	BIC	r11, r7, r5
+	EOR	r10, r10, r2
+	EOR	r11, r11, r3
+	STRD	r10, r11, [r0, #168]
+	BIC	r10, r8, r6
+	BIC	r11, r9, r7
+	EOR	r10, r10, r4
+	EOR	r11, r11, r5
+	STRD	r10, r11, [r0, #176]
+	BIC	r10, r12, r8
+	BIC	r11, lr, r9
+	EOR	r10, r10, r6
+	EOR	r11, r11, r7
+	STRD	r10, r11, [r0, #184]
+	BIC	r10, r2, r12
+	BIC	r11, r3, lr
+	EOR	r10, r10, r8
+	EOR	r11, r11, r9
+	STRD	r10, r11, [r0, #192]
+	BIC	r10, r4, r2
+	BIC	r11, r5, r3
+	EOR	r10, r10, r12
+	EOR	r11, r11, lr
+	STRD	r10, r11, [r0, #160]
+	LDR	r10, [sp, #240]
+	STR	r10, [sp, #244]
+	LDR	r10, [sp, #248]
+	SUBS	r10, r10, #1
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BNE	L_sha3_thumb2_begin
+#else
+	BNE.W	L_sha3_thumb2_begin
+#endif
+	/* Zero the stack frame */
+	MOV	r2, #0
+	MOV	r3, #0
+	MOV	r4, sp
+	MOV	r5, #31
+L_sha3_thumb2_wipe:
+	STRD	r2, r3, [r4], #8
+	SUBS	r5, r5, #1
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BNE	L_sha3_thumb2_wipe
+#else
+	BNE.N	L_sha3_thumb2_wipe
+#endif
+	STR	r2, [r4]
+	ADD	sp, sp, #0xfc
+	POP	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
+	/* Cycle Count = 717 */
+	.size	BlockSha3,.-BlockSha3
+#endif /* !WOLFSSL_SHA3_SMALL */
+#if defined(WC_SHA3_THUMB2_IL) && \
+    !defined(WC_SHA3_NO_IL) && !defined(WOLFSSL_SHA3_SMALL) && \
+    !defined(HAVE_FIPS) && !defined(BIG_ENDIAN_ORDER) && \
+    !defined(WORDS_BIGENDIAN)
+#ifndef __APPLE__
+	.text
+	.type	L_sha3_thumb2_il_rt, %object
+	.size	L_sha3_thumb2_il_rt, 192
+#else
+	.section	__TEXT,__const
+#endif /* __APPLE__ */
+	/* 8-byte aligned, 64-bit aligned */
+#ifndef __APPLE__
+	.align	3
+#else
+	.p2align	3
+#endif /* __APPLE__ */
+L_sha3_thumb2_il_rt:
+	.long	0x00000001,0x00000000,0x00000000,0x00000089
+	.long	0x00000000,0x8000008b,0x00000000,0x80008080
+	.long	0x00000001,0x0000008b,0x00000001,0x00008000
+	.long	0x00000001,0x80008088,0x00000001,0x80000082
+	.long	0x00000000,0x0000000b,0x00000000,0x0000000a
+	.long	0x00000001,0x00008082,0x00000000,0x00008003
+	.long	0x00000001,0x0000808b,0x00000001,0x8000000b
+	.long	0x00000001,0x8000008a,0x00000001,0x80000081
+	.long	0x00000000,0x80000081,0x00000000,0x80000008
+	.long	0x00000000,0x00000083,0x00000000,0x80008003
+	.long	0x00000001,0x80008088,0x00000000,0x80000088
+	.long	0x00000001,0x00008000,0x00000000,0x80008082
+	.text
+	.align	4
+	.globl	sha3_il_block_thumb2
+	WC_ASM_ATT_HIDDEN(sha3_il_block_thumb2)
+	.type	sha3_il_block_thumb2, %function
+sha3_il_block_thumb2:
+	PUSH	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+	SUB	sp, sp, #0xe4
+	ADR	r1, L_sha3_thumb2_il_rt
+	STR	r1, [sp, #220]
+	MOV	r2, #6
+	STR	r2, [sp, #224]
+L_sha3_thumb2_il_loop:
+	/* Round 0 */
+	/* Theta: column parities */
+	LDR	r1, [r0]
+	LDR	r2, [r0, #40]
+	LDR	r3, [r0, #80]
+	LDR	r4, [r0, #120]
+	LDR	r5, [r0, #160]
+	EOR	r1, r1, r2
+	EOR	r1, r1, r3
+	EOR	r1, r1, r4
+	EOR	r1, r1, r5
+	LDR	r6, [r0, #4]
+	LDR	r7, [r0, #44]
+	LDR	r8, [r0, #84]
+	LDR	r9, [r0, #124]
+	LDR	r10, [r0, #164]
+	EOR	r6, r6, r7
+	EOR	r6, r6, r8
+	EOR	r6, r6, r9
+	EOR	r6, r6, r10
+	LDR	r11, [r0, #8]
+	LDR	r12, [r0, #48]
+	LDR	lr, [r0, #88]
+	LDR	r2, [r0, #128]
+	LDR	r3, [r0, #168]
+	EOR	r11, r11, r12
+	EOR	r11, r11, lr
+	EOR	r11, r11, r2
+	EOR	r11, r11, r3
+	LDR	r4, [r0, #12]
+	LDR	r5, [r0, #52]
+	LDR	r7, [r0, #92]
+	LDR	r8, [r0, #132]
+	LDR	r9, [r0, #172]
+	EOR	r4, r4, r5
+	EOR	r4, r4, r7
+	EOR	r4, r4, r8
+	EOR	r4, r4, r9
+	LDR	r10, [r0, #16]
+	LDR	r12, [r0, #56]
+	LDR	lr, [r0, #96]
+	LDR	r2, [r0, #136]
+	LDR	r3, [r0, #176]
+	EOR	r10, r10, r12
+	EOR	r10, r10, lr
+	EOR	r10, r10, r2
+	EOR	r10, r10, r3
+	LDR	r5, [r0, #20]
+	LDR	r7, [r0, #60]
+	LDR	r8, [r0, #100]
+	LDR	r9, [r0, #140]
+	LDR	r12, [r0, #180]
+	EOR	r5, r5, r7
+	EOR	r5, r5, r8
+	EOR	r5, r5, r9
+	EOR	r5, r5, r12
+	LDR	lr, [r0, #24]
+	LDR	r2, [r0, #64]
+	LDR	r3, [r0, #104]
+	LDR	r7, [r0, #144]
+	LDR	r8, [r0, #184]
+	EOR	lr, lr, r2
+	EOR	lr, lr, r3
+	EOR	lr, lr, r7
+	EOR	lr, lr, r8
+	LDR	r9, [r0, #28]
+	LDR	r12, [r0, #68]
+	LDR	r2, [r0, #108]
+	LDR	r3, [r0, #148]
+	LDR	r7, [r0, #188]
+	EOR	r9, r9, r12
+	EOR	r9, r9, r2
+	EOR	r9, r9, r3
+	EOR	r9, r9, r7
+	LDR	r8, [r0, #32]
+	LDR	r12, [r0, #72]
+	LDR	r2, [r0, #112]
+	LDR	r3, [r0, #152]
+	LDR	r7, [r0, #192]
+	EOR	r8, r8, r12
+	EOR	r8, r8, r2
+	EOR	r8, r8, r3
+	EOR	r8, r8, r7
+	LDR	r12, [r0, #36]
+	LDR	r2, [r0, #76]
+	LDR	r3, [r0, #116]
+	LDR	r7, [r0, #156]
+	EOR	r12, r12, r2
+	EOR	r12, r12, r3
+	EOR	r12, r12, r7
+	LDR	r2, [r0, #196]
+	EOR	r12, r12, r2
+	/* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+	EOR	r3, r1, r5, ROR #31
+	EOR	r5, r5, r8
+	EOR	r8, r8, r4, ROR #31
+	EOR	r4, r4, lr
+	EOR	lr, lr, r6, ROR #31
+	EOR	r6, r6, r10
+	EOR	r10, r10, r12, ROR #31
+	EOR	r12, r12, r11
+	EOR	r11, r11, r9, ROR #31
+	EOR	r9, r9, r1
+	STR	r8, [sp, #200]
+	STR	r12, [sp, #204]
+	STR	r3, [sp, #208]
+	STR	r6, [sp, #212]
+	STR	r11, [sp, #216]
+	/* Row 0: even bits */
+	LDR	r7, [r0]
+	LDR	r2, [r0, #48]
+	LDR	r1, [r0, #100]
+	LDR	r8, [r0, #148]
+	LDR	r12, [r0, #192]
+	LDR	r3, [sp, #220]
+	LDR	r6, [sp, #200]
+	LDR	r11, [sp, #208]
+	LDR	r3, [r3]
+	EOR	r1, r1, r4
+	EOR	r8, r8, r5
+	EOR	r12, r12, lr
+	EOR	r7, r7, r6
+	EOR	r2, r2, r11
+	BIC	r6, r1, r2
+	EOR	r6, r6, r7, ROR #22
+	EOR	r6, r6, r3, ROR #22
+	BIC	r11, r8, r1, ROR #21
+	EOR	r11, r11, r2, ROR #21
+	BIC	r3, r12, r8, ROR #28
+	EOR	r1, r3, r1, ROR #17
+	BIC	r3, r7, r12, ROR #25
+	EOR	r8, r3, r8, ROR #21
+	BIC	r3, r2, r7, ROR #22
+	EOR	r12, r3, r12, ROR #15
+	STR	r6, [sp]
+	STR	r11, [sp, #8]
+	STR	r1, [sp, #16]
+	STR	r8, [sp, #24]
+	STR	r12, [sp, #32]
+	/* Row 0: odd bits */
+	LDR	r3, [r0, #4]
+	LDR	r7, [r0, #52]
+	LDR	r2, [r0, #96]
+	LDR	r6, [r0, #144]
+	LDR	r11, [r0, #196]
+	LDR	r1, [sp, #220]
+	LDR	r8, [sp, #204]
+	LDR	r12, [sp, #212]
+	LDR	r1, [r1, #4]
+	EOR	r6, r6, r10
+	EOR	r11, r11, r9
+	EOR	r3, r3, r8
+	EOR	r7, r7, r12
+	LDR	r8, [sp, #216]
+	EOR	r2, r2, r8
+	BIC	r12, r2, r7, ROR #31
+	EOR	r12, r12, r3, ROR #21
+	EOR	r12, r12, r1, ROR #21
+	BIC	r8, r6, r2, ROR #21
+	EOR	r8, r8, r7, ROR #20
+	BIC	r1, r11, r6, ROR #29
+	EOR	r2, r1, r2, ROR #18
+	BIC	r1, r3, r11, ROR #25
+	EOR	r6, r1, r6, ROR #22
+	BIC	r1, r7, r3, ROR #22
+	EOR	r11, r1, r11, ROR #15
+	STR	r12, [sp, #4]
+	STR	r8, [sp, #12]
+	STR	r2, [sp, #20]
+	STR	r6, [sp, #28]
+	STR	r11, [sp, #36]
+	/* Row 1: even bits */
+	LDR	r1, [r0, #24]
+	LDR	r3, [r0, #72]
+	LDR	r7, [r0, #84]
+	LDR	r12, [r0, #132]
+	LDR	r8, [r0, #180]
+	LDR	r2, [sp, #204]
+	LDR	r6, [sp, #212]
+	EOR	r1, r1, r10
+	EOR	r3, r3, lr
+	EOR	r8, r8, r4
+	EOR	r7, r7, r2
+	EOR	r12, r12, r6
+	BIC	r11, r7, r3, ROR #24
+	EOR	r11, r11, r1, ROR #20
+	BIC	r2, r12, r7, ROR #21
+	EOR	r2, r2, r3, ROR #13
+	BIC	r6, r8, r12, ROR #8
+	EOR	r7, r6, r7, ROR #29
+	BIC	r6, r1, r8, ROR #15
+	EOR	r12, r6, r12, ROR #23
+	BIC	r6, r3, r1, ROR #28
+	EOR	r8, r6, r8, ROR #11
+	STR	r11, [sp, #40]
+	STR	r2, [sp, #48]
+	STR	r7, [sp, #56]
+	STR	r12, [sp, #64]
+	STR	r8, [sp, #72]
+	/* Row 1: odd bits */
+	LDR	r6, [r0, #28]
+	LDR	r1, [r0, #76]
+	LDR	r3, [r0, #80]
+	LDR	r11, [r0, #128]
+	LDR	r2, [r0, #176]
+	LDR	r7, [sp, #200]
+	LDR	r12, [sp, #208]
+	LDR	r8, [sp, #216]
+	EOR	r6, r6, r5
+	EOR	r1, r1, r9
+	EOR	r3, r3, r7
+	EOR	r11, r11, r12
+	EOR	r2, r2, r8
+	BIC	r7, r3, r1, ROR #23
+	EOR	r7, r7, r6, ROR #19
+	BIC	r12, r11, r3, ROR #21
+	EOR	r12, r12, r1, ROR #12
+	BIC	r8, r2, r11, ROR #8
+	EOR	r3, r8, r3, ROR #29
+	BIC	r8, r6, r2, ROR #16
+	EOR	r11, r8, r11, ROR #24
+	BIC	r8, r1, r6, ROR #28
+	EOR	r2, r8, r2, ROR #12
+	STR	r7, [sp, #44]
+	STR	r12, [sp, #52]
+	STR	r3, [sp, #60]
+	STR	r11, [sp, #68]
+	STR	r2, [sp, #76]
+	/* Row 2: even bits */
+	LDR	r8, [r0, #12]
+	LDR	r6, [r0, #56]
+	LDR	r1, [r0, #108]
+	LDR	r7, [r0, #152]
+	LDR	r12, [r0, #160]
+	LDR	r3, [sp, #212]
+	LDR	r11, [sp, #216]
+	LDR	r2, [sp, #200]
+	EOR	r1, r1, r5
+	EOR	r7, r7, lr
+	EOR	r8, r8, r3
+	EOR	r6, r6, r11
+	EOR	r12, r12, r2
+	BIC	r3, r1, r6, ROR #10
+	EOR	r3, r3, r8, ROR #12
+	BIC	r11, r7, r1, ROR #23
+	EOR	r11, r11, r6, ROR #1
+	BIC	r2, r12, r7, ROR #5
+	EOR	r1, r2, r1, ROR #28
+	BIC	r2, r8, r12, ROR #24
+	EOR	r7, r2, r7, ROR #29
+	BIC	r2, r6, r8, ROR #2
+	EOR	r12, r2, r12, ROR #26
+	STR	r3, [sp, #80]
+	STR	r11, [sp, #88]
+	STR	r1, [sp, #96]
+	STR	r7, [sp, #104]
+	STR	r12, [sp, #112]
+	/* Row 2: odd bits */
+	LDR	r2, [r0, #8]
+	LDR	r8, [r0, #60]
+	LDR	r6, [r0, #104]
+	LDR	r3, [r0, #156]
+	LDR	r11, [r0, #164]
+	LDR	r1, [sp, #208]
+	LDR	r7, [sp, #204]
+	EOR	r8, r8, r4
+	EOR	r6, r6, r10
+	EOR	r3, r3, r9
+	EOR	r2, r2, r1
+	EOR	r11, r11, r7
+	BIC	r12, r6, r8, ROR #9
+	EOR	r12, r12, r2, ROR #12
+	BIC	r1, r3, r6, ROR #24
+	EOR	r1, r1, r8, ROR #1
+	BIC	r7, r11, r3, ROR #5
+	EOR	r6, r7, r6, ROR #29
+	BIC	r7, r2, r11, ROR #23
+	EOR	r3, r7, r3, ROR #28
+	BIC	r7, r8, r2, ROR #3
+	EOR	r11, r11, r7, ROR #6
+	STR	r12, [sp, #84]
+	STR	r1, [sp, #92]
+	STR	r6, [sp, #100]
+	STR	r3, [sp, #108]
+	STR	r11, [sp, #116]
+	/* Row 3: even bits */
+	LDR	r7, [r0, #36]
+	LDR	r2, [r0, #40]
+	LDR	r8, [r0, #88]
+	LDR	r12, [r0, #140]
+	LDR	r1, [r0, #184]
+	LDR	r6, [sp, #200]
+	LDR	r3, [sp, #208]
+	EOR	r7, r7, r9
+	EOR	r12, r12, r4
+	EOR	r1, r1, r10
+	EOR	r2, r2, r6
+	EOR	r8, r8, r3
+	BIC	r11, r8, r2, ROR #19
+	EOR	r11, r11, r7, ROR #23
+	BIC	r6, r12, r8, ROR #3
+	EOR	r6, r6, r2, ROR #22
+	BIC	r3, r1, r12, ROR #20
+	EOR	r8, r3, r8, ROR #23
+	BIC	r3, r7, r1, ROR #18
+	EOR	r12, r3, r12, ROR #6
+	BIC	r3, r2, r7, ROR #4
+	EOR	r1, r3, r1, ROR #22
+	STR	r11, [sp, #120]
+	STR	r6, [sp, #128]
+	STR	r8, [sp, #136]
+	STR	r12, [sp, #144]
+	STR	r1, [sp, #152]
+	/* Row 3: odd bits */
+	LDR	r3, [r0, #32]
+	LDR	r7, [r0, #44]
+	LDR	r2, [r0, #92]
+	LDR	r11, [r0, #136]
+	LDR	r6, [r0, #188]
+	LDR	r8, [sp, #204]
+	LDR	r12, [sp, #212]
+	LDR	r1, [sp, #216]
+	EOR	r3, r3, lr
+	EOR	r6, r6, r5
+	EOR	r7, r7, r8
+	EOR	r2, r2, r12
+	EOR	r11, r11, r1
+	BIC	r8, r2, r7, ROR #19
+	EOR	r8, r8, r3, ROR #24
+	BIC	r12, r11, r2, ROR #2
+	EOR	r12, r12, r7, ROR #21
+	BIC	r1, r6, r11, ROR #21
+	EOR	r2, r1, r2, ROR #23
+	BIC	r1, r3, r6, ROR #17
+	EOR	r11, r1, r11, ROR #6
+	BIC	r1, r7, r3, ROR #5
+	EOR	r6, r1, r6, ROR #22
+	STR	r8, [sp, #124]
+	STR	r12, [sp, #132]
+	STR	r2, [sp, #140]
+	STR	r11, [sp, #148]
+	STR	r6, [sp, #156]
+	/* Row 4: even bits */
+	LDR	r1, [r0, #16]
+	LDR	r3, [r0, #68]
+	LDR	r7, [r0, #116]
+	LDR	r8, [r0, #124]
+	LDR	r12, [r0, #168]
+	LDR	r2, [sp, #216]
+	LDR	r11, [sp, #204]
+	LDR	r6, [sp, #208]
+	EOR	r3, r3, r5
+	EOR	r7, r7, r9
+	EOR	r1, r1, r2
+	EOR	r8, r8, r11
+	EOR	r12, r12, r6
+	BIC	r2, r7, r3, ROR #24
+	EOR	r2, r2, r1, ROR #21
+	BIC	r11, r8, r7, ROR #1
+	EOR	r11, r11, r3, ROR #25
+	BIC	r6, r12, r8, ROR #12
+	EOR	r7, r7, r6, ROR #19
+	BIC	r6, r1, r12, ROR #30
+	EOR	r8, r6, r8, ROR #10
+	BIC	r6, r3, r1, ROR #29
+	EOR	r12, r12, r6, ROR #5
+	STR	r2, [sp, #160]
+	STR	r11, [sp, #168]
+	STR	r7, [sp, #176]
+	STR	r8, [sp, #184]
+	STR	r12, [sp, #192]
+	/* Row 4: odd bits */
+	LDR	r6, [r0, #20]
+	LDR	r1, [r0, #64]
+	LDR	r3, [r0, #112]
+	LDR	r2, [r0, #120]
+	LDR	r11, [r0, #172]
+	LDR	r7, [sp, #200]
+	LDR	r8, [sp, #212]
+	EOR	r6, r6, r4
+	EOR	r1, r1, r10
+	EOR	r3, r3, lr
+	EOR	r2, r2, r7
+	EOR	r11, r11, r8
+	BIC	r12, r3, r1, ROR #24
+	EOR	r12, r12, r6, ROR #20
+	BIC	r7, r2, r3, ROR #1
+	EOR	r7, r7, r1, ROR #25
+	BIC	r8, r11, r2, ROR #13
+	EOR	r3, r8, r3, ROR #14
+	BIC	r8, r6, r11, ROR #30
+	EOR	r2, r8, r2, ROR #11
+	BIC	r8, r1, r6, ROR #28
+	EOR	r11, r8, r11, ROR #26
+	STR	r12, [sp, #164]
+	STR	r7, [sp, #172]
+	STR	r3, [sp, #180]
+	STR	r2, [sp, #188]
+	STR	r11, [sp, #196]
+	/* Round 1 */
+	/* Theta: column parities */
+	LDR	r8, [sp]
+	LDR	r6, [sp, #40]
+	LDR	r1, [sp, #80]
+	LDR	r12, [sp, #120]
+	LDR	r7, [sp, #160]
+	EOR	r8, r8, r6, ROR #20
+	EOR	r8, r8, r1, ROR #9
+	EOR	r8, r8, r12, ROR #17
+	EOR	r8, r8, r7, ROR #2
+	LDR	r3, [sp, #124]
+	LDR	r2, [sp, #164]
+	LDR	r11, [sp, #4]
+	LDR	r4, [sp, #44]
+	LDR	r10, [sp, #84]
+	EOR	r3, r3, r2, ROR #18
+	EOR	r3, r3, r11, ROR #16
+	EOR	r3, r3, r4, ROR #4
+	EOR	r3, r3, r10, ROR #25
+	LDR	r5, [sp, #8]
+	LDR	lr, [sp, #48]
+	LDR	r9, [sp, #88]
+	LDR	r6, [sp, #128]
+	LDR	r1, [sp, #168]
+	EOR	r5, r5, lr, ROR #20
+	EOR	r5, r5, r9, ROR #7
+	EOR	r5, r5, r6, ROR #3
+	EOR	r5, r5, r1, ROR #22
+	LDR	r12, [sp, #12]
+	LDR	r7, [sp, #52]
+	LDR	r2, [sp, #92]
+	LDR	r11, [sp, #132]
+	LDR	r4, [sp, #172]
+	EOR	r12, r12, r7, ROR #20
+	EOR	r12, r12, r2, ROR #6
+	EOR	r12, r12, r11, ROR #3
+	EOR	r12, r12, r4, ROR #22
+	LDR	r10, [sp, #56]
+	LDR	lr, [sp, #96]
+	LDR	r9, [sp, #136]
+	LDR	r6, [sp, #176]
+	LDR	r1, [sp, #16]
+	EOR	r10, r10, lr, ROR #22
+	EOR	r10, r10, r9, ROR #3
+	EOR	r10, r10, r6, ROR #11
+	EOR	r10, r10, r1, ROR #24
+	LDR	r7, [sp, #60]
+	LDR	r2, [sp, #100]
+	LDR	r11, [sp, #140]
+	LDR	r4, [sp, #180]
+	LDR	lr, [sp, #20]
+	EOR	r7, r7, r2, ROR #21
+	EOR	r7, r7, r11, ROR #2
+	EOR	r7, r7, r4, ROR #29
+	EOR	r7, r7, lr, ROR #23
+	LDR	r9, [sp, #144]
+	LDR	r6, [sp, #184]
+	LDR	r1, [sp, #24]
+	LDR	r2, [sp, #64]
+	LDR	r11, [sp, #104]
+	EOR	r9, r9, r6, ROR #15
+	EOR	r9, r9, r1, ROR #14
+	EOR	r9, r9, r2
+	EOR	r9, r9, r11, ROR #13
+	LDR	r4, [sp, #28]
+	LDR	lr, [sp, #68]
+	LDR	r6, [sp, #108]
+	LDR	r1, [sp, #148]
+	LDR	r2, [sp, #188]
+	EOR	r4, r4, lr, ROR #18
+	EOR	r4, r4, r6
+	EOR	r4, r4, r1, ROR #19
+	EOR	r4, r4, r2, ROR #1
+	LDR	r11, [sp, #32]
+	LDR	lr, [sp, #72]
+	LDR	r6, [sp, #112]
+	LDR	r1, [sp, #152]
+	LDR	r2, [sp, #192]
+	EOR	r11, r11, lr, ROR #12
+	EOR	r11, r11, r6, ROR #19
+	EOR	r11, r11, r1, ROR #4
+	EOR	r11, r11, r2, ROR #21
+	LDR	lr, [sp, #36]
+	LDR	r6, [sp, #76]
+	LDR	r1, [sp, #116]
+	LDR	r2, [sp, #156]
+	EOR	lr, lr, r6, ROR #12
+	EOR	lr, lr, r1, ROR #13
+	EOR	lr, lr, r2, ROR #4
+	LDR	r6, [sp, #196]
+	EOR	lr, lr, r6, ROR #27
+	/* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+	EOR	r1, r8, r7, ROR #23
+	EOR	r7, r7, r11, ROR #8
+	EOR	r11, r11, r12, ROR #11
+	EOR	r12, r12, r9, ROR #28
+	EOR	r9, r9, r3, ROR #8
+	EOR	r3, r3, r10, ROR #6
+	EOR	r10, r10, lr, ROR #8
+	EOR	lr, lr, r5, ROR #11
+	EOR	r5, r5, r4, ROR #10
+	EOR	r4, r4, r8, ROR #10
+	STR	r11, [sp, #200]
+	STR	lr, [sp, #204]
+	STR	r1, [sp, #208]
+	STR	r3, [sp, #212]
+	STR	r5, [sp, #216]
+	/* Row 0: even bits */
+	LDR	r2, [sp]
+	LDR	r6, [sp, #48]
+	LDR	r8, [sp, #100]
+	LDR	r11, [sp, #148]
+	LDR	lr, [sp, #192]
+	LDR	r1, [sp, #220]
+	LDR	r3, [sp, #200]
+	LDR	r5, [sp, #208]
+	LDR	r1, [r1, #8]
+	EOR	r8, r12, r8, ROR #1
+	EOR	r11, r11, r7, ROR #15
+	EOR	lr, lr, r9, ROR #19
+	EOR	r2, r2, r3
+	EOR	r6, r6, r5, ROR #1
+	BIC	r3, r8, r6, ROR #19
+	EOR	r3, r3, r2, ROR #10
+	EOR	r3, r3, r1
+	BIC	r5, r11, r8, ROR #24
+	EOR	r5, r5, r6, ROR #11
+	BIC	r1, lr, r11, ROR #16
+	EOR	r8, r1, r8, ROR #8
+	BIC	r1, r2, lr, ROR #14
+	EOR	r11, r1, r11, ROR #30
+	BIC	r1, r6, r2, ROR #23
+	EOR	lr, r1, lr, ROR #5
+	STR	r3, [r0]
+	STR	r5, [r0, #8]
+	STR	r8, [r0, #16]
+	STR	r11, [r0, #24]
+	STR	lr, [r0, #32]
+	/* Row 0: odd bits */
+	LDR	r1, [sp, #4]
+	LDR	r2, [sp, #52]
+	LDR	r6, [sp, #96]
+	LDR	r3, [sp, #144]
+	LDR	r5, [sp, #196]
+	LDR	r8, [sp, #220]
+	LDR	r11, [sp, #204]
+	LDR	lr, [sp, #212]
+	LDR	r8, [r8, #12]
+	EOR	r3, r3, r10, ROR #15
+	EOR	r5, r5, r4, ROR #27
+	EOR	r1, r11, r1, ROR #1
+	EOR	r2, r2, lr, ROR #17
+	LDR	r11, [sp, #216]
+	EOR	r6, r11, r6, ROR #2
+	BIC	lr, r6, r2, ROR #20
+	EOR	lr, lr, r1, ROR #10
+	EOR	lr, lr, r8
+	BIC	r11, r3, r6, ROR #24
+	EOR	r11, r11, r2, ROR #12
+	BIC	r8, r5, r3, ROR #10
+	EOR	r6, r6, r8, ROR #30
+	BIC	r8, r1, r5, ROR #20
+	EOR	r3, r8, r3, ROR #30
+	BIC	r8, r2, r1, ROR #22
+	EOR	r5, r8, r5, ROR #10
+	STR	lr, [r0, #4]
+	STR	r11, [r0, #12]
+	STR	r6, [r0, #20]
+	STR	r3, [r0, #28]
+	STR	r5, [r0, #36]
+	/* Row 1: even bits */
+	LDR	r8, [sp, #24]
+	LDR	r1, [sp, #72]
+	LDR	r2, [sp, #84]
+	LDR	lr, [sp, #132]
+	LDR	r11, [sp, #180]
+	LDR	r6, [sp, #204]
+	LDR	r3, [sp, #212]
+	EOR	r8, r8, r10, ROR #1
+	EOR	r1, r1, r9, ROR #28
+	EOR	r11, r11, r12, ROR #23
+	EOR	r2, r2, r6, ROR #22
+	EOR	lr, lr, r3, ROR #2
+	BIC	r5, r2, r1, ROR #26
+	EOR	r5, r5, r8
+	BIC	r6, lr, r2, ROR #16
+	EOR	r6, r6, r1, ROR #10
+	BIC	r3, r11, lr, ROR #2
+	EOR	r2, r3, r2, ROR #18
+	BIC	r3, r8, r11, ROR #14
+	EOR	lr, lr, r3, ROR #16
+	BIC	r3, r1, r8, ROR #6
+	EOR	r11, r3, r11, ROR #20
+	STR	r5, [r0, #40]
+	STR	r6, [r0, #48]
+	STR	r2, [r0, #56]
+	STR	lr, [r0, #64]
+	STR	r11, [r0, #72]
+	/* Row 1: odd bits */
+	LDR	r3, [sp, #28]
+	LDR	r8, [sp, #76]
+	LDR	r1, [sp, #80]
+	LDR	r5, [sp, #128]
+	LDR	r6, [sp, #176]
+	LDR	r2, [sp, #200]
+	LDR	lr, [sp, #208]
+	LDR	r11, [sp, #216]
+	EOR	r3, r3, r7, ROR #2
+	EOR	r8, r8, r4, ROR #10
+	EOR	r1, r2, r1, ROR #9
+	EOR	r5, r5, lr, ROR #18
+	EOR	r6, r6, r11, ROR #9
+	BIC	r2, r1, r8, ROR #3
+	EOR	r2, r2, r3, ROR #9
+	BIC	lr, r5, r1, ROR #7
+	EOR	lr, lr, r8, ROR #10
+	BIC	r11, r6, r5, ROR #20
+	EOR	r1, r11, r1, ROR #27
+	BIC	r11, r3, r6, ROR #28
+	EOR	r5, r5, r11, ROR #16
+	BIC	r11, r8, r3, ROR #6
+	EOR	r6, r11, r6, ROR #2
+	STR	r2, [r0, #44]
+	STR	lr, [r0, #52]
+	STR	r1, [r0, #60]
+	STR	r5, [r0, #68]
+	STR	r6, [r0, #76]
+	/* Row 2: even bits */
+	LDR	r11, [sp, #12]
+	LDR	r3, [sp, #56]
+	LDR	r8, [sp, #108]
+	LDR	r2, [sp, #152]
+	LDR	lr, [sp, #160]
+	LDR	r1, [sp, #212]
+	LDR	r5, [sp, #216]
+	LDR	r6, [sp, #200]
+	EOR	r8, r8, r7, ROR #2
+	EOR	r2, r9, r2, ROR #28
+	EOR	r11, r11, r1, ROR #5
+	EOR	r3, r3, r5, ROR #20
+	EOR	lr, lr, r6, ROR #30
+	BIC	r1, r8, r3, ROR #11
+	EOR	r1, r1, r11, ROR #2
+	BIC	r5, r2, r8, ROR #5
+	EOR	r5, r5, r3, ROR #16
+	BIC	r6, lr, r2, ROR #11
+	EOR	r8, r6, r8, ROR #16
+	BIC	r6, r11, lr, ROR #14
+	EOR	r2, r2, r6, ROR #7
+	BIC	r6, r3, r11, ROR #23
+	EOR	lr, r6, lr, ROR #5
+	STR	r1, [r0, #80]
+	STR	r5, [r0, #88]
+	STR	r8, [r0, #96]
+	STR	r2, [r0, #104]
+	STR	lr, [r0, #112]
+	/* Row 2: odd bits */
+	LDR	r6, [sp, #8]
+	LDR	r11, [sp, #60]
+	LDR	r3, [sp, #104]
+	LDR	r1, [sp, #156]
+	LDR	r5, [sp, #164]
+	LDR	r8, [sp, #208]
+	LDR	r2, [sp, #204]
+	EOR	r11, r11, r12, ROR #20
+	EOR	r3, r3, r10, ROR #2
+	EOR	r1, r1, r4, ROR #18
+	EOR	r6, r6, r8, ROR #21
+	EOR	r5, r5, r2, ROR #29
+	BIC	lr, r3, r11, ROR #12
+	EOR	lr, lr, r6, ROR #2
+	BIC	r8, r1, r3, ROR #9
+	EOR	r8, r8, r11, ROR #21
+	BIC	r2, r5, r1, ROR #6
+	EOR	r3, r2, r3, ROR #15
+	BIC	r2, r6, r5, ROR #15
+	EOR	r1, r2, r1, ROR #21
+	BIC	r2, r11, r6, ROR #22
+	EOR	r5, r2, r5, ROR #5
+	STR	lr, [r0, #84]
+	STR	r8, [r0, #92]
+	STR	r3, [r0, #100]
+	STR	r1, [r0, #108]
+	STR	r5, [r0, #116]
+	/* Row 3: even bits */
+	LDR	r2, [sp, #36]
+	LDR	r6, [sp, #40]
+	LDR	r11, [sp, #88]
+	LDR	lr, [sp, #140]
+	LDR	r8, [sp, #184]
+	LDR	r3, [sp, #200]
+	LDR	r1, [sp, #208]
+	EOR	r2, r2, r4, ROR #22
+	EOR	lr, lr, r12, ROR #18
+	EOR	r8, r8, r10
+	EOR	r6, r6, r3, ROR #12
+	EOR	r11, r11, r1, ROR #14
+	BIC	r5, r11, r6, ROR #21
+	EOR	r5, r5, r2, ROR #5
+	BIC	r3, lr, r11, ROR #27
+	EOR	r3, r6, r3, ROR #16
+	BIC	r1, r8, lr, ROR #23
+	EOR	r11, r1, r11, ROR #18
+	BIC	r1, r2, r8, ROR #9
+	EOR	lr, r1, lr
+	BIC	r1, r6, r2, ROR #16
+	EOR	r8, r1, r8, ROR #25
+	STR	r5, [r0, #120]
+	STR	r3, [r0, #128]
+	STR	r11, [r0, #136]
+	STR	lr, [r0, #144]
+	STR	r8, [r0, #152]
+	/* Row 3: odd bits */
+	LDR	r1, [sp, #32]
+	LDR	r2, [sp, #44]
+	LDR	r6, [sp, #92]
+	LDR	r5, [sp, #136]
+	LDR	r3, [sp, #188]
+	LDR	r11, [sp, #204]
+	LDR	lr, [sp, #212]
+	LDR	r8, [sp, #216]
+	EOR	r1, r1, r9, ROR #8
+	EOR	r3, r3, r7, ROR #1
+	EOR	r2, r2, r11, ROR #11
+	EOR	r6, lr, r6, ROR #1
+	EOR	r5, r5, r8, ROR #17
+	BIC	r11, r6, r2, ROR #23
+	EOR	r11, r11, r1, ROR #7
+	BIC	lr, r5, r6, ROR #25
+	EOR	lr, r2, lr, ROR #16
+	BIC	r8, r3, r5, ROR #24
+	EOR	r6, r8, r6, ROR #17
+	BIC	r8, r1, r3, ROR #8
+	EOR	r5, r8, r5
+	BIC	r8, r2, r1, ROR #16
+	EOR	r3, r8, r3, ROR #24
+	STR	r11, [r0, #124]
+	STR	lr, [r0, #132]
+	STR	r6, [r0, #140]
+	STR	r5, [r0, #148]
+	STR	r3, [r0, #156]
+	/* Row 4: even bits */
+	LDR	r8, [sp, #16]
+	LDR	r1, [sp, #68]
+	LDR	r2, [sp, #116]
+	LDR	r11, [sp, #124]
+	LDR	lr, [sp, #168]
+	LDR	r6, [sp, #216]
+	LDR	r5, [sp, #204]
+	LDR	r3, [sp, #208]
+	EOR	r1, r7, r1, ROR #16
+	EOR	r2, r2, r4, ROR #9
+	EOR	r8, r8, r6, ROR #28
+	EOR	r11, r11, r5, ROR #15
+	EOR	lr, lr, r3, ROR #31
+	BIC	r6, r2, r1, ROR #3
+	EOR	r6, r6, r8, ROR #23
+	BIC	r5, r11, r2, ROR #29
+	EOR	r5, r5, r1
+	BIC	r3, lr, r11, ROR #28
+	EOR	r2, r3, r2, ROR #25
+	BIC	r3, r8, lr, ROR #16
+	EOR	r11, r3, r11, ROR #12
+	BIC	r3, r1, r8, ROR #20
+	EOR	lr, r3, lr, ROR #4
+	STR	r6, [r0, #160]
+	STR	r5, [r0, #168]
+	STR	r2, [r0, #176]
+	STR	r11, [r0, #184]
+	STR	lr, [r0, #192]
+	/* Row 4: odd bits */
+	LDR	r3, [sp, #20]
+	LDR	r8, [sp, #64]
+	LDR	r1, [sp, #112]
+	LDR	r6, [sp, #120]
+	LDR	r5, [sp, #172]
+	LDR	r2, [sp, #200]
+	LDR	r11, [sp, #212]
+	EOR	r3, r3, r12, ROR #29
+	EOR	r8, r10, r8, ROR #17
+	EOR	r1, r9, r1, ROR #11
+	EOR	r6, r6, r2, ROR #15
+	EOR	r5, r5, r11, ROR #15
+	BIC	lr, r1, r8, ROR #7
+	EOR	lr, lr, r3, ROR #27
+	BIC	r2, r6, r1, ROR #24
+	EOR	r2, r2, r8, ROR #31
+	BIC	r11, r5, r6, ROR #28
+	EOR	r1, r11, r1, ROR #20
+	BIC	r11, r3, r5, ROR #17
+	EOR	r6, r11, r6, ROR #13
+	BIC	r11, r8, r3, ROR #20
+	EOR	r5, r11, r5, ROR #5
+	STR	lr, [r0, #164]
+	STR	r2, [r0, #172]
+	STR	r1, [r0, #180]
+	STR	r6, [r0, #188]
+	STR	r5, [r0, #196]
+	/* Round 2 */
+	/* Theta: column parities */
+	LDR	r11, [r0, #160]
+	LDR	r3, [r0]
+	LDR	r8, [r0, #40]
+	LDR	lr, [r0, #80]
+	LDR	r2, [r0, #120]
+	EOR	r11, r11, r3, ROR #29
+	EOR	r11, r11, r8, ROR #15
+	EOR	r11, r11, lr, ROR #16
+	EOR	r11, r11, r2, ROR #20
+	LDR	r1, [r0, #4]
+	LDR	r6, [r0, #44]
+	LDR	r5, [r0, #84]
+	LDR	r12, [r0, #124]
+	LDR	r10, [r0, #164]
+	EOR	r1, r1, r6, ROR #9
+	EOR	r1, r1, r5, ROR #19
+	EOR	r1, r1, r12, ROR #22
+	EOR	r1, r1, r10, ROR #31
+	LDR	r7, [r0, #8]
+	LDR	r9, [r0, #48]
+	LDR	r4, [r0, #88]
+	LDR	r3, [r0, #128]
+	LDR	r8, [r0, #168]
+	EOR	r7, r7, r9, ROR #26
+	EOR	r7, r7, r4, ROR #6
+	EOR	r7, r7, r3, ROR #4
+	EOR	r7, r7, r8, ROR #30
+	LDR	lr, [r0, #12]
+	LDR	r2, [r0, #52]
+	LDR	r6, [r0, #92]
+	LDR	r5, [r0, #132]
+	LDR	r12, [r0, #172]
+	EOR	lr, lr, r2, ROR #26
+	EOR	lr, lr, r6, ROR #2
+	EOR	lr, lr, r5, ROR #5
+	EOR	lr, lr, r12, ROR #31
+	LDR	r10, [r0, #16]
+	LDR	r9, [r0, #56]
+	LDR	r4, [r0, #96]
+	LDR	r3, [r0, #136]
+	LDR	r8, [r0, #176]
+	EOR	r10, r10, r9, ROR #8
+	EOR	r10, r10, r4, ROR #11
+	EOR	r10, r10, r3, ROR #13
+	EOR	r10, r10, r8, ROR #18
+	LDR	r2, [r0, #60]
+	LDR	r6, [r0, #100]
+	LDR	r5, [r0, #140]
+	LDR	r12, [r0, #180]
+	LDR	r9, [r0, #20]
+	EOR	r2, r2, r6, ROR #22
+	EOR	r2, r2, r5, ROR #23
+	EOR	r2, r2, r12, ROR #29
+	EOR	r2, r2, r9, ROR #18
+	LDR	r4, [r0, #24]
+	LDR	r3, [r0, #64]
+	LDR	r8, [r0, #104]
+	LDR	r6, [r0, #144]
+	LDR	r5, [r0, #184]
+	EOR	r4, r4, r3, ROR #24
+	EOR	r4, r4, r8, ROR #4
+	EOR	r4, r4, r6, ROR #18
+	EOR	r4, r4, r5, ROR #16
+	LDR	r12, [r0, #68]
+	LDR	r9, [r0, #108]
+	LDR	r3, [r0, #148]
+	LDR	r8, [r0, #188]
+	LDR	r6, [r0, #28]
+	EOR	r12, r12, r9, ROR #19
+	EOR	r12, r12, r3, ROR #27
+	EOR	r12, r12, r8, ROR #24
+	EOR	r12, r12, r6, ROR #8
+	LDR	r5, [r0, #32]
+	LDR	r9, [r0, #72]
+	LDR	r3, [r0, #112]
+	LDR	r8, [r0, #152]
+	LDR	r6, [r0, #192]
+	EOR	r5, r5, r9, ROR #25
+	EOR	r5, r5, r3, ROR #11
+	EOR	r5, r5, r8, ROR #25
+	EOR	r5, r5, r6, ROR #19
+	LDR	r9, [r0, #36]
+	LDR	r3, [r0, #76]
+	LDR	r8, [r0, #116]
+	LDR	r6, [r0, #156]
+	EOR	r9, r9, r3, ROR #24
+	EOR	r9, r9, r8, ROR #11
+	EOR	r9, r9, r6, ROR #25
+	LDR	r3, [r0, #196]
+	EOR	r9, r9, r3, ROR #18
+	/* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+	EOR	r8, r11, r2, ROR #10
+	EOR	r2, r2, r5, ROR #5
+	EOR	r5, r5, lr, ROR #20
+	EOR	lr, lr, r4, ROR #2
+	EOR	r4, r4, r1, ROR #21
+	EOR	r1, r1, r10, ROR #24
+	EOR	r10, r10, r9, ROR #27
+	EOR	r9, r9, r7, ROR #20
+	EOR	r7, r7, r12, ROR #25
+	EOR	r12, r12, r11, ROR #1
+	STR	r5, [sp, #200]
+	STR	r9, [sp, #204]
+	STR	r8, [sp, #208]
+	STR	r1, [sp, #212]
+	STR	r7, [sp, #216]
+	/* Row 0: even bits */
+	LDR	r6, [r0]
+	LDR	r3, [r0, #48]
+	LDR	r11, [r0, #100]
+	LDR	r5, [r0, #148]
+	LDR	r9, [r0, #192]
+	LDR	r8, [sp, #220]
+	LDR	r1, [sp, #200]
+	LDR	r7, [sp, #208]
+	LDR	r8, [r8, #16]
+	EOR	r11, r11, lr, ROR #4
+	EOR	r5, r2, r5, ROR #15
+	EOR	r9, r9, r4, ROR #4
+	EOR	r6, r6, r1, ROR #19
+	EOR	r3, r7, r3, ROR #31
+	BIC	r1, r11, r3, ROR #31
+	EOR	r1, r6, r1, ROR #14
+	EOR	r1, r1, r8
+	BIC	r7, r5, r11, ROR #11
+	EOR	r7, r7, r3, ROR #10
+	BIC	r8, r9, r5, ROR #4
+	EOR	r11, r8, r11, ROR #15
+	BIC	r8, r6, r9, ROR #31
+	EOR	r5, r8, r5, ROR #3
+	BIC	r8, r3, r6, ROR #19
+	EOR	r9, r8, r9, ROR #18
+	STR	r1, [sp]
+	STR	r7, [sp, #8]
+	STR	r11, [sp, #16]
+	STR	r5, [sp, #24]
+	STR	r9, [sp, #32]
+	/* Row 0: odd bits */
+	LDR	r8, [r0, #4]
+	LDR	r6, [r0, #52]
+	LDR	r3, [r0, #96]
+	LDR	r1, [r0, #144]
+	LDR	r7, [r0, #196]
+	LDR	r11, [sp, #220]
+	LDR	r5, [sp, #204]
+	LDR	r9, [sp, #212]
+	LDR	r11, [r11, #20]
+	EOR	r1, r10, r1, ROR #4
+	EOR	r7, r7, r12, ROR #28
+	EOR	r8, r8, r5, ROR #20
+	EOR	r6, r6, r9, ROR #30
+	LDR	r5, [sp, #216]
+	EOR	r3, r3, r5, ROR #5
+	BIC	r9, r3, r6, ROR #30
+	EOR	r9, r8, r9, ROR #14
+	EOR	r9, r9, r11
+	BIC	r5, r1, r3
+	EOR	r5, r5, r6, ROR #30
+	BIC	r11, r7, r1, ROR #15
+	EOR	r3, r11, r3, ROR #15
+	BIC	r11, r8, r7, ROR #31
+	EOR	r1, r1, r11, ROR #18
+	BIC	r11, r6, r8, ROR #20
+	EOR	r7, r11, r7, ROR #19
+	STR	r9, [sp, #4]
+	STR	r5, [sp, #12]
+	STR	r3, [sp, #20]
+	STR	r1, [sp, #28]
+	STR	r7, [sp, #36]
+	/* Row 1: even bits */
+	LDR	r11, [r0, #24]
+	LDR	r8, [r0, #72]
+	LDR	r6, [r0, #84]
+	LDR	r9, [r0, #132]
+	LDR	r5, [r0, #180]
+	LDR	r3, [sp, #204]
+	LDR	r1, [sp, #212]
+	EOR	r11, r11, r10, ROR #14
+	EOR	r8, r8, r4, ROR #30
+	EOR	r5, r5, lr, ROR #29
+	EOR	r6, r3, r6, ROR #31
+	EOR	r9, r9, r1, ROR #19
+	BIC	r7, r6, r8, ROR #16
+	EOR	r7, r7, r11, ROR #10
+	BIC	r3, r9, r6, ROR #28
+	EOR	r3, r3, r8, ROR #12
+	BIC	r1, r5, r9, ROR #10
+	EOR	r6, r1, r6, ROR #6
+	BIC	r1, r11, r5, ROR #16
+	EOR	r9, r1, r9, ROR #26
+	BIC	r1, r8, r11, ROR #26
+	EOR	r5, r1, r5, ROR #10
+	STR	r7, [sp, #40]
+	STR	r3, [sp, #48]
+	STR	r6, [sp, #56]
+	STR	r9, [sp, #64]
+	STR	r5, [sp, #72]
+	/* Row 1: odd bits */
+	LDR	r1, [r0, #28]
+	LDR	r11, [r0, #76]
+	LDR	r8, [r0, #80]
+	LDR	r7, [r0, #128]
+	LDR	r3, [r0, #176]
+	LDR	r6, [sp, #200]
+	LDR	r9, [sp, #208]
+	LDR	r5, [sp, #216]
+	EOR	r1, r1, r2, ROR #4
+	EOR	r11, r11, r12, ROR #22
+	EOR	r8, r8, r6
+	EOR	r7, r7, r9, ROR #23
+	EOR	r3, r5, r3, ROR #2
+	BIC	r6, r8, r11, ROR #16
+	EOR	r6, r6, r1, ROR #10
+	BIC	r9, r7, r8, ROR #28
+	EOR	r9, r9, r11, ROR #12
+	BIC	r5, r3, r7, ROR #12
+	EOR	r8, r5, r8, ROR #8
+	BIC	r5, r1, r3, ROR #14
+	EOR	r7, r5, r7, ROR #26
+	BIC	r5, r11, r1, ROR #26
+	EOR	r3, r3, r5, ROR #24
+	STR	r6, [sp, #44]
+	STR	r9, [sp, #52]
+	STR	r8, [sp, #60]
+	STR	r7, [sp, #68]
+	STR	r3, [sp, #76]
+	/* Row 2: even bits */
+	LDR	r5, [r0, #12]
+	LDR	r1, [r0, #56]
+	LDR	r11, [r0, #108]
+	LDR	r6, [r0, #152]
+	LDR	r9, [r0, #160]
+	LDR	r8, [sp, #212]
+	LDR	r7, [sp, #216]
+	LDR	r3, [sp, #200]
+	EOR	r11, r2, r11, ROR #7
+	EOR	r6, r6, r4, ROR #30
+	EOR	r5, r5, r8, ROR #24
+	EOR	r1, r7, r1, ROR #24
+	EOR	r9, r9, r3, ROR #16
+	BIC	r8, r11, r1, ROR #4
+	EOR	r8, r8, r5, ROR #6
+	BIC	r7, r6, r11, ROR #25
+	EOR	r7, r1, r7, ROR #3
+	BIC	r3, r9, r6, ROR #14
+	EOR	r11, r3, r11, ROR #7
+	BIC	r3, r5, r9, ROR #19
+	EOR	r6, r3, r6, ROR #1
+	BIC	r3, r1, r5, ROR #2
+	EOR	r9, r3, r9, ROR #21
+	STR	r8, [sp, #80]
+	STR	r7, [sp, #88]
+	STR	r11, [sp, #96]
+	STR	r6, [sp, #104]
+	STR	r9, [sp, #112]
+	/* Row 2: odd bits */
+	LDR	r3, [r0, #8]
+	LDR	r5, [r0, #60]
+	LDR	r1, [r0, #104]
+	LDR	r8, [r0, #156]
+	LDR	r7, [r0, #164]
+	LDR	r11, [sp, #208]
+	LDR	r6, [sp, #204]
+	EOR	r5, lr, r5, ROR #6
+	EOR	r1, r1, r10, ROR #10
+	EOR	r8, r8, r12, ROR #21
+	EOR	r3, r3, r11, ROR #27
+	EOR	r7, r7, r6, ROR #21
+	BIC	r9, r1, r5, ROR #3
+	EOR	r9, r9, r3, ROR #6
+	BIC	r11, r8, r1, ROR #25
+	EOR	r11, r5, r11, ROR #4
+	BIC	r6, r7, r8, ROR #19
+	EOR	r1, r6, r1, ROR #12
+	BIC	r6, r3, r7, ROR #14
+	EOR	r8, r6, r8, ROR #1
+	BIC	r6, r5, r3, ROR #3
+	EOR	r7, r6, r7, ROR #17
+	STR	r9, [sp, #84]
+	STR	r11, [sp, #92]
+	STR	r1, [sp, #100]
+	STR	r8, [sp, #108]
+	STR	r7, [sp, #116]
+	/* Row 3: even bits */
+	LDR	r6, [r0, #36]
+	LDR	r3, [r0, #40]
+	LDR	r5, [r0, #88]
+	LDR	r9, [r0, #140]
+	LDR	r11, [r0, #184]
+	LDR	r1, [sp, #200]
+	LDR	r8, [sp, #208]
+	EOR	r6, r12, r6, ROR #18
+	EOR	r9, r9, lr, ROR #3
+	EOR	r11, r11, r10, ROR #30
+	EOR	r3, r3, r1, ROR #1
+	EOR	r5, r5, r8, ROR #21
+	BIC	r7, r5, r3, ROR #23
+	EOR	r7, r6, r7, ROR #21
+	BIC	r1, r9, r5, ROR #12
+	EOR	r1, r1, r3, ROR #3
+	BIC	r8, r11, r9, ROR #31
+	EOR	r5, r8, r5, ROR #11
+	BIC	r8, r6, r11, ROR #10
+	EOR	r9, r8, r9, ROR #9
+	BIC	r8, r3, r6, ROR #20
+	EOR	r11, r8, r11, ROR #30
+	STR	r7, [sp, #120]
+	STR	r1, [sp, #128]
+	STR	r5, [sp, #136]
+	STR	r9, [sp, #144]
+	STR	r11, [sp, #152]
+	/* Row 3: odd bits */
+	LDR	r8, [r0, #32]
+	LDR	r6, [r0, #44]
+	LDR	r3, [r0, #92]
+	LDR	r7, [r0, #136]
+	LDR	r1, [r0, #188]
+	LDR	r5, [sp, #204]
+	LDR	r9, [sp, #212]
+	LDR	r11, [sp, #216]
+	EOR	r8, r8, r4, ROR #23
+	EOR	r1, r1, r2, ROR #20
+	EOR	r6, r6, r5, ROR #11
+	EOR	r3, r3, r9, ROR #22
+	EOR	r7, r7, r11, ROR #3
+	BIC	r5, r3, r6, ROR #18
+	EOR	r5, r5, r8, ROR #1
+	BIC	r9, r7, r3, ROR #7
+	EOR	r9, r6, r9, ROR #7
+	BIC	r11, r1, r7
+	EOR	r3, r11, r3, ROR #7
+	BIC	r11, r8, r1, ROR #24
+	EOR	r7, r11, r7, ROR #24
+	BIC	r11, r6, r8, ROR #15
+	EOR	r1, r11, r1, ROR #7
+	STR	r5, [sp, #124]
+	STR	r9, [sp, #132]
+	STR	r3, [sp, #140]
+	STR	r7, [sp, #148]
+	STR	r1, [sp, #156]
+	/* Row 4: even bits */
+	LDR	r11, [r0, #16]
+	LDR	r8, [r0, #68]
+	LDR	r6, [r0, #116]
+	LDR	r5, [r0, #124]
+	LDR	r9, [r0, #168]
+	LDR	r3, [sp, #216]
+	LDR	r7, [sp, #204]
+	LDR	r1, [sp, #208]
+	EOR	r8, r8, r2, ROR #12
+	EOR	r6, r6, r12, ROR #3
+	EOR	r11, r3, r11, ROR #16
+	EOR	r5, r5, r7, ROR #30
+	EOR	r9, r9, r1, ROR #29
+	BIC	r3, r6, r8, ROR #27
+	EOR	r3, r11, r3, ROR #2
+	BIC	r7, r5, r6, ROR #10
+	EOR	r7, r7, r8, ROR #5
+	BIC	r1, r9, r5, ROR #28
+	EOR	r6, r1, r6, ROR #6
+	BIC	r1, r11, r9, ROR #28
+	EOR	r5, r1, r5, ROR #24
+	BIC	r1, r8, r11, ROR #3
+	EOR	r9, r1, r9, ROR #31
+	STR	r3, [sp, #160]
+	STR	r7, [sp, #168]
+	STR	r6, [sp, #176]
+	STR	r5, [sp, #184]
+	STR	r9, [sp, #192]
+	/* Row 4: odd bits */
+	LDR	r1, [r0, #20]
+	LDR	r11, [r0, #64]
+	LDR	r8, [r0, #112]
+	LDR	r3, [r0, #120]
+	LDR	r7, [r0, #172]
+	LDR	r6, [sp, #200]
+	LDR	r5, [sp, #212]
+	EOR	r1, r1, lr, ROR #8
+	EOR	r11, r11, r10, ROR #22
+	EOR	r8, r8, r4, ROR #12
+	EOR	r3, r3, r6, ROR #28
+	EOR	r7, r5, r7, ROR #7
+	BIC	r9, r8, r11, ROR #28
+	EOR	r9, r1, r9, ROR #10
+	BIC	r6, r3, r8, ROR #8
+	EOR	r6, r6, r11, ROR #4
+	BIC	r5, r7, r3, ROR #4
+	EOR	r8, r5, r8, ROR #12
+	BIC	r5, r1, r7, ROR #30
+	EOR	r3, r5, r3, ROR #2
+	BIC	r5, r11, r1, ROR #26
+	EOR	r7, r5, r7, ROR #24
+	STR	r9, [sp, #164]
+	STR	r6, [sp, #172]
+	STR	r8, [sp, #180]
+	STR	r3, [sp, #188]
+	STR	r7, [sp, #196]
+	/* Round 3 */
+	/* Theta: column parities */
+	LDR	r5, [sp]
+	LDR	r1, [sp, #40]
+	LDR	r11, [sp, #80]
+	LDR	r9, [sp, #120]
+	LDR	r6, [sp, #160]
+	EOR	r5, r5, r1, ROR #18
+	EOR	r5, r5, r11, ROR #1
+	EOR	r5, r5, r9, ROR #20
+	EOR	r5, r5, r6, ROR #9
+	LDR	r8, [sp, #164]
+	LDR	r3, [sp, #4]
+	LDR	r7, [sp, #44]
+	LDR	lr, [sp, #84]
+	LDR	r10, [sp, #124]
+	EOR	r8, r8, r3, ROR #31
+	EOR	r8, r8, r7, ROR #17
+	EOR	r8, r8, lr, ROR #1
+	EOR	r8, r8, r10, ROR #4
+	LDR	r2, [sp, #8]
+	LDR	r4, [sp, #48]
+	LDR	r12, [sp, #88]
+	LDR	r1, [sp, #128]
+	LDR	r11, [sp, #168]
+	EOR	r2, r2, r4, ROR #19
+	EOR	r2, r2, r12, ROR #2
+	EOR	r2, r2, r1, ROR #26
+	EOR	r2, r2, r11, ROR #30
+	LDR	r9, [sp, #172]
+	LDR	r6, [sp, #12]
+	LDR	r3, [sp, #52]
+	LDR	r7, [sp, #92]
+	LDR	lr, [sp, #132]
+	EOR	r9, r9, r6, ROR #11
+	EOR	r9, r9, r3, ROR #19
+	EOR	r9, r9, r7, ROR #2
+	EOR	r9, r9, lr, ROR #20
+	LDR	r10, [sp, #56]
+	LDR	r4, [sp, #96]
+	LDR	r12, [sp, #136]
+	LDR	r1, [sp, #176]
+	LDR	r11, [sp, #16]
+	EOR	r10, r10, r4, ROR #14
+	EOR	r10, r10, r12, ROR #18
+	EOR	r10, r10, r1, ROR #25
+	EOR	r10, r10, r11, ROR #19
+	LDR	r6, [sp, #20]
+	LDR	r3, [sp, #60]
+	LDR	r7, [sp, #100]
+	LDR	lr, [sp, #140]
+	LDR	r4, [sp, #180]
+	EOR	r6, r6, r3, ROR #11
+	EOR	r6, r6, r7, ROR #23
+	EOR	r6, r6, lr, ROR #31
+	EOR	r6, r6, r4
+	LDR	r12, [sp, #24]
+	LDR	r1, [sp, #64]
+	LDR	r11, [sp, #104]
+	LDR	r3, [sp, #144]
+	LDR	r7, [sp, #184]
+	EOR	r12, r12, r1, ROR #28
+	EOR	r12, r12, r11, ROR #7
+	EOR	r12, r12, r3, ROR #20
+	EOR	r12, r12, r7, ROR #9
+	LDR	lr, [sp, #28]
+	LDR	r4, [sp, #68]
+	LDR	r1, [sp, #108]
+	LDR	r11, [sp, #148]
+	LDR	r3, [sp, #188]
+	EOR	lr, lr, r4, ROR #14
+	EOR	lr, lr, r1, ROR #26
+	EOR	lr, lr, r11, ROR #24
+	EOR	lr, lr, r3, ROR #19
+	LDR	r7, [sp, #32]
+	LDR	r4, [sp, #72]
+	LDR	r1, [sp, #112]
+	LDR	r11, [sp, #152]
+	LDR	r3, [sp, #192]
+	EOR	r7, r7, r4, ROR #21
+	EOR	r7, r7, r1, ROR #24
+	EOR	r7, r7, r11, ROR #19
+	EOR	r7, r7, r3, ROR #25
+	LDR	r4, [sp, #36]
+	LDR	r1, [sp, #76]
+	LDR	r11, [sp, #116]
+	LDR	r3, [sp, #156]
+	EOR	r4, r4, r1, ROR #30
+	EOR	r4, r4, r11, ROR #25
+	EOR	r4, r4, r3, ROR #11
+	LDR	r1, [sp, #196]
+	EOR	r4, r4, r1, ROR #27
+	/* Theta: D[x] = C[x-1] ^ ROTL64(C[x+1], 1) */
+	EOR	r11, r5, r6, ROR #30
+	EOR	r6, r6, r7, ROR #14
+	EOR	r7, r7, r9, ROR #21
+	EOR	r9, r9, r12, ROR #29
+	EOR	r12, r12, r8
+	EOR	r8, r8, r10, ROR #11
+	EOR	r10, r10, r4, ROR #31
+	EOR	r4, r4, r2, ROR #23
+	EOR	r2, r2, lr, ROR #10
+	EOR	lr, lr, r5, ROR #18
+	STR	r7, [sp, #200]
+	STR	r4, [sp, #204]
+	STR	r11, [sp, #208]
+	STR	r8, [sp, #212]
+	STR	r2, [sp, #216]
+	/* Row 0: even bits */
+	LDR	r3, [sp]
+	LDR	r1, [sp, #48]
+	LDR	r5, [sp, #100]
+	LDR	r7, [sp, #148]
+	LDR	r4, [sp, #192]
+	LDR	r11, [sp, #220]
+	LDR	r8, [sp, #200]
+	LDR	r2, [sp, #208]
+	LDR	r11, [r11, #24]
+	EOR	r5, r5, r9, ROR #13
+	EOR	r7, r7, r6, ROR #25
+	EOR	r4, r4, r12, ROR #26
+	EOR	r3, r3, r8, ROR #13
+	EOR	r1, r1, r2, ROR #10
+	BIC	r8, r5, r1
+	EOR	r8, r8, r3
+	EOR	r8, r8, r11
+	BIC	r2, r7, r5, ROR #5
+	EOR	r2, r1, r2, ROR #27
+	BIC	r11, r4, r7, ROR #28
+	EOR	r5, r5, r11, ROR #31
+	BIC	r11, r3, r4, ROR #31
+	EOR	r7, r11, r7, ROR #27
+	BIC	r11, r1, r3
+	EOR	r4, r11, r4, ROR #31
+	STR	r8, [r0]
+	STR	r2, [r0, #8]
+	STR	r5, [r0, #16]
+	STR	r7, [r0, #24]
+	STR	r4, [r0, #32]
+	/* Row 0: odd bits */
+	LDR	r11, [sp, #4]
+	LDR	r3, [sp, #52]
+	LDR	r1, [sp, #96]
+	LDR	r8, [sp, #144]
+	LDR	r2, [sp, #196]
+	LDR	r5, [sp, #220]
+	LDR	r7, [sp, #204]
+	LDR	r4, [sp, #212]
+	LDR	r5, [r5, #28]
+	EOR	r8, r8, r10, ROR #24
+	EOR	r2, r2, lr, ROR #7
+	EOR	r11, r11, r7, ROR #12
+	EOR	r3, r3, r4, ROR #11
+	LDR	r7, [sp, #216]
+	EOR	r1, r1, r7, ROR #9
+	BIC	r4, r1, r3, ROR #27
+	EOR	r4, r11, r4, ROR #5
+	EOR	r4, r4, r5
+	BIC	r7, r8, r1, ROR #27
+	EOR	r7, r3, r7, ROR #10
+	BIC	r5, r2, r8, ROR #10
+	EOR	r1, r5, r1, ROR #5
+	BIC	r5, r11, r2
+	EOR	r8, r5, r8, ROR #10
+	BIC	r5, r3, r11
+	EOR	r2, r5, r2
+	STR	r4, [r0, #4]
+	STR	r7, [r0, #12]
+	STR	r1, [r0, #20]
+	STR	r8, [r0, #28]
+	STR	r2, [r0, #36]
+	/* Row 1: even bits */
+	LDR	r5, [sp, #24]
+	LDR	r11, [sp, #72]
+	LDR	r3, [sp, #84]
+	LDR	r4, [sp, #132]
+	LDR	r7, [sp, #180]
+	LDR	r1, [sp, #204]
+	LDR	r8, [sp, #212]
+	EOR	r5, r5, r10, ROR #12
+	EOR	r11, r11, r12, ROR #30
+	EOR	r7, r7, r9, ROR #4
+	EOR	r3, r3, r1, ROR #10
+	EOR	r4, r4, r8, ROR #10
+	BIC	r2, r3, r11, ROR #24
+	EOR	r2, r2, r5, ROR #18
+	BIC	r1, r4, r3
+	EOR	r1, r1, r11, ROR #24
+	BIC	r8, r7, r4
+	EOR	r3, r8, r3
+	BIC	r8, r5, r7, ROR #14
+	EOR	r4, r4, r8, ROR #18
+	BIC	r8, r11, r5, ROR #26
+	EOR	r7, r7, r8, ROR #24
+	STR	r2, [r0, #40]
+	STR	r1, [r0, #48]
+	STR	r3, [r0, #56]
+	STR	r4, [r0, #64]
+	STR	r7, [r0, #72]
+	/* Row 1: odd bits */
+	LDR	r8, [sp, #28]
+	LDR	r5, [sp, #76]
+	LDR	r11, [sp, #80]
+	LDR	r2, [sp, #128]
+	LDR	r1, [sp, #176]
+	LDR	r3, [sp, #200]
+	LDR	r4, [sp, #208]
+	LDR	r7, [sp, #216]
+	EOR	r8, r8, r6, ROR #17
+	EOR	r5, r5, lr, ROR #4
+	EOR	r11, r11, r3, ROR #12
+	EOR	r2, r2, r4, ROR #3
+	EOR	r1, r1, r7, ROR #30
+	BIC	r3, r11, r5
+	EOR	r3, r3, r8
+	BIC	r4, r2, r11, ROR #25
+	EOR	r4, r5, r4, ROR #7
+	BIC	r7, r1, r2
+	EOR	r11, r11, r7, ROR #7
+	BIC	r7, r8, r1, ROR #7
+	EOR	r2, r7, r2, ROR #7
+	BIC	r7, r5, r8
+	EOR	r1, r7, r1, ROR #7
+	STR	r3, [r0, #44]
+	STR	r4, [r0, #52]
+	STR	r11, [r0, #60]
+	STR	r2, [r0, #68]
+	STR	r1, [r0, #76]
+	/* Row 2: even bits */
+	LDR	r7, [sp, #12]
+	LDR	r8, [sp, #56]
+	LDR	r5, [sp, #108]
+	LDR	r3, [sp, #152]
+	LDR	r4, [sp, #160]
+	LDR	r11, [sp, #212]
+	LDR	r2, [sp, #216]
+	LDR	r1, [sp, #200]
+	EOR	r5, r5, r6, ROR #23
+	EOR	r3, r3, r12
+	EOR	r7, r11, r7, ROR #13
+	EOR	r8, r2, r8, ROR #9
+	EOR	r4, r4, r1, ROR #4
+	BIC	r11, r5, r8, ROR #5
+	EOR	r11, r7, r11, ROR #27
+	BIC	r2, r3, r5, ROR #31
+	EOR	r2, r8, r2, ROR #28
+	BIC	r1, r4, r3, ROR #28
+	EOR	r5, r1, r5, ROR #27
+	BIC	r1, r7, r4
+	EOR	r3, r1, r3, ROR #28
+	BIC	r1, r8, r7
+	EOR	r4, r1, r4
+	STR	r11, [r0, #80]
+	STR	r2, [r0, #88]
+	STR	r5, [r0, #96]
+	STR	r3, [r0, #104]
+	STR	r4, [r0, #112]
+	/* Row 2: odd bits */
+	LDR	r1, [sp, #8]
+	LDR	r7, [sp, #60]
+	LDR	r8, [sp, #104]
+	LDR	r11, [sp, #156]
+	LDR	r2, [sp, #164]
+	LDR	r5, [sp, #208]
+	LDR	r3, [sp, #204]
+	EOR	r7, r9, r7, ROR #7
+	EOR	r8, r10, r8, ROR #27
+	EOR	r11, r11, lr, ROR #23
+	EOR	r1, r5, r1, ROR #3
+	EOR	r2, r2, r3, ROR #11
+	BIC	r4, r8, r7
+	EOR	r4, r4, r1
+	BIC	r5, r11, r8, ROR #13
+	EOR	r5, r7, r5, ROR #19
+	BIC	r3, r2, r11, ROR #27
+	EOR	r8, r8, r3, ROR #24
+	BIC	r3, r1, r2, ROR #24
+	EOR	r11, r3, r11, ROR #19
+	BIC	r3, r7, r1
+	EOR	r2, r3, r2, ROR #24
+	STR	r4, [r0, #84]
+	STR	r5, [r0, #92]
+	STR	r8, [r0, #100]
+	STR	r11, [r0, #108]
+	STR	r2, [r0, #116]
+	/* Row 3: even bits */
+	LDR	r3, [sp, #36]
+	LDR	r1, [sp, #40]
+	LDR	r7, [sp, #88]
+	LDR	r4, [sp, #140]
+	LDR	r5, [sp, #184]
+	LDR	r8, [sp, #200]
+	LDR	r11, [sp, #208]
+	EOR	r3, lr, r3, ROR #30
+	EOR	r4, r4, r9, ROR #5
+	EOR	r5, r5, r10, ROR #3
+	EOR	r1, r1, r8, ROR #27
+	EOR	r7, r7, r11, ROR #27
+	BIC	r2, r7, r1
+	EOR	r2, r2, r3
+	BIC	r8, r4, r7, ROR #10
+	EOR	r8, r1, r8, ROR #22
+	BIC	r11, r5, r4, ROR #9
+	EOR	r7, r7, r11, ROR #13
+	BIC	r11, r3, r5, ROR #13
+	EOR	r4, r11, r4, ROR #22
+	BIC	r11, r1, r3
+	EOR	r5, r11, r5, ROR #13
+	STR	r2, [r0, #120]
+	STR	r8, [r0, #128]
+	STR	r7, [r0, #136]
+	STR	r4, [r0, #144]
+	STR	r5, [r0, #152]
+	/* Row 3: odd bits */
+	LDR	r11, [sp, #32]
+	LDR	r3, [sp, #44]
+	LDR	r1, [sp, #92]
+	LDR	r2, [sp, #136]
+	LDR	r8, [sp, #188]
+	LDR	r7, [sp, #204]
+	LDR	r4, [sp, #212]
+	LDR	r5, [sp, #216]
+	EOR	r11, r11, r12, ROR #19
+	EOR	r8, r8, r6, ROR #30
+	EOR	r3, r3, r7, ROR #26
+	EOR	r1, r1, r4, ROR #28
+	EOR	r2, r2, r5, ROR #5
+	BIC	r7, r1, r3
+	EOR	r7, r7, r11
+	BIC	r4, r2, r1, ROR #9
+	EOR	r4, r3, r4, ROR #23
+	BIC	r5, r8, r2, ROR #18
+	EOR	r1, r1, r5, ROR #5
+	BIC	r5, r11, r8, ROR #5
+	EOR	r2, r5, r2, ROR #23
+	BIC	r5, r3, r11
+	EOR	r8, r5, r8, ROR #5
+	STR	r7, [r0, #124]
+	STR	r4, [r0, #132]
+	STR	r1, [r0, #140]
+	STR	r2, [r0, #148]
+	STR	r8, [r0, #156]
+	/* Row 4: even bits */
+	LDR	r5, [sp, #16]
+	LDR	r11, [sp, #68]
+	LDR	r3, [sp, #116]
+	LDR	r7, [sp, #124]
+	LDR	r4, [sp, #168]
+	LDR	r1, [sp, #216]
+	LDR	r2, [sp, #204]
+	LDR	r8, [sp, #208]
+	EOR	r11, r11, r6, ROR #3
+	EOR	r3, r3, lr, ROR #9
+	EOR	r5, r5, r1, ROR #4
+	EOR	r7, r7, r2, ROR #7
+	EOR	r4, r4, r8, ROR #31
+	BIC	r1, r3, r11, ROR #15
+	EOR	r1, r5, r1, ROR #17
+	BIC	r2, r7, r3, ROR #1
+	EOR	r2, r11, r2, ROR #16
+	BIC	r8, r4, r7, ROR #16
+	EOR	r3, r8, r3, ROR #17
+	BIC	r8, r5, r4
+	EOR	r7, r8, r7, ROR #16
+	BIC	r8, r11, r5
+	EOR	r4, r8, r4
+	STR	r1, [r0, #160]
+	STR	r2, [r0, #168]
+	STR	r3, [r0, #176]
+	STR	r7, [r0, #184]
+	STR	r4, [r0, #192]
+	/* Row 4: odd bits */
+	LDR	r8, [sp, #20]
+	LDR	r5, [sp, #64]
+	LDR	r11, [sp, #112]
+	LDR	r1, [sp, #120]
+	LDR	r2, [sp, #172]
+	LDR	r3, [sp, #200]
+	LDR	r7, [sp, #212]
+	EOR	r8, r8, r9, ROR #4
+	EOR	r5, r5, r10, ROR #16
+	EOR	r11, r11, r12, ROR #27
+	EOR	r1, r1, r3, ROR #25
+	EOR	r2, r7, r2, ROR #2
+	BIC	r4, r11, r5, ROR #15
+	EOR	r4, r8, r4, ROR #18
+	BIC	r3, r1, r11, ROR #18
+	EOR	r3, r3, r5, ROR #1
+	BIC	r7, r2, r1
+	EOR	r11, r7, r11, ROR #18
+	BIC	r7, r8, r2
+	EOR	r1, r7, r1
+	BIC	r7, r5, r8, ROR #31
+	EOR	r2, r2, r7, ROR #1
+	STR	r4, [r0, #164]
+	STR	r3, [r0, #172]
+	STR	r11, [r0, #180]
+	STR	r1, [r0, #188]
+	STR	r2, [r0, #196]
+	LDR	r7, [sp, #220]
+	LDR	r8, [sp, #224]
+	ADD	r7, r7, #32
+	SUBS	r8, r8, #1
+	STR	r7, [sp, #220]
+	STR	r8, [sp, #224]
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BNE	L_sha3_thumb2_il_loop
+#else
+	BNE.W	L_sha3_thumb2_il_loop
+#endif
+	/* Zero the stack frame */
+	MOV	r8, #0
+	MOV	r9, #0
+	MOV	r7, sp
+	MOV	r5, #28
+L_sha3_thumb2_il_wipe:
+	STRD	r8, r9, [r7], #8
+	SUBS	r5, r5, #1
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BNE	L_sha3_thumb2_il_wipe
+#else
+	BNE.N	L_sha3_thumb2_il_wipe
+#endif
+	STR	r8, [r7]
+	ADD	sp, sp, #0xe4
+	POP	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
+	/* Cycle Count = 2336 */
+	.size	sha3_il_block_thumb2,.-sha3_il_block_thumb2
+	.text
+	.align	4
+	.globl	sha3_il_xor_thumb2
+	WC_ASM_ATT_HIDDEN(sha3_il_xor_thumb2)
+	.type	sha3_il_xor_thumb2, %function
+sha3_il_xor_thumb2:
+	PUSH	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+	CMP	r2, #0
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BEQ	L_sha3_thumb2_il_xor_done
+#else
+	BEQ.N	L_sha3_thumb2_il_xor_done
+#endif
+	MOV	r6, #0xff
+	ORR	r6, r6, r6, LSL #16
+	EOR	r5, r6, r6, LSL #4
+	EOR	r4, r5, r5, LSL #2
+	EOR	r3, r4, r4, LSL #1
+L_sha3_thumb2_il_xor_loop:
+	LDR	r7, [r1], #4
+	LDR	r8, [r1], #4
+	LSR	r9, r7, #16
+	BFI	r7, r8, #16, #16
+	BFI	r8, r9, #0, #16
+	EOR	r9, r8, r7, LSR #8
+	AND	r9, r9, r6
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #8
+	EOR	r9, r8, r7, LSR #4
+	AND	r9, r9, r5
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #4
+	EOR	r9, r8, r7, LSR #2
+	AND	r9, r9, r4
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #2
+	EOR	r9, r8, r7, LSR #1
+	AND	r9, r9, r3
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #1
+	LDR	r10, [r0]
+	LDR	r11, [r0, #4]
+	EOR	r7, r7, r10
+	EOR	r8, r8, r11
+	STR	r7, [r0], #4
+	STR	r8, [r0], #4
+	SUBS	r2, r2, #1
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BNE	L_sha3_thumb2_il_xor_loop
+#else
+	BNE.N	L_sha3_thumb2_il_xor_loop
+#endif
+L_sha3_thumb2_il_xor_done:
+	POP	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
+	/* Cycle Count = 68 */
+	.size	sha3_il_xor_thumb2,.-sha3_il_xor_thumb2
+	.text
+	.align	4
+	.globl	sha3_il_get_thumb2
+	WC_ASM_ATT_HIDDEN(sha3_il_get_thumb2)
+	.type	sha3_il_get_thumb2, %function
+sha3_il_get_thumb2:
+	PUSH	{r4, r5, r6, r7, r8, r9, r10, r11, lr}
+	CMP	r2, #0
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BEQ	L_sha3_thumb2_il_get_done
+#else
+	BEQ.N	L_sha3_thumb2_il_get_done
+#endif
+	MOV	r6, #0xff
+	ORR	r6, r6, r6, LSL #16
+	EOR	r5, r6, r6, LSL #4
+	EOR	r4, r5, r5, LSL #2
+	EOR	r3, r4, r4, LSL #1
+L_sha3_thumb2_il_get_loop:
+	LDR	r7, [r1], #4
+	LDR	r8, [r1], #4
+	EOR	r9, r8, r7, LSR #1
+	AND	r9, r9, r3
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #1
+	EOR	r9, r8, r7, LSR #2
+	AND	r9, r9, r4
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #2
+	EOR	r9, r8, r7, LSR #4
+	AND	r9, r9, r5
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #4
+	EOR	r9, r8, r7, LSR #8
+	AND	r9, r9, r6
+	EOR	r8, r8, r9
+	EOR	r7, r7, r9, LSL #8
+	LSR	r9, r7, #16
+	BFI	r7, r8, #16, #16
+	BFI	r8, r9, #0, #16
+	STR	r7, [r0], #4
+	STR	r8, [r0], #4
+	SUBS	r2, r2, #1
+#if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
+	BNE	L_sha3_thumb2_il_get_loop
+#else
+	BNE.N	L_sha3_thumb2_il_get_loop
+#endif
+L_sha3_thumb2_il_get_done:
+	POP	{r4, r5, r6, r7, r8, r9, r10, r11, pc}
+	/* Cycle Count = 62 */
+	.size	sha3_il_get_thumb2,.-sha3_il_get_thumb2
+#endif /* WC_SHA3_THUMB2_IL && !WC_SHA3_NO_IL && ... */
 #endif /* WOLFSSL_SHA3 */
 
 #if defined(__linux__) && defined(__ELF__)

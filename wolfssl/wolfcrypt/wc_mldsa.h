@@ -1335,6 +1335,83 @@ WOLFSSL_LOCAL void mldsa_small_invntt_arm32(sword32* r, sword16* a);
 #endif
 #endif
 
+/* Thumb-2 (Cortex-M). Same operations as the NEON functions of the same name.
+ *
+ * NTT domain values are congruent modulo q to those of the C but are not the
+ * same representatives. The inverse transform's output is less than q in size,
+ * and is the exact value for the products c*s1, c*s2 and c*t0.
+ *
+ * Coefficients going into the forward transform must be no more than q in size
+ * and into the inverse transform less than q. When WOLFSSL_ARM_ARCH_7M is
+ * defined, coefficients multiplied must be no more than 10q in size, which the
+ * forward transform's output is. */
+#if defined(WOLFSSL_ARMASM) && defined(WOLFSSL_ARMASM_THUMB2)
+#ifndef WOLFSSL_MLDSA_SMALL
+WOLFSSL_LOCAL void mldsa_mul_thumb2(sword32* r, sword32* a, sword32* b);
+#else
+/* r = sum of the products of l pairs of polynomials, l being 1 to 7. When
+ * WOLFSSL_ARM_ARCH_7M is defined and l is more than 1, the coefficients of m
+ * must be in the range 0..q-1. */
+WOLFSSL_LOCAL void mldsa_mul_vec_thumb2(sword32* r, const sword32* m,
+    const sword32* v, unsigned int l);
+/* Multiply two polynomials: the small code has no function just for this.
+ *
+ * @param [out] r  Polynomial result.
+ * @param [in]  a  Polynomial.
+ * @param [in]  b  Polynomial.
+ */
+#define mldsa_mul_thumb2(r, a, b)   mldsa_mul_vec_thumb2(r, a, b, 1)
+#endif
+/* Transforms in place, leaving coefficients in natural order. */
+WOLFSSL_LOCAL void mldsa_ntt_thumb2(sword32* r);
+WOLFSSL_LOCAL void mldsa_invntt_thumb2(sword32* r);
+WOLFSSL_LOCAL void mldsa_poly_add_thumb2(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_sub_thumb2(sword32* r, const sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_make_pos_thumb2(sword32* a);
+WOLFSSL_LOCAL void mldsa_poly_red_thumb2(sword32* a);
+WOLFSSL_LOCAL int mldsa_vec_check_low_thumb2(const sword32* a, byte l,
+    sword32 hi);
+#ifndef WOLFSSL_MLDSA_SMALL
+WOLFSSL_LOCAL void mldsa_mul_vec_4_thumb2(sword32* r, const sword32* m,
+    const sword32* v);
+WOLFSSL_LOCAL void mldsa_mul_vec_5_thumb2(sword32* r, const sword32* m,
+    const sword32* v);
+WOLFSSL_LOCAL void mldsa_mul_vec_7_thumb2(sword32* r, const sword32* m,
+    const sword32* v);
+/* Rejection sample 23-bit values below q. r is 4-byte aligned and rLen a
+ * multiple of 24. Returns the number written, at most len.
+ * Little-endian only. */
+WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_thumb2(sword32* p,
+    unsigned int len, const byte* r, unsigned int rLen);
+#endif
+/* For the small memory builds: rejection sample as above from the 168 bytes of
+ * r, of any alignment, and add the product of each value and the next of y to
+ * the next of w. Returns how many of the len values are still to be done.
+ * Time does not depend on y or w. */
+WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_mul_acc_thumb2(sword32* w,
+    const sword32* y, unsigned int len, const byte* r);
+/* The same with w as 24-bit values in the range 0..q-1. */
+WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_mul_acc24_thumb2(byte* w,
+    const sword32* y, unsigned int len, const byte* r);
+#if !defined(WOLFSSL_ARM_ARCH_7M) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WOLFSSL_MLDSA_SMALL) && \
+    !defined(WOLFSSL_MLDSA_SIGN_SMALL_MEM) && \
+    !defined(WOLFSSL_MLDSA_SIGN_SMALLEST_MEM)
+/* Signing's c*s1 and c*s2 modulo 769 with DSP multiplies: exact,
+ * since no coefficient of the product exceeds tau * eta < 769 / 2.
+ * Polynomials in this transform's domain are 256 sword16. */
+/* r = NTT(a), a's coefficients at most 4 in size. r may alias a. */
+WOLFSSL_LOCAL void mldsa_small_ntt_thumb2(sword16* r, const sword32* a);
+/* cp = c with each pair's odd coefficient premultiplied by its root. */
+WOLFSSL_LOCAL void mldsa_small_prep_thumb2(sword16* cp, const sword16* c);
+WOLFSSL_LOCAL void mldsa_small_basemul_thumb2(sword16* r, const sword16* a,
+    const sword16* c, const sword16* cp);
+/* r = the product as 256 sword32, from a, the base multiplication's 256
+ * sword16, which is used as workspace. */
+WOLFSSL_LOCAL void mldsa_small_invntt_thumb2(sword32* r, sword16* a);
+#endif
+#endif
+
 #if defined(__aarch64__) && defined(WOLFSSL_ARMASM)
 #ifndef WC_SHA3_NO_ASM
 WOLFSSL_LOCAL unsigned int mldsa_rej_uniform_neon(sword32* p, unsigned int len,
