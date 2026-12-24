@@ -2179,7 +2179,9 @@ int wolfSSL_get_ex_data_X509_STORE_CTX_idx(void)
  *
  * @param [in] ssl  SSL/TLS object.
  * @return  Verification result code on success.
- * @return  WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION when ssl is NULL.
+ * @return  WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION when ssl is NULL, or on
+ *          a TLS 1.3 server while a client certificate sent after the
+ *          handshake waits for its Finished to be verified.
  */
 long wolfSSL_get_verify_result(const WOLFSSL *ssl)
 {
@@ -2189,6 +2191,11 @@ long wolfSSL_get_verify_result(const WOLFSSL *ssl)
         /* Return a non-zero error so the OpenSSL-idiomatic
          * "!= X509_V_OK" check does not mistake a NULL ssl for a
          * successful verification (X509_V_OK is 0). */
+        ret = WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION;
+    }
+    else if (TLS13_PHA_CERT_UNPROVEN(ssl) &&
+            ssl->peerVerifyRet == WOLFSSL_X509_V_OK) {
+        /* A failure already recorded for the certificate is reported as is. */
         ret = WOLFSSL_X509_V_ERR_APPLICATION_VERIFICATION;
     }
     else {
@@ -3118,7 +3125,9 @@ static WOLFSSL_X509* LoadPeerCert(WOLFSSL* ssl)
  * @param [in, out] ssl  SSL/TLS object.
  * @return  Peer's X509 certificate on success.
  * @return  NULL when ssl is NULL, no peer certificate was kept or dynamic
- *          memory allocation fails.
+ *          memory allocation fails, or on a TLS 1.3 server while a client
+ *          certificate sent after the handshake waits for its Finished to be
+ *          verified.
  */
 WOLFSSL_ABI
 WOLFSSL_X509* wolfSSL_get_peer_certificate(WOLFSSL* ssl)
@@ -3128,7 +3137,7 @@ WOLFSSL_X509* wolfSSL_get_peer_certificate(WOLFSSL* ssl)
 
     WOLFSSL_ENTER("wolfSSL_get_peer_certificate");
 
-    if (ssl != NULL) {
+    if (ssl != NULL && !TLS13_PHA_CERT_UNPROVEN(ssl)) {
         peer = LoadPeerCert(ssl);
     }
     if (peer != NULL) {
