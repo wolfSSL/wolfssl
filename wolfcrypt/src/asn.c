@@ -25206,6 +25206,25 @@ static int CheckCertAlgorithms(const ASNGetData* data, const byte* source)
     return 0;
 }
 
+/* A non-empty NULL is an algorithm error only in the two signature
+ * identifiers. Preserve the decoder error for other NULLs (e.g. SPKI). */
+static int GetCertItems(ASNGetData* data, const byte* src, word32* idx,
+                        word32 sz, int* failed)
+{
+    int ret = GetASN_Items_ex(x509CertASN, data, x509CertASN_Length, 1,
+                              src, idx, sz, failed);
+    if (ret == WC_NO_ERR_TRACE(ASN_EXPECT_0_E)) {
+        switch (*failed) {
+            case X509CERTASN_IDX_TBS_ALGOID_PARAMS_NULL:
+            case X509CERTASN_IDX_SIGALGO_PARAMS_NULL:
+                return ASN_CERT_SIGALG_E;
+            default:
+                break;
+        }
+    }
+    return ret;
+}
+
 /* Only attribute failures to a field identified by the template parser. */
 static int CertFailTemplateField(int i)
 {
@@ -25354,8 +25373,8 @@ static int DecodeCertInternal(DecodedCert* cert, int verify, int* criticalExt,
                 oidCurveType);
         GetASN_OID(&dataASN[X509CERTASN_IDX_SIGALGO_OID], oidSigType);
         /* Parse the X509 certificate. */
-        ret = GetASN_Items_ex(x509CertASN, dataASN, x509CertASN_Length, 1,
-                    cert->source, &cert->srcIdx, cert->maxIdx, &failedItem);
+        ret = GetCertItems(dataASN, cert->source, &cert->srcIdx,
+                           cert->maxIdx, &failedItem);
 #ifdef WOLFSSL_CLANG_TIDY
         /* work around clang-tidy false positive re cert->source. */
         if ((ret == 0) && (cert->source == NULL)) {
@@ -26396,6 +26415,8 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
     CALLOC_ASNGETDATA(dataASN, x509CertASN_Length, ret, heap);
 
     if ((ret == 0) && (!req)) {
+        int failedItem = -1;
+
         /* Set OID types expected for signature and public key. */
         GetASN_OID(&dataASN[X509CERTASN_IDX_TBS_ALGOID_OID], oidSigType);
         GetASN_OID(&dataASN[X509CERTASN_IDX_TBS_SPUBKEYINFO_ALGO_OID],
@@ -26404,8 +26425,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
                 oidCurveType);
         GetASN_OID(&dataASN[X509CERTASN_IDX_SIGALGO_OID], oidSigType);
         /* Parse certificate. */
-        ret = GetASN_Items(x509CertASN, dataASN, x509CertASN_Length, 1, cert,
-                           &idx, certSz);
+        ret = GetCertItems(dataASN, cert, &idx, certSz, &failedItem);
 
         if (ret == 0)
             ret = CheckCertAlgorithms(dataASN, cert);

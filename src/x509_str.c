@@ -1317,6 +1317,9 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     int done = 0;
     int depth = 0;
     int origDepth = 0;
+    int retryDepth = 0;
+    int savedError = 0;
+    int savedErrorDepth = 0;
     int cbRejected = 0;
     int issuerChecked = 0;
     WOLFSSL_X509 *issuer = NULL;
@@ -1432,6 +1435,13 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         ret = X509StoreGetIssuerSkip(&issuer, certsToUse,
                                      ctx->current_cert, ctx->chain,
                                      ctx->setTrustedSk != NULL);
+        /* Once a candidate failed with a key mismatch, exhausting the
+         * alternatives must report that error, even after other retries. */
+        if (depth == retryDepth && ret != WOLFSSL_SUCCESS) {
+            ctx->error = savedError;
+            ctx->error_depth = savedErrorDepth;
+            goto exit;
+        }
         if (ret == WOLFSSL_SUCCESS) {
             if (ctx->current_cert == issuer) {
                 ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
@@ -1517,7 +1527,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             }
         #endif
             if (X509StoreVerifyClosed(ret))
-                goto exit;
+                goto closedError;
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
                  * looking for another issuer: the decision is the
@@ -1599,7 +1609,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
             ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
                 verifyCb);
             if (X509StoreVerifyClosed(ret))
-                goto exit;
+                goto closedError;
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
                  * below must not accept the chain here and clear ctx->error:
@@ -1651,6 +1661,23 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         }
 
         depth--;
+        continue;
+
+closedError:
+        /* A signature/key mismatch rules out this intermediate, not a
+         * different issuer of its child. Never retry an operational error
+         * or let a missing-issuer callback waive the original failure. */
+        if (ret != WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
+            goto exit;
+        if (depth == origDepth)
+            goto exit;
+        X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
+            &depth, origDepth);
+        retryDepth = depth;
+        savedError = ctx->error;
+        savedErrorDepth = ctx->error_depth;
+        ctx->error = WOLFSSL_X509_V_OK;
+        ctx->error_depth = 0;
     }
 
     /* Success requires the path to have reached a configured trust anchor

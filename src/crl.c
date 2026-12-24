@@ -1128,15 +1128,20 @@ static int AddCRL(WOLFSSL_CRL* crl, DecodedCRL* dcrl, CRL_Entry* crle,
                 if (curr->verified == 0 && crl->cm != NULL) {
                     int verifyRet = VerifyCRLE(crl, curr, crl->cm, NULL, 1);
 
+                    /* A key mismatch is definitive for this signer. Do not
+                     * cache it across signer changes. */
+                    if (verifyRet == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E))
+                        failedStored = 1;
                     /* No signer leaves verification pending. Other uncached
                      * errors must reach the caller without replacing curr. */
-                    if (curr->verified == 0 && verifyRet != 0 &&
+                    else if (curr->verified == 0 && verifyRet != 0 &&
                             verifyRet != WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E)) {
                         wc_UnLockRwLock(&crl->crlLock);
                         return verifyRet;
                     }
                 }
-                failedStored = (curr->verified < 0);
+                if (curr->verified < 0)
+                    failedStored = 1;
             }
             /* Error out if the CRL we're attempting to add isn't more
              * authoritative than the existing entry. MP_LT is -1, so the

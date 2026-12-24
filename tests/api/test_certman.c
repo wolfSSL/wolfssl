@@ -7908,6 +7908,33 @@ int test_wolfSSL_CertAlgorithmErrors(void)
             (word32)sz, RSAk), err);
         ExpectIntEQ(wc_CheckCertSignature(der, (word32)sz, NULL, cm), err);
     }
+    /* The fixture has an empty outer SEQUENCE and an inner NULL.
+     * Insert a content byte into each NULL in turn. */
+    ExpectIntEQ((int)sz, 1263);
+    if (EXPECT_SUCCESS()) {
+        byte invalid[1264];
+        int inner;
+        der[1000] = ASN_TAG_NULL;
+        for (inner = 0; inner <= 1 && EXPECT_SUCCESS(); inner++) {
+            int pos = inner ? 31 : 1002;
+            ExpectIntEQ(der[pos - 2], ASN_TAG_NULL);
+            ExpectIntEQ(der[pos - 1], 0);
+            XMEMCPY(invalid, der, pos);
+            invalid[pos] = 0;
+            XMEMCPY(invalid + pos + 1, der + pos, sz - pos);
+            invalid[3]++;
+            if (inner)
+                invalid[7]++;
+            invalid[pos - 14]++;
+            invalid[pos - 1] = 1;
+            ExpectIntEQ(wolfSSL_CertManagerVerifyBuffer(cm, invalid,
+                sizeof(invalid), WOLFSSL_FILETYPE_ASN1), err);
+            ExpectIntEQ(wc_CheckCertSigPubKey(invalid, sizeof(invalid), NULL,
+                invalid, sizeof(invalid), RSAk), err);
+            ExpectIntEQ(wc_CheckCertSignature(invalid, sizeof(invalid),
+                NULL, cm), err);
+        }
+    }
     XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     wolfSSL_CertManagerFree(cm);
 #endif
@@ -9002,6 +9029,32 @@ int test_wolfSSL_CrlLoadWaiver(void)
         ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
             sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
         ExpectIntEQ(crlDetail.calls, 0);
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
+    /* A verified equal-number CRL can replace a deferred entry whose
+     * algorithm does not match the now available signer. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        crlDetail.accept = 1;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm, "./certs/crl/crl.der",
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        ExpectNotNull(cm->crl != NULL ? cm->crl->crlList : NULL);
+        if (EXPECT_SUCCESS()) {
+            crlDetail.accept = 0;
+            cm->crl->crlList->signatureOID = 0;
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(cm,
+                "./certs/crl/crl.der", WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+                sizeof_server_cert_der_2048), WOLFSSL_SUCCESS);
+        }
     }
     wolfSSL_CertManagerFree(cm);
     cm = NULL;

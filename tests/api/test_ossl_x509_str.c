@@ -7360,6 +7360,8 @@ int test_wolfSSL_sys_ca_x509_held_intermediate_oom(void)
             ret = wolfSSL_X509_verify_cert(ctx);
             rootSigner->pubKeySize = saved;
             ExpectIntNE(ret, WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error(ctx),
+                WC_NO_ERR_TRACE(ASN_PARSE_E));
             ExpectIntEQ(cm_oom_noIssuer, 0);
         }
         wolfSSL_X509_STORE_CTX_free(ctx);
