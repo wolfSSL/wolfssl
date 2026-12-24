@@ -4538,13 +4538,12 @@ then
             AM_CPPFLAGS="$AM_CPPFLAGS -DCPU_RW612ETA2I"
         ],
         [mcxn], [
-            # MCX N947, the part on the FRDM-MCXN947; for an N946 or an
-            # N5xx part, point these at its own device directory.
+            # MCX N947, the part on the FRDM-MCXN947. For another MCX N
+            # part, add its device directory and
+            # -UCPU_MCXN947VDF_cm33_core0 -DCPU_<part> to CPPFLAGS.
             CPPFLAGS="$CPPFLAGS -I$mcux_sdk_dir/devices/MCX/MCXN/MCXN947"
             CPPFLAGS="$CPPFLAGS -I$mcux_sdk_dir/devices/MCX/MCXN/MCXN947/drivers"
             CPPFLAGS="$CPPFLAGS -I$mcux_sdk_dir/devices/MCX/MCXN/periph"
-            # Override with -UCPU_MCXN947VDF_cm33_core0 -DCPU_<part> in
-            # CPPFLAGS.
             AM_CPPFLAGS="$AM_CPPFLAGS -DCPU_MCXN947VDF_cm33_core0"
         ],
         [ AC_MSG_WARN([no known MCUXpresso device header layout for els_pkc platform "$els_pkc_platform"; pass the SoC include paths in CPPFLAGS and the part number in CFLAGS]) ])
