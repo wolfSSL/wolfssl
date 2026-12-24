@@ -10992,7 +10992,8 @@ static void ge448_select(ge448_precomp* r, int pos, byte b)
 {
     ge448 minusx[16];
     byte bnegative = negative(b);
-    byte babs = (byte)(b - (((-bnegative) & b) << 1));
+    volatile byte bmask = (byte)(0U - (unsigned int)bnegative);
+    byte babs = (byte)(b - ((bmask & b) << 1));
 
     ge448_precomp_0(r);
     cmov(r, &base[pos][0], babs, 1);
