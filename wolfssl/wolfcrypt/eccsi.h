@@ -103,6 +103,16 @@ typedef struct EccsiKey {
 #endif
     /** Heap hint for dynamic memory allocation. */
     void* heap;
+#ifdef WOLFCRYPT_ECCSI_CLIENT
+    /** Hash of identity as computed by wc_HashEccsiId() - for verifying. */
+    byte idPvtHash[WC_MAX_DIGEST_SIZE];
+    /** Encoded PVT the hash of identity was computed with - for verifying. */
+    byte idPvt[(MAX_ECCSI_BYTES * 2) + 1];
+    /** Size of encoded PVT in bytes. 0 when the PVT is not known. */
+    byte idPvtSz;
+    /** Size of hash of identity computed by wc_HashEccsiId() in bytes. */
+    byte idPvtHashSz;
+#endif
 } EccsiKey;
 
 #ifdef __cplusplus
