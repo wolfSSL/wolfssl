@@ -450,6 +450,16 @@ int test_wc_DsaImportParamsRawCheck(void)
     /* invalid p and q parameters */
     const char* invalidP = "d38311e2cd388c3ed698e82fdf88eb92b5a9a483dc88005d";
     const char* invalidQ = "96c5390a";
+#ifndef WC_NO_RNG
+    /* Wycheproof primality_test.json tcId 87 (Arnault96): composite */
+    const char* compositeP =
+                    "00907b5573c3d72ca5afda9df723d24066410e3d2b61f89c"
+                    "5c600f90732d0ad7db06a02e209f6792b609fee2ac6f3d73"
+                    "a5805f2b30642d1e2654f7ffd155153e5fbdcb17c76c27fb"
+                    "cc15010ccbfa7a1737cdf032edd5da7edebc9703e51572ce"
+                    "452c2319f1d91bee276d3e1121f9563b1700448ff37346b5"
+                    "a88098c9a682a59ccab86401aeeb74c8ce45dbf8b5";
+#endif
 
     ExpectIntEQ(wc_InitDsaKey(&key), 0);
     ExpectIntEQ(wc_DsaImportParamsRawCheck(&key, p, q, g, trusted, NULL), 0);
@@ -469,6 +479,15 @@ int test_wc_DsaImportParamsRawCheck(void)
     /* illegal q length */
     ExpectIntEQ(wc_DsaImportParamsRawCheck(&key, p, invalidQ, g, trusted, NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#ifndef WC_NO_RNG
+    /* A composite p that is a strong pseudoprime to the fixed Miller-Rabin
+     * bases must fail the primality check even when no RNG is passed: the
+     * check then draws random witnesses from a temporary RNG. With fixed
+     * bases p passes as prime and the call fails later, in the (L,N) size
+     * check, with BAD_FUNC_ARG. */
+    ExpectIntEQ(wc_DsaImportParamsRawCheck(&key, compositeP, q, g, trusted,
+        NULL), WC_NO_ERR_TRACE(DH_CHECK_PUB_E));
+#endif
 
     wc_FreeDsaKey(&key);
 #endif
