@@ -58,12 +58,21 @@ jobs:
         mcs wolfCrypt-Test/wolfCrypt-Test.cs wolfSSL_CSharp/wolfCrypt.cs wolfSSL_CSharp/wolfSSL.cs wolfSSL_CSharp/X509.cs -OUT:wolfcrypttest.exe
         mono wolfcrypttest.exe
 
+    - name: Build and run wolfSSL C# wrapper test
+      working-directory: wolfssl/wrapper/CSharp
+      env:
+        LD_LIBRARY_PATH: $GITHUB_WORKSPACE/build-dir/lib
+      run: |
+        mcs wolfSSL-Test/wolfSSL-Test.cs wolfSSL_CSharp/wolfSSL.cs wolfSSL_CSharp/X509.cs -OUT:wolfssltest.exe
+        mono wolfssltest.exe
+
     - name: Build wolfSSL client/server test
       working-directory: wolfssl/wrapper/CSharp
       env:
         LD_LIBRARY_PATH: $GITHUB_WORKSPACE/build-dir/lib
       run: |
         mcs wolfSSL_CSharp/wolfSSL.cs wolfSSL_CSharp/X509.cs wolfSSL-TLS-Server/wolfSSL-TLS-Server.cs -OUT:server.exe
+        mcs wolfSSL_CSharp/wolfSSL.cs wolfSSL_CSharp/X509.cs wolfSSL-TLS-ServerThreaded/wolfSSL-TLS-ServerThreaded.cs -OUT:server-threaded.exe
         mcs wolfSSL_CSharp/wolfCrypt.cs wolfSSL-TLS-Client/wolfSSL-TLS-Client.cs wolfSSL_CSharp/wolfSSL.cs wolfSSL_CSharp/X509.cs -OUT:client.exe
 
     - name: Test wolfSSL client/server communication
