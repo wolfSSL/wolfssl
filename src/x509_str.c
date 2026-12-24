@@ -737,6 +737,14 @@ static int X509StoreCheckIssuerSig(WOLFSSL_X509* cert, WOLFSSL_X509* issuer)
     return ret;
 }
 
+/* Retrying a closed verification error can turn it into a missing issuer
+ * that a callback may waive. Keep the same policy for issuer selection,
+ * partial-chain acceptance and the callback itself. */
+static int X509StoreVerifyClosed(int ret)
+{
+    return ret < 0 && !CM_VerifyErrOverridable(ret);
+}
+
 /* Verify ctx->current_cert against the store.
  *
  * With a trusted stack set, the CertManager's verdict only counts if <issuer>
@@ -779,14 +787,16 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                     0
                 #endif
                     );
-        /* Unless the CertManager found no signer, check that the issuer the
-         * path continues with signed the cert, not another CA of the store.
+        /* Preserve closed errors from the CertManager. Otherwise, if it
+         * found a signer, check that the issuer on this path signed the
+         * certificate, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
          * does not also waive the trust restriction. A revocation found by
          * the CertManager is kept and still reported. */
         if (ctx->setTrustedSk != NULL && !issuerChecked &&
                 ret != WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) &&
-                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                ret != WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) &&
+                !X509StoreVerifyClosed(ret)) {
             int sigRet = X509StoreCheckIssuerSig(ctx->current_cert, issuer);
             if (sigRet != 0) {
                 ret = sigRet;
@@ -836,7 +846,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
             int preCbError = ctx->error;
 
             if (X509StoreCallVerifyCb(ctx, verifyCb, ret >= 0,
-                    ret >= 0 || CM_VerifyErrOverridable(ret)) == 1) {
+                    !X509StoreVerifyClosed(ret)) == 1) {
                 accepted = (ret >= 0);
                 ret = WOLFSSL_SUCCESS;
             }
@@ -1506,9 +1516,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 pathSigner = NULL;
             }
         #endif
-            /* Retrying without the issuer can turn an allocation failure
-             * into a missing issuer that the callback may accept. */
-            if (ret == WC_NO_ERR_TRACE(MEMORY_E))
+            if (X509StoreVerifyClosed(ret))
                 goto exit;
             if (cbRejected) {
                 /* The application vetoed this certificate.  Stop instead of
@@ -1590,7 +1598,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
             ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
                 verifyCb);
-            if (ret == WC_NO_ERR_TRACE(MEMORY_E))
+            if (X509StoreVerifyClosed(ret))
                 goto exit;
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
@@ -1678,7 +1686,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 }
                 ret = X509StoreVerifyCert(ctx, NULL, 1, &cbRejected,
                     verifyCb);
-                if (ret == WC_NO_ERR_TRACE(MEMORY_E))
+                if (X509StoreVerifyClosed(ret))
                     goto exit;
                 if (cbRejected) {
                     ret = WOLFSSL_FAILURE;

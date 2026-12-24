@@ -7328,6 +7328,45 @@ int test_wolfSSL_sys_ca_x509_held_intermediate_oom(void)
     ExpectIntEQ(done, 1);
     ExpectIntGT(failed, 0);
 
+    /* Some math backends report an allocation failure while decoding
+     * the root key as a decode error. Exercise that path independently
+     * of the backend by limiting the stored root key to one byte. */
+    if (EXPECT_SUCCESS()) {
+        Signer* rootSigner = NULL;
+        WOLF_STACK_OF(WOLFSSL_X509)* empty = NULL;
+
+        for (j = 0; j < CA_TABLE_SIZE; j++) {
+            for (s = store->cm->caTable[j]; s != NULL; s = s->next) {
+                if (SIGNER_NO_SIDES(s) == 0)
+                    rootSigner = s;
+            }
+        }
+        ExpectNotNull(rootSigner);
+        ExpectNotNull(empty = wolfSSL_sk_X509_new_null());
+        ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
+        ExpectNotNull(untrusted = wolfSSL_sk_X509_new_null());
+        ExpectIntGT(wolfSSL_sk_X509_push(untrusted, inter), 0);
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, leaf, untrusted),
+            WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            word32 saved = rootSigner->pubKeySize;
+            rootSigner->pubKeySize = 1;
+            cm_oom_noIssuer = 0;
+            ctx->sysCaSide = WOLFSSL_CA_CLIENT_SIDE;
+            /* An empty trusted stack must not replace the decode error
+             * with a missing issuer that the callback accepts. */
+            wolfSSL_X509_STORE_CTX_trusted_stack(ctx, empty);
+            wolfSSL_X509_STORE_CTX_set_verify_cb(ctx, cm_oom_waive_cb);
+            ret = wolfSSL_X509_verify_cert(ctx);
+            rootSigner->pubKeySize = saved;
+            ExpectIntNE(ret, WOLFSSL_SUCCESS);
+            ExpectIntEQ(cm_oom_noIssuer, 0);
+        }
+        wolfSSL_X509_STORE_CTX_free(ctx);
+        wolfSSL_sk_X509_free(untrusted);
+        wolfSSL_sk_X509_free(empty);
+    }
+
     wolfSSL_X509_STORE_free(store);
     wolfSSL_X509_free(leaf);
     wolfSSL_X509_free(inter);
