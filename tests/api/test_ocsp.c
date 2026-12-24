@@ -9786,3 +9786,78 @@ int test_ocsp_staple_sys_ca_side(void)
     return TEST_SKIPPED;
 }
 #endif
+
+int test_ocsp_failed_lookup_not_cached(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_OCSP) && !defined(NO_SHA) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM)
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    byte* cert = NULL;
+    size_t certSz = 0;
+    struct ocsp_cb_ctx cb_ctx;
+    byte badResp[2] = { 0x30, 0x00 };
+
+    ExpectIntEQ(load_file("./certs/ocsp/server1-cert.der", &cert, &certSz),
+        0);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm,
+        WOLFSSL_OCSP_URL_OVERRIDE | WOLFSSL_OCSP_NO_NONCE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerSetOCSPOverrideURL(cm, "http://foo.com"),
+        WOLFSSL_SUCCESS);
+    cb_ctx.response = badResp;
+    cb_ctx.responseSz = (int)sizeof(badResp);
+    ExpectIntEQ(wolfSSL_CertManagerSetOCSP_Cb(cm, ocsp_cb, NULL, &cb_ctx),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm,
+        "./certs/ocsp/intermediate1-ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, cert, (int)certSz),
+        WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL));
+    /* Nothing verified, so nothing kept. */
+    ExpectNotNull(cm->ocsp);
+    ExpectNull(cm->ocsp->ocspList);
+
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+    XFREE(cert, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    /* Only the verified status is kept. */
+    cb_ctx.response = resp;
+    cb_ctx.responseSz = (int)sizeof(resp);
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(cm,
+        WOLFSSL_OCSP_URL_OVERRIDE | WOLFSSL_OCSP_NO_NONCE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerSetOCSPOverrideURL(cm, "http://foo.com"),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerSetOCSP_Cb(cm, ocsp_cb, NULL, &cb_ctx),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root_ca_cert_pem,
+        sizeof(root_ca_cert_pem), WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, imposter_root_ca_cert_pem,
+        sizeof(imposter_root_ca_cert_pem), WOLFSSL_FILETYPE_ASN1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, intermediate1_ca_cert_pem,
+        sizeof(intermediate1_ca_cert_pem), WOLFSSL_FILETYPE_ASN1),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, intermediate1_ca_cert_pem,
+        sizeof(intermediate1_ca_cert_pem)), WOLFSSL_SUCCESS);
+    ExpectNotNull(cm->ocsp->ocspList);
+    cb_ctx.response = badResp;
+    cb_ctx.responseSz = (int)sizeof(badResp);
+    /* No nextUpdate, so the entry is found but the status is fetched again. */
+    ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, intermediate1_ca_cert_pem,
+        sizeof(intermediate1_ca_cert_pem)), WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL));
+    ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, server1_cert_pem,
+        sizeof(server1_cert_pem)), WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL));
+    /* Same issuer name, other key. */
+    ExpectIntEQ(wolfSSL_CertManagerCheckOCSP(cm, imposter_root_ca_cert_pem,
+        sizeof(imposter_root_ca_cert_pem)), WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL));
+    ExpectNotNull(cm->ocsp->ocspList);
+    if (cm != NULL && cm->ocsp != NULL && cm->ocsp->ocspList != NULL) {
+        ExpectNull(cm->ocsp->ocspList->next);
+    }
+    wolfSSL_CertManagerFree(cm);
+#endif
+    return EXPECT_RESULT();
+}
