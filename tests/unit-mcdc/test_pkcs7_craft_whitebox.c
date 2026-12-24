@@ -171,10 +171,6 @@
  *         with the bounds-checking GetSequence(), and the parameters this
  *         GetASNTag() reads are only looked at once :6554 has established they
  *         lie inside that SEQUENCE. The call cannot fail.
- *       :6847 cond 0 -- the same argument as the already-filed :7524 cond 1:
- *         stream->maxLen is set from the outer SEQUENCE and forced to defSz by
- *         wc_PKCS7_SetMaxStream() when it computes 0, long before
- *         wc_PKCS7_HandleOctetStrings() runs.
  *       :9471 cond 0 -- ParseCert()'s result is checked at :9447 and returned
  *         on failure, so decoded->issuerRaw has been filled in by
  *         GetCertName(). (Cond 1 IS driven, with a certificate rewritten to
