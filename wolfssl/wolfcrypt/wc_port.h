@@ -2314,6 +2314,11 @@ WOLFSSL_ABI WOLFSSL_API int wolfCrypt_Cleanup(void);
 #endif
 #endif
 
+#ifndef WC_PIE_INDIRECT_SYM
+    /* Ports without indirect-reference requirements take the address raw. */
+    #define WC_PIE_INDIRECT_SYM(sym) (sym)
+#endif
+
 #ifdef __cplusplus
     }  /* extern "C" */
 #endif
