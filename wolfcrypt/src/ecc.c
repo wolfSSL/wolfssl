@@ -509,6 +509,198 @@ static void wc_ecc_del_point_ex(ecc_point* p, void* heap);
 static int deterministic_sign_helper(const byte* in, word32 inlen, ecc_key* key);
 #endif
 
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK)
+/* Operations a non-blocking context is in flight on. */
+#define ECC_NB_OP_KEYGEN            1
+#define ECC_NB_OP_SIGN              2
+#define ECC_NB_OP_VERIFY            3
+#define ECC_NB_OP_SECRET            4
+#define ECC_NB_OP_SECRET_CHECK      5
+#define ECC_NB_OP_SECRET_COFACTOR   0x10
+
+/* Whether SP runs the key's curve with the non-blocking context. */
+static int ecc_nb_sp_curve(const ecc_key* key)
+{
+    int ret = 0;
+
+    if (key->idx != ECC_CUSTOM_IDX) {
+        switch (ecc_sets[key->idx].id) {
+        #ifndef WOLFSSL_SP_NO_256
+            case ECC_SECP256R1:
+        #endif
+        #ifdef WOLFSSL_SP_384
+            case ECC_SECP384R1:
+        #endif
+        #ifdef WOLFSSL_SP_521
+            case ECC_SECP521R1:
+        #endif
+                ret = 1;
+                break;
+            default:
+                break;
+        }
+    }
+
+    return ret;
+}
+
+/* Wipe the non-blocking context when the key's operation in it is done. */
+static void ecc_nb_release(const ecc_key* key)
+{
+    if ((key->nb_ctx != NULL) && ecc_nb_sp_curve(key)) {
+        ForceZero(key->nb_ctx, sizeof(*key->nb_ctx));
+    }
+}
+
+/* Compare, or store when store is set, the inputs of an operation: the hash
+ * up to the curve size, then each number at the curve size. The first
+ * secretCnt numbers are secret, less than the order, and encoded in constant
+ * time. A public number wider than the curve is an error, not truncated, and
+ * a negative number never matches. */
+static int ecc_nb_bind(ecc_nb_ctx_t* nb, int store, const byte* hash,
+    word32 hashLen, const mp_int* const* a, int aCnt, int secretCnt, int sz,
+    int* diff)
+{
+    byte v[MAX_ECC_BYTES];
+    word32 off;
+    int i;
+    int err = MP_OKAY;
+
+    off = (hashLen < (word32)sz) ? hashLen : (word32)sz;
+    if (off > 0) {
+        if (store) {
+            XMEMCPY(nb->bind, hash, off);
+        }
+        else {
+            *diff |= ConstantCompare(nb->bind, hash, (int)off);
+        }
+    }
+    for (i = 0; (err == MP_OKAY) && (i < aCnt); i++) {
+        if (i < secretCnt) {
+            err = mp_to_unsigned_bin_len_ct((mp_int*)a[i], v, sz);
+        }
+        else {
+            err = mp_to_unsigned_bin_len((mp_int*)a[i], v, sz);
+        }
+        if (err == MP_OKAY) {
+            if (store) {
+                XMEMCPY(nb->bind + off, v, (size_t)sz);
+            }
+            else {
+                *diff |= ConstantCompare(nb->bind + off, v, sz);
+                *diff |= mp_isneg(a[i]);
+            }
+        }
+        off += (word32)sz;
+    }
+    ForceZero(v, sizeof(v));
+
+    return err;
+}
+
+/* Claim the key's non-blocking context for an operation.
+ *
+ * The operation resumes when the context is in flight on the same key,
+ * operation, curve, output and inputs. Otherwise whatever the context holds
+ * is wiped and the operation starts over.
+ *
+ * @param [in]  key      ECC key with a non-blocking context.
+ * @param [in]  op       Operation: ECC_NB_OP_*.
+ * @param [in]  hash     Hash the operation is on, or NULL.
+ * @param [in]  hashLen  Length of the hash in bytes.
+ * @param [in]  a        Numbers the operation is on.
+ * @param [in]  aCnt     Count of numbers, at most 5.
+ * @param [in]  secretCnt  Count of leading numbers that are secret.
+ * @param [in]  out      Output buffer, or NULL.
+ * @param [in]  outSz    Size of the output buffer.
+ * @param [out] fresh    Set to 1 when the operation starts over. May be NULL.
+ * @return  0 on success, or an error converting a number.
+ */
+static int ecc_nb_claim(ecc_key* key, byte op, const byte* hash,
+    word32 hashLen, const mp_int* const* a, int aCnt, int secretCnt,
+    const byte* out, word32 outSz, int* fresh)
+{
+    ecc_nb_ctx_t* nb = key->nb_ctx;
+    int diff = 0;
+    int err = MP_OKAY;
+
+    if (fresh != NULL) {
+        *fresh = 0;
+    }
+    if (nb == NULL) {
+        return MP_OKAY;
+    }
+    if (key->dp == NULL) {
+        return BAD_FUNC_ARG;
+    }
+    if (!ecc_nb_sp_curve(key)) {
+        return MP_OKAY;
+    }
+
+    if ((nb->owner != key) || (nb->op != op) ||
+            (nb->curveId != key->dp->id) || (nb->out != out) ||
+            (nb->outSz != outSz) || (nb->hashLen != hashLen)) {
+        diff = 1;
+    }
+    else {
+        err = ecc_nb_bind(nb, 0, hash, hashLen, a, aCnt, secretCnt,
+            key->dp->size, &diff);
+    }
+    if ((err != MP_OKAY) || diff) {
+        ForceZero(nb, sizeof(*nb));
+    }
+    if ((err == MP_OKAY) && diff) {
+        nb->owner = key;
+        nb->op = op;
+        nb->curveId = key->dp->id;
+        nb->out = out;
+        nb->outSz = outSz;
+        nb->hashLen = hashLen;
+        err = ecc_nb_bind(nb, 1, hash, hashLen, a, aCnt, secretCnt,
+            key->dp->size, &diff);
+        if (err != MP_OKAY) {
+            ForceZero(nb, sizeof(*nb));
+        }
+        else if (fresh != NULL) {
+            *fresh = 1;
+        }
+    }
+
+    return err;
+}
+
+#ifdef HAVE_ECC_SIGN
+static int ecc_nb_claim_sign(ecc_key* key, const byte* in, word32 inlen)
+{
+    const mp_int* a[1];
+    int err;
+
+    a[0] = ecc_get_k(key);
+    err = ecc_nb_claim(key, ECC_NB_OP_SIGN, in, inlen, a, 1, 1, NULL, 0,
+        NULL);
+    ecc_put_k(key);
+
+    return err;
+}
+#endif
+
+#ifdef HAVE_ECC_VERIFY
+static int ecc_nb_claim_verify(ecc_key* key, const byte* hash,
+    word32 hashlen, const mp_int* r, const mp_int* s)
+{
+    const mp_int* a[5];
+
+    a[0] = r;
+    a[1] = s;
+    a[2] = key->pubkey.x;
+    a[3] = key->pubkey.y;
+    a[4] = key->pubkey.z;
+    return ecc_nb_claim(key, ECC_NB_OP_VERIFY, hash, hashlen, a, 5, 0, NULL,
+        0, NULL);
+}
+#endif
+#endif /* WOLFSSL_HAVE_SP_ECC && WC_ECC_NONBLOCK */
+
 /* internal ECC states */
 enum {
     ECC_STATE_NONE = 0,
@@ -5293,7 +5485,7 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
 #endif
 #if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK) && \
     defined(WC_ECC_NONBLOCK_ONLY)
-    ecc_nb_ctx_t nb_ctx;
+    sp_ecc_ctx_t nb_ctx;
     XMEMSET(&nb_ctx, 0, sizeof(nb_ctx));
 #endif /* WOLFSSL_HAVE_SP_ECC && WC_ECC_NONBLOCK && WC_ECC_NONBLOCK_ONLY */
 
@@ -5336,7 +5528,7 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
         else {
         #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_secret_gen_256_nb(&nb_ctx.sp_ctx, k, point, out,
+                err = sp_ecc_secret_gen_256_nb(&nb_ctx, k, point, out,
                                                outlen, private_key->heap);
             } while (err == FP_WOULDBLOCK);
         #else
@@ -5379,7 +5571,7 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
         else {
         #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_secret_gen_384_nb(&nb_ctx.sp_ctx, k, point, out,
+                err = sp_ecc_secret_gen_384_nb(&nb_ctx, k, point, out,
                                                outlen, private_key->heap);
             } while (err == FP_WOULDBLOCK);
         #else
@@ -5405,7 +5597,7 @@ int wc_ecc_shared_secret_gen_sync(ecc_key* private_key, ecc_point* point,
         else {
         #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_secret_gen_521_nb(&nb_ctx.sp_ctx, k, point, out,
+                err = sp_ecc_secret_gen_521_nb(&nb_ctx, k, point, out,
                                                outlen, private_key->heap);
             } while (err == FP_WOULDBLOCK);
         #else
@@ -5705,6 +5897,11 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
                                    byte* out, word32* outlen, int checkPoint)
 {
     int err;
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK)
+    const mp_int* nbIn[4];
+    byte nbOp;
+    int fresh;
+#endif
 
     if (private_key == NULL || point == NULL || out == NULL ||
                                                             outlen == NULL) {
@@ -5724,10 +5921,44 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
         return ECC_BAD_ARG_E;
     }
 
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK)
+    /* SHARED_SEC_RES only collects a result the async device finished, and
+     * *outlen may already hold the secret's length. */
+    if (private_key->nb_ctx != NULL) {
+        if (private_key->state != ECC_STATE_SHARED_SEC_RES) {
+            nbOp = checkPoint ? ECC_NB_OP_SECRET_CHECK : ECC_NB_OP_SECRET;
+        #ifdef HAVE_ECC_CDH
+            if (private_key->flags & WC_ECC_FLAG_COFACTOR) {
+                nbOp |= ECC_NB_OP_SECRET_COFACTOR;
+            }
+        #endif
+            nbIn[0] = ecc_get_k(private_key);
+            nbIn[1] = point->x;
+            nbIn[2] = point->y;
+            nbIn[3] = point->z;
+            err = ecc_nb_claim(private_key, nbOp, NULL, 0, nbIn, 4, 1, out,
+                *outlen, &fresh);
+            ecc_put_k(private_key);
+            if (err != MP_OKAY) {
+                private_key->state = ECC_STATE_NONE;
+                return err;
+            }
+            /* A new operation runs the peer point check again. */
+            if (fresh) {
+                private_key->state = ECC_STATE_NONE;
+            }
+        }
+    }
+#endif
+
     if (checkPoint && private_key->state == ECC_STATE_NONE) {
         err = ecc_check_peer_point(private_key, point);
-        if (err != MP_OKAY)
+        if (err != MP_OKAY) {
+        #if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK)
+            ecc_nb_release(private_key);
+        #endif
             return err;
+        }
     }
 
     switch (private_key->state) {
@@ -5785,6 +6016,9 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
     /* cleanup */
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_ECC)
     wc_ecc_free_async(private_key);
+#endif
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK)
+    ecc_nb_release(private_key);
 #endif
     private_key->state = ECC_STATE_NONE;
 
@@ -6377,7 +6611,7 @@ static int _ecc_make_key_ex(WC_RNG* rng, int keysize, ecc_key* key,
 #endif
 #if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK) && \
     defined(WC_ECC_NONBLOCK_ONLY)
-    ecc_nb_ctx_t nb_ctx;
+    sp_ecc_ctx_t nb_ctx;
     XMEMSET(&nb_ctx, 0, sizeof(nb_ctx));
 #endif /* WOLFSSL_HAVE_SP_ECC && WC_ECC_NONBLOCK && WC_ECC_NONBLOCK_ONLY */
 
@@ -6570,13 +6804,20 @@ static int _ecc_make_key_ex(WC_RNG* rng, int keysize, ecc_key* key,
         err = sp_ecc_make_key_256(rng, key->k, &key->pubkey, key->heap);
     #else
         if (key->nb_ctx) {
-            err = sp_ecc_make_key_256_nb(&key->nb_ctx->sp_ctx, rng, key->k,
-                                         &key->pubkey, key->heap);
+            err = ecc_nb_claim(key, ECC_NB_OP_KEYGEN, NULL, 0, NULL, 0, 0,
+                NULL, 0, NULL);
+            if (err == MP_OKAY) {
+                err = sp_ecc_make_key_256_nb(&key->nb_ctx->sp_ctx, rng, key->k,
+                                             &key->pubkey, key->heap);
+            }
+            if (err != WC_NO_ERR_TRACE(FP_WOULDBLOCK)) {
+                ecc_nb_release(key);
+            }
         }
         else {
         #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_make_key_256_nb(&nb_ctx.sp_ctx, rng, key->k,
+                err = sp_ecc_make_key_256_nb(&nb_ctx, rng, key->k,
                                              &key->pubkey, key->heap);
             } while (err == FP_WOULDBLOCK);
         #else
@@ -6606,13 +6847,20 @@ static int _ecc_make_key_ex(WC_RNG* rng, int keysize, ecc_key* key,
         err = sp_ecc_make_key_384(rng, key->k, &key->pubkey, key->heap);
     #else
         if (key->nb_ctx) {
-            err = sp_ecc_make_key_384_nb(&key->nb_ctx->sp_ctx, rng, key->k,
-                                         &key->pubkey, key->heap);
+            err = ecc_nb_claim(key, ECC_NB_OP_KEYGEN, NULL, 0, NULL, 0, 0,
+                NULL, 0, NULL);
+            if (err == MP_OKAY) {
+                err = sp_ecc_make_key_384_nb(&key->nb_ctx->sp_ctx, rng, key->k,
+                                             &key->pubkey, key->heap);
+            }
+            if (err != WC_NO_ERR_TRACE(FP_WOULDBLOCK)) {
+                ecc_nb_release(key);
+            }
         }
         else {
         #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_make_key_384_nb(&nb_ctx.sp_ctx, rng, key->k,
+                err = sp_ecc_make_key_384_nb(&nb_ctx, rng, key->k,
                                              &key->pubkey, key->heap);
             } while (err == FP_WOULDBLOCK);
         #else
@@ -6633,13 +6881,20 @@ static int _ecc_make_key_ex(WC_RNG* rng, int keysize, ecc_key* key,
         err = sp_ecc_make_key_521(rng, key->k, &key->pubkey, key->heap);
     #else
         if (key->nb_ctx) {
-            err = sp_ecc_make_key_521_nb(&key->nb_ctx->sp_ctx, rng, key->k,
-                                         &key->pubkey, key->heap);
+            err = ecc_nb_claim(key, ECC_NB_OP_KEYGEN, NULL, 0, NULL, 0, 0,
+                NULL, 0, NULL);
+            if (err == MP_OKAY) {
+                err = sp_ecc_make_key_521_nb(&key->nb_ctx->sp_ctx, rng, key->k,
+                                             &key->pubkey, key->heap);
+            }
+            if (err != WC_NO_ERR_TRACE(FP_WOULDBLOCK)) {
+                ecc_nb_release(key);
+            }
         }
         else {
         #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_make_key_521_nb(&nb_ctx.sp_ctx, rng, key->k,
+                err = sp_ecc_make_key_521_nb(&nb_ctx, rng, key->k,
                                              &key->pubkey, key->heap);
             } while (err == FP_WOULDBLOCK);
         #else
@@ -7390,6 +7645,15 @@ static int wc_ecc_sign_hash_async(const byte* in, word32 inlen, byte* out,
     r = key->r;
     s = key->s;
 
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK)
+    /* A key agreement abandoned part way leaves its state behind. */
+    if (key->nb_ctx != NULL) {
+        if (key->state == ECC_STATE_SHARED_SEC_GEN) {
+            key->state = ECC_STATE_NONE;
+        }
+    }
+#endif
+
     switch (key->state) {
         case ECC_STATE_NONE:
         case ECC_STATE_SIGN_DO:
@@ -8065,7 +8329,7 @@ static int ecc_sign_hash_sp(const byte* in, word32 inlen, WC_RNG* rng,
     #endif
     #if defined(WC_ECC_NONBLOCK) && defined(WC_ECC_NONBLOCK_ONLY)
         /* perform blocking call to non-blocking function */
-        ecc_nb_ctx_t nb_ctx;
+        sp_ecc_ctx_t nb_ctx;
         XMEMSET(&nb_ctx, 0, sizeof(nb_ctx));
     #endif
     #ifndef WOLFSSL_SP_NO_256
@@ -8080,7 +8344,7 @@ static int ecc_sign_hash_sp(const byte* in, word32 inlen, WC_RNG* rng,
             }
             #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_sign_256_nb(&nb_ctx.sp_ctx, in, inlen, rng,
+                err = sp_ecc_sign_256_nb(&nb_ctx, in, inlen, rng,
                     ecc_get_k(key), r, s, sign_k, key->heap);
             } while (err == FP_WOULDBLOCK);
             return err;
@@ -8116,7 +8380,7 @@ static int ecc_sign_hash_sp(const byte* in, word32 inlen, WC_RNG* rng,
             }
             #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_sign_384_nb(&nb_ctx.sp_ctx, in, inlen, rng,
+                err = sp_ecc_sign_384_nb(&nb_ctx, in, inlen, rng,
                     ecc_get_k(key), r, s, sign_k, key->heap);
             } while (err == FP_WOULDBLOCK);
             return err;
@@ -8144,7 +8408,7 @@ static int ecc_sign_hash_sp(const byte* in, word32 inlen, WC_RNG* rng,
             }
             #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_sign_521_nb(&nb_ctx.sp_ctx, in, inlen, rng,
+                err = sp_ecc_sign_521_nb(&nb_ctx, in, inlen, rng,
                     ecc_get_k(key), r, s, sign_k, key->heap);
             } while (err == FP_WOULDBLOCK);
             return err;
@@ -8282,7 +8546,18 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 #endif
 
 #if defined(WOLFSSL_HAVE_SP_ECC)
-   err = ecc_sign_hash_sp(in, inlen, rng, key, r, s);
+   #ifdef WC_ECC_NONBLOCK
+   err = ecc_nb_claim_sign(key, in, inlen);
+   if (err == MP_OKAY)
+   #endif
+   {
+       err = ecc_sign_hash_sp(in, inlen, rng, key, r, s);
+   }
+   #ifdef WC_ECC_NONBLOCK
+   if (err != WC_NO_ERR_TRACE(FP_WOULDBLOCK)) {
+       ecc_nb_release(key);
+   }
+   #endif
    /* WC_KEY_SIZE_E only means SP left this curve to the software path below,
     * which needs k and clears it itself. Every other result consumed k. */
    if (err != WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) {
@@ -9971,6 +10246,15 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
     }
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
+#if defined(WOLFSSL_HAVE_SP_ECC) && defined(WC_ECC_NONBLOCK)
+    /* A key agreement abandoned part way leaves its state behind. */
+    if (key->nb_ctx != NULL) {
+        if (key->state == ECC_STATE_SHARED_SEC_GEN) {
+            key->state = ECC_STATE_NONE;
+        }
+    }
+#endif
+
     switch (key->state) {
         case ECC_STATE_NONE:
         case ECC_STATE_VERIFY_DECODE:
@@ -10167,7 +10451,7 @@ static int ecc_verify_hash_sp(mp_int *r, mp_int *s, const byte* hash,
     if (key->idx != ECC_CUSTOM_IDX) {
     #if defined(WC_ECC_NONBLOCK) && defined(WC_ECC_NONBLOCK_ONLY)
         /* perform blocking call to non-blocking function */
-        ecc_nb_ctx_t nb_ctx;
+        sp_ecc_ctx_t nb_ctx;
         int err;
         XMEMSET(&nb_ctx, 0, sizeof(nb_ctx));
         err = NOT_COMPILED_IN; /* set default error */
@@ -10182,7 +10466,7 @@ static int ecc_verify_hash_sp(mp_int *r, mp_int *s, const byte* hash,
             }
             #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_verify_256_nb(&nb_ctx.sp_ctx, hash, hashlen,
+                err = sp_ecc_verify_256_nb(&nb_ctx, hash, hashlen,
                     key->pubkey.x, key->pubkey.y, key->pubkey.z, r, s, res,
                     key->heap);
             } while (err == FP_WOULDBLOCK);
@@ -10224,7 +10508,7 @@ static int ecc_verify_hash_sp(mp_int *r, mp_int *s, const byte* hash,
             }
             #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_verify_384_nb(&nb_ctx.sp_ctx, hash, hashlen,
+                err = sp_ecc_verify_384_nb(&nb_ctx, hash, hashlen,
                     key->pubkey.x, key->pubkey.y, key->pubkey.z, r, s, res,
                     key->heap);
             } while (err == FP_WOULDBLOCK);
@@ -10251,7 +10535,7 @@ static int ecc_verify_hash_sp(mp_int *r, mp_int *s, const byte* hash,
             }
             #ifdef WC_ECC_NONBLOCK_ONLY
             do { /* perform blocking call to non-blocking function */
-                err = sp_ecc_verify_521_nb(&nb_ctx.sp_ctx, hash, hashlen,
+                err = sp_ecc_verify_521_nb(&nb_ctx, hash, hashlen,
                     key->pubkey.x, key->pubkey.y, key->pubkey.z, r, s, res,
                     key->heap);
             } while (err == FP_WOULDBLOCK);
@@ -10867,7 +11151,18 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
       curveLoaded = 1;
   }
 
-  err = ecc_verify_hash_sp(r, s, hash, hashlen, res, key);
+#ifdef WC_ECC_NONBLOCK
+  err = ecc_nb_claim_verify(key, hash, hashlen, r, s);
+  if (err == MP_OKAY)
+#endif
+  {
+      err = ecc_verify_hash_sp(r, s, hash, hashlen, res, key);
+  }
+#ifdef WC_ECC_NONBLOCK
+  if (err != WC_NO_ERR_TRACE(FP_WOULDBLOCK)) {
+      ecc_nb_release(key);
+  }
+#endif
   if (err != WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
       if (curveLoaded) {
            wc_ecc_curve_free(curve);

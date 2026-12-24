@@ -1269,6 +1269,10 @@ int test_wc_SignatureEccNonBlock(void)
     ExpectIntEQ(ret, 0);
     ExpectIntGT(count, 1);
 
+    /* An abandoned verify of the good data does not decide the next one. */
+    ExpectIntEQ(wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
+        data, (word32)sizeof(data), sig, sigLen, &key, keyLen),
+        WC_NO_ERR_TRACE(MP_WOULDBLOCK));
     data[0] ^= 0x01;
     do {
         ret = wc_SignatureVerify(WC_HASH_TYPE_SHA256, WC_SIGNATURE_TYPE_ECC,
