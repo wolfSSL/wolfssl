@@ -1755,6 +1755,19 @@ int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session)
      * checks below. */
     ssl->options.resuming = 0;
 
+    if (!IsAtLeastTLSv1_3(ssl->session->version)) {
+        int i;
+        byte nonZero = 0;
+
+        for (i = 0; i < SECRET_LEN; i++)
+            nonZero |= ssl->session->masterSecret[i];
+        /* all zero when only hardware holds the master secret */
+        if (nonZero == 0) {
+            WOLFSSL_MSG("Session has no master secret, not resuming");
+            return WOLFSSL_FAILURE;
+        }
+    }
+
 #ifdef WOLFSSL_SESSION_ID_CTX
     /* check for application context id */
     if (ssl->sessionCtxSz > 0) {
