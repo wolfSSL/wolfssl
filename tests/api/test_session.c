@@ -2857,6 +2857,56 @@ int test_wolfSSL_session_cache_short_ticket_reuse(void)
 #endif /* SESSION_INDEX && HAVE_SESSION_TICKET && !NO_SESSION_CACHE &&
         * !NO_WOLFSSL_CLIENT && !NO_TLS */
 
+/* An evicted slot has an all-zero ID. A session with that ID must not take over
+ * the chain and ex_data left in it, and a short ID must not be cached. */
+int test_wolfSSL_session_cache_stale_id(void)
+{
+    EXPECT_DECLS;
+#if defined(SESSION_CERTS) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_SESSION* first = NULL;
+    WOLFSSL_SESSION* second = NULL;
+#ifdef HAVE_EX_DATA_CRYPTO
+    static byte marker;
+#endif
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+    ExpectNotNull(first = wolfSSL_SESSION_new());
+    ExpectNotNull(second = wolfSSL_SESSION_new());
+    if (EXPECT_SUCCESS()) {
+        /* Both use the all-zero ID so that they hash to the same row. */
+        first->side = WOLFSSL_SERVER_END;
+        first->sessionIDSz = ID_LEN;
+        first->chain.count = 1;
+        first->chain.certs[0].length = 1;
+    #ifdef HAVE_EX_DATA_CRYPTO
+        first->ex_data.ex_data[MAX_EX_DATA - 1] = &marker;
+    #endif
+        second->side = WOLFSSL_SERVER_END;
+        second->sessionIDSz = ID_LEN;
+    }
+
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, first), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_flush_sessions(ctx, (long)-1);
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, second), WOLFSSL_SUCCESS);
+    if (second != NULL) {
+        ExpectIntEQ(second->chain.count, 0);
+    #ifdef HAVE_EX_DATA_CRYPTO
+        ExpectNull(second->ex_data.ex_data[MAX_EX_DATA - 1]);
+    #endif
+        second->sessionIDSz = ID_LEN - 1;
+    }
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, second), WOLFSSL_FAILURE);
+
+    wolfSSL_CTX_flush_sessions(ctx, (long)-1);
+    wolfSSL_SESSION_free(first);
+    wolfSSL_SESSION_free(second);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Appendix C.4: client applications should not offer tickets across
  * connections meant to be uncorrelated.  wolfSSL_SetServerID() is how an
  * application keeps such connections apart, so a shorter ID must not match a

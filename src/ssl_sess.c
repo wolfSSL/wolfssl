@@ -2100,8 +2100,8 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
 
     WOLFSSL_ENTER("AddSessionToCache");
 
-    if (idSz == 0) {
-        WOLFSSL_MSG("AddSessionToCache idSz == 0");
+    if (idSz != ID_LEN) {
+        WOLFSSL_MSG("AddSessionToCache idSz != ID_LEN");
         return BAD_FUNC_ARG;
     }
 
@@ -2171,8 +2171,8 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     #else
         cacheSession = &sessRow->Sessions[i];
     #endif
-        if (cacheSession && XMEMCMP(id,
-                cacheSession->sessionID, ID_LEN) == 0 &&
+        if (cacheSession && cacheSession->sessionIDSz == ID_LEN &&
+                XMEMCMP(id, cacheSession->sessionID, ID_LEN) == 0 &&
                 cacheSession->side == side) {
             WOLFSSL_MSG("Session already exists. Overwriting.");
             overwrite = 1;
