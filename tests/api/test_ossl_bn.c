@@ -171,6 +171,41 @@ int test_wolfSSL_BN(void)
     ExpectIntLT(BN_cmp(a, c), 0);
     ExpectIntGT(BN_cmp(c, b), 0);
 
+    ExpectIntEQ(BN_ucmp(a, b), 0);
+    ExpectIntLT(BN_ucmp(a, c), 0);
+    ExpectIntGT(BN_ucmp(c, b), 0);
+#if !defined(WOLFSSL_SP_MATH) && (!defined(WOLFSSL_SP_MATH_ALL) || \
+                                               defined(WOLFSSL_SP_INT_NEGATIVE))
+    /* Only the magnitudes are compared. a = 3, c = 4, d = -3, e = -4. */
+    {
+        BIGNUM* e = NULL;
+
+        ExpectNotNull(e = BN_new());
+        ExpectIntEQ(BN_set_word(d, 0), 1);
+        ExpectIntEQ(BN_sub(d, d, a), 1);
+        ExpectIntEQ(BN_set_word(e, 0), 1);
+        ExpectIntEQ(BN_sub(e, e, c), 1);
+        ExpectIntEQ(BN_is_negative(d), 1);
+        ExpectIntEQ(BN_is_negative(e), 1);
+
+        ExpectIntEQ(BN_ucmp(d, a), 0);
+        ExpectIntEQ(BN_ucmp(a, d), 0);
+        ExpectIntLT(BN_ucmp(d, c), 0);
+        ExpectIntGT(BN_ucmp(c, d), 0);
+        ExpectIntGT(BN_ucmp(e, a), 0);
+        ExpectIntLT(BN_ucmp(a, e), 0);
+        ExpectIntLT(BN_ucmp(d, e), 0);
+        ExpectIntGT(BN_ucmp(e, d), 0);
+        ExpectIntEQ(BN_ucmp(e, e), 0);
+        /* The numbers compared are not changed. */
+        ExpectIntEQ(BN_is_negative(d), 1);
+        ExpectIntEQ(BN_is_negative(e), 1);
+        ExpectIntEQ(BN_get_word(d), 3);
+        ExpectIntEQ(BN_get_word(e), 4);
+        BN_free(e);
+    }
+#endif
+
 #if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
     ExpectIntEQ(BN_print_fp(XBADFILE, NULL), 0);
     ExpectIntEQ(BN_print_fp(XBADFILE, &emptyBN), 0);
@@ -531,6 +566,41 @@ int test_wolfSSL_BN_bits(void)
 
     ExpectIntEQ(BN_set_bit(a, 129), 1);
     ExpectIntEQ(BN_get_word(a), WOLFSSL_BN_MAX_VAL);
+
+#if !defined(WOLFSSL_SP_MATH) && (!defined(WOLFSSL_SP_MATH_ALL) || \
+                                               defined(WOLFSSL_SP_INT_NEGATIVE))
+    /* Negative: bit of the magnitude is cleared and sign kept.
+     * -0x6f with bit 3 cleared is -0x67. */
+    {
+        BIGNUM* n = NULL;
+        BIGNUM* m = NULL;
+
+        ExpectNotNull(n = BN_new());
+        ExpectNotNull(m = BN_new());
+        ExpectIntEQ(BN_set_word(n, 0), 1);
+        ExpectIntEQ(BN_set_word(m, 0x6f), 1);
+        ExpectIntEQ(BN_sub(n, n, m), 1);
+        ExpectIntEQ(BN_is_negative(n), 1);
+        ExpectIntEQ(BN_is_bit_set(n, 3), 1);
+        ExpectIntEQ(BN_clear_bit(n, 3), 1);
+        ExpectIntEQ(BN_is_bit_set(n, 3), 0);
+        ExpectIntEQ(BN_is_negative(n), 1);
+        ExpectIntEQ(BN_get_word(n), 0x67);
+        /* Bit already clear: no change. */
+        ExpectIntEQ(BN_clear_bit(n, 3), 1);
+        ExpectIntEQ(BN_is_negative(n), 1);
+        ExpectIntEQ(BN_get_word(n), 0x67);
+        /* Zero result is not negative. -8 with bit 3 cleared is 0. */
+        ExpectIntEQ(BN_set_word(n, 0), 1);
+        ExpectIntEQ(BN_set_word(m, 8), 1);
+        ExpectIntEQ(BN_sub(n, n, m), 1);
+        ExpectIntEQ(BN_clear_bit(n, 3), 1);
+        ExpectIntEQ(BN_is_zero(n), 1);
+        ExpectIntEQ(BN_is_negative(n), 0);
+        BN_free(n);
+        BN_free(m);
+    }
+#endif
 
 #ifdef WOLFSSL_HAVE_MP_MOD_2D
     /* Invalid parameters. */

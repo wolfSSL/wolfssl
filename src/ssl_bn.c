@@ -988,9 +988,12 @@ int wolfSSL_BN_clear_bit(WOLFSSL_BIGNUM* bn, int n)
         if ((ret == 1) && (mp_set_bit(tmp, n) != MP_OKAY)) {
             ret = 0;
         }
-        /* Clear bit by sutraction. */
-        if ((ret == 1) && (mp_sub((mp_int*)bn->internal, tmp,
-                (mp_int*)bn->internal) != MP_OKAY)) {
+        /* Clear bit in the magnitude: subtract it from a positive number and
+         * add it to a negative number. */
+        if ((ret == 1) && ((wolfSSL_BN_is_negative(bn) ?
+                mp_add((mp_int*)bn->internal, tmp, (mp_int*)bn->internal) :
+                mp_sub((mp_int*)bn->internal, tmp, (mp_int*)bn->internal)) !=
+                MP_OKAY)) {
             ret = 0;
         }
 
@@ -1243,8 +1246,8 @@ int wolfSSL_BN_ucmp(const WOLFSSL_BIGNUM* a, const WOLFSSL_BIGNUM* b)
          * required, compare, and then free.  Must copy because there is
          * possibility of switch to positive but they are declared const.
          * wolfssl_bn_set_neg() only returns -1 if the bn is NULL, but we
-         * already check that so we can ignore the return code. Note for
-         * wolfSSL_BN_is_negative if n=1 then set to positive. */
+         * already check that so we can ignore the return code. Note that
+         * wolfssl_bn_set_neg() with neg=0 sets the number to positive. */
         WOLFSSL_BIGNUM* abs_a = wolfSSL_BN_dup(a);
         WOLFSSL_BIGNUM* abs_b = wolfSSL_BN_dup(b);
 
@@ -1256,11 +1259,11 @@ int wolfSSL_BN_ucmp(const WOLFSSL_BIGNUM* a, const WOLFSSL_BIGNUM* b)
         }
 
         if (wolfSSL_BN_is_negative(abs_a)) {
-            wolfssl_bn_set_neg(abs_a, 1);
+            wolfssl_bn_set_neg(abs_a, 0);
         }
 
         if (wolfSSL_BN_is_negative(abs_b)) {
-            wolfssl_bn_set_neg(abs_b, 1);
+            wolfssl_bn_set_neg(abs_b, 0);
         }
 
         ret = wolfSSL_BN_cmp(abs_a, abs_b);
