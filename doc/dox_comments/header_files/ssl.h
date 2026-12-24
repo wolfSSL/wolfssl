@@ -13552,6 +13552,13 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
     A mismatch between the inner and outer CRL signature algorithm OIDs
     returns ASN_SIG_OID_E.
 
+    With or without --enable-cert-verify-callback-extra, a non-zero
+    return at use time can accept only a missing CRL, a missing signer,
+    a failed signature comparison, or a past nextUpdate. Encoding and
+    algorithm errors remain failures. If a synchronous CRL fetch returns
+    WOLFSSL_CBIO_ERR_WANT_READ, the check uses the local list result.
+    With no matching entry, the callback can therefore accept CRL_MISSING.
+
     At use time, accepting a signature or signer error permits use of
     that CRL. If it has also expired, the callback runs again with
     CRL_CERT_DATE_ERR. Accepting both errors still leaves a listed

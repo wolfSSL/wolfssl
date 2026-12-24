@@ -1611,13 +1611,6 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
             ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
                 depth == retryDepth, verifyCb);
-            if (depth == retryDepth &&
-                    (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                     ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E))) {
-                ctx->error = savedError;
-                ctx->error_depth = savedErrorDepth;
-                goto exit;
-            }
             if (X509StoreVerifyClosed(ret))
                 goto closedError;
             if (cbRejected) {
@@ -1628,19 +1621,20 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 goto exit;
             }
             if (ret != WOLFSSL_SUCCESS) {
-                /* WOLFSSL_PARTIAL_CHAIN may only terminate the chain at a
-                 * certificate the caller actually trusts, so verify that
-                 * ctx->current_cert is itself in the original trust set. */
-                if (X509StoreCertPartialChainEnabled(ctx) &&
-                    X509StoreCertIsTrusted(ctx, ctx->current_cert,
-                        origTrustedSk)) {
+                /* issuerChecked means the current certificate is a
+                 * caller-trusted partial-chain anchor. */
+                if (issuerChecked) {
                     ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
                     if (ret != WOLFSSL_SUCCESS)
                         goto exit;
-                    /* Clear error set by the failed X509StoreVerifyCert
-                     * attempt; the partial-chain fallback accepted the
-                     * chain at a caller-trusted certificate. */
-                    ctx->error = 0;
+                    /* Discard only this failed attempt on retry. */
+                    if (depth == retryDepth) {
+                        ctx->error = priorError;
+                        ctx->error_depth = priorErrorDepth;
+                    }
+                    else {
+                        ctx->error = 0;
+                    }
                     ret = WOLFSSL_SUCCESS;
                     /* The caller-trusted certificate terminates the path:
                      * it is the anchor, so stop here rather than falling
@@ -1649,11 +1643,23 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                      * second time.  Mirrors the self-issued terminus break
                      * above; the depth>0/done==0 success path accepts it. */
                     break;
-                } else {
-                    X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
-                        &depth, origDepth);
-                    continue;
                 }
+                /* After a key mismatch, a missing issuer exhausts only
+                 * this link. Backtrack until the leaf has no path left. */
+                if (depth == retryDepth) {
+                    if (depth == origDepth) {
+                        if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+                                ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                            ctx->error = savedError;
+                            ctx->error_depth = savedErrorDepth;
+                        }
+                        goto exit;
+                    }
+                    retryDepth++;
+                }
+                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
+                    &depth, origDepth);
+                continue;
             }
 
             /* Cert verified, finish building the chain */

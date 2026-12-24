@@ -2502,13 +2502,16 @@ static int retryPathCb(int ok, X509_STORE_CTX* ctx)
     return 1;
 }
 
+enum RetryAnchor { RETRY_NONE, RETRY_CM, RETRY_PARTIAL, RETRY_LEAF };
+
 static int test_inter_key_retry(X509* leaf, X509* inter, X509* inter2,
-    X509* root, int trusted)
+    X509* root, enum RetryAnchor anchor)
 {
     EXPECT_DECLS;
     X509_STORE* store = NULL;
     X509_STORE_CTX* ctx = NULL;
     STACK_OF(X509)* untrusted = NULL;
+    int trusted = anchor != RETRY_NONE;
     int i;
     Signer* signer = NULL;
 
@@ -2521,10 +2524,16 @@ static int test_inter_key_retry(X509* leaf, X509* inter, X509* inter2,
     }
     /* Trust the intermediate directly in the CM only. The copy in the
      * untrusted list still leads to the incompatible root first. */
-    if (trusted && EXPECT_SUCCESS()) {
+    if (anchor == RETRY_CM && EXPECT_SUCCESS()) {
         ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(store->cm,
             inter->derCert->buffer, (long)inter->derCert->length,
             WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    }
+    /* A trusted leaf requires backtracking past the first retry. */
+    if (anchor == RETRY_PARTIAL || anchor == RETRY_LEAF) {
+        ExpectIntEQ(X509_STORE_add_cert(store,
+            anchor == RETRY_PARTIAL ? inter2 : leaf), 1);
+        ExpectIntEQ(X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN), 1);
     }
     ExpectNotNull(untrusted = sk_X509_new_null());
     ExpectIntGT(sk_X509_push(untrusted, inter), 0);
@@ -2542,6 +2551,15 @@ static int test_inter_key_retry(X509* leaf, X509* inter, X509* inter2,
             X509_V_ERR_CERT_HAS_EXPIRED :
             X509_V_ERR_CERT_SIGNATURE_FAILURE);
         ExpectIntEQ(ctx->error_depth, trusted ? 0 : 2);
+        if (anchor == RETRY_PARTIAL || anchor == RETRY_LEAF) {
+            STACK_OF(X509)* chain = X509_STORE_CTX_get_chain(ctx);
+            int count = anchor == RETRY_PARTIAL ? 2 : 1;
+
+            ExpectNotNull(chain);
+            ExpectIntEQ(sk_X509_num(chain), count);
+            ExpectIntEQ(X509_cmp(sk_X509_value(chain, count - 1),
+                anchor == RETRY_PARTIAL ? inter2 : leaf), 0);
+        }
     }
     X509_STORE_CTX_free(ctx);
     X509_STORE_free(store);
@@ -3490,8 +3508,14 @@ int test_X509_verify_cert_untrusted_inter(void)
 #endif
         storeStackRes = test_untrusted_inter_store_stack_unchanged(leaf, inter,
                             tamperedInter, inter2, root);
-        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root, 0), 1);
-        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root, 1), 1);
+        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root,
+            RETRY_NONE), 1);
+        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root,
+            RETRY_CM), 1);
+        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root,
+            RETRY_PARTIAL), 1);
+        ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root,
+            RETRY_LEAF), 1);
         ExpectIntEQ(sanityRes, 1);
         ExpectIntEQ(twoLevelRes, 1);
         ExpectIntEQ(emptyStoreRes, 1);
