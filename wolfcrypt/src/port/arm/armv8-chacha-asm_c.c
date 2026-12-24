@@ -61,7 +61,7 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         /* Load state to encrypt */
         "ld1	{v16.4s, v17.4s, v18.4s, v19.4s}, [%x[ctx]]\n\t"
         "cmp	%w[len], #0x140\n\t"
-        "b.lt	L_chacha_crypt_bytes_arm64_lt_320_%=\n\t"
+        "b.cc	L_chacha_crypt_bytes_arm64_lt_320_%=\n\t"
         "mov	w25, #4\n\t"
         "\n"
     "L_chacha_crypt_bytes_arm64_loop_320_%=:\n\t"
@@ -435,12 +435,12 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         "st1	{v0.4s, v1.4s, v2.4s, v3.4s}, [%x[c]], #0x40\n\t"
         "cmp	%w[len], #0x140\n\t"
         "add	v19.4s, v19.4s, v29.4s\n\t"
-        "b.ge	L_chacha_crypt_bytes_arm64_loop_320_%=\n\t"
+        "b.cs	L_chacha_crypt_bytes_arm64_loop_320_%=\n\t"
         /* Done doing 320 bytes at a time */
         "\n"
     "L_chacha_crypt_bytes_arm64_lt_320_%=:\n\t"
         "cmp	%w[len], #0x100\n\t"
-        "b.lt	L_chacha_crypt_bytes_arm64_lt_256_%=\n\t"
+        "b.cc	L_chacha_crypt_bytes_arm64_lt_256_%=\n\t"
         /* Move state into vector registers */
         "dup	v0.4s, v16.s[0]\n\t"
         "dup	v1.4s, v16.s[1]\n\t"
@@ -673,7 +673,7 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         "\n"
     "L_chacha_crypt_bytes_arm64_lt_256_%=:\n\t"
         "cmp	%w[len], #0x80\n\t"
-        "b.lt	L_chacha_crypt_bytes_arm64_lt_128_%=\n\t"
+        "b.cc	L_chacha_crypt_bytes_arm64_lt_128_%=\n\t"
         "ld1	{v24.16b, v25.16b, v26.16b, v27.16b}, [%x[m]], #0x40\n\t"
         /* Move state into vector registers */
         "mov	v4.16b, v16.16b\n\t"
@@ -864,7 +864,7 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         /* Check if data is less than 64 bytes - store in over */
         "cmp	%w[len], #0x40\n\t"
         "add	v19.4s, v19.4s, v31.4s\n\t"
-        "b.lt	L_chacha_crypt_bytes_arm64_lt_64_%=\n\t"
+        "b.cc	L_chacha_crypt_bytes_arm64_lt_64_%=\n\t"
         /* Encipher 64 bytes */
         "ld1	{v24.16b, v25.16b, v26.16b, v27.16b}, [%x[m]], #0x40\n\t"
         "eor	v24.16b, v24.16b, v0.16b\n\t"
@@ -885,7 +885,7 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         "str	%w[rol8], [%x[ctx], #64]\n\t"
         /* Encipher 32 bytes */
         "cmp	%w[len], #32\n\t"
-        "b.lt	L_chacha_crypt_bytes_arm64_lt_32_%=\n\t"
+        "b.cc	L_chacha_crypt_bytes_arm64_lt_32_%=\n\t"
         "ld1	{v24.16b, v25.16b}, [%x[m]], #32\n\t"
         "eor	v24.16b, v24.16b, v0.16b\n\t"
         "eor	v25.16b, v25.16b, v1.16b\n\t"
@@ -897,7 +897,7 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         "\n"
     "L_chacha_crypt_bytes_arm64_lt_32_%=:\n\t"
         "cmp	%w[len], #16\n\t"
-        "b.lt	L_chacha_crypt_bytes_arm64_lt_16_%=\n\t"
+        "b.cc	L_chacha_crypt_bytes_arm64_lt_16_%=\n\t"
         /* Encipher 16 bytes */
         "ld1	{v24.16b}, [%x[m]], #16\n\t"
         "eor	v24.16b, v24.16b, v0.16b\n\t"
@@ -908,7 +908,7 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         "\n"
     "L_chacha_crypt_bytes_arm64_lt_16_%=:\n\t"
         "cmp	%w[len], #8\n\t"
-        "b.lt	L_chacha_crypt_bytes_arm64_lt_8_%=\n\t"
+        "b.cc	L_chacha_crypt_bytes_arm64_lt_8_%=\n\t"
         /* Encipher 8 bytes */
         "ld1	{v24.8b}, [%x[m]], #8\n\t"
         "eor	v24.8b, v24.8b, v0.8b\n\t"
@@ -927,7 +927,7 @@ void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c, const byte* m, word32 len)
         "strb	%w[ctr], [%x[c]], #1\n\t"
         "subs	%w[len], %w[len], #1\n\t"
         "lsr	%[rol8], %[rol8], #8\n\t"
-        "b.gt	L_chacha_crypt_bytes_arm64_loop_lt_8_%=\n\t"
+        "b.hi	L_chacha_crypt_bytes_arm64_loop_lt_8_%=\n\t"
         "\n"
     "L_chacha_crypt_bytes_arm64_done_%=:\n\t"
         "\n"
@@ -997,7 +997,7 @@ void wc_chacha_use_over(byte* over, byte* output, const byte* input, word32 len)
         "\n"
     "L_chacha_use_over_arm64_16byte_loop_%=:\n\t"
         "cmp	%w[len], #16\n\t"
-        "b.lt	L_chacha_use_over_arm64_word_loop_%=\n\t"
+        "b.cc	L_chacha_use_over_arm64_word_loop_%=\n\t"
         /* 16 bytes of state XORed into message. */
         "ld1	{v0.16b}, [%x[over]], #16\n\t"
         "ld1	{v1.16b}, [%x[input]], #16\n\t"
@@ -1009,7 +1009,7 @@ void wc_chacha_use_over(byte* over, byte* output, const byte* input, word32 len)
         "\n"
     "L_chacha_use_over_arm64_word_loop_%=:\n\t"
         "cmp	%w[len], #4\n\t"
-        "b.lt	L_chacha_use_over_arm64_byte_loop_%=\n\t"
+        "b.cc	L_chacha_use_over_arm64_byte_loop_%=\n\t"
         /* 4 bytes of state XORed into message. */
         "ldr	w4, [%x[over]], #4\n\t"
         "ldr	w5, [%x[input]], #4\n\t"

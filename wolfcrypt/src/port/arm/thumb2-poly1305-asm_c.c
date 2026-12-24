@@ -290,11 +290,11 @@ WC_OMIT_FRAME_POINTER void poly1305_blocks_thumb2_16(Poly1305* ctx,
         "STR	r2, [sp, #20]\n\t"
         /* Loop again if more message to do. */
 #if defined(__GNUC__)
-        "BGT	L_poly1305_thumb2_16_loop_%=\n\t"
+        "BHI	L_poly1305_thumb2_16_loop_%=\n\t"
 #elif defined(__IAR_SYSTEMS_ICC__) && (__VER__ < 9000000)
-        "BGT.N	L_poly1305_thumb2_16_loop\n\t"
+        "BHI.N	L_poly1305_thumb2_16_loop\n\t"
 #else
-        "BGT.N	L_poly1305_thumb2_16_loop_%=\n\t"
+        "BHI.N	L_poly1305_thumb2_16_loop_%=\n\t"
 #endif
         "STM	lr, {r4, r5, r6, r7, r8}\n\t"
         "\n"
