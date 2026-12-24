@@ -54,4 +54,22 @@ Signer* GetCAByNameSide(WOLFSSL_CERT_MANAGER* cm, byte* hash,
 {
     return NULL;
 }
+
+Signer* wolfssl_local_GetCAByKeyIdSide(WOLFSSL_CERT_MANAGER* cm,
+    const byte* keyId, const byte* nameHash, byte side)
+{
+    return NULL;
+}
 #endif
+
+Signer* wolfssl_local_GetCAForSigHash(WOLFSSL_CERT_MANAGER* cm,
+    const Signer* ca, const byte* issuerHash, const byte* sigHash)
+{
+    return NULL;
+}
+
+Signer* wolfssl_local_GetCAByKeyId(WOLFSSL_CERT_MANAGER* cm,
+    const byte* keyId, const byte* nameHash)
+{
+    return NULL;
+}

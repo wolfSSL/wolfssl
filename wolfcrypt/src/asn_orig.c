@@ -4676,6 +4676,8 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
 #endif
     byte          hash[KEYID_SIZE];
     Signer*       ca = NULL;
+    int           byName = 0;
+    int           selfIssued = 1;
     word32        idx = 0;
     int           len;
     word32        tbsCertIdx = 0;
@@ -4791,8 +4793,14 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         idx += len;
 
         /* subject */
-        if (GetSequence(cert, &idx, &len, certSz) < 0)
+        localIdx = idx;
+        if (GetSequence(cert, &idx, &len, certSz) < 0) {
             ret = ASN_PARSE_E;
+        }
+        else {
+            selfIssued = ((word32)len + idx - localIdx == issuerSz) &&
+                (XMEMCMP(cert + localIdx, cert + issuerIdx, issuerSz) == 0);
+        }
     }
     if (ret == 0) {
         idx += len;
@@ -4939,6 +4947,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
                 HashIdAlg(signatureOID));
             if (ret == 0)
                 ca = GetCAByName(cm, hash);
+            byName = 1;
         }
     }
 #else
@@ -4947,6 +4956,7 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
             HashIdAlg(signatureOID));
         if (ret == 0)
             ca = GetCA(cm, hash);
+        byName = 1;
     }
 #endif /* !NO_SKID */
     if (ca == NULL && pubKey == NULL)
@@ -4992,6 +5002,17 @@ static int CheckCertSignature_ex(const byte* cert, word32 certSz, void* heap,
         /* signatureValue */
         if (CheckBitString(cert, &idx, &len, certSz, 1, NULL) < 0)
             ret = ASN_PARSE_E;
+    }
+    /* Only a self-issued certificate can be an anchor found by its issuer's
+     * name. */
+    byName = byName && selfIssued;
+    if ((ret == 0) && (pubKey == NULL) && (ca->selfOnly || byName)) {
+        /* The issuer's name picks the signer to stand in, if any. */
+        ret = CalcHashId_ex(cert + issuerIdx, issuerSz, hash,
+            HashIdAlg(signatureOID));
+        if (ret == 0)
+            ret = SignerMayVerify(cm, &ca, byName, hash, 0, cert + idx,
+                (word32)len, signatureOID);
     }
 
     if (ret == 0) {
