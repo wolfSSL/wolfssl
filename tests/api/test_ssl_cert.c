@@ -6466,6 +6466,205 @@ int test_wolfSSL_session_chain_oversized_cert(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
+    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM)
+static struct {
+    const byte* strayDer;
+    int  straySz;
+    const byte* caDer;
+    int  caSz;
+    int  leafCount;
+    int  strayFound;
+    int  caAtOne;
+} test_chain_stray_probe;
+
+static int test_chain_stray_probe_cb(int preverify,
+    WOLFSSL_X509_STORE_CTX* store)
+{
+    WOLF_STACK_OF(WOLFSSL_X509)* sk = wolfSSL_X509_STORE_CTX_get_chain(store);
+    int i;
+
+    for (i = 0; i < wolfSSL_sk_X509_num(sk); i++) {
+        int derSz = 0;
+        const byte* der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, i),
+            &derSz);
+
+        if ((der != NULL) && (derSz == test_chain_stray_probe.straySz) &&
+                (XMEMCMP(der, test_chain_stray_probe.strayDer,
+                    (size_t)derSz) == 0)) {
+            test_chain_stray_probe.strayFound = 1;
+        }
+    }
+    if (wolfSSL_X509_STORE_CTX_get_error_depth(store) == 0) {
+        int derSz = 0;
+        const byte* der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, 1),
+            &derSz);
+
+        test_chain_stray_probe.leafCount = wolfSSL_sk_X509_num(sk);
+        test_chain_stray_probe.caAtOne = (der != NULL) &&
+            (derSz == test_chain_stray_probe.caSz) &&
+            (XMEMCMP(der, test_chain_stray_probe.caDer, (size_t)derSz) == 0);
+    }
+    return preverify;
+}
+#endif
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
+    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM)
+/* Server sends server-cert followed by strayFile. A non-NULL caFile replaces
+ * the client's trusted CAs. */
+static int test_chain_stray_run(const char* strayFile, const char* caFile,
+    int expCount, int expStray, int expCaAtOne)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte* leaf = NULL;
+    byte* stray = NULL;
+    byte* chain = NULL;
+    byte* ca = NULL;
+    size_t leafSz = 0;
+    size_t straySz = 0;
+    size_t caSz = 0;
+
+    ExpectIntEQ(load_file("./certs/server-cert.der", &leaf, &leafSz), 0);
+    ExpectIntEQ(load_file(strayFile, &stray, &straySz), 0);
+    ExpectIntEQ(load_file("./certs/ca-cert.der", &ca, &caSz), 0);
+    ExpectNotNull(chain = (byte*)XMALLOC(leafSz + straySz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (EXPECT_SUCCESS()) {
+        XMEMCPY(chain, leaf, leafSz);
+        XMEMCPY(chain + leafSz, stray, straySz);
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c,
+        "./certs/ca-ecc-cert.pem", NULL), WOLFSSL_SUCCESS);
+    if (caFile != NULL) {
+        byte* der = NULL;
+        size_t derSz = 0;
+
+        ExpectIntEQ(load_file(caFile, &der, &derSz), 0);
+        ExpectIntEQ(wolfSSL_CTX_UnloadCAs(ctx_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx_c, der, (long)derSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_s, chain,
+        (long)(leafSz + straySz), WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+    XMEMSET(&test_chain_stray_probe, 0, sizeof(test_chain_stray_probe));
+    test_chain_stray_probe.strayDer = stray;
+    test_chain_stray_probe.straySz = (int)straySz;
+    test_chain_stray_probe.caDer = ca;
+    test_chain_stray_probe.caSz = (int)caSz;
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_PEER, test_chain_stray_probe_cb);
+    (void)test_memio_do_handshake(ssl_c, ssl_s, 10, NULL);
+
+    ExpectIntEQ(test_chain_stray_probe.leafCount, expCount);
+    ExpectIntEQ(test_chain_stray_probe.strayFound, expStray);
+    ExpectIntEQ(test_chain_stray_probe.caAtOne, expCaAtOne);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    XFREE(chain, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(leaf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(stray, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ca, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_wolfSSL_STORE_CTX_get_chain_stray_cert(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
+    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM)
+    /* A trusted root that did not issue the server's cert. */
+    ExpectIntEQ(test_chain_stray_run("./certs/ca-ecc-cert.der", NULL, 2, 0, 1),
+        TEST_SUCCESS);
+    /* The issuer's name on another key, sent by the peer. */
+    ExpectIntEQ(test_chain_stray_run("./certs/ca-cert-chain.der", NULL, 2, 0,
+        1), TEST_SUCCESS);
+    /* The real issuer, sent by the peer. */
+    ExpectIntEQ(test_chain_stray_run("./certs/ca-cert.der", NULL, 2, 1, 1),
+        TEST_SUCCESS);
+    /* The issuer's name on another key, trusted by the client. */
+    ExpectIntEQ(test_chain_stray_run("./certs/ca-ecc-cert.der",
+        "./certs/ca-cert-chain.der", 1, 0, 0), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A cert with its issuer's name but another key is not the end of the chain. */
+int test_wolfSSL_STORE_CTX_get_chain_self_issued(void)
+{
+    EXPECT_DECLS;
+#if defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM)
+    static const char* files[] = {
+        "./certs/test/server-self-issued-cert.pem", "./certs/ca-cert.pem"
+    };
+    WOLFSSL_X509* certs[2] = { NULL, NULL };
+    WOLFSSL_X509_CHAIN* peer = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* ctx = NULL;
+    WOLF_STACK_OF(WOLFSSL_X509)* sk = NULL;
+    const byte* der = NULL;
+    int count;
+    int i;
+
+    ExpectNotNull(peer = (WOLFSSL_X509_CHAIN*)XMALLOC(sizeof(*peer), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    if (peer != NULL)
+        XMEMSET(peer, 0, sizeof(*peer));
+    for (i = 0; i < 2; i++) {
+        ExpectNotNull(certs[i] = wolfSSL_X509_load_certificate_file(files[i],
+            WOLFSSL_FILETYPE_PEM));
+        ExpectNotNull(der = wolfSSL_X509_get_der(certs[i],
+            &peer->certs[i].length));
+        ExpectIntLE(peer->certs[i].length, MAX_X509_SIZE);
+        if (EXPECT_SUCCESS())
+            XMEMCPY(peer->certs[i].buffer, der, (size_t)peer->certs[i].length);
+    }
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    ExpectIntEQ(wolfSSL_X509_STORE_add_cert(store, certs[1]), WOLFSSL_SUCCESS);
+
+    /* The root comes from the store, then from the peer. */
+    for (count = 1; count <= 2; count++) {
+        ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, NULL, NULL),
+            WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            peer->count = count;
+            ctx->sesChain = peer;
+        }
+        ExpectNotNull(sk = wolfSSL_X509_STORE_CTX_get_chain(ctx));
+        ExpectIntEQ(wolfSSL_sk_X509_num(sk), 2);
+        for (i = 0; i < 2; i++) {
+            ExpectIntEQ(wolfSSL_X509_cmp(wolfSSL_sk_X509_value(sk, i),
+                certs[i]), 0);
+        }
+        wolfSSL_X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+    }
+
+    wolfSSL_X509_STORE_free(store);
+    wolfSSL_X509_free(certs[0]);
+    wolfSSL_X509_free(certs[1]);
+    XFREE(peer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     !defined(NO_TLS) && !defined(NO_SHA256) && !defined(NO_ASN_TIME) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
