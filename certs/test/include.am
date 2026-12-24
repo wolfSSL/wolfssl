@@ -128,6 +128,7 @@ EXTRA_DIST += \
          certs/test/nc-ancestor/00-uri-permit-ca-permissive-cert.pem \
          certs/test/nc-ancestor/00-uri-permit-ca-permissive-key.pem \
          certs/test/nc-ancestor/01-uri-permit-ca-cert.pem \
+         certs/test/nc-ancestor/01-uri-permit-ca-critext-cert.pem \
          certs/test/nc-ancestor/01-uri-permit-ca-key.pem \
          certs/test/nc-ancestor/01-uri-permit-ca-selfissued-cert.pem \
          certs/test/nc-ancestor/01-uri-permit-ca-selfloop-cert.pem \
@@ -136,18 +137,24 @@ EXTRA_DIST += \
          certs/test/nc-ancestor/02-akid-skid-ca-cert.pem \
          certs/test/nc-ancestor/02-benign-sub-ca-cert.pem \
          certs/test/nc-ancestor/02-benign-sub-ca-key.pem \
+         certs/test/nc-ancestor/02-nested-nc-ca-cert.pem \
          certs/test/nc-ancestor/03-akid-name-leaf-cert.pem \
          certs/test/nc-ancestor/03-akid-name-valid-leaf-cert.pem \
          certs/test/nc-ancestor/03-akid-skid-leaf-cert.pem \
          certs/test/nc-ancestor/03-akid-skid-valid-leaf-cert.pem \
+         certs/test/nc-ancestor/03-critext-leaf-cert.pem \
          certs/test/nc-ancestor/03-leaf-attacker-key.pem \
          certs/test/nc-ancestor/03-leaf-chain.pem \
+         certs/test/nc-ancestor/03-leaf-chain-critext-ca.pem \
+         certs/test/nc-ancestor/03-nested-sub-ca-cert.pem \
          certs/test/nc-ancestor/03-selfissued-leaf-cert.pem \
          certs/test/nc-ancestor/03-selfissued-valid-leaf-cert.pem \
          certs/test/nc-ancestor/03-selfloop-leaf-cert.pem \
          certs/test/nc-ancestor/03-selfloop-valid-leaf-cert.pem \
          certs/test/nc-ancestor/03-valid-leaf-cert.pem \
-         certs/test/nc-ancestor/03-valid-leaf-key.pem
+         certs/test/nc-ancestor/03-valid-leaf-chain-critext-ca.pem \
+         certs/test/nc-ancestor/03-valid-leaf-key.pem \
+         certs/test/nc-ancestor/04-nested-leaf-cert.pem
 
 EXTRA_DIST += \
          certs/test/alt-chain-forged-ca/gen-alt-chain-forged-ca.sh \

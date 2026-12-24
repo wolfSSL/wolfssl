@@ -2721,6 +2721,10 @@ WOLFSSL_LOCAL int wc_local_CheckAltExtSet(const DecodedCert* cert);
 #endif
 WOLFSSL_TEST_VIS Signer* wc_local_MakeSigner(void* heap);
 WOLFSSL_TEST_VIS void    wc_local_FreeSigner(Signer* signer, void* heap);
+#ifndef IGNORE_NAME_CONSTRAINTS
+WOLFSSL_LOCAL int wc_local_ConfirmNameConstraints(const DecodedCert* ca,
+    DecodedCert* cert);
+#endif
 WOLFSSL_LOCAL void    FreeSignerTable(Signer** table, int rows, void* heap);
 WOLFSSL_LOCAL void    FreeSignerTableType(Signer** table, int rows, byte type,
                                           void* heap);

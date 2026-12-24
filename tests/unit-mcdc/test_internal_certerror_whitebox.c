@@ -183,15 +183,15 @@ static int wb_chain_signers(WOLFSSL_CTX* ctx)
     noncert.buffer = (byte*)client_key_der_2048;
     noncert.length = sizeof_client_key_der_2048;
 
-    if (ProcessPeerCertAddWaivedCA(ssl, &noncert, 0) >= 0 ||
-        ProcessPeerCertAddWaivedCA(ssl, &leaf, 0) != 0 ||
+    if (ProcessPeerCertAddHeldCA(ssl, &noncert, WOLFSSL_TEMP_CA, 0) >= 0 ||
+        ProcessPeerCertAddHeldCA(ssl, &leaf, WOLFSSL_TEMP_CA, 0) != 0 ||
         ssl->waivedCAs != NULL ||
-        ProcessPeerCertAddWaivedCA(ssl, &ca, 0) != 0)
+        ProcessPeerCertAddHeldCA(ssl, &ca, WOLFSSL_TEMP_CA, 0) != 0)
         goto done;
     retained = ssl->waivedCAs;
     if (retained == NULL || retained->publicKey == NULL ||
         retained->pubKeySize < 2 || retained->next != NULL ||
-        ProcessPeerCertAddWaivedCA(ssl, &ca, 0) != 0 ||
+        ProcessPeerCertAddHeldCA(ssl, &ca, WOLFSSL_TEMP_CA, 0) != 0 ||
         ssl->waivedCAs != retained || retained->next != NULL)
         goto done;
 
@@ -271,7 +271,8 @@ static int wb_chain_signer_side(void)
     inter.length = (word32)interSz;
     ca.buffer = (byte*)ca_cert_der_2048;
     ca.length = sizeof_ca_cert_der_2048;
-    if (ProcessPeerCertAddWaivedCA(ssl, &ca, 0) != 0 || ssl->waivedCAs == NULL)
+    if (ProcessPeerCertAddHeldCA(ssl, &ca, WOLFSSL_TEMP_CA, 0) != 0 ||
+            ssl->waivedCAs == NULL)
         goto done;
     ssl->waivedCAs->maxPathLen = 1;
     root->maxPathLen = 9;
@@ -481,6 +482,176 @@ done:
 }
 #endif
 
+#if defined(HAVE_CRL) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_STDIO_FILESYSTEM)
+/* The CRL walk over the leaf's CAs goes on through chain CAs the connection
+ * holds out of the cert manager, up to one the root revoked. A CA whose CRL
+ * entry the chain loop checked for a sent cert is left to it. */
+static int wb_crl_walk_held_cas(void)
+{
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    DerBuffer* der = NULL;
+    buffer caInt;
+    buffer caInt2;
+    size_t sz = 0;
+    DecodedCert dCert;
+    ProcPeerCertArgs args;
+    PeerChainCA sent[2];
+    int failed = 1;
+
+    caInt.buffer = NULL;
+    caInt2.buffer = NULL;
+    ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    if (ctx == NULL ||
+        wolfSSL_CTX_load_verify_locations(ctx, "certs/ca-cert.pem", NULL) !=
+            WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECKALL) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_LoadCRLFile(ctx,
+            "certs/crl/extra-crls/ca-int-cert-revoked.pem",
+            WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
+        goto done;
+    if (wc_FileLoad("certs/intermediate/ca-int-cert.der", &caInt.buffer, &sz,
+            NULL) != 0)
+        goto done;
+    caInt.length = (word32)sz;
+    if (wc_FileLoad("certs/intermediate/ca-int2-cert.der", &caInt2.buffer,
+            &sz, NULL) != 0)
+        goto done;
+    caInt2.length = (word32)sz;
+
+    /* ca-int is trusted only while the CRL it signed loads. */
+    if (AllocDer(&der, caInt.length, CA_TYPE, NULL) != 0)
+        goto done;
+    XMEMCPY(der->buffer, caInt.buffer, caInt.length);
+    if (AddCA(ctx->cm, &der, WOLFSSL_CHAIN_CA, VERIFY) != WOLFSSL_SUCCESS ||
+        wolfSSL_CTX_LoadCRLFile(ctx, "certs/crl/ca-int.pem",
+            WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS ||
+        wolfSSL_CertManagerUnloadIntermediateCerts(ctx->cm) !=
+            WOLFSSL_SUCCESS)
+        goto done;
+
+    ssl = wolfSSL_new(ctx);
+    if (ssl == NULL ||
+        ProcessPeerCertAddHeldCA(ssl, &caInt, WOLFSSL_CHAIN_CA, 0) != 0 ||
+        ProcessPeerCertAddHeldCA(ssl, &caInt2, WOLFSSL_CHAIN_CA, 0) != 0 ||
+        ssl->waivedCAs == NULL ||
+        GetCAByName(ctx->cm, ssl->waivedCAs->issuerNameHash) != NULL)
+        goto done;
+
+    XMEMSET(&dCert, 0, sizeof(dCert));
+    XMEMSET(&args, 0, sizeof(args));
+    dCert.ca = ssl->waivedCAs;
+    args.dCert = &dCert;
+    g_checks++;
+    if (ProcessPeerCertsChainCRLCheck(ssl, &args) !=
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED))
+        goto done;
+
+    XMEMSET(sent, 0, sizeof(sent));
+    args.chainCAs = sent;
+    args.totalCerts = 2;
+    XMEMCPY(sent[1].crlId, dCert.ca->issuerNameHash, SIGNER_DIGEST_SIZE);
+    XMEMCPY(sent[1].crlId + SIGNER_DIGEST_SIZE, dCert.ca->serialHash,
+        SIGNER_DIGEST_SIZE);
+    sent[1].flags = PEER_CA_JUDGED | PEER_CA_WALK_ABOVE;
+    g_checks++;
+    if (ProcessPeerCertsChainCRLCheck(ssl, &args) !=
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED))
+        goto done;
+    sent[1].flags = PEER_CA_JUDGED;
+    g_checks++;
+    if (ProcessPeerCertsChainCRLCheck(ssl, &args) != 0)
+        goto done;
+    /* A sent cert judged against another CRL entry, such as a self-issued
+     * copy of the CA, does not stand in for it. */
+    sent[1].crlId[SIGNER_DIGEST_SIZE] ^= 1;
+    sent[1].flags = PEER_CA_JUDGED;
+    g_checks++;
+    if (ProcessPeerCertsChainCRLCheck(ssl, &args) !=
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED))
+        goto done;
+    /* A sent cert without a key is not kept. */
+    sent[1].flags = 0;
+    args.certIdx = 1;
+    g_checks++;
+    if (ProcessPeerCertKeepCA(&args, PEER_CA_JUDGED) == 0 ||
+            sent[1].flags != 0)
+        goto done;
+
+    /* The verify callback accepted ca-int, revocation included, so the walk
+     * passes over it to the root. */
+    wolfSSL_free(ssl);
+    ssl = wolfSSL_new(ctx);
+    if (ssl == NULL ||
+        ProcessPeerCertAddHeldCA(ssl, &caInt, WOLFSSL_TEMP_CA, 0) != 0 ||
+        ProcessPeerCertAddHeldCA(ssl, &caInt2, WOLFSSL_CHAIN_CA, 0) != 0)
+        goto done;
+    XMEMSET(&args, 0, sizeof(args));
+    dCert.ca = ssl->waivedCAs;
+    args.dCert = &dCert;
+    g_checks++;
+    if (ProcessPeerCertsChainCRLCheck(ssl, &args) != 0)
+        goto done;
+    failed = 0;
+done:
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    XFREE(caInt.buffer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caInt2.buffer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return failed;
+}
+#endif
+
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+static int wb_staple_waive_cb(WOLFSSL* ssl, int err, byte* staple,
+    word32 stapleSz, word32 idx, void* arg)
+{
+    (void)ssl;
+    (void)err;
+    (void)staple;
+    (void)stapleSz;
+    (void)idx;
+    (void)arg;
+    return 0;
+}
+
+/* Waiving the staple error of a chain CA keeps none of the chain's CAs,
+ * including those below it that it signed. */
+static int wb_staple_waive_keeps_no_ca(void)
+{
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    size_t i;
+    int failed = 1;
+
+    ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
+    if (ctx == NULL)
+        goto done;
+    wolfSSL_CTX_set_ocsp_status_verify_cb(ctx, wb_staple_waive_cb, NULL);
+    ssl = wolfSSL_new(ctx);
+    if (ssl == NULL)
+        goto done;
+
+    ssl->stapledCAs[0] = (byte)((1 << 1) | (1 << 2));
+    g_checks++;
+    if (CsrDoStatusVerifyCb(ssl, NULL, 0, 2,
+            WC_NO_ERR_TRACE(OCSP_CERT_REVOKED)) != 0)
+        goto done;
+    failed = 0;
+    for (i = 0; i < sizeof(ssl->stapledCAs); i++) {
+        if (ssl->stapledCAs[i] != 0)
+            failed = 1;
+    }
+done:
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 /* ---------------------------------------------------------------- main */
 
 int main(void)
@@ -529,6 +700,21 @@ int main(void)
 #if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
     if (wb_retained_certificate()) {
         puts("internal certerror white-box: unexpected retained X509");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_CRL) && !defined(NO_ASN) && !defined(NO_RSA) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_STDIO_FILESYSTEM)
+    if (wb_crl_walk_held_cas()) {
+        puts("internal certerror white-box: CRL walk stopped at a held CA");
+        failed = 1;
+    }
+#endif
+#if defined(HAVE_OCSP) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) && \
+    defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+    if (wb_staple_waive_keeps_no_ca()) {
+        puts("internal certerror white-box: waived staple kept a chain CA");
         failed = 1;
     }
 #endif
