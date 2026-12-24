@@ -19715,9 +19715,8 @@ PRAGMA_GCC_DIAG_POP
     if (sigRet != 0 && args->dCert->ca != NULL &&
             args->dCert->ca->publicKey != NULL &&
             ProcessPeerCertIsWaivedCA(ssl, args->dCert->ca)) {
-        sigRet = CheckCertSignaturePubKey(cert->buffer, cert->length,
-            ssl->heap, args->dCert->ca->publicKey,
-            args->dCert->ca->pubKeySize, (int)args->dCert->ca->keyOID);
+        sigRet = CheckCertSignatureSigner(cert->buffer, cert->length,
+            ssl->heap, args->dCert->ca);
     }
     /* The lookup skips CAs limited for this side, so it can settle on another
      * signer of that name than the one checked above: verify with its key. */
