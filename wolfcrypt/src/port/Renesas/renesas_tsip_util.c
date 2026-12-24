@@ -2129,9 +2129,10 @@ int wc_tsip_RsaVerify(
 
     WOLFSSL_ENTER("tsip_RsaVerify");
 
-    /* HW verifies SHA-256 only; other hashes go to software */
+    /* HW verifies SHA-256 over a P-256 key only; others go to software */
     if (tsip_usable(ssl, 0) &&
-            ssl->options.peerHashAlgo == sha256_mac)
+            ssl->options.peerHashAlgo == sha256_mac &&
+            ssl->ecdhCurveOID == ECC_SECP256R1_OID)
         ret = tsip_ServerKeyExVerify(0, ssl, sig, sigSz, ctx);
     else
         ret = CRYPTOCB_UNAVAILABLE;

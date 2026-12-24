@@ -300,9 +300,10 @@ int wc_fspsm_RsaVerifyTLS(WOLFSSL* ssl, byte* sig, uint32_t sigSz,
 
     WOLFSSL_PKMSG("SCE RSA Verify: sigSz %d, keySz %d\n", sigSz, keySz);
 
-    /* HW verifies SHA-256 only; other hashes go to software */
+    /* HW verifies SHA-256 over a P-256 key only; others go to software */
     if (wc_fspsm_usable(ssl, 0) &&
-            ssl->options.peerHashAlgo == sha256_mac)
+            ssl->options.peerHashAlgo == sha256_mac &&
+            ssl->ecdhCurveOID == ECC_SECP256R1_OID)
       ret = fspsm_ServerKeyExVerify(0, ssl, sig, sigSz, ctx);
     else
       ret = CRYPTOCB_UNAVAILABLE;
