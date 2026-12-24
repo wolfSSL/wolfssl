@@ -1337,6 +1337,7 @@ static int wb_octet_next_len(byte* in, word32 inSz)
     pkcs7.stream->currContRmnSz = 0;
     pkcs7.stream->expected      = 1;
     pkcs7.stream->noContent     = 0;
+    pkcs7.stream->multi         = 1;
     pkcs7.stream->maxLen        = inSz;
 
     ret = wc_PKCS7_HandleOctetStrings(&pkcs7, in, inSz, &tmpIdx, &idx, 1);
@@ -2030,6 +2031,58 @@ static void wb_stage7_signature_rows(void)
 #endif /* !NO_PKCS7_STREAM && !NO_RSA && !NO_SHA256 */
 
 /* ------------------------------------------------------------------------- *
+ * Section 20: PKCS7_VerifySignedData() WC_PKCS7_VERIFY_STAGE6, a content type
+ * that wc_PKCS7_SetContentType() rejects while cntIdfCnt is non-zero.
+ *
+ * The state is entered directly: a corrupted message with missing
+ * end-of-contents octets is rejected before this stage.
+ * ------------------------------------------------------------------------- */
+#ifndef NO_PKCS7_STREAM
+static int wb_stage6_content_type(word32 oidSz)
+{
+    static byte eoc[ASN_INDEF_END_SZ] = { 0x00, 0x00 };
+    wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
+    int       ret;
+
+    if (p == NULL) {
+        return MEMORY_E;
+    }
+    if (wc_PKCS7_CreateStream(p) != 0) {
+        wc_PKCS7_Free(p);
+        return MEMORY_E;
+    }
+    p->stream->nonce = (byte*)XMALLOC(MAX_OID_SZ, p->heap, DYNAMIC_TYPE_PKCS7);
+    if (p->stream->nonce == NULL) {
+        wc_PKCS7_Free(p);
+        return MEMORY_E;
+    }
+    XMEMSET(p->stream->nonce, 0, MAX_OID_SZ);
+    p->stream->nonceSz   = oidSz;
+    p->stream->cntIdfCnt = 1;
+    p->stream->expected  = (word32)sizeof(eoc);
+    wc_PKCS7_ChangeState(p, WC_PKCS7_VERIFY_STAGE6);
+
+    ret = PKCS7_VerifySignedData(p, NULL, 0, eoc, (word32)sizeof(eoc), NULL, 0);
+    wc_PKCS7_Free(p);
+    return ret;
+}
+
+static void wb_stage6_content_type_rows(void)
+{
+    WB_NOTE("PKCS7_VerifySignedData(): STAGE6 content type set or rejected");
+    WB_CHECK(wb_stage6_content_type(0) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+            "STAGE6 empty content type is rejected");
+    WB_CHECK(wb_stage6_content_type(1) == WC_NO_ERR_TRACE(BUFFER_E),
+            "STAGE6 end-of-contents octets are skipped, then no data left");
+}
+#else
+static void wb_stage6_content_type_rows(void)
+{
+    WB_NOTE("NO_PKCS7_STREAM; STAGE6 content type rows skipped");
+}
+#endif /* !NO_PKCS7_STREAM */
+
+/* ------------------------------------------------------------------------- *
  * main -- always returns 0 so the test harness keeps this variant's
  * coverage even if an individual sub-section's build config disables it.
  * ------------------------------------------------------------------------- */
@@ -2064,6 +2117,7 @@ int main(void)
     wb_ktri_key_alg_dispatch();
     wb_ktri2_seq_peek_rows();
     wb_stage7_signature_rows();
+    wb_stage6_content_type_rows();
 
     if (rngRet == 0) {
         wc_FreeRng(&wbRng);
