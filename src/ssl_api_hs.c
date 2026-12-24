@@ -1449,7 +1449,12 @@ static int wolfSSL_ex_wrapper(WOLFSSL* ssl, HandShakeCallBack hsCb,
     struct sigaction oact;
 
 #define ERR_OUT(x) \
-    do { ssl->hsInfoOn = 0; ssl->toInfoOn = 0; return x; } while (0)
+    do { \
+        ssl->hsInfoOn = 0; \
+        ssl->toInfoOn = 0; \
+        XMEMSET(&ssl->toLimit, 0, sizeof(ssl->toLimit)); \
+        return x; \
+    } while (0)
 
     XMEMSET(&endTime, 0, sizeof(endTime));
 
@@ -1474,6 +1479,8 @@ static int wolfSSL_ex_wrapper(WOLFSSL* ssl, HandShakeCallBack hsCb,
         if (sret != 0) {
             ERR_OUT(sret);
         }
+        ssl->toStart = startTime;
+        ssl->toLimit = timeout;
     }
 
     /* do main work */
@@ -1503,6 +1510,7 @@ static int wolfSSL_ex_wrapper(WOLFSSL* ssl, HandShakeCallBack hsCb,
         if (tret != 0) {
             ret = tret;    /* more pressing error, stomp */
         }
+        XMEMSET(&ssl->toLimit, 0, sizeof(ssl->toLimit));
 
         /* if we had a timeout call callback */
         if (ssl->timeoutInfo.timeoutName[0]) {

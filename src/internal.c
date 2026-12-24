@@ -14475,6 +14475,55 @@ int SendHandshakeMsgSplit(WOLFSSL* ssl, const byte* msg, word32 msgSz,
 }
 
 
+#ifdef WOLFSSL_CALLBACKS
+/* Whether the handshake has a time limit and it has passed. Compares the time
+ * elapsed, as a deadline can overflow time_t. */
+static int CallbacksHandShakeLimitPassed(const WOLFSSL* ssl)
+{
+    struct timeval now;
+    struct timeval elapsed;
+
+    if ((ssl->toLimit.tv_sec | ssl->toLimit.tv_usec) == 0)
+        return 0;
+    if (gettimeofday(&now, 0) != 0)
+        return 0;
+    elapsed.tv_sec  = now.tv_sec - ssl->toStart.tv_sec;
+    elapsed.tv_usec = now.tv_usec - ssl->toStart.tv_usec;
+    if (elapsed.tv_usec < 0) {
+        elapsed.tv_sec--;
+        elapsed.tv_usec += 1000000;
+    }
+    if (elapsed.tv_sec != ssl->toLimit.tv_sec)
+        return elapsed.tv_sec > ssl->toLimit.tv_sec;
+    return elapsed.tv_usec >= ssl->toLimit.tv_usec;
+}
+
+/* Returns 1, and names the timeout, when the handshake timer has expired.
+ * waiting is set when a send or receive was interrupted. Otherwise the limit
+ * must have passed too: another handshake can have turned the timer off. */
+static int CallbacksHandShakeTimedOut(WOLFSSL* ssl, const char* name,
+    int waiting)
+{
+    struct itimerval timeout;
+
+    if (!ssl->toInfoOn)
+        return 0;
+    if (!waiting) {
+        if (!CallbacksHandShakeLimitPassed(ssl))
+            return 0;
+    }
+    if (getitimer(ITIMER_REAL, &timeout) != 0)
+        return 0;
+    if ((timeout.it_value.tv_sec | timeout.it_value.tv_usec) != 0)
+        return 0;
+
+    XSTRNCPY(ssl->timeoutInfo.timeoutName, name, MAX_TIMEOUT_NAME_SZ);
+    ssl->timeoutInfo.timeoutName[MAX_TIMEOUT_NAME_SZ] = '\0';
+    WOLFSSL_MSG("Got our timeout");
+    return 1;
+}
+#endif /* WOLFSSL_CALLBACKS */
+
 /* return bytes received, WANT_READ or WANT_WRITE to call again,
  * WOLFSSL_FATAL_ERROR on error, or BAD_FUNC_ARG if ssl is null */
 static int wolfSSLReceive(WOLFSSL* ssl, byte* buf, word32 sz)
@@ -14500,6 +14549,12 @@ static int wolfSSLReceive(WOLFSSL* ssl, byte* buf, word32 sz)
     }
 
 retry:
+#ifdef WOLFSSL_CALLBACKS
+    /* The timer's signal is lost unless a receive is waiting when it comes. */
+    if (CallbacksHandShakeTimedOut(ssl, "recv() timeout", 0)) {
+        return WANT_READ;
+    }
+#endif
     recvd = ssl->CBIORecv(ssl, (char *)buf, (int)sz, ssl->IOCB_ReadCtx);
     if (recvd < 0) {
         switch (recvd) {
@@ -14537,19 +14592,8 @@ retry:
             case WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR): /* interrupt */
                 /* see if we got our timeout */
                 #ifdef WOLFSSL_CALLBACKS
-                    if (ssl->toInfoOn) {
-                        struct itimerval timeout;
-                        getitimer(ITIMER_REAL, &timeout);
-                        if (timeout.it_value.tv_sec == 0 &&
-                                                timeout.it_value.tv_usec == 0) {
-                            XSTRNCPY(ssl->timeoutInfo.timeoutName,
-                                    "recv() timeout", MAX_TIMEOUT_NAME_SZ);
-                            ssl->timeoutInfo.timeoutName[
-                                MAX_TIMEOUT_NAME_SZ] = '\0';
-
-                            WOLFSSL_MSG("Got our timeout");
-                            return WANT_READ;
-                        }
+                    if (CallbacksHandShakeTimedOut(ssl, "recv() timeout", 1)) {
+                        return WANT_READ;
                     }
                 #endif
                 return WOLFSSL_FATAL_ERROR;
@@ -14727,6 +14771,12 @@ int SendBuffered(WOLFSSL* ssl)
     while (ssl->buffers.outputBuffer.length > 0) {
         int sent = 0;
 retry:
+#ifdef WOLFSSL_CALLBACKS
+        /* The timer's signal is lost unless a send is waiting when it comes. */
+        if (CallbacksHandShakeTimedOut(ssl, "send() timeout", 0)) {
+            return WANT_WRITE;
+        }
+#endif
         sent = ssl->CBIOSend(ssl,
                              (char*)ssl->buffers.outputBuffer.buffer +
                              ssl->buffers.outputBuffer.idx,
@@ -14750,19 +14800,9 @@ retry:
                 case WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR): /* interrupt */
                     /* see if we got our timeout */
                     #ifdef WOLFSSL_CALLBACKS
-                        if (ssl->toInfoOn) {
-                            struct itimerval timeout;
-                            getitimer(ITIMER_REAL, &timeout);
-                            if (timeout.it_value.tv_sec == 0 &&
-                                                timeout.it_value.tv_usec == 0) {
-                                XSTRNCPY(ssl->timeoutInfo.timeoutName,
-                                        "send() timeout", MAX_TIMEOUT_NAME_SZ);
-                                ssl->timeoutInfo.timeoutName[
-                                    MAX_TIMEOUT_NAME_SZ] = '\0';
-
-                                WOLFSSL_MSG("Got our timeout");
-                                return WANT_WRITE;
-                            }
+                        if (CallbacksHandShakeTimedOut(ssl, "send() timeout",
+                                1)) {
+                            return WANT_WRITE;
                         }
                     #endif
                     /* Bound retries so a persistent interrupt cannot spin
