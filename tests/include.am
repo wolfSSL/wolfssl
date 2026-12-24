@@ -36,6 +36,8 @@ EXTRA_DIST += tests/unit.h \
               tests/arduino_entropy_guard.py \
               tests/copilot_entropy_review.py \
               tests/cypress_trng_failure.py \
+              tests/psoc6_trng_failure.py \
+              tests/psoc6_sha3_split.py \
               tests/weak_entropy_defaults.py \
               tests/test.conf \
               tests/test-wildcard-partial.conf \

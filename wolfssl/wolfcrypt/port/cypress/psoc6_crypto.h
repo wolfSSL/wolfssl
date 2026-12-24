@@ -58,6 +58,16 @@
     #define PSOC6_CRYPTO_ECC
 #endif
 
+/* Seed the RNG from the TRNG of the crypto block. Needs the PDL's
+ * cy_crypto_core_trng.c. Define NO_PSOC6_CRYPTO_TRNG to provide another seed
+ * source. */
+#if !defined(WC_NO_RNG) && !defined(NO_PSOC6_CRYPTO_TRNG) && \
+    defined(CY_CRYPTO_CFG_TRNG_C) && defined(CPUSS_CRYPTO_TR)
+    #if CPUSS_CRYPTO_TR == 1
+        #define PSOC6_CRYPTO_TRNG
+    #endif
+#endif
+
 typedef enum {
     WC_PSOC6_SHA1       = 0,
     WC_PSOC6_SHA224     = 1,
@@ -85,6 +95,10 @@ int wc_Psoc6_Sha3_Update(void* sha3, const byte* data, word32 len, byte p);
 int wc_Psoc6_Sha3_Final(void* sha3, byte padChar, byte* hash, byte p, word32 l);
 int wc_Psoc6_Shake_SqueezeBlocks(void* shake, byte* out, word32 blockCnt);
 #endif /* WOLFSSL_SHA3 && PSOC6_HASH_SHA3 */
+
+#if defined(PSOC6_CRYPTO_TRNG)
+int wc_Psoc6_GenerateSeed(byte* output, word32 sz);
+#endif /* PSOC6_CRYPTO_TRNG */
 
 /* AES functions */
 #if defined(PSOC6_CRYPTO_AES)
