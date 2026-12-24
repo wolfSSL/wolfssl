@@ -8472,6 +8472,11 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             ERROR_OUT(VERSION_ERROR, exit_dch);
         }
 
+        if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
+            WOLFSSL_MSG("Client trying to downgrade after HelloRetryRequest");
+            ERROR_OUT(VERSION_ERROR, exit_dch);
+        }
+
         if ((!ssl->options.dtls
                  && args->pv.minor < ssl->options.minDowngrade) ||
             (ssl->options.dtls && args->pv.minor > ssl->options.minDowngrade)) {

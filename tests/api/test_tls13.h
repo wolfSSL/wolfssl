@@ -59,6 +59,7 @@ int test_tls13_early_data_group_write_retry(void);
 int test_tls13_same_ch(void);
 int test_tls13_hrr_different_cs(void);
 int test_tls13_ch2_different_cs(void);
+int test_tls13_ch2_downgrade(void);
 int test_tls13_export_keep_arrays_late(void);
 int test_tls13_hrr_server_suite(void);
 int test_tls13_sg_missing(void);
@@ -328,6 +329,7 @@ int test_tls12_sct_ext_placement(void);
     TEST_DECL_GROUP("tls13", test_tls13_same_ch),               \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_different_cs),      \
     TEST_DECL_GROUP("tls13", test_tls13_ch2_different_cs),      \
+    TEST_DECL_GROUP("tls13", test_tls13_ch2_downgrade),         \
     TEST_DECL_GROUP("tls13", test_tls13_export_keep_arrays_late), \
     TEST_DECL_GROUP("tls13", test_tls13_hrr_server_suite),       \
     TEST_DECL_GROUP("tls13", test_tls13_sg_missing),            \
