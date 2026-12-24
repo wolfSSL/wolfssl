@@ -101,7 +101,14 @@ jobs:
             "--disable-sha224", "--disable-sha384", "--disable-sha512",
             "--disable-sha", "--disable-md5", "--disable-aescbc",
             "--disable-chacha", "--disable-poly1305", "--disable-coding",
-            "--disable-sp-math-all", "--disable-mlkem"]}
+            "--disable-sp-math-all", "--disable-mlkem"]},
+          {"name": "static-psk-dtls13-no-curves", "minutes": 0.2,
+           "comment": "library only: PSK without HAVE_SUPPORTED_CURVES",
+           "configure": ["--enable-psk", "--enable-dtls", "--enable-dtls13",
+            "--disable-mlkem", "--disable-ecc", "--disable-dh",
+            "--disable-examples", "--disable-crypttests",
+            "C_EXTRA_FLAGS=-DWOLFSSL_STATIC_PSK"],
+           "check": false}
           ]
           EOF
           .github/scripts/parallel-make-check.py \

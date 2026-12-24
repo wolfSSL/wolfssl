@@ -920,8 +920,11 @@ static int SendStatelessReplyDtls13(const WOLFSSL* ssl, WolfSSL_CH* ch)
                 doKE = 1;
                 usePSK = 1;
             }
-            else if ((modes & (1 << PSK_KE)) != 0 &&
-                    !ssl->options.onlyPskDheKe) {
+            else if ((modes & (1 << PSK_KE)) != 0
+                #ifdef HAVE_SUPPORTED_CURVES
+                    && !ssl->options.onlyPskDheKe
+                #endif
+                    ) {
                 usePSK = 1;
             }
             else if (!haveKS || !haveSA || !haveSG) {
