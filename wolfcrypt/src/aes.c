@@ -7112,10 +7112,13 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
                 off += chunk;
                 rem -= chunk;
                 if (ret == HAL_OK && rem > 0) {
+                #if defined(STM32_HAL_V2)
+                    XMEMCPY(iv, out + off - WC_AES_BLOCK_SIZE,
+                        WC_AES_BLOCK_SIZE);
+                    ByteReverseWords(iv, iv, WC_AES_BLOCK_SIZE);
+                #else
                     XMEMCPY(aes->reg, out + off - WC_AES_BLOCK_SIZE,
                         WC_AES_BLOCK_SIZE);
-                #if defined(STM32_HAL_V2)
-                    ByteReverseWords(aes->reg, aes->reg, WC_AES_BLOCK_SIZE);
                 #endif
                     HAL_CRYP_DeInit(&hcryp);
                     ret = HAL_CRYP_Init(&hcryp);
@@ -7230,9 +7233,10 @@ int wc_AesSetIV(Aes* aes, const byte* iv)
                 off += chunk;
                 rem -= chunk;
                 if (ret == HAL_OK && rem > 0) {
-                    XMEMCPY(aes->reg, nextIv, WC_AES_BLOCK_SIZE);
                 #if defined(STM32_HAL_V2)
-                    ByteReverseWords(aes->reg, aes->reg, WC_AES_BLOCK_SIZE);
+                    ByteReverseWords(iv, nextIv, WC_AES_BLOCK_SIZE);
+                #else
+                    XMEMCPY(aes->reg, nextIv, WC_AES_BLOCK_SIZE);
                 #endif
                     HAL_CRYP_DeInit(&hcryp);
                     ret = HAL_CRYP_Init(&hcryp);
