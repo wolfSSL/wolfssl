@@ -64,7 +64,7 @@ wc_chacha_crypt_bytes PROC
 	; Load state to encrypt
 	ld1	{V16.4S, V17.4S, V18.4S, V19.4S}, [x0]
 	cmp	x3, #0x140
-	b.lt	L_chacha_crypt_bytes_arm64_lt_320
+	b.cc	L_chacha_crypt_bytes_arm64_lt_320
 	mov	w25, #4
 L_chacha_crypt_bytes_arm64_loop_320
 	; Move state into regular register
@@ -436,11 +436,11 @@ L_chacha_crypt_bytes_arm64_round_start_320
 	st1	{V0.4S, V1.4S, V2.4S, V3.4S}, [x1], #0x40
 	cmp	x3, #0x140
 	add	V19.4S, V19.4S, V29.4S
-	b.ge	L_chacha_crypt_bytes_arm64_loop_320
+	b.cs	L_chacha_crypt_bytes_arm64_loop_320
 	; Done doing 320 bytes at a time
 L_chacha_crypt_bytes_arm64_lt_320
 	cmp	x3, #0x100
-	b.lt	L_chacha_crypt_bytes_arm64_lt_256
+	b.cc	L_chacha_crypt_bytes_arm64_lt_256
 	; Move state into vector registers
 	dup	V0.4S, V16.S[0]
 	dup	V1.4S, V16.S[1]
@@ -671,7 +671,7 @@ L_chacha_crypt_bytes_arm64_round_start_256
 	; Done 256-byte block
 L_chacha_crypt_bytes_arm64_lt_256
 	cmp	x3, #0x80
-	b.lt	L_chacha_crypt_bytes_arm64_lt_128
+	b.cc	L_chacha_crypt_bytes_arm64_lt_128
 	ld1	{V24.16B, V25.16B, V26.16B, V27.16B}, [x2], #0x40
 	; Move state into vector registers
 	mov	V4.16B, V16.16B
@@ -858,7 +858,7 @@ L_chacha_crypt_bytes_arm64_round_64
 	; Check if data is less than 64 bytes - store in over
 	cmp	x3, #0x40
 	add	V19.4S, V19.4S, V31.4S
-	b.lt	L_chacha_crypt_bytes_arm64_lt_64
+	b.cc	L_chacha_crypt_bytes_arm64_lt_64
 	; Encipher 64 bytes
 	ld1	{V24.16B, V25.16B, V26.16B, V27.16B}, [x2], #0x40
 	eor	V24.16B, V24.16B, V0.16B
@@ -878,7 +878,7 @@ L_chacha_crypt_bytes_arm64_lt_64
 	str	w5, [x0, #64]
 	; Encipher 32 bytes
 	cmp	x3, #32
-	b.lt	L_chacha_crypt_bytes_arm64_lt_32
+	b.cc	L_chacha_crypt_bytes_arm64_lt_32
 	ld1	{V24.16B, V25.16B}, [x2], #32
 	eor	V24.16B, V24.16B, V0.16B
 	eor	V25.16B, V25.16B, V1.16B
@@ -889,7 +889,7 @@ L_chacha_crypt_bytes_arm64_lt_64
 	b.eq	L_chacha_crypt_bytes_arm64_done
 L_chacha_crypt_bytes_arm64_lt_32
 	cmp	x3, #16
-	b.lt	L_chacha_crypt_bytes_arm64_lt_16
+	b.cc	L_chacha_crypt_bytes_arm64_lt_16
 	; Encipher 16 bytes
 	ld1	{V24.16B}, [x2], #16
 	eor	V24.16B, V24.16B, V0.16B
@@ -899,7 +899,7 @@ L_chacha_crypt_bytes_arm64_lt_32
 	b.eq	L_chacha_crypt_bytes_arm64_done
 L_chacha_crypt_bytes_arm64_lt_16
 	cmp	x3, #8
-	b.lt	L_chacha_crypt_bytes_arm64_lt_8
+	b.cc	L_chacha_crypt_bytes_arm64_lt_8
 	; Encipher 8 bytes
 	ld1	{V24.8B}, [x2], #8
 	eor	V24.8B, V24.8B, V0.8B
@@ -916,7 +916,7 @@ L_chacha_crypt_bytes_arm64_loop_lt_8
 	strb	w6, [x1], #1
 	subs	x3, x3, #1
 	lsr	x5, x5, #8
-	b.gt	L_chacha_crypt_bytes_arm64_loop_lt_8
+	b.hi	L_chacha_crypt_bytes_arm64_loop_lt_8
 L_chacha_crypt_bytes_arm64_done
 L_chacha_crypt_bytes_arm64_done_all
 	st1	{V16.4S, V17.4S, V18.4S, V19.4S}, [x0]
@@ -979,7 +979,7 @@ L_chacha_setkey_arm64_done
 wc_chacha_use_over PROC
 L_chacha_use_over_arm64_16byte_loop
 	cmp	x3, #16
-	b.lt	L_chacha_use_over_arm64_word_loop
+	b.cc	L_chacha_use_over_arm64_word_loop
 	; 16 bytes of state XORed into message.
 	ld1	{V0.16B}, [x0], #16
 	ld1	{V1.16B}, [x2], #16
@@ -990,7 +990,7 @@ L_chacha_use_over_arm64_16byte_loop
 	b	L_chacha_use_over_arm64_16byte_loop
 L_chacha_use_over_arm64_word_loop
 	cmp	x3, #4
-	b.lt	L_chacha_use_over_arm64_byte_loop
+	b.cc	L_chacha_use_over_arm64_byte_loop
 	; 4 bytes of state XORed into message.
 	ldr	w4, [x0], #4
 	ldr	w5, [x2], #4

@@ -405,11 +405,11 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "LDR	r12, [sp, #44]\n\t"
         "CMP	r12, #0x40\n\t"
 #if defined(__GNUC__)
-        "BLT	L_chacha_thumb2_crypt_lt_block_%=\n\t"
+        "BLO	L_chacha_thumb2_crypt_lt_block_%=\n\t"
 #elif defined(__IAR_SYSTEMS_ICC__) && (__VER__ < 9000000)
-        "BLT.W	L_chacha_thumb2_crypt_lt_block\n\t"
+        "BLO.W	L_chacha_thumb2_crypt_lt_block\n\t"
 #else
-        "BLT.W	L_chacha_thumb2_crypt_lt_block_%=\n\t"
+        "BLO.W	L_chacha_thumb2_crypt_lt_block_%=\n\t"
 #endif
         "LDR	r12, [sp, #40]\n\t"
         "LDR	lr, [sp, #36]\n\t"
@@ -517,11 +517,11 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
 #endif
         "CMP	r3, #16\n\t"
 #if defined(__GNUC__)
-        "BLT	L_chacha_thumb2_crypt_word_loop_%=\n\t"
+        "BLO	L_chacha_thumb2_crypt_word_loop_%=\n\t"
 #elif defined(__IAR_SYSTEMS_ICC__) && (__VER__ < 9000000)
-        "BLT.N	L_chacha_thumb2_crypt_word_loop\n\t"
+        "BLO.N	L_chacha_thumb2_crypt_word_loop\n\t"
 #else
-        "BLT.N	L_chacha_thumb2_crypt_word_loop_%=\n\t"
+        "BLO.N	L_chacha_thumb2_crypt_word_loop_%=\n\t"
 #endif
         /* 16 bytes of state XORed into message. */
         "LDM	lr!, {r4, r5, r6, r7}\n\t"
@@ -562,11 +562,11 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
 #endif
         "CMP	r3, #4\n\t"
 #if defined(__GNUC__)
-        "BLT	L_chacha_thumb2_crypt_byte_start_%=\n\t"
+        "BLO	L_chacha_thumb2_crypt_byte_start_%=\n\t"
 #elif defined(__IAR_SYSTEMS_ICC__) && (__VER__ < 9000000)
-        "BLT.N	L_chacha_thumb2_crypt_byte_start\n\t"
+        "BLO.N	L_chacha_thumb2_crypt_byte_start\n\t"
 #else
-        "BLT.N	L_chacha_thumb2_crypt_byte_start_%=\n\t"
+        "BLO.N	L_chacha_thumb2_crypt_byte_start_%=\n\t"
 #endif
         /* 4 bytes of state XORed into message. */
         "LDR	r4, [lr]\n\t"
@@ -689,11 +689,11 @@ WC_OMIT_FRAME_POINTER void wc_chacha_use_over(byte* over, byte* output,
 #endif
         "CMP	r3, #16\n\t"
 #if defined(__GNUC__)
-        "BLT	L_chacha_thumb2_over_word_loop_%=\n\t"
+        "BLO	L_chacha_thumb2_over_word_loop_%=\n\t"
 #elif defined(__IAR_SYSTEMS_ICC__) && (__VER__ < 9000000)
-        "BLT.N	L_chacha_thumb2_over_word_loop\n\t"
+        "BLO.N	L_chacha_thumb2_over_word_loop\n\t"
 #else
-        "BLT.N	L_chacha_thumb2_over_word_loop_%=\n\t"
+        "BLO.N	L_chacha_thumb2_over_word_loop_%=\n\t"
 #endif
         /* 16 bytes of state XORed into message. */
         "LDR	r4, [r0]\n\t"
@@ -738,11 +738,11 @@ WC_OMIT_FRAME_POINTER void wc_chacha_use_over(byte* over, byte* output,
 #endif
         "CMP	r3, #4\n\t"
 #if defined(__GNUC__)
-        "BLT	L_chacha_thumb2_over_byte_loop_%=\n\t"
+        "BLO	L_chacha_thumb2_over_byte_loop_%=\n\t"
 #elif defined(__IAR_SYSTEMS_ICC__) && (__VER__ < 9000000)
-        "BLT.N	L_chacha_thumb2_over_byte_loop\n\t"
+        "BLO.N	L_chacha_thumb2_over_byte_loop\n\t"
 #else
-        "BLT.N	L_chacha_thumb2_over_byte_loop_%=\n\t"
+        "BLO.N	L_chacha_thumb2_over_byte_loop_%=\n\t"
 #endif
         /* 4 bytes of state XORed into message. */
         "LDR	r4, [r0]\n\t"

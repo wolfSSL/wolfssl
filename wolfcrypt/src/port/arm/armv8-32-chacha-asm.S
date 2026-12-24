@@ -305,7 +305,7 @@ L_chacha_arm32_crypt_loop:
 	stm	r12, {r8, r9}
 	ldr	r12, [sp, #44]
 	cmp	r12, #0x40
-	blt	L_chacha_arm32_crypt_lt_block
+	blo	L_chacha_arm32_crypt_lt_block
 	ldr	r12, [sp, #40]
 	ldr	lr, [sp, #36]
 	# XOR state into 64 bytes.
@@ -394,7 +394,7 @@ L_chacha_arm32_crypt_lt_block:
 	add	lr, lr, #0x44
 L_chacha_arm32_crypt_16byte_loop:
 	cmp	r3, #16
-	blt	L_chacha_arm32_crypt_word_loop
+	blo	L_chacha_arm32_crypt_word_loop
 	# 16 bytes of state XORed into message.
 	ldm	lr!, {r4, r5, r6, r7}
 	ldr	r8, [r2]
@@ -416,7 +416,7 @@ L_chacha_arm32_crypt_16byte_loop:
 	b	L_chacha_arm32_crypt_16byte_loop
 L_chacha_arm32_crypt_word_loop:
 	cmp	r3, #4
-	blt	L_chacha_arm32_crypt_byte_start
+	blo	L_chacha_arm32_crypt_byte_start
 	# 4 bytes of state XORed into message.
 	ldr	r4, [lr]
 	ldr	r8, [r2]
@@ -453,7 +453,7 @@ wc_chacha_use_over:
 	push	{r4, r5, r6, r7, r8, r9, lr}
 L_chacha_arm32_over_16byte_loop:
 	cmp	r3, #16
-	blt	L_chacha_arm32_over_word_loop
+	blo	L_chacha_arm32_over_word_loop
 	# 16 bytes of state XORed into message.
 	ldr	r12, [r0]
 	ldr	lr, [r0, #4]
@@ -479,7 +479,7 @@ L_chacha_arm32_over_16byte_loop:
 	b	L_chacha_arm32_over_16byte_loop
 L_chacha_arm32_over_word_loop:
 	cmp	r3, #4
-	blt	L_chacha_arm32_over_byte_loop
+	blo	L_chacha_arm32_over_byte_loop
 	# 4 bytes of state XORed into message.
 	ldr	r12, [r0]
 	ldr	r6, [r2]
@@ -520,7 +520,7 @@ wc_chacha_crypt_bytes:
 	# Load state to encrypt
 	vldm.32	r0, {q12-q15}
 	cmp	r3, #0x100
-	blt	L_chacha_crypt_bytes_arm32_lt_256
+	blo	L_chacha_crypt_bytes_arm32_lt_256
 	str	r0, [sp, #28]
 L_chacha_crypt_bytes_arm32_start_256:
 	str	r2, [sp, #32]
@@ -869,10 +869,10 @@ L_chacha_crypt_bytes_arm32_round_start_256:
 	sub	r3, r3, #0x100
 	# Done 256-byte block
 	cmp	r3, #0x100
-	bge	L_chacha_crypt_bytes_arm32_start_256
+	bcs	L_chacha_crypt_bytes_arm32_start_256
 L_chacha_crypt_bytes_arm32_lt_256:
 	cmp	r3, #0x80
-	blt	L_chacha_crypt_bytes_arm32_lt_128
+	blo	L_chacha_crypt_bytes_arm32_lt_128
 	# Move state into vector registers
 	veor	q8, q8, q8
 	mov	r12, #1
@@ -1079,7 +1079,7 @@ L_chacha_crypt_bytes_arm32_round_64:
 	# Check if data is less than 64 bytes - store in over
 	cmp	r3, #0x40
 	vadd.i32	q15, q15, q9
-	blt	L_chacha_crypt_bytes_arm32_lt_64
+	blo	L_chacha_crypt_bytes_arm32_lt_64
 	# Encipher 64 bytes
 	vld1.8	{q4-q5}, [r2]!
 	vld1.8	{q6-q7}, [r2]!
@@ -1102,7 +1102,7 @@ L_chacha_crypt_bytes_arm32_lt_64:
 	str	r12, [r0, #64]
 	# Encipher 32 bytes
 	cmp	r3, #32
-	blt	L_chacha_crypt_bytes_arm32_lt_32
+	blo	L_chacha_crypt_bytes_arm32_lt_32
 	vld1.8	{q4-q5}, [r2]!
 	veor	q4, q4, q0
 	veor	q5, q5, q1
@@ -1113,7 +1113,7 @@ L_chacha_crypt_bytes_arm32_lt_64:
 	beq	L_chacha_crypt_bytes_arm32_done
 L_chacha_crypt_bytes_arm32_lt_32:
 	cmp	r3, #16
-	blt	L_chacha_crypt_bytes_arm32_lt_16
+	blo	L_chacha_crypt_bytes_arm32_lt_16
 	# Encipher 16 bytes
 	vld1.8	{q4}, [r2]!
 	veor	q4, q4, q0
@@ -1123,7 +1123,7 @@ L_chacha_crypt_bytes_arm32_lt_32:
 	beq	L_chacha_crypt_bytes_arm32_done
 L_chacha_crypt_bytes_arm32_lt_16:
 	cmp	r3, #8
-	blt	L_chacha_crypt_bytes_arm32_lt_8
+	blo	L_chacha_crypt_bytes_arm32_lt_8
 	# Encipher 8 bytes
 	vld1.8	{d8}, [r2]!
 	veor	d8, d8, d0
@@ -1133,7 +1133,7 @@ L_chacha_crypt_bytes_arm32_lt_16:
 	beq	L_chacha_crypt_bytes_arm32_done
 L_chacha_crypt_bytes_arm32_lt_8:
 	cmp	r3, #4
-	blt	L_chacha_crypt_bytes_arm32_lt_4
+	blo	L_chacha_crypt_bytes_arm32_lt_4
 	# Encipher 8 bytes
 	ldr	r12, [r2], #4
 	vmov	r4, d0[0]
@@ -1151,7 +1151,7 @@ L_chacha_crypt_bytes_arm32loop_lt_4:
 	strb	r4, [r1], #1
 	subs	r3, r3, #1
 	lsr	r12, r12, #8
-	bgt	L_chacha_crypt_bytes_arm32loop_lt_4
+	bhi	L_chacha_crypt_bytes_arm32loop_lt_4
 L_chacha_crypt_bytes_arm32_done:
 L_chacha_crypt_bytes_arm32_done_all:
 	vstm.32	r0, {q12-q15}
@@ -1203,7 +1203,7 @@ wc_chacha_use_over:
 	push	{lr}
 L_chacha_use_over_arm32_16byte_loop:
 	cmp	r3, #16
-	blt	L_chacha_use_over_arm32_word_loop
+	blo	L_chacha_use_over_arm32_word_loop
 	# 16 bytes of state XORed into message.
 	vld1.8	{q0}, [r0]!
 	vld1.8	{q1}, [r2]!
@@ -1214,7 +1214,7 @@ L_chacha_use_over_arm32_16byte_loop:
 	b	L_chacha_use_over_arm32_16byte_loop
 L_chacha_use_over_arm32_word_loop:
 	cmp	r3, #4
-	blt	L_chacha_use_over_arm32_byte_loop
+	blo	L_chacha_use_over_arm32_byte_loop
 	# 4 bytes of state XORed into message.
 	ldr	r12, [r0], #4
 	ldr	lr, [r2], #4

@@ -287,9 +287,9 @@ L_chacha_thumb2_crypt_loop:
 	LDR	r12, [sp, #44]
 	CMP	r12, #0x40
 #if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
-	BLT	L_chacha_thumb2_crypt_lt_block
+	BLO	L_chacha_thumb2_crypt_lt_block
 #else
-	BLT.W	L_chacha_thumb2_crypt_lt_block
+	BLO.W	L_chacha_thumb2_crypt_lt_block
 #endif
 	LDR	r12, [sp, #40]
 	LDR	lr, [sp, #36]
@@ -383,9 +383,9 @@ L_chacha_thumb2_crypt_lt_block:
 L_chacha_thumb2_crypt_16byte_loop:
 	CMP	r3, #16
 #if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
-	BLT	L_chacha_thumb2_crypt_word_loop
+	BLO	L_chacha_thumb2_crypt_word_loop
 #else
-	BLT.N	L_chacha_thumb2_crypt_word_loop
+	BLO.N	L_chacha_thumb2_crypt_word_loop
 #endif
 	/* 16 bytes of state XORed into message. */
 	LDM	lr!, {r4, r5, r6, r7}
@@ -417,9 +417,9 @@ L_chacha_thumb2_crypt_16byte_loop:
 L_chacha_thumb2_crypt_word_loop:
 	CMP	r3, #4
 #if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
-	BLT	L_chacha_thumb2_crypt_byte_start
+	BLO	L_chacha_thumb2_crypt_byte_start
 #else
-	BLT.N	L_chacha_thumb2_crypt_byte_start
+	BLO.N	L_chacha_thumb2_crypt_byte_start
 #endif
 	/* 4 bytes of state XORed into message. */
 	LDR	r4, [lr]
@@ -475,9 +475,9 @@ wc_chacha_use_over:
 L_chacha_thumb2_over_16byte_loop:
 	CMP	r3, #16
 #if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
-	BLT	L_chacha_thumb2_over_word_loop
+	BLO	L_chacha_thumb2_over_word_loop
 #else
-	BLT.N	L_chacha_thumb2_over_word_loop
+	BLO.N	L_chacha_thumb2_over_word_loop
 #endif
 	/* 16 bytes of state XORed into message. */
 	LDR	r4, [r0]
@@ -513,9 +513,9 @@ L_chacha_thumb2_over_16byte_loop:
 L_chacha_thumb2_over_word_loop:
 	CMP	r3, #4
 #if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
-	BLT	L_chacha_thumb2_over_byte_loop
+	BLO	L_chacha_thumb2_over_byte_loop
 #else
-	BLT.N	L_chacha_thumb2_over_byte_loop
+	BLO.N	L_chacha_thumb2_over_byte_loop
 #endif
 	/* 4 bytes of state XORed into message. */
 	LDR	r4, [r0]
