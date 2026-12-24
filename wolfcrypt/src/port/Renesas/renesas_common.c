@@ -649,6 +649,9 @@ WOLFSSL_LOCAL int Renesas_cmn_RsaVerify(WOLFSSL* ssl, unsigned char* sig,
         WOLFSSL_MSG("failed wc_tsip_RsaVerify");
         wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
         wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        /* drop HW secret contexts left by an earlier handshake */
+        wolfSSL_SetGenMasterSecretCtx(ssl, NULL);
+        wolfSSL_SetGenSessionKeyCtx(ssl, NULL);
     }
 
 #elif defined(WOLFSSL_RENESAS_FSPSM_TLS)
@@ -663,6 +666,9 @@ WOLFSSL_LOCAL int Renesas_cmn_RsaVerify(WOLFSSL* ssl, unsigned char* sig,
         WOLFSSL_MSG("failed R_XXX_TLS_ServerKeyExchangeVerify");
         wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
         wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        /* drop HW secret contexts left by an earlier handshake */
+        wolfSSL_SetGenMasterSecretCtx(ssl, NULL);
+        wolfSSL_SetGenSessionKeyCtx(ssl, NULL);
     }
 #endif
 
