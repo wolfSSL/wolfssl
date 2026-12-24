@@ -3690,11 +3690,13 @@ int wc_MlKemKey_DecodePublicKey(MlKemKey* key, const unsigned char* in,
         XMEMCPY(key->h, h, WC_ML_KEM_SYM_SZ);
         /* Record public key and public hash set. */
         key->flags |= MLKEM_FLAG_PUB_SET | MLKEM_FLAG_H_SET;
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
-        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
-#endif
     }
 
+#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    /* A public-half establishment consults and preserves the mark: the
+     * private half persists (fips-459fb79a010 UsedKeyResult()). */
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 

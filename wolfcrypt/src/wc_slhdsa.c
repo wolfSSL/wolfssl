@@ -11851,8 +11851,9 @@ int wc_SlhDsaKey_ImportPublic(SlhDsaKey* key, const byte* pub, word32 pubLen)
     }
 
 #ifdef WC_FIPS_HAVE_TAINT_TRACKING
-    if (ret == 0)
-        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
+    /* A public-half establishment consults and preserves the mark: the
+     * private half persists (fips-459fb79a010 UsedKeyResult()). */
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
 #endif
     return ret;
 }

@@ -70,9 +70,10 @@
 #endif
 
 /* Success on a key-object service, symmetric included, that consults the
- * key's taint mark: the v7.1+ taint layer attests itself
- * (WC_HAVE_FIPS_TAINT), and the v7.0 service layer delivers the same
- * indicator by its own accounting (fips.c UsedKeyResult()). */
+ * key's taint mark: the in-tree taint-tracking layer attests itself
+ * (WC_FIPS_HAVE_TAINT_TRACKING), and the v7.0-lineage service layer
+ * delivers the same indicator by its own accounting (fips.c
+ * UsedKeyResult()). */
 #if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_TAINT_TRACKING)
     #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
 #elif defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
@@ -82,10 +83,10 @@
     #define WC_FIPS_KEY_TAINTED_BUT_OK  0
 #endif
 
-/* The v7.0 pairing: the indicator service layer without the v7.1+ taint
- * layer. */
+/* The v7.0-lineage pairing (v7.1.0 included): the indicator service layer
+ * without the in-tree taint-tracking layer. */
 #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    FIPS_VERSION3_GE(7,0,0) && !defined(WC_HAVE_FIPS_TAINT) && \
+    FIPS_VERSION3_GE(7,0,0) && !defined(WC_FIPS_HAVE_TAINT_TRACKING) && \
     !defined(FIPS_NO_WRAPPERS)
     #define WC_FIPS_V70_PAIRING
 #endif
@@ -98,8 +99,9 @@
 #endif
 
 /* Public-side services (public-key export/import, verify) on a marked
- * key deliver the indication in both regimes: the v7.0 per-wrapper
- * accounting and the in-tree consults adopted from it.  Fold it: these
+ * key deliver the indication in both regimes: the v7.0-lineage
+ * per-wrapper accounting and the in-tree consults adopted from it.
+ * Fold it: these
  * sites assert functional results. */
 #if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
     #define WC_FIPS_V70_PUB_FOLD(x) \
@@ -109,35 +111,37 @@
 #endif
 
 /* Expected result of a public-side service (verify, public-key export)
- * on a marked key: the v7.0 per-wrapper accounting delivers the
- * indicator, the v7.1+ taint layer deliberately does not consult. */
+ * on a marked key: the v7.0-lineage per-wrapper accounting delivers the
+ * indicator, and the in-tree layer consults the same way (adopted
+ * census). */
 #if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
     #define WC_FIPS_V70_PUB_INDICATED  WC_FIPS_KEY_TAINTED_BUT_OK
 #else
     #define WC_FIPS_V70_PUB_INDICATED  0
 #endif
 
-/* Success on a service whose key only the v7.0 accounting marks: any
- * indicated service marks the key it used (fips.c UsedKeyResult()), so a
- * caller-randomness signature marks, where the v7.1+ taint layer records
- * no provenance or exposure cause for it. */
+/* Success on a service that marks the key it used: any indicated
+ * service marks (fips.c UsedKeyResult()), a caller-randomness signature
+ * included; the in-tree layer adopted the same marking, recording the
+ * cause. */
 #if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
     #define WC_FIPS_V70_MARKED_BUT_OK  WC_FIPS_KEY_TAINTED_BUT_OK
 #else
     #define WC_FIPS_V70_MARKED_BUT_OK  0
 #endif
 
-/* Expected result of private-key export of a marked key: refused by the
- * v7.0 service layer, indicated by the v7.1+ taint layer. */
+/* Expected result of private-key export of a marked key: refused in
+ * both regimes (WC_FIPS_TAINTED_EXPORT_REFUSED above); otherwise the
+ * taint machinery is absent and the export succeeds. */
 #ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
     #define WC_FIPS_TAINTED_PRIV_EXPORT  WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)
 #else
     #define WC_FIPS_TAINTED_PRIV_EXPORT  WC_FIPS_TAINTED_BUT_OK
 #endif
 
-/* The v7.0 module refuses FIPS 186-5 verification with RSA keys under
+/* The v7.x modules refuse FIPS 186-5 verification with RSA keys under
  * 2048 bits (IG C.F).  SP 800-131Ar2 sec 3 lists shorter-key
- * verification as legacy-use, so the v7.1 module admits it; the module
+ * verification as legacy-use, so the master line admits it; the module
  * difference is pinned here, not advertised by fips.h. */
 #ifdef WC_FIPS_V70_PAIRING
     #define WC_FIPS_RSA_VERIFY_MIN_2048

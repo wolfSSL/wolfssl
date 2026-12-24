@@ -19714,8 +19714,9 @@ int wc_MlDsaKey_ImportPubRaw(wc_MlDsaKey* key, const byte* in, word32 inLen)
     }
 
 #ifdef WC_FIPS_HAVE_TAINT_TRACKING
-    if (ret == 0)
-        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
+    /* A public-half establishment consults and preserves the mark: the
+     * private half persists (fips-459fb79a010 UsedKeyResult()). */
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
 #endif
     return ret;
 }
@@ -20862,8 +20863,9 @@ int wc_MlDsaKey_PublicKeyDecode(wc_MlDsaKey* key, const byte* input,
         }
     }
 #ifdef WC_FIPS_HAVE_TAINT_TRACKING
-    if (ret == 0)
-        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
+    /* A public-half establishment consults and preserves the mark: the
+     * private half persists (fips-459fb79a010 UsedKeyResult()). */
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
 #endif
     return ret;
 }
