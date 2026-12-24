@@ -634,7 +634,7 @@ static void wb_status_response(void)
     if (TLSX_CSR_WriteWithStatusCB(&csr, wire, 0) !=
             WC_NO_ERR_TRACE(BAD_FUNC_ARG))
         goto fail;
-    stapling.statusCb = wb_status_cb;
+    ctx.ocspStatusCb = wb_status_cb;
     ssl.version.major = SSLv3_MAJOR;
     ssl.version.minor = TLSv1_3_MINOR;
     ssl.ocspCsrResp[0].length = sizeof(response);

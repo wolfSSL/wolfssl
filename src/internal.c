@@ -3352,6 +3352,10 @@ int InitSSL_Ctx(WOLFSSL_CTX* ctx, WOLFSSL_METHOD* method, void* heap)
 #endif
 
 #ifndef NO_CERTS
+    ctx->ocspOpts = WOLFSSL_OCSP_NO_NONCE; /* until OCSP is enabled */
+    #if defined(HAVE_CRL) && defined(HAVE_CRL_IO) && defined(USE_WOLFSSL_IO)
+    ctx->crlIOCb = EmbedCrlLookup;
+    #endif
     ctx->cm = wolfSSL_CertManagerNew_ex(heap);
     if (ctx->cm == NULL) {
         WOLFSSL_MSG("Bad Cert Manager New");
@@ -3625,6 +3629,8 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
     #endif
     wolfSSL_CertManagerFree(ctx->cm);
     ctx->cm = NULL;
+    XFREE(ctx->ocspUrl, ctx->heap, DYNAMIC_TYPE_URL);
+    ctx->ocspUrl = NULL;
     #ifdef OPENSSL_ALL
         if (ctx->x509_store.objs != NULL) {
             wolfSSL_sk_X509_OBJECT_pop_free(ctx->x509_store.objs, NULL);
@@ -31766,6 +31772,11 @@ int CreateOcspResponse(WOLFSSL* ssl, buffer* response)
             ret == WC_NO_ERR_TRACE(OCSP_NO_URL)) {
             ret = 0;
         }
+        /* Without a lookup there is no reaching a responder: no staple. */
+        if (SSL_CM(ssl)->ocspIOCb == NULL) {
+            if (ret == WC_NO_ERR_TRACE(OCSP_INVALID_STATUS))
+                ret = 0;
+        }
     }
 
     FreeOcspRequest(request);
@@ -32573,7 +32584,6 @@ static int BuildCertificateStatus(WOLFSSL* ssl, byte type, buffer* status,
     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
 static int BuildCertificateStatusWithStatusCB(WOLFSSL* ssl, byte status_type)
 {
-    WOLFSSL_OCSP *ocsp;
     int ret = 0;
 
     if (ssl == NULL)
@@ -32582,11 +32592,10 @@ static int BuildCertificateStatusWithStatusCB(WOLFSSL* ssl, byte status_type)
             status_type != WOLFSSL_CSR2_OCSP_MULTI)
         return 0;
 
-    ocsp = SSL_CM(ssl)->ocsp_stapling;
-    if (ocsp == NULL || ocsp->statusCb == NULL)
+    if (SSL_CM(ssl)->ocsp_stapling == NULL || ssl->ctx->ocspStatusCb == NULL)
         return BAD_FUNC_ARG;
-    WOLFSSL_MSG("Calling ocsp->statusCb");
-    ret = ocsp->statusCb(ssl, ocsp->statusCbArg);
+    WOLFSSL_MSG("Calling ocspStatusCb");
+    ret = ssl->ctx->ocspStatusCb(ssl, ssl->ctx->ocspStatusCbArg);
     switch (ret) {
         case WOLFSSL_OCSP_STATUS_CB_OK: {
             word32 cnt = 1;
@@ -32647,7 +32656,7 @@ int SendCertificateStatus(WOLFSSL* ssl)
 #if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
     if (SSL_CM(ssl)->ocsp_stapling != NULL &&
-            SSL_CM(ssl)->ocsp_stapling->statusCb != NULL) {
+            ssl->ctx->ocspStatusCb != NULL) {
         return BuildCertificateStatusWithStatusCB(ssl, status_type);
     }
 #endif

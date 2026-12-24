@@ -92,7 +92,7 @@ int InitCRL(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm)
     }
 #endif
 #ifdef HAVE_CRL_IO
-    crl->crlIOCb = NULL;
+    crl->crlIOCb = (cm != NULL) ? cm->crlIOCb : NULL;
 #endif
     if (wc_InitRwLock(&crl->crlLock) != 0) {
         WOLFSSL_MSG("Init Mutex failed");
@@ -1499,9 +1499,9 @@ int GetCRLInfo(WOLFSSL_CRL* crl, CrlInfo* info, const byte* buff,
 }
 #endif
 
-#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL)
+#if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
 /* helper function to create a new dynamic WOLFSSL_X509_CRL structure */
-static WOLFSSL_X509_CRL* wolfSSL_X509_crl_new(WOLFSSL_CERT_MANAGER* cm)
+WOLFSSL_X509_CRL* wolfSSL_X509_crl_new(WOLFSSL_CERT_MANAGER* cm)
 {
     WOLFSSL_X509_CRL* ret;
     void* heap = NULL;
@@ -1521,7 +1521,9 @@ static WOLFSSL_X509_CRL* wolfSSL_X509_crl_new(WOLFSSL_CERT_MANAGER* cm)
     }
     return ret;
 }
+#endif
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL)
 /* Copy a single revoked cert, deep copying any entry extensions.
  * returns 0 on success and MEMORY_E on fail */
 static int DupRevokedCert(RevokedCert* out, const RevokedCert* in, void* heap)
@@ -1744,7 +1746,8 @@ static int DupX509_CRL(WOLFSSL_X509_CRL *dupl, const WOLFSSL_X509_CRL* crl)
     if (crl->crlList != NULL && dupl->crlList == NULL)
         return MEMORY_E;
 #ifdef HAVE_CRL_IO
-    dupl->crlIOCb = crl->crlIOCb;
+    if (crl->crlIOCb != NULL)
+        dupl->crlIOCb = crl->crlIOCb;
 #endif
 
     return 0;

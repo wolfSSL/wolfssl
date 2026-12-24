@@ -1770,6 +1770,216 @@ WOLFSSL_X509_STORE* wolfSSL_CTX_get_cert_store(const WOLFSSL_CTX* ctx)
     return ret;
 }
 
+#if defined(HAVE_CRL) && defined(HAVE_CRL_IO)
+/* Use ctx's CRL lookup in dst, unless dst has one of the application's. */
+static void x509_store_crl_lookup(WOLFSSL_CERT_MANAGER* dst,
+    const WOLFSSL_CTX* ctx)
+{
+    CbCrlIO cb = (dst->crl != NULL) ? dst->crl->crlIOCb : dst->crlIOCb;
+    int own = (cb != NULL);
+#ifdef USE_WOLFSSL_IO
+    if (cb == EmbedCrlLookup) {
+        own = 0;
+    }
+#endif
+    /* A CRL store that is made later gets it too. */
+    (void)wolfSSL_CertManagerSetCRL_IOCb(dst, own ? cb : ctx->crlIOCb);
+}
+#endif
+
+#ifdef HAVE_OCSP
+/* Whether any OCSP checking is on in cm. */
+static int x509_store_ocsp_on(WOLFSSL_CERT_MANAGER* cm)
+{
+    int on = cm->ocspEnabled | cm->ocspStaplingEnabled;
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+    on |= cm->ocspMustStaple;
+#endif
+
+    return on;
+}
+
+/* Make what dst needs for the OCSP checking of ctx, or nothing at all. */
+static int x509_store_ocsp_prepare(WOLFSSL_CERT_MANAGER* dst,
+    const WOLFSSL_CTX* ctx)
+{
+    int ret = WOLFSSL_SUCCESS;
+    int newOcsp = 0;
+    int newStapling = 0;
+    CbOCSPIO ioCb = dst->ocspIOCb;
+    CbOCSPRespFree respFreeCb = dst->ocspRespFreeCb;
+    void* ioCtx = dst->ocspIOCtx;
+
+    if (ctx->ocspOn) {
+        if (dst->ocsp == NULL) {
+            ret = wolfSSL_CertManagerEnableOCSP(dst, 0);
+            if (ret == WOLFSSL_SUCCESS) {
+                newOcsp = 1;
+                dst->ocspEnabled = 0;
+                dst->ocspSendNonce = 0;
+            }
+        }
+    }
+#if !defined(NO_WOLFSSL_SERVER) && \
+    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+    if (ret == WOLFSSL_SUCCESS) {
+        if (ctx->staplingOn) {
+            if (dst->ocsp_stapling == NULL) {
+                ret = wolfSSL_CertManagerEnableOCSPStapling(dst);
+                if (ret == WOLFSSL_SUCCESS) {
+                    newStapling = 1;
+                    dst->ocspStaplingEnabled = 0;
+                }
+            }
+        }
+    }
+#endif
+    /* Last, as this is not undone. */
+    if (ret == WOLFSSL_SUCCESS) {
+        if (ctx->ocspUrl != NULL) {
+            ret = wolfSSL_CertManagerSetOCSPOverrideURL(dst, ctx->ocspUrl);
+        }
+    }
+    /* Enabling put the built-in lookup in place of what dst had. */
+    dst->ocspIOCb = ioCb;
+    dst->ocspRespFreeCb = respFreeCb;
+    dst->ocspIOCtx = ioCtx;
+
+    if (ret != WOLFSSL_SUCCESS) {
+        if (newOcsp) {
+            FreeOCSP(dst->ocsp, 1);
+            dst->ocsp = NULL;
+        }
+#if !defined(NO_WOLFSSL_SERVER) && \
+    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+        if (newStapling) {
+            FreeOCSP(dst->ocsp_stapling, 1);
+            dst->ocsp_stapling = NULL;
+        }
+#endif
+    }
+    (void)newStapling;
+    return ret;
+}
+
+/* Turn on in dst the OCSP checking enabled on ctx. */
+static void x509_store_ocsp_commit(WOLFSSL_CERT_MANAGER* dst,
+    const WOLFSSL_CTX* ctx)
+{
+    int opts = ctx->ocspOpts;
+
+    dst->ocspEnabled = ctx->ocspOn;
+    dst->ocspCheckAll = (opts & WOLFSSL_OCSP_CHECKALL) != 0;
+    dst->ocspFailIfNotSupported =
+        (opts & WOLFSSL_OCSP_FAIL_IF_NOT_SUPPORTED) != 0;
+    dst->ocspSendNonce = (opts & WOLFSSL_OCSP_NO_NONCE) == 0;
+    dst->ocspUseOverrideURL = (opts & WOLFSSL_OCSP_URL_OVERRIDE) != 0;
+    dst->ocspStaplingEnabled = ctx->staplingOn;
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+    dst->ocspMustStaple = ctx->mustStapleOn;
+#endif
+#ifndef WOLFSSL_USER_IO
+    /* The application's lookup is not moved: its context is not dst's. */
+    if (dst->ocspIOCb == NULL) {
+        if (ctx->ocspBuiltIn) {
+            dst->ocspIOCb = EmbedOcspLookup;
+            dst->ocspRespFreeCb = EmbedOcspRespFree;
+            dst->ocspIOCtx = dst->heap;
+        }
+    }
+#endif
+}
+#endif /* HAVE_OCSP */
+
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+/* Keep the revocation checking enabled on ctx when it takes on str's manager.
+ * Only a manager with no such checking of its own, held by nothing but its
+ * store and by now the context, is changed: in full, or not at all. */
+static int x509_store_carry_revocation(WOLFSSL_CTX* ctx,
+    WOLFSSL_X509_STORE* str)
+{
+    int ret = WOLFSSL_SUCCESS;
+    int carry = 0;
+    /* ctx may hold str already, set to verify with. */
+    int held = (ctx->x509_store_pt == str) ? 2 : 1;
+    WOLFSSL_CERT_MANAGER* dst = str->cm;
+#ifdef HAVE_CRL
+    int crlNew = 0;
+#endif
+#ifdef HAVE_OCSP
+    int ocsp = 0;
+#endif
+
+    if (str->isDynamic && (wolfSSL_RefCur(str->ref) == held) &&
+            (wolfSSL_RefCur(dst->ref) == 2)) {
+        carry = 1;
+    }
+    /* Checking of either kind in dst is its policy: nothing is added to it. */
+#ifdef HAVE_CRL
+    ctx->crlStoreOn = dst->crlEnabled;
+    if (dst->crlEnabled) {
+        carry = 0;
+    }
+#endif
+#ifdef HAVE_OCSP
+    if (x509_store_ocsp_on(dst) != 0) {
+        carry = 0;
+    }
+#endif
+
+    if (carry) {
+#ifdef HAVE_CRL
+        if (ctx->crlOn) {
+            if (dst->crl == NULL) {
+                dst->crl = wolfSSL_X509_crl_new(dst);
+                crlNew = (dst->crl != NULL);
+                if (!crlNew) {
+                    ret = WOLFSSL_FAILURE;
+                }
+            }
+        }
+#endif
+#ifdef HAVE_OCSP
+        if (ret == WOLFSSL_SUCCESS) {
+            /* Options given before a disable apply when enabled again. */
+            ocsp = ctx->ocspOptsSet | ctx->staplingOn | ctx->mustStapleOn;
+            ret = x509_store_ocsp_prepare(dst, ctx);
+        }
+#endif
+    }
+
+    if (ret == WOLFSSL_SUCCESS) {
+#ifdef HAVE_CRL
+        if (carry) {
+            dst->crlEnabled = ctx->crlOn;
+            dst->crlCheckAll = ctx->crlAllOn;
+        #ifdef HAVE_CRL_IO
+            x509_store_crl_lookup(dst, ctx);
+        #endif
+        }
+#endif
+#ifdef HAVE_OCSP
+        if (ocsp) {
+            x509_store_ocsp_commit(dst, ctx);
+        }
+#endif
+    }
+#ifdef HAVE_CRL
+    else if (crlNew) {
+        FreeCRL(dst->crl, 1);
+        dst->crl = NULL;
+    }
+#endif
+
+    return ret;
+}
+#endif /* HAVE_CRL || HAVE_OCSP */
+
 /* Set the certificate store of the SSL/TLS context.
  *
  * The store is not taken when it shares the context's certificate manager.
@@ -1779,6 +1989,11 @@ WOLFSSL_X509_STORE* wolfSSL_CTX_get_cert_store(const WOLFSSL_CTX* ctx)
  * keep using the store must take its own reference first with
  * wolfSSL_X509_STORE_up_ref(). A reference is added to the store's
  * certificate manager, which the context then uses as its own.
+ *
+ * CRL and OCSP checking enabled on the context is enabled in that manager too
+ * when it has none of its own and nothing else holds the store or the manager.
+ * Of what was set for that checking, only the CRL lookup and the responder URL
+ * go with it. The store is taken as it is when that fails.
  *
  * @param [in, out] ctx  SSL/TLS context.
  * @param [in]      str  X509 certificate store to use.
@@ -1795,6 +2010,12 @@ void wolfSSL_CTX_set_cert_store(WOLFSSL_CTX* ctx, WOLFSSL_X509_STORE* str)
         WOLFSSL_MSG("wolfSSL_CertManager_up_ref error");
     }
     else {
+#if defined(HAVE_CRL) || defined(HAVE_OCSP)
+        /* The store is taken either way: failing leaves it as it was. */
+        if (x509_store_carry_revocation(ctx, str) != WOLFSSL_SUCCESS) {
+            WOLFSSL_MSG("Could not keep revocation checking");
+        }
+#endif
         /* Free any cert manager. */
         wolfSSL_CertManagerFree(ctx->cm);
         /* Free any external store. */

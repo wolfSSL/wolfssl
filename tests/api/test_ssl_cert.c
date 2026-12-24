@@ -1033,6 +1033,8 @@ int test_wolfSSL_cmp_peer_cert_to_file(void)
 #define TEST_PEER_CERT_COPY_OOM
 
 static int peer_copy_fail_alloc = 0;
+/* Allocations let through before the failing starts. */
+static int peer_copy_fail_after = 0;
 /* Allocators installed before the test, such as the memory tracker's. */
 static wolfSSL_Malloc_cb peer_copy_prev_malloc = NULL;
 static wolfSSL_Free_cb peer_copy_prev_free = NULL;
@@ -1040,8 +1042,11 @@ static wolfSSL_Realloc_cb peer_copy_prev_realloc = NULL;
 
 static void* peer_copy_fail_malloc(size_t size)
 {
-    if (peer_copy_fail_alloc)
-        return NULL;
+    if (peer_copy_fail_alloc) {
+        if (peer_copy_fail_after == 0)
+            return NULL;
+        peer_copy_fail_after--;
+    }
     if (peer_copy_prev_malloc != NULL)
         return peer_copy_prev_malloc(size);
     return malloc(size);
@@ -3391,6 +3396,584 @@ int test_wolfSSL_verify_cert_store(void)
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_CERTS) && (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)) && \
+    (defined(HAVE_CRL) || defined(HAVE_OCSP)) && !defined(NO_WOLFSSL_CLIENT) \
+    && !defined(NO_RSA) && !defined(NO_TLS)
+#define TEST_SET_CERT_STORE_REVOCATION
+#define TEST_REV_URL "http://127.0.0.1:22220"
+#if defined(HAVE_CRL) && defined(HAVE_CRL_IO)
+#ifdef USE_WOLFSSL_IO
+#define TEST_CRL_BUILT_IN EmbedCrlLookup
+#else
+#define TEST_CRL_BUILT_IN NULL
+#endif
+/* Dummy CRL lookup, identified only by its address. */
+static int test_set_cert_store_crl_io(WOLFSSL_CRL* crl, const char* url,
+    int urlSz)
+{
+    (void)crl; (void)url; (void)urlSz;
+    return -1;
+}
+
+/* Swap in a store with a CRL store and check which lookup is then used. */
+static int test_set_cert_store_crl_lookup(CbCrlIO ctxCb, CbCrlIO storeCb,
+    CbCrlIO expected)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE* held = NULL;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECK), WOLFSSL_SUCCESS);
+    ExpectNotNull(held = wolfSSL_X509_STORE_new());
+    ExpectIntEQ(wolfSSL_X509_STORE_up_ref(held), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_cert_store(ctx, held);
+    ExpectIntEQ(wolfSSL_CTX_SetCRL_IOCb(ctx, ctxCb), WOLFSSL_SUCCESS);
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    /* Loading CA certificates into a store does this. */
+    ExpectIntEQ(wolfSSL_CertManagerEnableCRL(store->cm, WOLFSSL_CRL_CHECK), 1);
+    ExpectIntEQ(wolfSSL_CertManagerDisableCRL(store->cm), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerSetCRL_IOCb(store->cm, storeCb), 1);
+    wolfSSL_CTX_set_cert_store(ctx, store);
+    ExpectPtrEq(ctx->cm, store->cm);
+    ExpectIntEQ(ctx->cm->crlEnabled, 1);
+    ExpectNotNull(ctx->cm->crl);
+    ExpectIntEQ(ctx->cm->crl->crlIOCb == expected, 1);
+    ExpectIntEQ(ctx->cm->crlIOCb == expected, 1);
+    /* The same with a store that has no CRL store yet. */
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    ExpectIntEQ(wolfSSL_CertManagerSetCRL_IOCb(store->cm, storeCb), 1);
+    wolfSSL_CTX_set_cert_store(ctx, store);
+    ExpectIntEQ(ctx->cm->crlEnabled, 1);
+    ExpectNotNull(ctx->cm->crl);
+    ExpectIntEQ(ctx->cm->crl->crlIOCb == expected, 1);
+    /* It is also kept when the store is set with checking turned off. */
+    ExpectIntEQ(wolfSSL_CTX_DisableCRL(ctx), WOLFSSL_SUCCESS);
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    wolfSSL_CTX_set_cert_store(ctx, store);
+    ExpectIntEQ(ctx->cm->crlEnabled, 0);
+    ExpectIntEQ(ctx->cm->crlIOCb == ctxCb, 1);
+    /* Loading a CRL still turns checking on, also when that fails. */
+    ExpectIntNE(wolfSSL_CTX_LoadCRLBuffer(ctx, (const byte*)"x", 1,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(ctx->cm->crlEnabled, 1);
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, WOLFSSL_CRL_CHECK), WOLFSSL_SUCCESS);
+#ifdef USE_WOLFSSL_IO
+    /* Enabling puts the built-in lookup back. */
+    ctxCb = EmbedCrlLookup;
+#endif
+    ExpectIntEQ(ctx->cm->crl->crlIOCb == ctxCb, 1);
+    ExpectIntEQ(ctx->cm->crlIOCb == ctxCb, 1);
+    ExpectIntEQ(ctx->crlIOCb == ctxCb, 1);
+    wolfSSL_X509_STORE_free(held);
+    wolfSSL_CTX_free(ctx);
+    return EXPECT_RESULT();
+}
+#endif
+
+#ifdef HAVE_OCSP
+/* Dummy OCSP responder I/O callback, identified only by its address. */
+static int test_set_cert_store_ocsp_io(void* ioCtx, const char* url, int urlSz,
+    unsigned char* req, int reqSz, unsigned char** resp)
+{
+    (void)ioCtx; (void)url; (void)urlSz; (void)req; (void)reqSz; (void)resp;
+    return -1;
+}
+#endif
+
+#if defined(HAVE_OCSP) && !defined(NO_WOLFSSL_SERVER) && \
+    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2))
+#define TEST_SET_CERT_STORE_STATUS_CB
+/* Dummy certificate status callback, identified only by its address. */
+static int test_set_cert_store_status_cb(WOLFSSL* ssl, void* arg)
+{
+    (void)ssl; (void)arg;
+    return 0;
+}
+#endif
+
+/* Make a client context that checks every certificate with CRL and OCSP. */
+static int test_set_cert_store_new_ctx(WOLFSSL_CTX** ctx)
+{
+    EXPECT_DECLS;
+    ExpectNotNull(*ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+#ifdef HAVE_CRL
+    ExpectIntEQ(wolfSSL_CTX_EnableCRL(*ctx, WOLFSSL_CRL_CHECKALL), 1);
+#endif
+#ifdef HAVE_OCSP
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(*ctx, WOLFSSL_OCSP_CHECKALL), 1);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Revocation checks, and ways to have CRL checking turned on by a load. */
+#define TEST_REV_CRL         0x001
+#define TEST_REV_CRL_ALL     0x002
+#define TEST_REV_OCSP        0x004
+#define TEST_REV_OCSP_ALL    0x008
+#define TEST_REV_STAPLING    0x010
+#define TEST_REV_MUST_STAPLE 0x020
+#define TEST_REV_CHECKS      0x03f
+#define TEST_REV_LOAD_BUFFER 0x040
+#define TEST_REV_LOAD_FILE   0x080
+#define TEST_REV_LOAD_DIR    0x100
+#define TEST_REV_LOAD_CA     0x200
+#define TEST_REV_CRL_NO_OPT  0x400
+#define TEST_REV_LATE_FAIL   0x800
+#define TEST_REV_LATE_LOAD   0x1000
+#ifdef NO_WOLFSSL_SERVER /* Stapling then installs no OCSP lookup. */
+#define TEST_REV_BUILT_IN    TEST_REV_OCSP
+#else
+#define TEST_REV_BUILT_IN    (TEST_REV_OCSP | TEST_REV_STAPLING)
+#endif
+
+/* The checks that are on in a certificate manager. */
+static int test_set_cert_store_checks(const WOLFSSL_CERT_MANAGER* cm)
+{
+    int on = (cm->crlEnabled * TEST_REV_CRL) |
+             (cm->crlCheckAll * TEST_REV_CRL_ALL) |
+             (cm->ocspEnabled * TEST_REV_OCSP) |
+             (cm->ocspCheckAll * TEST_REV_OCSP_ALL) |
+             (cm->ocspStaplingEnabled * TEST_REV_STAPLING);
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+    on |= cm->ocspMustStaple * TEST_REV_MUST_STAPLE;
+#endif
+    return on;
+}
+
+/* Enable checks on a context, then disable some. Have it take on a store with
+ * checks of its own and next one with none, which gets those expected. */
+static int test_set_cert_store_replace(int enable, int disable, int own,
+    int expected)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+    int have = 0;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+#ifdef HAVE_CRL
+    have |= TEST_REV_CRL | TEST_REV_CRL_ALL;
+    if (enable & TEST_REV_CRL)
+        ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, (enable & TEST_REV_CRL_ALL) ?
+            WOLFSSL_CRL_CHECKALL : WOLFSSL_CRL_CHECK), WOLFSSL_SUCCESS);
+    if (disable & TEST_REV_CRL)
+        ExpectIntEQ(wolfSSL_CTX_DisableCRL(ctx), WOLFSSL_SUCCESS);
+    if (disable & TEST_REV_CRL_NO_OPT) {
+        ExpectIntEQ(wolfSSL_CTX_EnableCRL(ctx, 0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(ctx->crlAllOn, 0);
+    }
+    if ((own & TEST_REV_CRL) && (store != NULL))
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(store->cm,
+            WOLFSSL_CRL_CHECK), WOLFSSL_SUCCESS);
+    /* A load that fails has turned checking on all the same. */
+    if (enable & TEST_REV_LOAD_BUFFER)
+        ExpectIntNE(wolfSSL_CTX_LoadCRLBuffer(ctx, (const byte*)"x", 1,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#ifndef NO_FILESYSTEM
+    if (enable & TEST_REV_LOAD_FILE)
+        ExpectIntNE(wolfSSL_CTX_LoadCRLFile(ctx, "./certs/none.pem",
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    if (enable & TEST_REV_LOAD_DIR)
+        (void)wolfSSL_CTX_LoadCRL(ctx, "./certs/none", WOLFSSL_FILETYPE_PEM, 0);
+    if (enable & TEST_REV_LOAD_CA)
+        (void)wolfSSL_CTX_load_verify_locations(ctx, "./certs/crl/crl.pem",
+            NULL);
+#endif
+#endif
+#ifdef HAVE_OCSP
+    have |= TEST_REV_OCSP | TEST_REV_OCSP_ALL;
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_OverrideURL(ctx, TEST_REV_URL), 1);
+    if (enable & TEST_REV_OCSP)
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, (enable & TEST_REV_OCSP_ALL) ?
+            WOLFSSL_OCSP_CHECKALL : 0), WOLFSSL_SUCCESS);
+    if (disable & TEST_REV_OCSP)
+        ExpectIntEQ(wolfSSL_CTX_DisableOCSP(ctx), WOLFSSL_SUCCESS);
+    if ((own & TEST_REV_OCSP) && (store != NULL))
+        ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(store->cm,
+            (own & TEST_REV_OCSP_ALL) ? WOLFSSL_OCSP_CHECKALL : 0),
+            WOLFSSL_SUCCESS);
+#endif
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+    have |= TEST_REV_STAPLING | TEST_REV_MUST_STAPLE;
+    if (enable & TEST_REV_STAPLING)
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    if (disable & TEST_REV_STAPLING)
+        ExpectIntEQ(wolfSSL_CTX_DisableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+    if (enable & TEST_REV_MUST_STAPLE)
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPMustStaple(ctx), WOLFSSL_SUCCESS);
+    if (disable & TEST_REV_MUST_STAPLE)
+        ExpectIntEQ(wolfSSL_CTX_DisableOCSPMustStaple(ctx), WOLFSSL_SUCCESS);
+#endif
+    wolfSSL_CTX_set_cert_store(ctx, store);
+    if ((store != NULL) && (own & have))
+        ExpectIntEQ(test_set_cert_store_checks(store->cm), own & have);
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM)
+    /* Only a CRL loaded makes the checking of that store the context's too. */
+    if (enable & TEST_REV_LATE_LOAD)
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx,
+            "./certs/ca-cert.pem", NULL), WOLFSSL_SUCCESS);
+    if (enable & (TEST_REV_LATE_FAIL | TEST_REV_LATE_LOAD))
+        ExpectIntEQ(wolfSSL_CTX_LoadCRLFile(ctx, "./certs/crl/crl.pem",
+            WOLFSSL_FILETYPE_PEM) == WOLFSSL_SUCCESS,
+            (enable & TEST_REV_LATE_LOAD) != 0);
+#endif
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    wolfSSL_CTX_set_cert_store(ctx, store);
+    ExpectIntEQ(test_set_cert_store_checks(ctx->cm), expected & have);
+#ifdef HAVE_OCSP
+    /* The checks work as set up on the context, not on the last store. */
+    ExpectStrEQ(ctx->cm->ocspOverrideURL, TEST_REV_URL);
+    if (expected & have & (TEST_REV_OCSP | TEST_REV_STAPLING)) {
+        ExpectIntEQ(ctx->cm->ocspSendNonce, (enable & TEST_REV_OCSP) != 0);
+#ifndef WOLFSSL_USER_IO
+        ExpectIntEQ(ctx->cm->ocspIOCb == EmbedOcspLookup,
+            (enable & TEST_REV_BUILT_IN) != 0);
+#endif
+    }
+    if (disable & TEST_REV_OCSP) {
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, 0), WOLFSSL_SUCCESS);
+        ExpectIntEQ(ctx->cm->ocspCheckAll, (enable & TEST_REV_OCSP_ALL) != 0);
+    }
+#endif
+#if defined(HAVE_CRL) && defined(HAVE_CRL_IO)
+    if (expected & TEST_REV_CRL)
+        ExpectIntEQ(ctx->cm->crl->crlIOCb == TEST_CRL_BUILT_IN, 1);
+#endif
+    wolfSSL_CTX_free(ctx);
+    return EXPECT_RESULT();
+}
+#endif /* TEST_SET_CERT_STORE_REVOCATION */
+
+/* Revocation checking enabled on a context stays enabled, with its options and
+ * the status callback, when the context takes on a new store's manager. */
+int test_wolfSSL_CTX_set_cert_store_keeps_revocation(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SET_CERT_STORE_REVOCATION) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+#ifdef HAVE_OCSP
+    int own = 0;
+    int i;
+#endif
+#ifdef TEST_SET_CERT_STORE_STATUS_CB
+    WOLFSSL_CTX* ctx2 = NULL;
+    tlsextStatusCb cb = NULL;
+#endif
+
+    ExpectIntEQ(test_set_cert_store_new_ctx(&ctx), TEST_SUCCESS);
+#ifdef HAVE_OCSP
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, WOLFSSL_OCSP_URL_OVERRIDE), 1);
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+#endif
+#ifdef TEST_SET_CERT_STORE_STATUS_CB
+    ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_cb(ctx,
+        test_set_cert_store_status_cb), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_set_tlsext_status_arg(ctx, &own), WOLFSSL_SUCCESS);
+#endif
+    /* Set the responder I/O last: the enable calls install the built-in. */
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx, test_set_cert_store_ocsp_io, NULL,
+        ctx), WOLFSSL_SUCCESS);
+#endif
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+#ifdef OPENSSL_ALL
+    /* A store the context alone already verifies with is not shared. */
+    ExpectIntEQ(wolfSSL_CTX_set1_verify_cert_store(ctx, store), 1);
+#endif
+    wolfSSL_CTX_set_cert_store(ctx, store);
+#ifdef HAVE_OCSP
+    ExpectNotNull(ctx->cm->ocsp);
+    ExpectIntEQ(ctx->cm->ocspUseOverrideURL, 1);
+#ifdef TEST_SET_CERT_STORE_STATUS_CB
+    ExpectIntEQ(wolfSSL_CTX_get_tlsext_status_cb(ctx, &cb), WOLFSSL_SUCCESS);
+    ExpectIntEQ(cb == test_set_cert_store_status_cb, 1);
+    ExpectPtrEq(ctx->ocspStatusCbArg, &own);
+    /* Another context that takes the store does not get the callback. */
+    ExpectNotNull(ctx2 = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_X509_STORE_up_ref(store), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_cert_store(ctx2, store);
+    ExpectIntEQ(wolfSSL_CTX_get_tlsext_status_cb(ctx2, &cb), WOLFSSL_SUCCESS);
+    ExpectIntEQ(cb == NULL, 1);
+    wolfSSL_CTX_free(ctx2);
+#endif
+    /* The lookup of the application and its context are not moved. */
+    ExpectIntEQ(ctx->cm->ocspIOCb == NULL, 1);
+    ExpectNull(ctx->cm->ocspIOCtx);
+#endif
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+#if defined(HAVE_CRL) && defined(HAVE_CRL_IO)
+    ExpectIntEQ(test_set_cert_store_crl_lookup(test_set_cert_store_crl_io,
+        TEST_CRL_BUILT_IN, test_set_cert_store_crl_io), TEST_SUCCESS);
+    /* Fetching that the context has turned off stays off. */
+    ExpectIntEQ(test_set_cert_store_crl_lookup(NULL, TEST_CRL_BUILT_IN, NULL),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_set_cert_store_crl_lookup(NULL,
+        test_set_cert_store_crl_io, test_set_cert_store_crl_io), TEST_SUCCESS);
+    /* A CRL added to a store comes with no lookup. */
+    ExpectIntEQ(test_set_cert_store_crl_lookup(TEST_CRL_BUILT_IN, NULL,
+        TEST_CRL_BUILT_IN), TEST_SUCCESS);
+#endif
+#ifdef HAVE_OCSP
+    /* Options of an earlier use of the store, since turned off, stay when the
+     * context has only a URL, and are otherwise not added to the context's. */
+    for (i = 0; i < 3; i++) {
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectIntEQ((i >= 1) ? wolfSSL_CTX_EnableOCSP(ctx, (i == 1) ? 0 :
+            WOLFSSL_OCSP_NO_NONCE) : wolfSSL_CTX_SetOCSP_OverrideURL(ctx,
+            TEST_REV_URL), WOLFSSL_SUCCESS);
+        if (i == 2)
+            ExpectIntEQ(wolfSSL_CTX_DisableOCSP(ctx), WOLFSSL_SUCCESS);
+        ExpectNotNull(store = wolfSSL_X509_STORE_new());
+        ExpectIntEQ(wolfSSL_CertManagerEnableOCSP(store->cm,
+            WOLFSSL_OCSP_CHECKALL | WOLFSSL_OCSP_URL_OVERRIDE |
+            WOLFSSL_OCSP_FAIL_IF_NOT_SUPPORTED), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerDisableOCSP(store->cm), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetOCSPOverrideURL(store->cm, "own"), 1);
+        ExpectIntEQ(wolfSSL_CertManagerSetOCSP_Cb(store->cm,
+            test_set_cert_store_ocsp_io, NULL, &own), WOLFSSL_SUCCESS);
+        wolfSSL_CTX_set_cert_store(ctx, store);
+        ExpectIntEQ(test_set_cert_store_checks(store->cm),
+            (i == 0) ? TEST_REV_OCSP_ALL : (i == 1) ? TEST_REV_OCSP : 0);
+        ExpectIntEQ(ctx->cm->ocspUseOverrideURL, i == 0);
+        ExpectIntEQ(ctx->cm->ocspFailIfNotSupported, i == 0);
+        ExpectStrEQ(ctx->cm->ocspOverrideURL, (i >= 1) ? "own" : TEST_REV_URL);
+        ExpectIntEQ(ctx->cm->ocspIOCb == test_set_cert_store_ocsp_io, 1);
+        ExpectPtrEq(ctx->cm->ocspIOCtx, &own);
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A store or certificate manager that something else also holds is taken on
+ * as it is: the context's revocation checking is not written into it. */
+int test_wolfSSL_CTX_set_cert_store_shared_keeps_policy(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SET_CERT_STORE_REVOCATION) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_CTX* ctx2 = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    int i;
+
+    /* The caller kept a reference to the store, or to its manager. */
+    for (i = 0; i < 2; i++) {
+        ExpectIntEQ(test_set_cert_store_new_ctx(&ctx), TEST_SUCCESS);
+        ExpectNotNull(store = wolfSSL_X509_STORE_new());
+        cm = (store != NULL) ? store->cm : NULL;
+        ExpectIntEQ((i == 0) ? wolfSSL_X509_STORE_up_ref(store) :
+            wolfSSL_CertManager_up_ref(cm), WOLFSSL_SUCCESS);
+        wolfSSL_CTX_set_cert_store(ctx, store);
+        ExpectPtrEq(wolfSSL_CTX_GetCertManager(ctx), cm);
+        ExpectIntEQ(test_set_cert_store_checks(cm), 0);
+        wolfSSL_X509_STORE_free((i == 0) ? store : NULL);
+        wolfSSL_CertManagerFree((i == 1) ? cm : NULL);
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+        store = NULL;
+    }
+    /* The store is part of another context. */
+    ExpectIntEQ(test_set_cert_store_new_ctx(&ctx), TEST_SUCCESS);
+    ExpectNotNull(ctx2 = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectNotNull(store = wolfSSL_CTX_get_cert_store(ctx2));
+    wolfSSL_CTX_set_cert_store(ctx, store);
+    ExpectPtrEq(ctx->cm, ctx2->cm);
+    ExpectIntEQ(test_set_cert_store_checks(ctx2->cm), 0);
+    wolfSSL_CTX_free(ctx);
+    wolfSSL_CTX_free(ctx2);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A context's own OCSP lookup is not moved to a new store: a server then has no
+ * staple to send, which must not end the handshake. */
+int test_wolfSSL_CTX_set_cert_store_server_no_staple(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SET_CERT_STORE_STATUS_CB) && !defined(NO_TLS) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST) && !defined(NO_WOLFSSL_CLIENT) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfSSLv23_client_method, wolfSSLv23_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx_s, WOLFSSL_OCSP_URL_OVERRIDE), 1);
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_OverrideURL(ctx_s, TEST_REV_URL), 1);
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_SetOCSP_Cb(ctx_s, test_set_cert_store_ocsp_io, NULL,
+        NULL), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_cert_store(ctx_s, wolfSSL_X509_STORE_new());
+    ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseOCSPStapling(ssl_c, WOLFSSL_CSR_OCSP, 0), 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(ctx_s->cm->ocspStaplingEnabled, 1);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* When the context's revocation checking cannot be turned on in the store's
+ * certificate manager, the store is still taken, as it was. This is so at
+ * whichever allocation the failing starts. */
+int test_wolfSSL_CTX_set_cert_store_revocation_fail(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_SET_CERT_STORE_REVOCATION) && defined(HAVE_OCSP) && \
+    defined(TEST_PEER_CERT_COPY_OOM) && defined(USE_WOLFSSL_MEMORY)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+    const char* ownUrl = "http://127.0.0.1:22221";
+    int own = 0;
+    int kept = 0;
+    int failed = 0;
+    int n;
+
+    (void)wolfSSL_GetAllocators(&peer_copy_prev_malloc, &peer_copy_prev_free,
+        &peer_copy_prev_realloc);
+    ExpectIntEQ(wolfSSL_SetAllocators(peer_copy_fail_malloc,
+        peer_copy_fail_free, peer_copy_fail_realloc), 0);
+    for (n = 0; (n < 64) && (!kept) && EXPECT_SUCCESS(); n++) {
+        ctx = NULL;
+        store = NULL;
+        ExpectIntEQ(test_set_cert_store_new_ctx(&ctx), TEST_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSP(ctx, WOLFSSL_OCSP_URL_OVERRIDE), 1);
+        ExpectIntEQ(wolfSSL_CTX_SetOCSP_OverrideURL(ctx, TEST_REV_URL), 1);
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPStapling(ctx), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_EnableOCSPMustStaple(ctx), WOLFSSL_SUCCESS);
+#endif
+        ExpectNotNull(store = wolfSSL_X509_STORE_new());
+        /* Settings of the store's own, with no checking turned on. */
+        ExpectIntEQ(wolfSSL_CertManagerSetOCSPOverrideURL(store->cm,
+            ownUrl), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetOCSP_Cb(store->cm,
+            test_set_cert_store_ocsp_io, NULL, &own), WOLFSSL_SUCCESS);
+        if (EXPECT_SUCCESS()) {
+            peer_copy_fail_after = n;
+            peer_copy_fail_alloc = 1;
+            wolfSSL_CTX_set_cert_store(ctx, store);
+            peer_copy_fail_alloc = 0;
+            peer_copy_fail_after = 0;
+            /* Taken whether or not the checking could be kept. */
+            ExpectPtrEq(wolfSSL_CTX_get_cert_store(ctx), store);
+            ExpectPtrEq(ctx->cm, store->cm);
+            if (ctx->cm->ocspEnabled) {
+                kept = 1;
+#ifdef HAVE_CRL
+                ExpectIntEQ(ctx->cm->crlEnabled, 1);
+                ExpectIntEQ(ctx->cm->crlCheckAll, 1);
+#endif
+                ExpectIntEQ(ctx->cm->ocspCheckAll, 1);
+                ExpectIntEQ(ctx->cm->ocspUseOverrideURL, 1);
+                ExpectStrEQ(ctx->cm->ocspOverrideURL, TEST_REV_URL);
+            }
+            else {
+                failed++;
+                ExpectIntEQ(test_set_cert_store_checks(ctx->cm), 0);
+#ifdef HAVE_CRL
+                ExpectNull(ctx->cm->crl);
+#endif
+                ExpectNull(ctx->cm->ocsp);
+#ifdef TEST_SET_CERT_STORE_STATUS_CB
+                ExpectNull(ctx->cm->ocsp_stapling);
+#endif
+                ExpectIntEQ(ctx->cm->ocspUseOverrideURL, 0);
+                ExpectIntEQ(ctx->cm->ocspSendNonce, 0);
+                ExpectStrEQ(ctx->cm->ocspOverrideURL, ownUrl);
+                ExpectIntEQ(wolfSSL_RefCur(ctx->cm->ref), 2);
+            }
+            ExpectIntEQ(ctx->cm->ocspIOCb == test_set_cert_store_ocsp_io, 1);
+            ExpectPtrEq(ctx->cm->ocspIOCtx, &own);
+            if (wolfSSL_CTX_get_cert_store(ctx) == store)
+                store = NULL;
+        }
+        wolfSSL_X509_STORE_free(store);
+        wolfSSL_CTX_free(ctx);
+    }
+    (void)wolfSSL_SetAllocators(peer_copy_prev_malloc, peer_copy_prev_free,
+        peer_copy_prev_realloc);
+    /* The checking is kept once every allocation for it works. */
+    ExpectIntEQ(kept, 1);
+    ExpectIntGT(failed, 1);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A store that has revocation checking of its own, of either kind, keeps it as
+ * set up. A store set later gets the checking enabled on the context, with its
+ * options, and not that of the store before. */
+int test_wolfSSL_CTX_set_cert_store_own_revocation(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_SET_CERT_STORE_REVOCATION
+    static const struct {
+        int enable, disable, own, expected;
+    } sets[] = {
+        { 0, 0, TEST_REV_CRL | TEST_REV_OCSP | TEST_REV_OCSP_ALL, 0 },
+        { TEST_REV_CRL, 0, TEST_REV_OCSP, TEST_REV_CRL },
+        { TEST_REV_OCSP, 0, TEST_REV_CRL, TEST_REV_OCSP },
+        { TEST_REV_OCSP, 0, TEST_REV_OCSP | TEST_REV_OCSP_ALL, TEST_REV_OCSP },
+        { TEST_REV_STAPLING, 0, TEST_REV_OCSP, TEST_REV_STAPLING },
+        { TEST_REV_MUST_STAPLE, 0, TEST_REV_OCSP, TEST_REV_MUST_STAPLE },
+        { TEST_REV_CHECKS, 0, 0, TEST_REV_CHECKS },
+        { TEST_REV_OCSP | TEST_REV_OCSP_ALL, TEST_REV_OCSP, 0,
+          TEST_REV_OCSP_ALL },
+        { TEST_REV_CHECKS, TEST_REV_CRL, TEST_REV_CRL,
+          TEST_REV_CHECKS & ~(TEST_REV_CRL | TEST_REV_CRL_ALL) },
+        { TEST_REV_CHECKS & ~TEST_REV_OCSP_ALL, TEST_REV_OCSP, TEST_REV_OCSP,
+          TEST_REV_CHECKS & ~(TEST_REV_OCSP | TEST_REV_OCSP_ALL) },
+        { TEST_REV_CHECKS, TEST_REV_STAPLING, TEST_REV_CRL,
+          TEST_REV_CHECKS & ~TEST_REV_STAPLING },
+        { TEST_REV_CHECKS, TEST_REV_MUST_STAPLE, TEST_REV_CRL,
+          TEST_REV_CHECKS & ~TEST_REV_MUST_STAPLE },
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+        { TEST_REV_CRL | TEST_REV_CRL_ALL, TEST_REV_CRL_NO_OPT, 0, 0 },
+#endif
+        { TEST_REV_LOAD_BUFFER, 0, 0, TEST_REV_CRL },
+        /* Loading does not turn checking on again. */
+        { TEST_REV_CRL | TEST_REV_LOAD_BUFFER, TEST_REV_CRL, 0, 0 },
+#ifndef NO_FILESYSTEM
+        { TEST_REV_LOAD_FILE, 0, 0, TEST_REV_CRL },
+        { TEST_REV_LOAD_DIR, 0, 0, TEST_REV_CRL },
+        { TEST_REV_LATE_FAIL, 0, TEST_REV_CRL, 0 },
+        { TEST_REV_LATE_LOAD, 0, TEST_REV_CRL, TEST_REV_CRL },
+    #ifdef WOLFSSL_WPAS
+        { TEST_REV_LOAD_CA, 0, 0, TEST_REV_CRL },
+    #endif
+#endif
+    };
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(sets); i++)
+        ExpectIntEQ(test_set_cert_store_replace(sets[i].enable, sets[i].disable,
+            sets[i].own, sets[i].expected), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }

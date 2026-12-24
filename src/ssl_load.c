@@ -2849,6 +2849,21 @@ int ProcessBuffer(WOLFSSL_CTX* ctx, const unsigned char* buff, long sz,
     return ret;
 }
 
+#ifdef HAVE_CRL
+/* Note checking that a load turned on, or if the store had it on, confirmed. */
+static void wolfssl_ctx_crl_loaded(WOLFSSL_CTX* ctx, int ret)
+{
+    if (ctx->cm != NULL) {
+        if (ctx->cm->crlEnabled) {
+            if (ret == WOLFSSL_SUCCESS)
+                ctx->crlOn = 1;
+            else if (!ctx->crlStoreOn)
+                ctx->crlOn = 1;
+        }
+    }
+}
+#endif
+
 #if defined(WOLFSSL_WPAS) && defined(HAVE_CRL)
 /* Try to parse data as a PEM CRL.
  *
@@ -2877,8 +2892,8 @@ static int ProcessChainBufferCRL(WOLFSSL_CTX* ctx, const unsigned char* buff,
     }
     if (ret == 0) {
         WOLFSSL_MSG("   Processed a CRL");
-        wolfSSL_CertManagerLoadCRLBuffer(ctx->cm, der->buffer, der->length,
-            WOLFSSL_FILETYPE_ASN1);
+        wolfssl_ctx_crl_loaded(ctx, wolfSSL_CertManagerLoadCRLBuffer(ctx->cm,
+            der->buffer, der->length, WOLFSSL_FILETYPE_ASN1));
         FreeDer(&der);
         *consumed = info->consumed;
     }

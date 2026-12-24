@@ -10712,7 +10712,7 @@ static int SetupOcspResp(WOLFSSL* ssl)
 
     if (SSL_CM(ssl) != NULL &&
             SSL_CM(ssl)->ocsp_stapling != NULL &&
-            SSL_CM(ssl)->ocsp_stapling->statusCb != NULL) {
+            ssl->ctx->ocspStatusCb != NULL) {
         return TLSX_CSR_SetResponseWithStatusCB(ssl);
     }
 
