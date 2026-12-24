@@ -101,8 +101,9 @@
         WOLFSSL_SESSION Sessions[SESSIONS_PER_ROW];
     #endif
 
+        /* not included in import/export from here on */
+        word32 restores;                       /* times the row was restored */
     #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
-        /* not included in import/export */
         wolfSSL_RwLock row_lock;
         int lock_valid;
     #endif
@@ -111,11 +112,7 @@
     #if defined(PERSIST_SESSION_CACHE) && !defined(SESSION_CACHE_DYNAMIC_MEM)
         /* when writing / restoring from storage, do not read the full struct,
          * as this would clobber active row locks. */
-        #ifdef ENABLE_SESSION_CACHE_ROW_LOCK
-            #define SIZEOF_SESSION_ROW WC_OFFSETOF(SessionRow, row_lock)
-        #else
-            #define SIZEOF_SESSION_ROW (sizeof(SessionRow))
-        #endif /* ENABLE_SESSION_CACHE_ROW_LOCK */
+        #define SIZEOF_SESSION_ROW WC_OFFSETOF(SessionRow, restores)
     #endif /* PERSIST_SESSION_CACHE && !SESSION_CACHE_DYNAMIC_MEM */
 
     #ifndef NO_CLIENT_CACHE
@@ -166,7 +163,7 @@
     #if defined(PERSIST_SESSION_CACHE) && !defined(SESSION_CACHE_DYNAMIC_MEM)
     /* for persistence, if changes to layout need to increment and modify
        save_session_cache() and restore_session_cache and memory versions too */
-    #define WOLFSSL_CACHE_VERSION 4
+    #define WOLFSSL_CACHE_VERSION 5
 
     #ifndef NO_CLIENT_CACHE
         #define CACHE_HEADER_CLIENT_ROWS    CLIENT_SESSION_ROWS

@@ -5643,8 +5643,10 @@ struct WOLFSSL_SESSION {
      *         wolfSSL_DupSession. */
     WOLFSSL_SESSION_TYPE type;
 #ifndef NO_SESSION_CACHE
+    /* Outside the cache: the entry it came from or went to, as it was then. */
     int                cacheRow;          /* row in session cache     */
     word32             cacheGen;          /* writes into this entry   */
+    word32             cacheRestores;     /* the row's restores then  */
 #endif /* !NO_SESSION_CACHE */
     wolfSSL_Ref        ref;
     byte               altSessionID[ID_LEN];
@@ -5764,6 +5766,8 @@ WOLFSSL_LOCAL WOLFSSL_SESSION* wolfSSL_GetSession(
     WOLFSSL* ssl, byte* masterSecret, byte restoreSessionCerts);
 WOLFSSL_LOCAL void SetupSession(WOLFSSL* ssl);
 WOLFSSL_LOCAL void AddSession(WOLFSSL* ssl);
+WOLFSSL_LOCAL int wolfssl_local_SessionDeclined(WOLFSSL* ssl);
+WOLFSSL_LOCAL WOLFSSL_SESSION* wolfssl_local_SessDup(WOLFSSL_SESSION* s);
 #if !defined(NO_TLS) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER)
 WOLFSSL_LOCAL int SessionNewAltId(WOLFSSL* ssl);

@@ -24285,7 +24285,7 @@ int DoHandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 #if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT)
                 /* The declined ticket does not belong to the new session */
                 if (ssl->session->ticketLen > 0) {
-                    if (!HaveUniqueSessionObj(ssl))
+                    if (wolfssl_local_SessionDeclined(ssl) != 0)
                         return MEMORY_ERROR;
                     ForceZero(ssl->session->ticket, ssl->session->ticketLen);
                     if (ssl->session->ticketLenAlloc > 0) {
@@ -38853,7 +38853,7 @@ static int IsTls13CipherSuite(byte first, byte second)
     int HaveUniqueSessionObj(WOLFSSL* ssl)
     {
         if (ssl->session->ref.count > 1) {
-            WOLFSSL_SESSION* newSession = wolfSSL_SESSION_dup(ssl->session);
+            WOLFSSL_SESSION* newSession = wolfssl_local_SessDup(ssl->session);
             if (newSession == NULL) {
                 WOLFSSL_MSG("Session duplicate failed");
                 return 0;
@@ -38877,7 +38877,7 @@ static int IsTls13CipherSuite(byte first, byte second)
                 ) {
             return 0;
         }
-        if (!HaveUniqueSessionObj(ssl))
+        if (wolfssl_local_SessionDeclined(ssl) != 0)
             return MEMORY_ERROR;
         session = ssl->session;
 

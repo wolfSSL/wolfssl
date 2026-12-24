@@ -19392,11 +19392,11 @@ unsigned int wolfSSL_SESSION_get_max_early_data(const WOLFSSL_SESSION *s);
     \param [in] argp Optional pointer argument passed through for compatibility.
                  Ignored by wolfSSL.
     \param [in] new_func Pointer to an external data constructor callback.
-                 Ignored by wolfSSL.
     \param [in] dup_func Pointer to an external data duplicate callback.
-                 Ignored by wolfSSL.
     \param [in] free_cb Pointer to an external data destructor callback.
-                 Ignored by wolfSSL.
+
+    \note The callbacks are called for sessions only. They may run with the
+    session cache lock held, so they must not use the session cache.
 
     \return The new index value to be used with the external data API for this
             object class.
