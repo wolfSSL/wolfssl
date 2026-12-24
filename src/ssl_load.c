@@ -2601,7 +2601,7 @@ static int ProcessBufferCertTypes(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
                 (ctx->cm->verifyCallback != NULL)) {
             /* Verify and use callback. */
             ret = CM_VerifyBuffer_ex(ctx->cm, buff, NULL, sz, format, ret,
-                NULL, 0);
+                NULL, 0, type == CA_TYPE);
             /* Convert error. */
             if (ret == 0) {
                 ret = WOLFSSL_FATAL_ERROR;
@@ -6379,7 +6379,11 @@ int wolfSSL_CTX_use_RSAPrivateKey(WOLFSSL_CTX* ctx, WOLFSSL_RSA* rsa)
  * the exact functionality of its OpenSSL counterpart. We don't support the
  * notion of an "OpenSSL directory". This function will attempt to load the
  * environment variables SSL_CERT_DIR and SSL_CERT_FILE, if either are
- * found, they will be loaded. Otherwise, it will act as a wrapper around
+ * found, they will be loaded. They are ignored while the real and effective
+ * user or group IDs differ, and in a set-user-ID or set-group-ID process
+ * where the C library can tell (getauxval(AT_SECURE) or issetugid()). On
+ * Linux, Android and QNX builds where it cannot, they are never read.
+ * Otherwise, it will act as a wrapper around
  * our native wolfSSL_CTX_load_system_CA_certs function. This function does
  * conform to OpenSSL's return value conventions.
  *
@@ -6403,8 +6407,10 @@ int wolfSSL_CTX_set_default_verify_paths(WOLFSSL_CTX* ctx)
 
 #if defined(XGETENV) && !defined(NO_GETENV)
     /* // NOLINTBEGIN(concurrency-mt-unsafe) */
-    certDir = wc_strdup_ex(XGETENV("SSL_CERT_DIR"), DYNAMIC_TYPE_TMP_BUFFER);
-    certFile = wc_strdup_ex(XGETENV("SSL_CERT_FILE"), DYNAMIC_TYPE_TMP_BUFFER);
+    certDir = wc_strdup_ex(XSECURE_GETENV("SSL_CERT_DIR"),
+        DYNAMIC_TYPE_TMP_BUFFER);
+    certFile = wc_strdup_ex(XSECURE_GETENV("SSL_CERT_FILE"),
+        DYNAMIC_TYPE_TMP_BUFFER);
     flags = WOLFSSL_LOAD_FLAG_PEM_CA_ONLY;
 
     if ((certDir != NULL) || (certFile != NULL)) {
@@ -6445,12 +6451,12 @@ int wolfSSL_CTX_set_default_verify_paths(WOLFSSL_CTX* ctx)
             ret = 1;
         }
     #else
-        /* No source available: SSL_CERT_DIR/SSL_CERT_FILE not set and
-         * WOLFSSL_SYS_CA_CERTS not compiled in. Returning success would be
-         * fail-open since no trust anchors were loaded. */
+        /* No source available: SSL_CERT_DIR/SSL_CERT_FILE not set or not
+         * read, and WOLFSSL_SYS_CA_CERTS not compiled in. Returning success
+         * would be fail-open since no trust anchors were loaded. */
         WOLFSSL_MSG("wolfSSL_CTX_set_default_verify_paths: no CA source "
                     "available (build without WOLFSSL_SYS_CA_CERTS and no "
-                    "SSL_CERT_DIR/SSL_CERT_FILE env)");
+                    "usable SSL_CERT_DIR/SSL_CERT_FILE env)");
         ret = WOLFSSL_FAILURE;
     #endif
     }
