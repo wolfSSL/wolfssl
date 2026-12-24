@@ -77,6 +77,8 @@ int test_wolfSSL_EVP_PKEY_encrypt(void);
 int test_wolfSSL_EVP_PKEY_decrypt_outLen(void);
 int test_wolfSSL_EVP_PKEY_encrypt_outLen(void);
 int test_wolfSSL_EVP_PKEY_derive(void);
+int test_wolfSSL_EVP_PKEY_derive_threads(void);
+int test_wolfSSL_EVP_PKEY_derive_peer_threads(void);
 int test_wolfSSL_EVP_PKEY_print_public(void);
 int test_wolfSSL_EVP_PKEY_ed25519(void);
 int test_wolfSSL_CTX_use_PrivateKey_ed25519(void);
@@ -144,6 +146,8 @@ int test_wolfSSL_CTX_use_PrivateKey_pkcs8_repopulate(void);
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_decrypt_outLen),         \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_encrypt_outLen),         \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_derive),                 \
+    TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_derive_threads),         \
+    TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_derive_peer_threads),    \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_print_public),           \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_EVP_PKEY_ed25519),                \
     TEST_DECL_GROUP("evp_pkey", test_wolfSSL_CTX_use_PrivateKey_ed25519),      \

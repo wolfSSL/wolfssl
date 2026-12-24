@@ -49,6 +49,7 @@ int test_wolfSSL_ECDSA_SIG(void);
 int test_ECDSA_size_sign(void);
 int test_ECDSA_do_verify_oversized_sig(void);
 int test_ECDH_compute_key(void);
+int test_ECDH_compute_key_threads(void);
 int test_d2i_ECPrivateKey_no_pubkey(void);
 int test_wolfSSL_EC_POINT_point2hex_oversized(void);
 
@@ -77,6 +78,7 @@ int test_wolfSSL_EC_POINT_point2hex_oversized(void);
     TEST_DECL_GROUP("ossl_ec", test_ECDSA_size_sign),                       \
     TEST_DECL_GROUP("ossl_ec", test_ECDSA_do_verify_oversized_sig),         \
     TEST_DECL_GROUP("ossl_ec", test_ECDH_compute_key),                      \
+    TEST_DECL_GROUP("ossl_ec", test_ECDH_compute_key_threads),              \
     TEST_DECL_GROUP("ossl_ec", test_d2i_ECPrivateKey_no_pubkey),            \
     TEST_DECL_GROUP("ossl_ec", test_wolfSSL_EC_POINT_point2hex_oversized)
 

@@ -2097,6 +2097,100 @@ int test_ECDH_compute_key(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_ECC_KOBLITZ) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 256 && FIPS_VERSION3_LT(6,0,0) && \
+    !defined(NO_ECC_SECP) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(WOLFSSL_NO_ECC_SW) && !defined(SINGLE_THREADED)
+#define TEST_ECDH_SHARED_KEY
+#define TEST_ECDH_THREADS       4
+#define TEST_ECDH_THREAD_ROUNDS 100
+#define TEST_ECDH_SECRET_SZ     32
+
+typedef struct test_ecdh_thread_data {
+    EC_KEY* key;
+    const EC_POINT* peer;
+    const byte* exp;
+    int bad;
+} test_ecdh_thread_data;
+
+static THREAD_RETURN WOLFSSL_THREAD test_ecdh_shared_key_thread(void* arg)
+{
+    test_ecdh_thread_data* data = (test_ecdh_thread_data*)arg;
+    byte secret[TEST_ECDH_SECRET_SZ];
+    int bad = 0;
+    int i;
+
+    for (i = 0; i < TEST_ECDH_THREAD_ROUNDS; i++) {
+        XMEMSET(secret, 0, sizeof(secret));
+        if (ECDH_compute_key(secret, sizeof(secret), data->peer, data->key,
+                NULL) != (int)sizeof(secret)) {
+            bad++;
+        }
+        else if (XMEMCMP(secret, data->exp, sizeof(secret)) != 0) {
+            bad++;
+        }
+    }
+    data->bad = bad;
+#if defined(HAVE_ECC) && defined(FP_ECC) && defined(HAVE_THREAD_LS)
+    wc_ecc_fp_free();
+#endif
+    WOLFSSL_RETURN_FROM_THREAD(0);
+}
+#endif
+
+/* Threads that share one private key each get the right secret. A curve
+ * whose arithmetic draws on the RNG is needed to see one go wrong. */
+int test_ECDH_compute_key_threads(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECDH_SHARED_KEY
+    EC_KEY* key1 = NULL;
+    EC_KEY* key2 = NULL;
+    const EC_POINT* pub2 = NULL;
+    byte exp[TEST_ECDH_SECRET_SZ];
+    test_ecdh_thread_data data[TEST_ECDH_THREADS];
+    THREAD_TYPE threads[TEST_ECDH_THREADS];
+    int started = 0;
+    int joinRet;
+    int i;
+
+    XMEMSET(data, 0, sizeof(data));
+    XMEMSET(exp, 0, sizeof(exp));
+
+    ExpectNotNull(key1 = EC_KEY_new_by_curve_name(NID_secp256k1));
+    ExpectIntEQ(EC_KEY_generate_key(key1), 1);
+    ExpectNotNull(key2 = EC_KEY_new_by_curve_name(NID_secp256k1));
+    ExpectIntEQ(EC_KEY_generate_key(key2), 1);
+    ExpectNotNull(pub2 = EC_KEY_get0_public_key(key2));
+    ExpectIntEQ(ECDH_compute_key(exp, sizeof(exp), pub2, key1, NULL),
+        (int)sizeof(exp));
+
+    while ((started < TEST_ECDH_THREADS) && EXPECT_SUCCESS()) {
+        data[started].key = key1;
+        data[started].peer = pub2;
+        data[started].exp = exp;
+        ExpectIntEQ(wolfSSL_NewThread(&threads[started],
+            test_ecdh_shared_key_thread, &data[started]), 0);
+        if (EXPECT_SUCCESS()) {
+            started++;
+        }
+    }
+    /* Join outside the check: a failed Expect skips its arguments. */
+    for (i = 0; i < started; i++) {
+        joinRet = wolfSSL_JoinThread(threads[i]);
+        ExpectIntEQ(joinRet, 0);
+    }
+    for (i = 0; i < started; i++) {
+        ExpectIntEQ(data[i].bad, 0);
+    }
+
+    EC_KEY_free(key2);
+    EC_KEY_free(key1);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * testing EC_POINT_point2hex() rejects a point whose ordinates are wider than
  * the curve.

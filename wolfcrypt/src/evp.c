@@ -2838,9 +2838,13 @@ int wolfSSL_EVP_PKEY_CTX_ctrl_str(WOLFSSL_EVP_PKEY_CTX *ctx,
 
 #if (!defined(NO_DH) && defined(WOLFSSL_DH_EXTRA)) || defined(HAVE_ECC) || \
     defined(HAVE_HKDF) || defined(HAVE_CURVE25519) || defined(HAVE_CURVE448)
-int wolfSSL_EVP_PKEY_derive(WOLFSSL_EVP_PKEY_CTX *ctx, unsigned char *key, size_t *keylen)
+static int wolfssl_evp_pkey_derive(WOLFSSL_EVP_PKEY_CTX *ctx,
+    unsigned char *key, size_t *keylen)
 {
     int len;
+#if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC)
+    int setPeer = 1;
+#endif
 #ifdef HAVE_HKDF
     enum wc_HashType hkdfHashType;
 #endif
@@ -2899,10 +2903,17 @@ int wolfSSL_EVP_PKEY_derive(WOLFSSL_EVP_PKEY_CTX *ctx, unsigned char *key, size_
                 return WOLFSSL_FAILURE;
             }
         }
-        if (!ctx->peerKey->ecc->exSet || !ctx->peerKey->ecc->pub_key->internal) {
-            if (SetECKeyExternal(ctx->peerKey->ecc) != WOLFSSL_SUCCESS) {
-                WOLFSSL_MSG("SetECKeyExternal failed");
-                return WOLFSSL_FAILURE;
+#ifndef SINGLE_THREADED
+        /* Any other peer was set up under its own lock. */
+        setPeer = (ctx->peerKey->ecc == ctx->pkey->ecc);
+#endif
+        if (setPeer) {
+            if (!ctx->peerKey->ecc->exSet ||
+                    !ctx->peerKey->ecc->pub_key->internal) {
+                if (SetECKeyExternal(ctx->peerKey->ecc) != WOLFSSL_SUCCESS) {
+                    WOLFSSL_MSG("SetECKeyExternal failed");
+                    return WOLFSSL_FAILURE;
+                }
             }
         }
         if (!(len = wc_ecc_size((ecc_key*)ctx->pkey->ecc->internal))) {
@@ -3057,6 +3068,93 @@ int wolfSSL_EVP_PKEY_derive(WOLFSSL_EVP_PKEY_CTX *ctx, unsigned char *key, size_
         return WOLFSSL_FAILURE;
     }
     return WOLFSSL_SUCCESS;
+}
+
+#if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(SINGLE_THREADED)
+/* Set the external form of a peer EC key that lacks it, under that key's own
+ * lock: threads may share the peer key. */
+static int wolfssl_evp_pkey_ec_peer_setup(WOLFSSL_EC_KEY* peer)
+{
+    int ret = WOLFSSL_SUCCESS;
+    int need;
+
+    if (wc_LockMutex(&peer->lock) != 0) {
+        WOLFSSL_MSG("Lock of peer EC key failed");
+        ret = WOLFSSL_FAILURE;
+    }
+    else {
+        need = !peer->exSet;
+        if (!need) {
+            if (peer->pub_key->internal == NULL) {
+                need = 1;
+            }
+        }
+        if (need) {
+            if (SetECKeyExternal(peer) != WOLFSSL_SUCCESS) {
+                WOLFSSL_MSG("SetECKeyExternal failed");
+                ret = WOLFSSL_FAILURE;
+            }
+        }
+        (void)wc_UnLockMutex(&peer->lock);
+    }
+
+    return ret;
+}
+#endif
+
+int wolfSSL_EVP_PKEY_derive(WOLFSSL_EVP_PKEY_CTX *ctx, unsigned char *key,
+    size_t *keylen)
+{
+    int ret;
+#if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(SINGLE_THREADED)
+    WOLFSSL_EC_KEY* ec = NULL;
+    WOLFSSL_EC_KEY* peer = NULL;
+
+    /* An EC key holds the call's RNG and state: one call at a time. */
+    if (ctx != NULL) {
+        if (ctx->pkey != NULL) {
+            if (ctx->pkey->type == WC_EVP_PKEY_EC) {
+                ec = ctx->pkey->ecc;
+            }
+        }
+    }
+    if (ec != NULL) {
+        if (ctx->peerKey != NULL) {
+            if (ctx->peerKey->type == WC_EVP_PKEY_EC) {
+                peer = ctx->peerKey->ecc;
+            }
+        }
+        if (peer == ec) {
+            /* Set up when deriving, once the key has its curve. */
+            peer = NULL;
+        }
+    }
+    /* The peer's lock is let go before the key's is taken: never both held. */
+    if (peer != NULL) {
+        if (wolfssl_evp_pkey_ec_peer_setup(peer) != WOLFSSL_SUCCESS) {
+            return WOLFSSL_FAILURE;
+        }
+    }
+    if (ec != NULL) {
+        if (wc_LockMutex(&ec->lock) != 0) {
+            WOLFSSL_MSG("Lock of EC key failed");
+            return WOLFSSL_FAILURE;
+        }
+    }
+#endif
+
+    ret = wolfssl_evp_pkey_derive(ctx, key, keylen);
+
+#if defined(HAVE_ECC) && !defined(WOLF_CRYPTO_CB_ONLY_ECC) && \
+    !defined(SINGLE_THREADED)
+    if (ec != NULL) {
+        (void)wc_UnLockMutex(&ec->lock);
+    }
+#endif
+
+    return ret;
 }
 #endif /* (!NO_DH && WOLFSSL_DH_EXTRA) || HAVE_ECC || HAVE_HKDF */
 
