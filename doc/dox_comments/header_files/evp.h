@@ -269,6 +269,11 @@ int wolfSSL_EVP_CipherUpdate(WOLFSSL_EVP_CIPHER_CTX *ctx,
     encrypted when ctx is set to encrypt, padding values are checked when set
     to decrypt.
 
+    AES-CCM, SM4-GCM, SM4-CCM and ARIA-GCM, and AES-GCM when
+    WOLFSSL_AESGCM_STREAM is not defined, hold all the data passed to
+    wolfSSL_EVP_CipherUpdate() and output it here. The out buffer must then be
+    as large as the whole message, not one block.
+
     \return 1 Returned on success.
     \return 0 If encountering a failure.
 
