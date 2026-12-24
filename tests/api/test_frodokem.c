@@ -1415,18 +1415,11 @@ int test_wc_frodokem_bad_args(void)
      * ((flags & FRODOKEM_FLAG_BOTH_SET) != FRODOKEM_FLAG_BOTH_SET) true with
      * flags == 0 (key only Init'd).
      *
-     * MC/DC residual: the decision's second operand,
-     * ((flags & FRODOKEM_FLAG_PKH_SET) == 0), cannot be independently toggled
-     * through the public API while the first operand is held false. Every
-     * place that assigns key->flags sets it to exactly one of three values -
-     * 0 (Init, or a failed DecodePrivateKey), FRODOKEM_FLAG_PUB_SET alone
-     * (DecodePublicKey), or FRODOKEM_FLAG_PRIV_SET | PUB_SET | PKH_SET
-     * together (MakeKey, or a successful DecodePrivateKey) - and for all
-     * three, ((flags & BOTH_SET) != BOTH_SET) and ((flags & PKH_SET) == 0)
-     * always agree (both true for the first two, both false for the third).
-     * There is no reachable state with BOTH_SET satisfied but PKH_SET clear,
-     * so the second operand's independence pair cannot be constructed without
-     * poking key->flags directly. */
+     * The decision's second operand,
+     * ((flags & FRODOKEM_FLAG_PKH_SET) == 0), only decides the result when a
+     * crypto callback generated the key without setting the public-key hash.
+     * test_wc_frodokem_cb_make_key_no_pkh() covers that. The library's own key
+     * generation and private key decode always set PKH_SET with BOTH_SET. */
     ExpectIntEQ(wc_FrodoKemKey_EncodePublicKey(key, small, pkLen),
         WC_NO_ERR_TRACE(BAD_STATE_E));
     ExpectIntEQ(wc_FrodoKemKey_EncodePrivateKey(key, small, skLen),
@@ -2248,6 +2241,342 @@ int test_wc_frodokem_cb_pending_rejected(void)
     XFREE(ct, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(ctGood, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    if (rngInit) {
+        DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_HAVE_FRODOKEM) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_FRODOKEM) && \
+    !defined(WOLFSSL_FRODOKEM_NO_MAKE_KEY) && \
+    !defined(WOLFSSL_FRODOKEM_NO_ENCAPSULATE)
+    #define TEST_FRODOKEM_PKH
+    /* lensec + lenSE + lenA is the longest: lenSE is at most 2 * lensec. */
+    #define TEST_FRODOKEM_MAX_RAND (3 * FRODOKEM_MAX_LENSEC + \
+        FRODOKEM_SEEDA_SZ)
+
+/* Make a key from random data that is all the one byte. */
+static int frodokem_make_fill(FrodoKemKey* key, int type, byte fill)
+{
+    int ret;
+    byte rnd[TEST_FRODOKEM_MAX_RAND];
+    word32 lenSec = 0;
+
+    XMEMSET(rnd, fill, sizeof(rnd));
+    ret = wc_FrodoKemKey_SharedSecretSize(key, &lenSec);
+    if (ret == 0) {
+        /* s || seedSE || z: seedSE is lensec long for ephemeral types and
+         * twice that otherwise. */
+        ret = wc_FrodoKemKey_MakeKeyWithRandom(key, rnd, FRODOKEM_SEEDA_SZ +
+            (int)lenSec * (((type & FRODOKEM_EPHEMERAL) != 0) ? 2 : 3));
+    }
+    return ret;
+}
+
+/* Encapsulate with fixed random data. */
+static int frodokem_encap_fixed(FrodoKemKey* key, int type, byte* ct, byte* ss)
+{
+    int ret;
+    byte rnd[TEST_FRODOKEM_MAX_RAND];
+    word32 lenSec = 0;
+
+    XMEMSET(rnd, 0x3c, sizeof(rnd));
+    ret = wc_FrodoKemKey_SharedSecretSize(key, &lenSec);
+    if (ret == 0) {
+        /* u || salt: ephemeral types have no salt, otherwise it is twice
+         * lensec long. */
+        ret = wc_FrodoKemKey_EncapsulateWithRandom(key, ct, ss, rnd,
+            (int)lenSec * (((type & FRODOKEM_EPHEMERAL) != 0) ? 1 : 3));
+    }
+    return ret;
+}
+
+#if defined(USE_WOLFSSL_MEMORY) && !defined(WOLFSSL_NO_MALLOC) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY)
+    #define TEST_FRODOKEM_FAIL_MALLOC
+
+static void* frodokem_fail_malloc(size_t sz)
+{
+    (void)sz;
+    return NULL;
+}
+#endif
+#endif
+
+/* The public-key hash kept in the key must always be of the public key the key
+ * holds: a stale one gives a wrong ciphertext and secret without an error. */
+int test_wc_frodokem_pkh_cache(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_FRODOKEM_PKH
+    int i;
+    int k;
+    int type;
+    /* Two key pairs and an object whose public key is replaced. */
+    FrodoKemKey* key[2] = { NULL, NULL };
+    FrodoKemKey* pub = NULL;
+    byte* pk = NULL;
+    byte* ct = NULL;
+    byte* ctExp = NULL;
+    byte ss[FRODOKEM_MAX_LENSEC];
+    byte ssExp[FRODOKEM_MAX_LENSEC];
+    word32 pkLen = 0;
+    word32 ctLen = 0;
+    word32 ssLen = 0;
+#ifdef TEST_FRODOKEM_FAIL_MALLOC
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+#endif
+
+    for (k = 0; k < 2; k++) {
+        ExpectNotNull(key[k] = (FrodoKemKey*)XMALLOC(sizeof(FrodoKemKey), NULL,
+            DYNAMIC_TYPE_TMP_BUFFER));
+    }
+    ExpectNotNull(pub = (FrodoKemKey*)XMALLOC(sizeof(FrodoKemKey), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(pk = (byte*)XMALLOC(FRODOKEM_MAX_PUBLIC_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(ct = (byte*)XMALLOC(FRODOKEM_MAX_CIPHER_TEXT_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(ctExp = (byte*)XMALLOC(FRODOKEM_MAX_CIPHER_TEXT_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    for (i = 0; (i < FRODOKEM_TYPE_CNT) && EXPECT_SUCCESS(); i++) {
+        type = frodokem_types[i];
+        ExpectIntEQ(wc_FrodoKemKey_Init(key[0], type, NULL,
+            INVALID_DEVID), 0);
+        ExpectIntEQ(wc_FrodoKemKey_Init(key[1], type, NULL,
+            INVALID_DEVID), 0);
+        ExpectIntEQ(wc_FrodoKemKey_Init(pub, type, NULL,
+            INVALID_DEVID), 0);
+        ExpectIntEQ(wc_FrodoKemKey_PublicKeySize(pub, &pkLen), 0);
+        ExpectIntEQ(wc_FrodoKemKey_CipherTextSize(pub, &ctLen), 0);
+        ExpectIntEQ(wc_FrodoKemKey_SharedSecretSize(pub, &ssLen), 0);
+
+        for (k = 0; (k < 2) && EXPECT_SUCCESS(); k++) {
+            ExpectIntEQ(frodokem_make_fill(key[k], type, (byte)(k + 1)), 0);
+            ExpectIntEQ(frodokem_encap_fixed(key[k], type, ctExp, ssExp), 0);
+
+            /* A decoded public key has no hash until it is first used. */
+            ExpectIntEQ(wc_FrodoKemKey_EncodePublicKey(key[k], pk, pkLen), 0);
+            ExpectIntEQ(wc_FrodoKemKey_DecodePublicKey(pub, pk, pkLen), 0);
+            ExpectIntEQ(pub->flags, FRODOKEM_FLAG_PUB_SET);
+
+            /* First use computes the hash. */
+            ExpectIntEQ(frodokem_encap_fixed(pub, type, ct, ss), 0);
+            ExpectBufEQ(ct, ctExp, ctLen);
+            ExpectBufEQ(ss, ssExp, ssLen);
+            ExpectIntEQ(pub->flags,
+                FRODOKEM_FLAG_PUB_SET | FRODOKEM_FLAG_PKH_SET);
+            ExpectBufEQ(pub->pkh, key[k]->pkh, ssLen);
+
+            /* Second use has the hash. */
+            ExpectIntEQ(frodokem_encap_fixed(pub, type, ct, ss), 0);
+            ExpectBufEQ(ct, ctExp, ctLen);
+            ExpectBufEQ(ss, ssExp, ssLen);
+        }
+
+    #if defined(TEST_FRODOKEM_FAIL_MALLOC) && defined(USE_WOLFSSL_MEMORY)
+        /* Failing to replace a key pair leaves the object without a key. */
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
+            ExpectIntEQ(wolfSSL_SetAllocators(frodokem_fail_malloc, prevF,
+                prevR), 0);
+            ExpectIntEQ(frodokem_make_fill(key[0], type, 2),
+                WC_NO_ERR_TRACE(MEMORY_E));
+            (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+            ExpectIntEQ(key[0]->flags, 0);
+            ExpectIntEQ(frodokem_encap_fixed(key[0], type, ct, ss),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+        }
+    #endif
+
+        /* Replace the first key pair with the second. */
+        ExpectIntEQ(frodokem_make_fill(key[0], type, 2), 0);
+        ExpectIntEQ(frodokem_encap_fixed(key[0], type, ct, ss), 0);
+        ExpectBufEQ(ct, ctExp, ctLen);
+        ExpectBufEQ(ss, ssExp, ssLen);
+
+        wc_FrodoKemKey_Free(pub);
+        wc_FrodoKemKey_Free(key[1]);
+        wc_FrodoKemKey_Free(key[0]);
+    }
+
+    XFREE(ctExp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ct, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pk, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key[1], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key[0], NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_FRODOKEM_CB_PENDING) && defined(TEST_FRODOKEM_PKH)
+    #define TEST_FRODOKEM_CB_NO_PKH_DEVID 0x46524B51
+
+typedef struct {
+    const FrodoKemKey* from;  /* key pair the device "generates" */
+    int ret;                  /* what key generation returns */
+} FrodoKemCbNoPkhCtx;
+
+/* Generates a key pair but, like a device that has no use for it, does not set
+ * the public-key hash. */
+static int frodokem_cb_no_pkh_cb(int devIdArg, wc_CryptoInfo* info, void* ctx)
+{
+    const FrodoKemCbNoPkhCtx* dev = (const FrodoKemCbNoPkhCtx*)ctx;
+    FrodoKemKey* key;
+
+    (void)devIdArg;
+
+    if ((info == NULL) || (info->algo_type != WC_ALGO_TYPE_PK) ||
+            (info->pk.type != WC_PK_TYPE_PQC_KEM_KEYGEN)) {
+        return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    }
+
+    if (dev->ret == 0) {
+        key = (FrodoKemKey*)info->pk.pqc_kem_kg.key;
+        XMEMCPY(key->s, dev->from->s, sizeof(key->s));
+        XMEMCPY(key->sMat, dev->from->sMat, sizeof(key->sMat));
+        XMEMCPY(key->seedA, dev->from->seedA, sizeof(key->seedA));
+        XMEMCPY(key->b, dev->from->b, sizeof(key->b));
+        key->flags |= FRODOKEM_FLAG_BOTH_SET;
+    }
+    return dev->ret;
+}
+#endif
+
+/* A key pair generated by a crypto callback that does not set the public-key
+ * hash must work with software encapsulation and decapsulation, both in a new
+ * object and in one that already held a key pair. */
+int test_wc_frodokem_cb_make_key_no_pkh(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_FRODOKEM_CB_PENDING) && defined(TEST_FRODOKEM_PKH)
+    int i;
+    int k;
+    int type;
+    FrodoKemCbNoPkhCtx dev;
+    FrodoKemKey* from = NULL;
+    FrodoKemKey* key = NULL;
+    WC_RNG rng;
+    byte* sk = NULL;
+    byte* ct = NULL;
+    byte* ctExp = NULL;
+    byte ss[FRODOKEM_MAX_LENSEC];
+    byte ssExp[FRODOKEM_MAX_LENSEC];
+    word32 skLen = 0;
+    word32 ctLen = 0;
+    word32 ssLen = 0;
+    int rngInit = 0;
+    int registered = 0;
+
+    XMEMSET(&dev, 0, sizeof(dev));
+    XMEMSET(&rng, 0, sizeof(rng));
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) {
+        rngInit = 1;
+    }
+    ExpectNotNull(from = (FrodoKemKey*)XMALLOC(sizeof(*from), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(key = (FrodoKemKey*)XMALLOC(sizeof(*key), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(sk = (byte*)XMALLOC(FRODOKEM_MAX_PRIVATE_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(ct = (byte*)XMALLOC(FRODOKEM_MAX_CIPHER_TEXT_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(ctExp = (byte*)XMALLOC(FRODOKEM_MAX_CIPHER_TEXT_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+
+    dev.from = from;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_FRODOKEM_CB_NO_PKH_DEVID,
+        frodokem_cb_no_pkh_cb, &dev), 0);
+    if (EXPECT_SUCCESS()) {
+        registered = 1;
+    }
+
+    for (i = 0; (i < FRODOKEM_TYPE_CNT) && EXPECT_SUCCESS(); i++) {
+        type = frodokem_types[i];
+        ExpectIntEQ(wc_FrodoKemKey_Init(from, type, NULL,
+            INVALID_DEVID), 0);
+        ExpectIntEQ(wc_FrodoKemKey_PrivateKeySize(from, &skLen), 0);
+        ExpectIntEQ(wc_FrodoKemKey_CipherTextSize(from, &ctLen), 0);
+        ExpectIntEQ(wc_FrodoKemKey_SharedSecretSize(from, &ssLen), 0);
+        ExpectIntEQ(frodokem_make_fill(from, type, 1), 0);
+        ExpectIntEQ(frodokem_encap_fixed(from, type, ctExp, ssExp), 0);
+
+        /* k: 0 - new object, encapsulate first
+         *    1 - new object, decapsulate first
+         *    2 - object with a key pair, encapsulate first
+         *    3 - object with a key pair, decapsulate first */
+        for (k = 0; (k < 4) && EXPECT_SUCCESS(); k++) {
+            ExpectIntEQ(wc_FrodoKemKey_Init(key, type, NULL,
+                TEST_FRODOKEM_CB_NO_PKH_DEVID), 0);
+            if (k >= 2) {
+                ExpectIntEQ(frodokem_make_fill(key, type, 2), 0);
+            }
+            dev.ret = 0;
+            ExpectIntEQ(wc_FrodoKemKey_MakeKey(key, &rng), 0);
+            ExpectIntEQ(key->flags, FRODOKEM_FLAG_BOTH_SET);
+            /* There is no hash to put in an encoded private key yet. */
+            ExpectIntEQ(wc_FrodoKemKey_EncodePrivateKey(key, sk, skLen),
+                WC_NO_ERR_TRACE(BAD_STATE_E));
+
+            if ((k & 1) == 0) {
+                ExpectIntEQ(frodokem_encap_fixed(key, type, ct, ss), 0);
+                ExpectBufEQ(ct, ctExp, ctLen);
+                ExpectBufEQ(ss, ssExp, ssLen);
+            }
+            XMEMSET(ss, 0, sizeof(ss));
+            ExpectIntEQ(wc_FrodoKemKey_Decapsulate(key, ss, ctExp, ctLen), 0);
+            ExpectBufEQ(ss, ssExp, ssLen);
+            ExpectIntEQ(key->flags,
+                FRODOKEM_FLAG_BOTH_SET | FRODOKEM_FLAG_PKH_SET);
+
+            wc_FrodoKemKey_Free(key);
+        }
+
+        /* A device declining changes nothing when software then fails before
+         * replacing the key pair. */
+        ExpectIntEQ(wc_FrodoKemKey_Init(key, type, NULL,
+            TEST_FRODOKEM_CB_NO_PKH_DEVID), 0);
+        ExpectIntEQ(frodokem_make_fill(key, type, 1), 0);
+        dev.ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+    #if defined(HAVE_HASHDRBG) && !defined(HAVE_INTEL_RDRAND) && \
+        !defined(CUSTOM_RAND_GENERATE_BLOCK)
+        {
+            WC_RNG badRng;
+
+            XMEMSET(&badRng, 0, sizeof(badRng));
+            ExpectIntNE(wc_FrodoKemKey_MakeKey(key, &badRng), 0);
+            ExpectIntEQ(key->flags,
+                FRODOKEM_FLAG_BOTH_SET | FRODOKEM_FLAG_PKH_SET);
+            ExpectIntEQ(wc_FrodoKemKey_EncodePrivateKey(key, sk, skLen), 0);
+        }
+    #endif
+
+        /* The device failing may have changed the public key. */
+        dev.ret = WC_NO_ERR_TRACE(WC_HW_E);
+        ExpectIntEQ(wc_FrodoKemKey_MakeKey(key, &rng),
+            WC_NO_ERR_TRACE(WC_HW_E));
+        ExpectIntEQ(key->flags & FRODOKEM_FLAG_PKH_SET, 0);
+
+        wc_FrodoKemKey_Free(key);
+        wc_FrodoKemKey_Free(from);
+    }
+
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(TEST_FRODOKEM_CB_NO_PKH_DEVID);
+    }
+    XFREE(ctExp, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(ct, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(sk, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(from, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     if (rngInit) {
         DoExpectIntEQ(wc_FreeRng(&rng), 0);
     }

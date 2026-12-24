@@ -599,6 +599,36 @@ static void frodokem_wipe_shake(FrodoKemKey* key)
         }
     }
 }
+
+#if !defined(WOLFSSL_FRODOKEM_NO_ENCAPSULATE) || \
+    !defined(WOLFSSL_FRODOKEM_NO_DECAPSULATE)
+/* Compute the public-key hash, pkh, when the key does not hold it.
+ *
+ * pkh is not set by decoding a public key and may not be set by a crypto
+ * callback that generated the key.
+ *
+ * @param  [in]       p    FrodoKEM parameters.
+ * @param  [in, out]  key  FrodoKEM key object with public key set.
+ * @return  0 on success.
+ * @return  Negative on hash error.
+ */
+static int frodokem_ensure_pkh(const FrodoKemParams* p, FrodoKemKey* key)
+{
+    int ret = 0;
+
+    if ((key->flags & FRODOKEM_FLAG_PKH_SET) == 0) {
+        /* pkh = SHAKE(pk, lensec). seedA and b are contiguous in the key so
+         * the public key is a single buffer of length pkSize. */
+        ret = frodokem_shake_oneshot(p, &key->shake, key->seedA,
+            (word32)p->pkSize, key->pkh, (word32)p->lenSec);
+        if (ret == 0) {
+            key->flags |= FRODOKEM_FLAG_PKH_SET;
+        }
+    }
+
+    return ret;
+}
+#endif
 #endif /* !WOLF_CRYPTO_CB_ONLY_FRODOKEM */
 
 /******************************************************************************/
@@ -666,6 +696,9 @@ int wc_FrodoKemKey_MakeKeyWithRandom(FrodoKemKey* key,
         seedSE = rand + p->lenSec;
         z = rand + p->lenSec + p->lenSE;
 
+        /* The key is not usable again until generation completes. */
+        key->flags = 0;
+
         /* Store s (implicit rejection value). */
         XMEMCPY(key->s, rand, (size_t)p->lenSec);
 
@@ -722,6 +755,13 @@ int wc_FrodoKemKey_MakeKeyWithRandom(FrodoKemKey* key,
             (word32)(n * FRODOKEM_NBAR + FRODOKEM_ROW_MULT * n) *
                 sizeof(word16) + (word32)(1 + p->lenSE));
         XFREE(bMat, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+
+    /* n is only set once the key is being overwritten: do not retain secrets of
+     * the old or the incomplete new key. */
+    if ((ret != 0) && (n != 0)) {
+        ForceZero(key->s, sizeof(key->s));
+        ForceZero(key->sMat, sizeof(key->sMat));
     }
 
     /* Wipe secret-derived residue from the reusable SHAKE state. */
@@ -781,12 +821,17 @@ int wc_FrodoKemKey_MakeKey(FrodoKemKey* key, WC_RNG* rng)
 #else
     if (ret == 0) {
 #endif
+        int pkhSet = key->flags & FRODOKEM_FLAG_PKH_SET;
+
+        /* A callback may replace the public key without setting its hash. */
+        key->flags &= ~FRODOKEM_FLAG_PKH_SET;
         ret = wc_CryptoCb_MakePqcKemKey(rng, WC_PQC_KEM_TYPE_FRODOKEM,
             key->type, key);
         if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
             ret = BAD_STATE_E; /* async unsupported for KEM keygen */
         cbHandled = (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE));
         if (!cbHandled) {
+            key->flags |= pkhSet;
             ret = 0;
         }
     }
@@ -843,11 +888,11 @@ int wc_FrodoKemKey_MakeKey(FrodoKemKey* key, WC_RNG* rng)
  *
  * Implements FrodoKEM.Encaps with the random data being u || salt.
  *
- * @param  [in]   key   FrodoKEM key object with public key set.
- * @param  [out]  ct    Ciphertext.
- * @param  [out]  ss    Shared secret.
- * @param  [in]   rand  Random data (u || salt).
- * @param  [in]   len   Length of random data in bytes.
+ * @param  [in, out]  key   FrodoKEM key object with public key set.
+ * @param  [out]      ct    Ciphertext.
+ * @param  [out]      ss    Shared secret.
+ * @param  [in]       rand  Random data (u || salt).
+ * @param  [in]       len   Length of random data in bytes.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when a pointer is NULL.
  * @return  BUFFER_E when len is not the expected size.
@@ -878,13 +923,10 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key, unsigned char* ct,
     word16* epp = NULL;
     word16* row = NULL;
 #ifdef WOLFSSL_SMALL_STACK
-    /* seedSEk and pkh are carved from the mat allocation to keep them off the
-     * stack. */
+    /* seedSEk is carved from the mat allocation to keep it off the stack. */
     byte* seedSEk = NULL;
-    byte* pkh = NULL;
 #else
     byte seedSEk[1 + FRODOKEM_MAX_LENSE + FRODOKEM_MAX_LENSEC];
-    byte pkh[FRODOKEM_MAX_LENSEC];
 #endif
     byte* kVal;
     size_t matSz = 0;
@@ -926,8 +968,8 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key, unsigned char* ct,
         matSz = (size_t)(2 * FRODOKEM_NBAR * n + FRODOKEM_NBAR_SQ +
             FRODOKEM_ROW_MULT * n) * sizeof(word16);
 #ifdef WOLFSSL_SMALL_STACK
-        /* seedSEk (1 + lenSE + lenSec) and pkh (lenSec) follow the arena. */
-        matSz += (size_t)(1 + p->lenSE + 2 * p->lenSec);
+        /* seedSEk (1 + lenSE + lenSec) follows the arena. */
+        matSz += (size_t)(1 + p->lenSE + p->lenSec);
 #endif
         mat = (word16*)XMALLOC(matSz, heap, DYNAMIC_TYPE_TMP_BUFFER);
         if (mat == NULL) {
@@ -941,23 +983,20 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key, unsigned char* ct,
 #ifdef WOLFSSL_SMALL_STACK
             seedSEk = (byte*)(mat + 2 * FRODOKEM_NBAR * n + FRODOKEM_NBAR_SQ +
                 FRODOKEM_ROW_MULT * n);
-            pkh = seedSEk + (1 + p->lenSE + p->lenSec);
 #endif
         }
     }
 
     if (ret == 0) {
-        /* pkh = SHAKE(pk, lensec). seedA and b are contiguous in the key so
-         * the public key is a single buffer of length pkSize. */
-        ret = frodokem_shake_oneshot(p, &key->shake, key->seedA,
-            (word32)p->pkSize, pkh, (word32)p->lenSec);
+        ret = frodokem_ensure_pkh(p, key);
     }
     if (ret == 0) {
         /* seedSEk = domain || seedSE || k: the leading byte is the noise domain
          * and seedSE || k = SHAKE(pkh || u || salt, lenSE + lensec) is written
          * after it. rand is the message u || salt, one contiguous buffer. */
         seedSEk[0] = FRODOKEM_DOMAIN_ENCAPS;
-        ret = frodokem_gen_seedse_k(p, &key->shake, pkh, rand, seedSEk + 1);
+        ret = frodokem_gen_seedse_k(p, &key->shake, key->pkh, rand,
+            seedSEk + 1);
     }
     if (ret == 0) {
         kVal = seedSEk + 1 + p->lenSE;
@@ -995,7 +1034,6 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key, unsigned char* ct,
     }
 
 #ifndef WOLFSSL_SMALL_STACK
-    ForceZero(pkh, sizeof(pkh));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Add("frodokem encaps seedSEk", seedSEk, sizeof(seedSEk));
 #endif
@@ -1004,7 +1042,7 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key, unsigned char* ct,
     wc_MemZero_Check(seedSEk, sizeof(seedSEk));
 #endif
 #endif
-    /* Encode(u), V/E'' and B' live in mat (as do seedSEk and pkh under small
+    /* Encode(u), V/E'' and B' live in mat (as does seedSEk under small
      * stack), all zeroized on free below. */
     if (mat != NULL) {
         ForceZero(mat, (word32)matSz);
@@ -1020,10 +1058,10 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key, unsigned char* ct,
 
 /* Encapsulate to a FrodoKEM public key using a random number generator.
  *
- * @param  [in]   key  FrodoKEM key object with public key set.
- * @param  [out]  ct   Ciphertext.
- * @param  [out]  ss   Shared secret.
- * @param  [in]   rng  Random number generator.
+ * @param  [in, out]  key  FrodoKEM key object with public key set.
+ * @param  [out]      ct   Ciphertext.
+ * @param  [out]      ss   Shared secret.
+ * @param  [in]       rng  Random number generator.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when a pointer is NULL.
  * @return  NOT_COMPILED_IN when no RNG is compiled in or key type unsupported.
@@ -1134,10 +1172,10 @@ int wc_FrodoKemKey_Encapsulate(FrodoKemKey* key, unsigned char* ct,
  *
  * Implements FrodoKEM.Decaps with implicit rejection.
  *
- * @param  [in]   key  FrodoKEM key object with private key set.
- * @param  [out]  ss   Shared secret.
- * @param  [in]   ct   Ciphertext.
- * @param  [in]   len  Length of ciphertext in bytes.
+ * @param  [in, out]  key  FrodoKEM key object with private key set.
+ * @param  [out]      ss   Shared secret.
+ * @param  [in]       ct   Ciphertext.
+ * @param  [in]       len  Length of ciphertext in bytes.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when a pointer is NULL.
  * @return  BUFFER_E when len is not the expected size.
@@ -1275,6 +1313,9 @@ int wc_FrodoKemKey_Decapsulate(FrodoKemKey* key, unsigned char* ss,
         }
     }
 
+    if ((ret == 0) && !cbHandled) {
+        ret = frodokem_ensure_pkh(p, key);
+    }
     if ((ret == 0) && !cbHandled) {
         /* B' = Unpack(c1, nbar, n) and C = Unpack(c2, nbar, nbar). */
         frodokem_unpack(bpIn, c1, FRODOKEM_NBAR * n, p->d);
@@ -1485,7 +1526,7 @@ int wc_FrodoKemKey_DecodePublicKey(FrodoKemKey* key, const unsigned char* in,
  * @param  [in]   len  Length of output buffer in bytes.
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when key or out is NULL.
- * @return  BAD_STATE_E when private key is not set.
+ * @return  BAD_STATE_E when private key or public-key hash is not set.
  * @return  BUFFER_E when len is not the expected size.
  * @return  NOT_COMPILED_IN when key type is not supported.
  */

@@ -232,7 +232,7 @@ int wc_FrodoKemKey_SharedSecretSize(FrodoKemKey* key, word32* len);
     \return BAD_STATE_E if key does not hold a public key.
     \return MEMORY_E on allocation failure.
 
-    \param [in] key A FrodoKemKey holding a public key.
+    \param [in,out] key A FrodoKemKey holding a public key.
     \param [out] ct Buffer to receive the ciphertext.
     \param [out] ss Buffer to receive the shared secret.
     \param [in] rng An initialized random number generator.
@@ -278,7 +278,7 @@ int wc_FrodoKemKey_Encapsulate(FrodoKemKey* key, unsigned char* ct,
     parameter set.
     \return BAD_STATE_E if key does not hold a public key.
 
-    \param [in] key A FrodoKemKey holding a public key.
+    \param [in,out] key A FrodoKemKey holding a public key.
     \param [out] ct Buffer to receive the ciphertext.
     \param [out] ss Buffer to receive the shared secret.
     \param [in] rand Buffer of random bytes.
@@ -310,7 +310,7 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key,
     \return BAD_STATE_E if key does not hold a private key.
     \return MEMORY_E on allocation failure.
 
-    \param [in] key A FrodoKemKey holding a private key.
+    \param [in,out] key A FrodoKemKey holding a private key.
     \param [out] ss Buffer to receive the shared secret.
     \param [in] ct The ciphertext to decapsulate.
     \param [in] len Length of ct in bytes; must equal the ciphertext
@@ -430,7 +430,10 @@ int wc_FrodoKemKey_PublicKeySize(FrodoKemKey* key, word32* len);
     \return 0 on success.
     \return BAD_FUNC_ARG if key or out is NULL, or len is smaller than
     the private key size for the key's parameter set.
-    \return BAD_STATE_E if key does not hold a private key.
+    \return BAD_STATE_E if key does not hold a private key, or does not
+    hold the public key hash because a crypto callback generated the key
+    without it or failed to replace it. Encapsulating or decapsulating with
+    the key computes the hash.
 
     \param [in] key A FrodoKemKey holding a private key.
     \param [out] out Buffer to receive the serialized private key.
