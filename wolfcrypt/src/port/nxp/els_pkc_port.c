@@ -4044,6 +4044,12 @@ int wc_ElsPkc_DeriveDieKek(wc_ElsPkc_KeyRef* ref)
         prop.bits.upprot_sec  = src.bits.upprot_sec;
         prop.bits.ksize       = MCUXCLELS_KEYPROPERTY_KEY_SIZE_256;
         prop.word.value |= MCUXCLELS_KEYPROPERTY_VALUE_KWK;
+        /* NXP's recipe requests these exact status flags. On MCX N, changing
+         * bits 6 and 7 also changes the resulting key, so we need to follow
+         * NXP's values. */
+        prop.word.value |= MCUXCLELS_KEYPROPERTY_VALUE_ACTIVE |
+                           MCUXCLELS_KEYPROPERTY_VALUE_BASE_SLOT |
+                           MCUXCLELS_KEYPROPERTY_VALUE_GENERAL_PURPOSE_SLOT;
 
         ret = ElsKsDeriveRun(ELS_DIE_INT_MK_SLOT, ref->slot, prop,
                              elsDieKekDeriv);
