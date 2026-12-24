@@ -606,7 +606,7 @@ static int wb_early_data_budget(WOLFSSL* ssl)
         ssl->options.tls1_3 = 1;
         ssl->options.side = WOLFSSL_SERVER_END;
         ssl->options.clientState = CLIENT_HELLO_COMPLETE;
-        ssl->earlyData = expecting_early_data;
+        ssl->earlyData = process_early_data;
         ssl->earlyDataSz = cases[i].used;
         ssl->options.maxEarlyDataSz = cases[i].limit;
         ssl->curSize = cases[i].length;
@@ -635,6 +635,7 @@ static int wb_application_epochs(WOLFSSL* ssl)
         {2, 1, 0, 1, 1, 0, 0, WC_NO_ERR_TRACE(SANITY_MSG_E)},
         {1, 1, 0, 1, 1, 0, 1, 0},
         {1, 1, 0, 0, 1, 0, 0, 0},
+        {1, 1, 0, 2, 1, 0, 0, 0},
         {1, 1, 0, 1, 0, 0, 0, 0},
         {1, 0, 0, 0, 0, 0, 0, 0},
         {3, 0, 0, 0, 0, 1, 0, 0},
@@ -654,8 +655,10 @@ static int wb_application_epochs(WOLFSSL* ssl)
         ssl->options.handShakeDone = rows[i].complete;
         ssl->options.side = rows[i].server ? WOLFSSL_SERVER_END :
                                              WOLFSSL_CLIENT_END;
-        ssl->earlyData = rows[i].accepted ? expecting_early_data :
-                                            no_early_data;
+        /* 2: the server asked for early data but did not accept it. */
+        ssl->earlyData = rows[i].accepted == 1 ? process_early_data :
+                         rows[i].accepted == 2 ? expecting_early_data :
+                                                 no_early_data;
         ssl->options.clientState = rows[i].hello ? CLIENT_HELLO_COMPLETE :
                                                    NULL_STATE;
         ssl->options.maxEarlyDataSz = 2;
