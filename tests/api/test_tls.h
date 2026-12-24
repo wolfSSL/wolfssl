@@ -45,6 +45,8 @@ int test_tls_unknown_record_type_alert(void);
 int test_tls12_curve_intersection(void);
 int test_tls12_dhe_rsa_pss_sigalg(void);
 int test_tls12_dhe_renegotiate_larger_prime(void);
+int test_tls12_scr_cipher_suite_change(void);
+int test_tls12_etm_write_block_cipher_only(void);
 int test_tls12_dhe_reuse_prime_check(void);
 int test_tls12_ske_sig_param_binding(void);
 int test_tls12_bad_cv_sig_content(void);
@@ -114,7 +116,11 @@ int test_tls12_client_hello_no_tls13_suites(void);
 int test_tls_set_session_min_downgrade(void);
 int test_tls12_session_id_resumption_sni_mismatch(void);
 int test_tls12_session_id_sni_mismatch_peer_cert(void);
+int test_tls12_declined_resumption_fresh_session(void);
 int test_tls12_declined_ticket_auth_not_reminted(void);
+int test_tls_resumed_verify_result(void);
+int test_tls12_resumption_refused_or_declined(void);
+int test_tls_unrequested_client_cert(void);
 int test_tls13_session_resumption_sni_mismatch(void);
 int test_tls_cb_ctx_cert_load(void);
 int test_tls_ssl_ctx_certs_check(void);
@@ -122,6 +128,7 @@ int test_tls_ssl_keeps_ctx_certs(void);
 int test_tls13_resumption_with_alpn(void);
 int test_tls12_session_id_resumption_alpn_mismatch(void);
 int test_tls12_old_hello_resumption_binding(void);
+int test_tls12_old_hello_resumed_verify_result(void);
 int test_tls13_session_resumption_alpn_mismatch(void);
 int test_tls_set_curves_list_ecc_fallback(void);
 int test_tls12_corrupted_finished(void);
@@ -150,6 +157,7 @@ int test_internal_CheckVersion_DecisionCoverage(void);
 int test_internal_BuildMessage_DecisionCoverage(void);
 int test_record_size_preserves_build_msg_state(void);
 int test_record_size_cache_invalidated_on_renegotiation(void);
+int test_tls12_reneg_after_resume_eddsa_client_auth(void);
 int test_wolfSSL_get_shared_ciphers(void);
 int test_tls12_aesgcm_record_nonce_unique(void);
 int test_tls_param_flags_crl_check(void);
@@ -182,6 +190,8 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls12_curve_intersection),                 \
         TEST_DECL_GROUP("tls", test_tls12_dhe_rsa_pss_sigalg),                 \
         TEST_DECL_GROUP("tls", test_tls12_dhe_renegotiate_larger_prime),       \
+        TEST_DECL_GROUP("tls", test_tls12_scr_cipher_suite_change),            \
+        TEST_DECL_GROUP("tls", test_tls12_etm_write_block_cipher_only),        \
         TEST_DECL_GROUP("tls", test_tls12_dhe_reuse_prime_check),              \
         TEST_DECL_GROUP("tls", test_tls12_ske_sig_param_binding),              \
         TEST_DECL_GROUP("tls", test_tls12_bad_cv_sig_content),                 \
@@ -255,7 +265,11 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls_set_session_min_downgrade),            \
         TEST_DECL_GROUP("tls", test_tls12_session_id_resumption_sni_mismatch), \
         TEST_DECL_GROUP("tls", test_tls12_session_id_sni_mismatch_peer_cert),  \
+        TEST_DECL_GROUP("tls", test_tls12_declined_resumption_fresh_session),  \
         TEST_DECL_GROUP("tls", test_tls12_declined_ticket_auth_not_reminted),  \
+        TEST_DECL_GROUP("tls", test_tls_resumed_verify_result),                \
+        TEST_DECL_GROUP("tls", test_tls12_resumption_refused_or_declined),     \
+        TEST_DECL_GROUP("tls", test_tls_unrequested_client_cert),              \
         TEST_DECL_GROUP("tls", test_tls13_session_resumption_sni_mismatch),    \
         TEST_DECL_GROUP("tls", test_tls_cb_ctx_cert_load),                     \
         TEST_DECL_GROUP("tls", test_tls_ssl_ctx_certs_check),                  \
@@ -263,6 +277,8 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls13_resumption_with_alpn),              \
         TEST_DECL_GROUP("tls", test_tls12_session_id_resumption_alpn_mismatch),\
         TEST_DECL_GROUP("tls", test_tls12_old_hello_resumption_binding),       \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls12_old_hello_resumed_verify_result),                       \
         TEST_DECL_GROUP("tls", test_tls13_session_resumption_alpn_mismatch),   \
         TEST_DECL_GROUP("tls", test_tls_set_curves_list_ecc_fallback),         \
         TEST_DECL_GROUP("tls", test_tls12_corrupted_finished),                 \
@@ -278,6 +294,8 @@ int test_tls_async_write_pending_read(void);
             test_record_size_preserves_build_msg_state),                       \
         TEST_DECL_GROUP("tls",                                                 \
             test_record_size_cache_invalidated_on_renegotiation),              \
+        TEST_DECL_GROUP("tls",                                                 \
+            test_tls12_reneg_after_resume_eddsa_client_auth),                  \
         TEST_DECL_GROUP("tls", test_wolfSSL_get_shared_ciphers),               \
         TEST_DECL_GROUP("tls", test_tls12_aesgcm_record_nonce_unique),         \
         TEST_DECL_GROUP("tls", test_tls_param_flags_crl_check),                \

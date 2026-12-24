@@ -8368,6 +8368,23 @@ byte SslMaxMinor(const WOLFSSL* ssl)
     return maxMinor;
 }
 
+/* Keep the handshake messages when this side signs or verifies them with
+ * EdDSA or SM2. A resumed handshake stops keeping them. */
+void wolfssl_local_ResetCacheMessages(WOLFSSL* ssl)
+{
+#if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+               ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
+                (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
+                (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
+    ssl->options.cacheMessages = ssl->options.side == WOLFSSL_SERVER_END ||
+                                      ssl->buffers.keyType == ed25519_sa_algo ||
+                                      ssl->buffers.keyType == ed448_sa_algo ||
+                                      ssl->buffers.keyType == sm2_sa_algo;
+#else
+    (void)ssl;
+#endif
+}
+
 int InitSSL_Suites(WOLFSSL* ssl)
 {
     int keySz = 0;
@@ -8407,15 +8424,7 @@ int InitSSL_Suites(WOLFSSL* ssl)
     if (ssl->options.side == WOLFSSL_SERVER_END)
         ssl->options.maxEarlyDataSz = ssl->ctx->maxEarlyDataSz;
 #endif
-#if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
-               ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
-                (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
-                (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
-    ssl->options.cacheMessages = ssl->options.side == WOLFSSL_SERVER_END ||
-                                      ssl->buffers.keyType == ed25519_sa_algo ||
-                                      ssl->buffers.keyType == ed448_sa_algo ||
-                                      ssl->buffers.keyType == sm2_sa_algo;
-#endif
+    wolfssl_local_ResetCacheMessages(ssl);
 
 #ifndef NO_CERTS
     keySz = ssl->buffers.keySz;
@@ -9058,15 +9067,7 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     if (certRet != 0)
         return certRet;
 #endif
-#if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
-               ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
-                (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
-                (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
-    ssl->options.cacheMessages = ssl->options.side == WOLFSSL_SERVER_END ||
-                                      ssl->buffers.keyType == ed25519_sa_algo ||
-                                      ssl->buffers.keyType == ed448_sa_algo ||
-                                      ssl->buffers.keyType == sm2_sa_algo;
-#endif
+    wolfssl_local_ResetCacheMessages(ssl);
 
 
 #ifdef WOLFSSL_ASYNC_CRYPT
@@ -23585,6 +23586,12 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                     WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                     return OUT_OF_ORDER_E;
                 }
+                /* RFC 5246 7.4.6: only sent after a CertificateRequest. */
+                if (!ssl->options.certReqSent) {
+                    WOLFSSL_MSG("Cert received but not requested");
+                    WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                    return OUT_OF_ORDER_E;
+                }
             }
 #endif
             break;
@@ -24063,6 +24070,8 @@ static int ResetHandshakeStateForReneg(WOLFSSL* ssl)
 {
     WOLFSSL_MSG("Reset handshake state");
     XMEMSET(&ssl->msgsReceived, 0, sizeof(MsgsReceived));
+    wolfssl_local_ResetCacheMessages(ssl);
+    ssl->options.certReqSent = 0;
     ssl->options.serverState = NULL_STATE;
     ssl->options.clientState = NULL_STATE;
     ssl->options.connectState = CONNECT_BEGIN;
@@ -30987,6 +30996,13 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
 #endif
 
             args->size = (word16)(args->sz - args->headerSz);    /* include mac and digest */
+        #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
+            /* Encrypt-then-MAC is negotiated for block ciphers only. */
+            if (ssl->options.startedETMWrite &&
+                    ssl->specs.cipher_type != block) {
+                ERROR_OUT(BAD_STATE_E, exit_buildmsg);
+            }
+        #endif
 
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CID)
             if (ssl->options.dtls && DtlsGetCidTxSize(ssl) > 0)
@@ -32407,6 +32423,7 @@ int SendCertificateRequest(WOLFSSL* ssl)
     if (ssl->options.usingPSK_cipher || ssl->options.usingAnon_cipher)
         return 0;  /* not needed */
 
+    ssl->options.certReqSent = 1;
 #if !defined(WOLFSSL_NO_CA_NAMES) && defined(OPENSSL_EXTRA)
     /* Certificate Authorities */
     names = SSL_PRIORITY_CA_NAMES(ssl);
@@ -32916,7 +32933,7 @@ int DtlsCheckOrder(WOLFSSL* ssl, int order)
 
 /* If secure renegotiation is disabled, this will always return false.
  * Otherwise it checks to see if we are currently renegotiating. */
-int IsSCR(WOLFSSL* ssl)
+int IsSCR(const WOLFSSL* ssl)
 {
 #ifndef HAVE_SECURE_RENEGOTIATION
     (void)ssl;
@@ -45738,6 +45755,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                              Suites* peerSuites, word16 i, word16 j,
                              CipherSuite* cs, TLSX* extensions)
     {
+    #if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_FORCE_SCR_SAME_SUITE)
+        /* The specs would change now, but the keys only at ChangeCipherSpec. */
+        if (IsSCR(ssl) && (suites->suites[i] != ssl->options.cipherSuite0 ||
+                suites->suites[i+1] != ssl->options.cipherSuite)) {
+            return MATCH_SUITE_ERROR;
+        }
+    #endif
         if (suites->suites[i]   == peerSuites->suites[j] &&
             suites->suites[i+1] == peerSuites->suites[j+1] ) {
 
@@ -45853,6 +45877,35 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
         return ret;
     }
+
+#if !defined(WOLFSSL_NO_TLS12) || defined(OLD_HELLO_ALLOWED)
+    /* Start the full handshake that follows a declined resumption from an
+     * empty session, so nothing of the offered session is kept. */
+    static int DropDeclinedSession(WOLFSSL* ssl)
+    {
+        WOLFSSL_SESSION* session = wolfSSL_NewSession(ssl->heap);
+
+        if (session == NULL)
+            return MEMORY_E;
+    #ifdef HAVE_EX_DATA
+        /* Borrowed ex_data stays with the cache entry it was copied from. */
+        if (!ssl->session->ownExData &&
+                wolfSSL_RefCur(ssl->session->ref) == 1) {
+            XMEMSET(&ssl->session->ex_data, 0, sizeof(ssl->session->ex_data));
+        }
+    #endif
+        wolfSSL_FreeSession(ssl->ctx, ssl->session);
+        ssl->session = session;
+    #ifdef KEEP_PEER_CERT
+        FreePeerCert(ssl);
+    #endif
+    #ifdef OPENSSL_EXTRA
+        wolfSSL_sk_X509_pop_free(ssl->peerCertChain, NULL);
+        ssl->peerCertChain = NULL;
+    #endif
+        return 0;
+    }
+#endif /* !WOLFSSL_NO_TLS12 || OLD_HELLO_ALLOWED */
 
 #ifdef OLD_HELLO_ALLOWED
 
@@ -46081,9 +46134,16 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 /* SERVER: peer auth based on session secret. */
                 ssl->options.peerAuthGood = (ret == 0);
                 ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+                if (ret == 0)
+                    ssl->peerVerifyRet = (unsigned long)session->peerVerifyRet;
+            #endif
 
                 return ret;
             }
+            ret = DropDeclinedSession(ssl);
+            if (ret != 0)
+                return ret;
         }
 
         ret = MatchSuite(ssl, &clSuites);
@@ -46325,9 +46385,16 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 ssl->options.peerAuthGood = (ret == 0);
                 ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
             }
-        #ifdef HAVE_SECURE_RENEGOTIATION
-            if (ret == 0 && ssl->options.resuming)
+        #if defined(HAVE_SECURE_RENEGOTIATION) || defined(OPENSSL_EXTRA) || \
+            defined(OPENSSL_EXTRA_X509_SMALL)
+            if (ret == 0 && ssl->options.resuming) {
+            #ifdef HAVE_SECURE_RENEGOTIATION
                 ScrPeerCertFromSession(ssl);
+            #endif
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+                ssl->peerVerifyRet = (unsigned long)session->peerVerifyRet;
+            #endif
+            }
         #endif
         }
 
@@ -46975,6 +47042,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                                 "to full handshake");
                     ssl->options.resuming = 0;
                     ssl->options.peerAuthGood = 0;
+                    if ((ret = DropDeclinedSession(ssl)) != 0)
+                        goto out;
                 }
     #endif
 
@@ -47087,6 +47156,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         WOLFSSL_MSG_EX("ssl->options.resuming %d", ssl->options.resuming);
         if (ssl->options.resuming) {
             ret = HandleTlsResumption(ssl, ssl->clSuites);
+            if (ret == 0 && !ssl->options.resuming)
+                ret = DropDeclinedSession(ssl);
             if (ret != 0)
                 goto out;
 
@@ -48033,6 +48104,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
         it->peerAuthOk = (byte)SSL_PEER_CERT_VERIFIED(ssl);
         it->isPSK = (byte)ssl->options.usingPSK_cipher;
+    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        it->hasVerifyRet = 1;
+        it->peerVerifyRet = (byte)ssl->peerVerifyRet;
+    #endif
     #ifdef HAVE_SECURE_RENEGOTIATION
         ScrPeerCertToSession(ssl, &it->scrPeerCertState, it->scrPeerCertHash);
     #endif
@@ -48308,6 +48383,15 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         byte lesserVersion;
         byte belowMinDowngrade;
 
+    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        /* An older ticket's fields from peerVerifyRet onward sit one byte
+         * early, which a CBC ticket's padded length does not show. */
+        if (!it->hasVerifyRet) {
+            WOLFSSL_MSG("Ticket has an older layout");
+            return VERSION_ERROR;
+        }
+    #endif
+
         if (ssl->options.dtls) {
             greaterVersion = ssl->version.minor > it->pv.minor;
             lesserVersion  = ssl->version.minor < it->pv.minor;
@@ -48562,6 +48646,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         /* After the DupSession above, which would otherwise overwrite it. */
         ssl->session->peerAuthOk = it->peerAuthOk;
         ssl->session->isPSK = it->isPSK;
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        ssl->session->peerVerifyRet = it->peerVerifyRet;
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         ssl->session->scrPeerCertState = it->scrPeerCertState;
         XMEMCPY(ssl->session->scrPeerCertHash, it->scrPeerCertHash,
@@ -48658,6 +48745,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         it->haveEMS = (byte)sess->haveEMS;
         it->peerAuthOk = sess->peerAuthOk;
         it->isPSK = sess->isPSK;
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        it->hasVerifyRet = 1;
+        it->peerVerifyRet = sess->peerVerifyRet;
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         it->scrPeerCertState = sess->scrPeerCertState;
         XMEMCPY(it->scrPeerCertHash, sess->scrPeerCertHash, KEYID_SIZE);
