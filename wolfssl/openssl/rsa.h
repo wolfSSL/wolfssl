@@ -119,6 +119,13 @@ typedef struct WOLFSSL_RSA {
     WC_BITFIELD inSet:1;             /* Internal set from external. */
     WC_BITFIELD exSet:1;             /* External set from internal. */
     WC_BITFIELD ownRng:1;            /* Rng needs to be free'd. */
+#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+  #ifdef WC_RNG_LOCK_ATFORK
+    struct wc_ForkLock* opLock;      /* One operation at a time on internal. */
+  #else
+    wolfSSL_Mutex opMutex;           /* One operation at a time on internal. */
+  #endif
+#endif
 } WOLFSSL_RSA;
 #endif
 

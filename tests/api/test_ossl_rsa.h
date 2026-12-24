@@ -32,6 +32,20 @@ int test_wolfSSL_RSA_sign_sha3(void);
 int test_wolfSSL_RSA_get0_key(void);
 int test_wolfSSL_RSA_meth(void);
 int test_wolfSSL_RSA_verify(void);
+int test_wolfSSL_RSA_threads(void);
+int test_wolfSSL_RSA_threads_first_use(void);
+int test_wolfSSL_RSA_threads_set0(void);
+int test_wolfSSL_RSA_threads_fork(void);
+int test_wolfSSL_RSA_fork_seed_cb(void);
+int test_wolfSSL_RSA_fork_seed_held(void);
+int test_wolfSSL_RSA_fork_gate_cb(void);
+int test_wolfSSL_RSA_fork_gate_rsa_cb(void);
+int test_wolfSSL_RSA_fork_busy_key(void);
+int test_wolfSSL_RSA_fork_contended(void);
+int test_wolfSSL_RSA_fork_new_in_cb(void);
+int test_wolfSSL_RSA_fork_cancel(void);
+int test_wolfSSL_RSA_lock_fail(void);
+int test_wolfSSL_RSA_free_ex_data(void);
 int test_wolfSSL_RSA_sign(void);
 int test_wolfSSL_RSA_sign_ex(void);
 int test_wolfSSL_RSA_public_decrypt(void);
@@ -58,6 +72,20 @@ int test_wolfSSL_PEM_write_mem_RSAPrivateKey(void);
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_get0_key),                 \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_meth),                     \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_verify),                   \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_threads),                  \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_threads_first_use),        \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_threads_set0),             \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_threads_fork),             \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_seed_cb),             \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_seed_held),           \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_gate_cb),             \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_gate_rsa_cb),         \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_busy_key),            \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_contended),           \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_new_in_cb),           \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_cancel),              \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_lock_fail),                \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_free_ex_data),             \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_sign),                     \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_sign_ex),                  \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_public_decrypt),           \

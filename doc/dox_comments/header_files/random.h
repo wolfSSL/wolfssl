@@ -23,7 +23,8 @@
     Random block callbacks, Intel RDRAND and Silicon Labs TRNG run outside
     the instance lock. Initialization can call the seed callback before
     creating the lock. Reseeding may call it with the lock held. The seed
-    callback must not reenter the RNG API.
+    callback must not reenter the RNG API or use the compatibility API on a
+    WOLFSSL_RSA.
     Automatic locking does not cover initialization or teardown. Initialize
     a new or freed WC_RNG exclusively. See wc_FreeRng() for teardown locking.
 
@@ -31,25 +32,36 @@
     build has pthread_atfork(), unnamed POSIX semaphores and the dladdr()
     pin, fork handlers let the child keep using its WC_RNG: the parent holds
     every lock across fork() and the child releases them and reseeds, so
-    each fork() waits for every live instance's generate in flight.  The
+    each fork() waits for every live instance's generate in flight, up to
+    about a second unless called from a seed or hash callback; in the child
+    one still busy then returns an error.  The
     child should use an instance it already has: wc_InitRng() there still
     waits on a mutex the handlers do not cover.  --disable-rng-autofork leaves
     them out; a user_settings build defines WC_RNG_AUTOFORK to turn them on.
     The child's reseed uses the configured allocator and seed source, which
-    must therefore work after fork().  wolfCrypt_Init() or the first
-    wc_InitRng() registers them; they can never be unregistered,
-    so the library pins itself against dlclose().  They cover WC_RNG locks
-    only, not clone(), vfork() or _Fork().  A fork() from inside a seed or
+    must therefore work after fork().  wolfCrypt_Init(), the first
+    wc_InitRng() or, with OPENSSL_EXTRA, the first WOLFSSL_RSA registers
+    them; they can never be unregistered, so the library pins itself
+    against dlclose().  They cover the WC_RNG locks and each WOLFSSL_RSA's
+    lock only, not clone(), vfork() or _Fork().  A fork() from inside a seed or
     hash callback works: that thread holds the lock, so the handler leaves
-    it alone and the child frees it as usual.  A fork() called from a signal
-    handler can hang the caller, if the signal caught a thread part-way
-    through taking or releasing a lock; POSIX does not allow fork() from a
-    signal handler with handlers like these anyway.  Values stay safe either
-    way, with or without the handlers: the child reseeds on its pid change.
+    it alone and the child frees it as usual.  It must not race a fork() in
+    another thread, and no thread may call fork() while it holds a mutex that
+    a seed, hash or crypto callback takes: either can deadlock.  Nor may a
+    prepare handler registered before them, which runs after them, wait on a
+    mutex that a thread holds while it uses an RNG or a WOLFSSL_RSA: they
+    hold those locks until fork() returns.  A fork()
+    called from a signal handler can hang the caller, if the signal caught a
+    thread part-way through taking or releasing a lock; POSIX does not allow
+    fork() from a signal handler with handlers like these anyway.  Values
+    stay safe either way, with or without the handlers: the child reseeds on
+    its pid change.
 
-    Builds without the handlers, macOS among them, leave a forked child only
-    exec(): a child that calls the RNG instead blocks for good if any thread
-    held the instance lock at fork() time.  A fork() from
+    Builds without the handlers, among them macOS, static memory and FIPS
+    before v7, leave a forked child only exec(): a child that calls the RNG
+    instead blocks for good if any thread held the instance lock at fork()
+    time, and one that uses a WOLFSSL_RSA, even through wolfSSL_RSA_size(),
+    blocks the same way if any thread held that key's lock.  A fork() from
     a single threaded process is unaffected, since no lock can be held by a
     thread the child does not have.
 
