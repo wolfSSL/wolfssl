@@ -5786,15 +5786,25 @@ WOLFSSL_LOCAL int TlsSessionCacheGetAndRdLock(const byte *id,
     const WOLFSSL_SESSION **sess, word32 *lockedRow, byte side);
 WOLFSSL_LOCAL int TlsSessionCacheGetAndWrLock(const byte *id,
     WOLFSSL_SESSION **sess, word32 *lockedRow, byte side);
-WOLFSSL_LOCAL void EvictSessionFromCache(WOLFSSL_SESSION* session);
+WOLFSSL_LOCAL void EvictSessionFromCache(WOLFSSL_SESSION* session,
+        int freeExData);
 WOLFSSL_TEST_VIS int wolfSSL_GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output);
 WOLFSSL_LOCAL int wolfSSL_GetSessionFromInternalCache(WOLFSSL* ssl,
     WOLFSSL_SESSION* output);
 WOLFSSL_LOCAL int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session);
 WOLFSSL_LOCAL void wolfSSL_FreeSession(WOLFSSL_CTX* ctx,
         WOLFSSL_SESSION* session);
+/* How wolfSSL_DupSession handles the output's ex_data */
+enum SessionDupExData {
+    SESSION_DUP_EX_DATA_KEEP = 0, /* output keeps its own ex_data */
+    SESSION_DUP_EX_DATA_TRANSFER, /* cache output takes the pointers, others
+                                   * get dup callback copies */
+    SESSION_DUP_EX_DATA_CLEAR     /* output ends with no ex_data */
+};
 WOLFSSL_LOCAL int wolfSSL_DupSession(const WOLFSSL_SESSION* input,
-        WOLFSSL_SESSION* output, int avoidSysCalls);
+        WOLFSSL_SESSION* output, int avoidSysCalls,
+        enum SessionDupExData exDataMode, byte* ticketNonceBuf,
+        byte* ticketNonceLen, byte* preallocUsed);
 
 
 typedef int (*hmacfp) (WOLFSSL*, byte*, const byte*, word32, int, int, int, int);
