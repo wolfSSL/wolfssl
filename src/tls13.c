@@ -1603,8 +1603,11 @@ int DeriveMasterSecret(WOLFSSL* ssl)
     if (ret != 0)
         return ret;
     /* Calculate exporter secret only when saving arrays */
-    if (ssl->options.saveArrays)
+    if (ssl->options.saveArrays) {
         ret = DeriveExporterSecret(ssl, ssl->arrays->exporterSecret);
+        if (ret == 0)
+            ssl->options.haveExporterSecret = 1;
+    }
 #endif
 
     return ret;

@@ -8475,6 +8475,58 @@ int test_tls13_ch2_different_cs(void)
     return EXPECT_RESULT();
 }
 
+int test_tls13_export_keep_arrays_late(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_KEYING_MATERIAL)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte ekm[32];
+    const char label[] = "EXPERIMENTAL test";
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_KeepHandshakeResources(ssl_c), 0);
+    ExpectIntEQ(wolfSSL_KeepHandshakeResources(ssl_s), 0);
+    /* Builds such as OpenVPN keep arrays by default. */
+    if (ssl_c != NULL)
+        ssl_c->options.saveArrays = 0;
+    wolfSSL_KeepArrays(ssl_s);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Too late, the exporter secret was not derived. */
+    wolfSSL_KeepArrays(ssl_c);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_s, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_SUCCESS);
+
+    /* Nor may a reused object export for the previous connection. */
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    if (ssl_s != NULL)
+        ssl_s->options.saveArrays = 0;
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_KeepArrays(ssl_s);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_s, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+    /* The client's request was in time for this connection. */
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_SUCCESS);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_SUPPORTED_CURVES) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
     defined(BUILD_TLS_AES_256_GCM_SHA384)
