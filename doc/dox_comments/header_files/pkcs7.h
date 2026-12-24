@@ -1403,15 +1403,26 @@ int wc_PKCS7_AddCertificate(wc_PKCS7* pkcs7, byte* der, word32 derSz);
 
 /*!
     \ingroup PKCS7
-    \brief Gets attribute value from PKCS7.
+    \brief Gets the value of a decoded attribute, including its ASN.1 tag and
+    length. The attribute has to match the whole OID.
 
-    \return 0 on success
-    \return negative on error
+    The attributes are those of the last SignedData, AuthEnvelopedData or
+    EncryptedData message decoded with pkcs7. Decoding EnvelopedData, or an
+    AuthEnvelopedData that fails, leaves them as they are.
+    A SignedData that fails can leave its own attributes, so only use them after
+    it verifies.
+    A decode that replaces them frees the ones in pkcs7->decodedAttrib. Input or
+    decrypted output inside one of them is rejected with BAD_FUNC_ARG.
+
+    \return Size of the value on success
+    \return LENGTH_ONLY_E if out is NULL, with the needed size in outSz
+    \return ASN_PARSE_E if there is no attribute with this OID
+    \return Other negative values on error
 
     \param pkcs7 PKCS7 structure
-    \param oid Attribute OID
+    \param oid Complete attribute OID, without its tag and length
     \param oidSz OID size
-    \param out Output buffer
+    \param out Output buffer, or NULL to get the needed size
     \param outSz Output buffer size pointer
 
     _Example_

@@ -166,6 +166,7 @@ struct PKCS7State {
     byte* content;
     byte* callerContent; /* pkcs7->content set by the caller */
     byte* buffer;   /* main internal read buffer */
+    PKCS7DecodedAttrib* priorAttrib; /* first attribute of earlier messages */
 
     wc_HashAlg  hashAlg;
     enum wc_HashType hashType;
@@ -193,6 +194,7 @@ struct PKCS7State {
     word32 icvSz;    /* expected ICV/MAC size from AlgoID parameter */
     word32 fragCarrySz; /* bytes held in fragCarry */
     word32 contentCap;  /* allocated size of reassembled content */
+    word32 contentRemain; /* definite-length fragments not yet read */
     word32 contentSz;
     word32 callerContentSz;
     word32 contentBufSz; /* allocated size of content */
@@ -219,7 +221,8 @@ struct PKCS7State {
     WC_BITFIELD hasEContent:1; /* eContent present, not an empty OCTET STRING */
     WC_BITFIELD indefLen:1; /* flag to indicate indef-length encoding used */
     WC_BITFIELD indefEci:1;     /* EncryptedContentInfo is indefinite */
-    WC_BITFIELD indefContent:1; /* encryptedContent is fragmented */
+    WC_BITFIELD fragContent:1; /* encryptedContent is fragmented */
+    WC_BITFIELD defContent:1;  /* fragmented, with a definite length */
     WC_BITFIELD certSetOverflow:1; /* certs set exceeds MAX_PKCS7_CERTS */
     WC_BITFIELD hashCopied:1; /* hashCopy holds this message's caller hash */
     WC_BITFIELD emptyMismatch:1; /* empty eContent with caller content, seen
@@ -1196,10 +1199,23 @@ static int wc_PKCS7_InContentBuf(const wc_PKCS7* pkcs7, const byte* p)
     return 0;
 }
 
+/* return 1 when p points into a decoded attribute, freed by the next decode */
+static int wc_PKCS7_InDecodedAttrib(const wc_PKCS7* pkcs7, const byte* p)
+{
+    const PKCS7DecodedAttrib* attrib;
+
+    for (attrib = pkcs7->decodedAttrib; attrib != NULL; attrib = attrib->next) {
+        if (wc_PKCS7_InBuf(p, attrib->oid, attrib->oidSz) ||
+                wc_PKCS7_InBuf(p, attrib->value, attrib->valueSz))
+            return 1;
+    }
+    return 0;
+}
+
 /* return 1 when p points into a buffer pkcs7 owns and a verify frees */
 static int wc_PKCS7_InOwnedBuf(const wc_PKCS7* pkcs7, const byte* p)
 {
-    if (wc_PKCS7_InContentBuf(pkcs7, p))
+    if (wc_PKCS7_InContentBuf(pkcs7, p) || wc_PKCS7_InDecodedAttrib(pkcs7, p))
         return 1;
 #ifdef ASN_BER_TO_DER
     if (wc_PKCS7_InBuf(p, pkcs7->der, pkcs7->derSz))
@@ -1748,6 +1764,44 @@ static void wc_PKCS7_FreeDecodedAttrib(PKCS7DecodedAttrib* attrib, void* heap)
 }
 
 
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM)
+/* Free the decoded attributes from prior to the end of the list, leaving the
+ * ones added in front of them. */
+static void wc_PKCS7_DropPriorAttribs(wc_PKCS7* pkcs7,
+    const PKCS7DecodedAttrib* prior)
+{
+    PKCS7DecodedAttrib** link = &pkcs7->decodedAttrib;
+
+    while (*link != NULL && *link != prior) {
+        link = &(*link)->next;
+    }
+    wc_PKCS7_FreeDecodedAttrib(*link, pkcs7->heap);
+    *link = NULL;
+}
+
+/* Free the decoded attributes added in front of prior. */
+static void wc_PKCS7_DropNewAttribs(wc_PKCS7* pkcs7, PKCS7DecodedAttrib* prior)
+{
+    PKCS7DecodedAttrib* list = pkcs7->decodedAttrib;
+    PKCS7DecodedAttrib* last = list;
+
+    if (list == prior) {
+        return;
+    }
+    while (last != NULL && last->next != prior) {
+        last = last->next;
+    }
+    /* prior is not in the list */
+    if (last == NULL) {
+        return;
+    }
+    last->next = NULL;
+    wc_PKCS7_FreeDecodedAttrib(list, pkcs7->heap);
+    pkcs7->decodedAttrib = prior;
+}
+#endif
+
+
 static void wc_PKCS7_SignerInfoFree(wc_PKCS7* pkcs7)
 {
     if (pkcs7->signerInfo != NULL) {
@@ -1917,7 +1971,6 @@ static PKCS7DecodedAttrib* findAttrib(wc_PKCS7* pkcs7, const byte* oid, word32 o
     /* search attributes for pkiStatus */
     list = pkcs7->decodedAttrib;
     while (list != NULL) {
-        word32 sz  = oidSz;
         word32 idx = 0;
         int    length = 0;
         byte   tag;
@@ -1935,8 +1988,8 @@ static PKCS7DecodedAttrib* findAttrib(wc_PKCS7* pkcs7, const byte* oid, word32 o
             return NULL;
         }
 
-        sz = (sz < (word32)length)? sz : (word32)length;
-        if (XMEMCMP(oid, list->oid + idx, sz) == 0) {
+        if (oidSz == (word32)length &&
+                XMEMCMP(oid, list->oid + idx, oidSz) == 0) {
             return list;
         }
         list = list->next;
@@ -1952,8 +2005,12 @@ static PKCS7DecodedAttrib* findAttrib(wc_PKCS7* pkcs7, const byte* oid, word32 o
  * 0x13, 0x01, 0x33
  *  ID   SIZE  "3"
  *
+ * The attributes are those of the last SignedData, AuthEnvelopedData or
+ * EncryptedData message decoded with pkcs7. EnvelopedData leaves them as they
+ * are, and so does an AuthEnvelopedData that fails to decode.
+ *
  * pkcs7  structure to get value from
- * oid    OID value to search for with attributes
+ * oid    complete OID value to search for, without its tag and length
  * oidSz  size of oid buffer
  * out    buffer to hold result
  * outSz  size of out buffer (if out is NULL this is set to needed size and
@@ -7191,7 +7248,8 @@ static int wc_PKCS7_SetPublicKeyOID(wc_PKCS7* pkcs7, int sigOID)
 
 /* Parses through the attributes and adds them to the PKCS7 structure
  * Creates dynamic attribute structures that are free'd with calling
- * wc_PKCS7_Free()
+ * wc_PKCS7_Free() or when the same structure decodes its next SignedData,
+ * AuthEnvelopedData or EncryptedData message
  *
  * NOTE: An attribute has the ASN1 format of
  ** Sequence
@@ -8193,11 +8251,15 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     switch (pkcs7->state) {
         case WC_PKCS7_START:
             /* contentSz of 0 requires a NULL content pointer */
-            if (pkcs7->content != NULL && pkcs7->contentSz == 0) {
+            if ((pkcs7->content != NULL && pkcs7->contentSz == 0) ||
+                    wc_PKCS7_InDecodedAttrib(pkcs7, pkcs7->content)) {
                 restoreContent = 0; /* no content saved for cleanup yet */
                 ret = BAD_FUNC_ARG;
                 break;
             }
+            /* drop the attributes of an earlier message */
+            wc_PKCS7_FreeDecodedAttrib(pkcs7->decodedAttrib, pkcs7->heap);
+            pkcs7->decodedAttrib = NULL;
         #ifdef ASN_BER_TO_DER
             if (pkcs7->der != NULL)
                 wc_PKCS7_FreeDer(pkcs7, hashedFooter);
@@ -11973,7 +12035,7 @@ static int wc_PKCS7_DecryptContent(wc_PKCS7* pkcs7, word32 encryptOID,
 
 
 /* the next fragment header, or both end-of-contents and the header after */
-#define WC_PKCS7_FRAG_LOOKAHEAD (MAX_OCTET_STR_SZ * 2 + ASN_INDEF_END_SZ)
+#define WC_PKCS7_FRAG_LOOKAHEAD (MAX_OCTET_STR_SZ + ASN_INDEF_END_SZ * 2)
 
 /* Grow *buf to hold at least need bytes, at least doubling it and keeping the
  * first used bytes. returns 0 on success */
@@ -16022,6 +16084,10 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
     int innerSz = 0;
     byte innerTag = 0;
     int lastFrag = 0;
+    int defContent = 0;
+    word32 fragTotal = 0;
+    word32 endSz = 0;
+    word32 contentRemain = 0;
     word32 contentEnd = 0;
     byte* fragCarry = NULL;
     word32* fragCarrySz = NULL;
@@ -16353,8 +16419,8 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
              * definite-length OCTET STRING (as emitted by Go's crypto/pkcs7,
              * e.g. micromdm/scep) is not BER-fragmented content. Unwrap the
              * inner OCTET STRING and decode it like the primitive [0] case so
-             * the fragmented-OCTET-STRING loop, which expects an indefinite
-             * EOC terminator, is not entered. The inner length is parsed with
+             * the fragmented-OCTET-STRING loop, which cannot use a decryption
+             * callback, is not entered. The inner length is parsed with
              * NO_USER_CHECK because the full ciphertext may not be buffered
              * yet in streaming mode; the size equality below validates it. The
              * equality is computed in word32: innerSz is >= 0 here (from the
@@ -16373,6 +16439,10 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                     idx = peekIdx;
                     encryptedContentTotalSz = innerSz;
                     explicitOctet = 0;
+                }
+                else {
+                    defContent = 1;
+                    contentRemain = (word32)encryptedContentTotalSz;
                 }
             }
 
@@ -16400,7 +16470,13 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             pkcs7->stream->expected = (word32)encryptedContentTotalSz;
             if (explicitOctet) {
                 pkcs7->stream->expected = MAX_OCTET_STR_SZ;
+                if (defContent) {
+                    pkcs7->stream->expected = min(contentRemain,
+                        MAX_OCTET_STR_SZ);
+                }
             }
+            pkcs7->stream->defContent = (defContent != 0);
+            pkcs7->stream->contentRemain = contentRemain;
             wc_PKCS7_StreamGetVar(pkcs7, &encOID, &expBlockSz, 0);
             wc_PKCS7_StreamStoreVar(pkcs7, encOID, expBlockSz, explicitOctet);
 
@@ -16467,6 +16543,8 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             fragCarry   = pkcs7->stream->fragCarry;
             fragCarrySz = &pkcs7->stream->fragCarrySz;
             contentCap  = &pkcs7->stream->contentCap;
+            defContent    = pkcs7->stream->defContent;
+            contentRemain = pkcs7->stream->contentRemain;
         #else
             ret = 0;
             fragCarry   = fragCarryBuf;
@@ -16478,7 +16556,8 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                 /* encrypted content may be fragmented into multiple
                  * consecutive OCTET STRINGs, if so loop through
                  * decrypting and outputting or caching contents until the indef
-                 * ending tag is found */
+                 * ending tag is found or the definite length is used up */
+                endSz = defContent ? 0 : ASN_INDEF_END_SZ;
 
                 while (1) {
                     encryptedContentSz = 0;
@@ -16491,7 +16570,8 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                     pkiMsgSz = (pkcs7->stream->length > 0) ?
                         pkcs7->stream->length : inSz;
                 #else
-                    if (pkiMsgSz <= localIdx + MAX_OCTET_STR_SZ) {
+                    if (!defContent &&
+                            pkiMsgSz <= localIdx + MAX_OCTET_STR_SZ) {
                         ret = BUFFER_E;
                     }
                 #endif
@@ -16509,18 +16589,24 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                                 &encryptedContentSz, pkiMsgSz, 0) <= 0) {
                         ret = ASN_PARSE_E;
                     }
+                    if (ret == 0) {
+                        fragTotal = (word32)encryptedContentSz +
+                            (localIdx - idx);
+                        if (defContent && fragTotal > contentRemain) {
+                            ret = ASN_PARSE_E;
+                        }
+                    }
                 #ifndef NO_PKCS7_STREAM
                     if (ret == 0) {
-                        /* always try to get 2 extra bytes to catch indef ending */
-                        pkcs7->stream->expected = (word32)encryptedContentSz +
-                            (localIdx - idx) + ASN_INDEF_END_SZ;
+                        /* get 2 extra bytes to catch an indef ending */
+                        pkcs7->stream->expected = fragTotal + endSz;
                     }
                 #endif
 
                     /* sanity check that the buffer has all of the data, and
                      * the end-of-contents after it if this is the last */
                     if (ret == 0 && (localIdx + (word32)encryptedContentSz +
-                            ASN_INDEF_END_SZ) > pkiMsgSz) {
+                            endSz) > pkiMsgSz) {
                     #ifndef NO_PKCS7_STREAM
                         word32 ofsetIdx = localIdx - idx;
                         if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
@@ -16537,7 +16623,11 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                     }
 
                     lastFrag = 0;
-                    if (ret == 0 && localIdx + (word32)encryptedContentSz +
+                    if (defContent) {
+                        lastFrag = (fragTotal == contentRemain);
+                    }
+                    else if (ret == 0 &&
+                            localIdx + (word32)encryptedContentSz +
                             ASN_INDEF_END_SZ <= pkiMsgSz &&
                             pkiMsg[localIdx + (word32)encryptedContentSz] ==
                                 ASN_EOC &&
@@ -16586,23 +16676,31 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                         (word32)encryptedContentSz;
 
                     if (ret == 0 && lastFrag) {
-                        localIdx += ASN_INDEF_END_SZ;
+                        localIdx += endSz;
                         break;
+                    }
+                    if (defContent) {
+                        contentRemain -= fragTotal;
                     }
                 #ifdef NO_PKCS7_STREAM
                     /* Non-streaming has no resume path. If an error was flagged
-                     * (e.g. a definite-length constructed [0] whose OCTET
-                     * STRINGs were consumed without an indefinite EOC
-                     * terminator, so the scan ran off the end of the buffer)
-                     * stop here instead of re-reading past the end forever.
-                     * The streaming build breaks on error above; this is the
-                     * equivalent exit for the non-streaming loop. */
+                     * (e.g. an indefinite-length [0] whose OCTET STRINGs were
+                     * consumed without an EOC terminator, so the scan ran off
+                     * the end of the buffer) stop here instead of re-reading
+                     * past the end forever. The streaming build breaks on error
+                     * above; this is the equivalent exit for the non-streaming
+                     * loop. */
                     if (ret != 0) {
                         break;
                     }
                 #endif
                 #ifndef NO_PKCS7_STREAM
                     pkcs7->stream->expected = MAX_OCTET_STR_SZ;
+                    if (defContent) {
+                        pkcs7->stream->expected = min(contentRemain,
+                            MAX_OCTET_STR_SZ);
+                        pkcs7->stream->contentRemain = contentRemain;
+                    }
                     if ((ret = wc_PKCS7_StreamEndCase(pkcs7, &localIdx,
                             &localIdx)) != 0) {
                         break;
@@ -17483,9 +17581,11 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
     word32 idx = 0;
 #ifndef NO_PKCS7_STREAM
     word32 tmpIdx = 0;
+    word32 endSz = 0;
 #else
     word32 recipientSetStart = 0;
     word32 recipientSetSz = 0;
+    PKCS7DecodedAttrib* priorAttrib = NULL;
 #endif
     word32 setEnd = 0;
     word32 contentType = 0, encOID = 0;
@@ -17504,11 +17604,11 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
     byte* encryptedContent = NULL;
     int explicitOctet = 0;
     int indefEci = 0;
-    int indefContent = 0;
+    int fragContent = 0;
+    int defContent = 0;
     int fragSz = 0;
-#ifndef NO_PKCS7_STREAM
     word32 fragStart = 0;
-#endif
+    word32 contentRemain = 0;
     word32 contentCap = 0;
     word32 need = 0;
 
@@ -17525,6 +17625,9 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
     if (pkiMsg == NULL || pkiMsgSz == 0 ||
         output == NULL || outputSz == 0)
         return BAD_FUNC_ARG;
+    if (wc_PKCS7_InDecodedAttrib(pkcs7, pkiMsg) ||
+            wc_PKCS7_InDecodedAttrib(pkcs7, output))
+        return BAD_FUNC_ARG;
 #ifndef NO_PKCS7_STREAM
     if (pkcs7->stream == NULL) {
         if ((ret = wc_PKCS7_CreateStream(pkcs7)) != 0) {
@@ -17535,6 +17638,15 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
 
     switch (pkcs7->state) {
         case WC_PKCS7_START:
+            /* attributes of earlier messages stay readable by the decryption
+             * callbacks, new ones are added in front of them */
+        #ifndef NO_PKCS7_STREAM
+            pkcs7->stream->priorAttrib = pkcs7->decodedAttrib;
+        #else
+            priorAttrib = pkcs7->decodedAttrib;
+        #endif
+            FALL_THROUGH;
+
         case WC_PKCS7_INFOSET_START:
         case WC_PKCS7_INFOSET_STAGE1:
         case WC_PKCS7_INFOSET_STAGE2:
@@ -17888,23 +18000,37 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             }
             if (ret == 0 && explicitOctet && encryptedContentSz == 0 &&
                     pkiMsg[idx - 1] == ASN_INDEF_LENGTH) {
-                indefContent = 1;
+                fragContent = 1;
             }
             else if (ret == 0 && encryptedContentSz == 0) {
                 ret = ASN_PARSE_E;
             }
 
-            if (explicitOctet && !indefContent) {
-                if (ret == 0 && GetASNTag(pkiMsg, &idx, &tag, pkiMsgSz) < 0) {
+            if (ret == 0 && explicitOctet && !fragContent) {
+                contentRemain = (word32)encryptedContentSz;
+                localIdx = idx;
+                if (GetASNTag(pkiMsg, &localIdx, &tag, pkiMsgSz) < 0) {
                     ret = ASN_PARSE_E;
                 }
                 if (ret == 0 && tag != ASN_OCTET_STRING) {
                     ret = ASN_PARSE_E;
                 }
 
-                if (ret == 0 && GetLength(pkiMsg, &idx, &encryptedContentSz,
-                            pkiMsgSz) <= 0) {
+                /* the content may not be buffered yet */
+                if (ret == 0 && GetLength_ex(pkiMsg, &localIdx, &fragSz,
+                            pkiMsgSz, NO_USER_CHECK) <= 0) {
                     ret = ASN_PARSE_E;
+                }
+                if (ret == 0 && (word32)fragSz + (localIdx - idx) ==
+                        contentRemain) {
+                    idx = localIdx;
+                    encryptedContentSz = fragSz;
+                }
+                else if (ret == 0) {
+                    /* more than one OCTET STRING */
+                    fragContent = 1;
+                    defContent = 1;
+                    encryptedContentSz = 0;
                 }
             }
 
@@ -17942,10 +18068,12 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             if (pkcs7->stream->indefEci) {
                 pkcs7->stream->expected += ASN_INDEF_END_SZ;
             }
-            if (indefContent) {
+            if (fragContent) {
                 pkcs7->stream->expected = WC_PKCS7_FRAG_LOOKAHEAD;
             }
-            pkcs7->stream->indefContent = (indefContent != 0);
+            pkcs7->stream->fragContent = (fragContent != 0);
+            pkcs7->stream->defContent = (defContent != 0);
+            pkcs7->stream->contentRemain = contentRemain;
             pkcs7->stream->contentCap = 0;
             wc_PKCS7_StreamStoreVar(pkcs7, encOID, blockKeySz,
                     encryptedContentSz);
@@ -17965,7 +18093,9 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             wc_PKCS7_StreamGetVar(pkcs7, &encOID, &blockKeySz,
                 &encryptedContentSz);
             indefEci = pkcs7->stream->indefEci;
-            indefContent = pkcs7->stream->indefContent;
+            fragContent = pkcs7->stream->fragContent;
+            defContent = pkcs7->stream->defContent;
+            contentRemain = pkcs7->stream->contentRemain;
             contentCap = pkcs7->stream->contentCap;
             encryptedContent = pkcs7->stream->bufferPt;
         #else
@@ -17987,8 +18117,16 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                 }
             }
 
+        #ifndef NO_PKCS7_STREAM
+            /* the header after the last definite-length fragment */
+            endSz = MAX_LENGTH_SZ + ASN_TAG_SZ + ASN_TAG_SZ;
+            if (indefEci) {
+                endSz += ASN_INDEF_END_SZ;
+            }
+        #endif
+
             /* the AEAD needs the whole ciphertext, so join the fragments */
-            while (indefContent && ret == 0) {
+            while (fragContent && ret == 0) {
             #ifndef NO_PKCS7_STREAM
                 if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                         pkcs7->stream->expected, &pkiMsg, &idx)) != 0) {
@@ -17996,13 +18134,17 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                 }
                 pkiMsgSz = (pkcs7->stream->length > 0) ?
                     pkcs7->stream->length : inSz;
-                fragStart = idx;
             #endif
+                fragStart = idx;
+                if (defContent && contentRemain == 0) {
+                    break;
+                }
                 if (idx + ASN_INDEF_END_SZ > pkiMsgSz) {
                     ret = BUFFER_E;
                     break;
                 }
-                if (pkiMsg[idx] == ASN_EOC && pkiMsg[idx + 1] == ASN_EOC) {
+                if (!defContent && pkiMsg[idx] == ASN_EOC &&
+                        pkiMsg[idx + 1] == ASN_EOC) {
                     idx += ASN_INDEF_END_SZ;
                     break;
                 }
@@ -18014,11 +18156,19 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                     ret = ASN_PARSE_E;
                     break;
                 }
+                if (defContent) {
+                    if ((word32)fragSz + (idx - fragStart) > contentRemain) {
+                        ret = ASN_PARSE_E;
+                        break;
+                    }
+                    contentRemain -= (word32)fragSz + (idx - fragStart);
+                }
             #ifndef NO_PKCS7_STREAM
                 if ((word32)fragSz > pkiMsgSz - idx) {
                     localIdx = idx - fragStart;
                     pkcs7->stream->expected = localIdx + (word32)fragSz +
-                        WC_PKCS7_FRAG_LOOKAHEAD;
+                        ((defContent && contentRemain == 0) ?
+                            endSz : WC_PKCS7_FRAG_LOOKAHEAD);
                     if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                             pkcs7->stream->expected, &pkiMsg, &idx)) != 0) {
                         break;
@@ -18058,26 +18208,28 @@ int wc_PKCS7_DecodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             #ifndef NO_PKCS7_STREAM
                 wc_PKCS7_StreamStoreVar(pkcs7, encOID, blockKeySz,
                     encryptedContentSz);
-                pkcs7->stream->expected = WC_PKCS7_FRAG_LOOKAHEAD;
+                pkcs7->stream->contentRemain = contentRemain;
+                pkcs7->stream->expected = (defContent && contentRemain == 0) ?
+                    endSz : WC_PKCS7_FRAG_LOOKAHEAD;
                 if ((ret = wc_PKCS7_StreamEndCase(pkcs7, &fragStart, &idx))
                         != 0) {
                     break;
                 }
             #endif
             }
-            if (ret == 0 && indefContent && encryptedContentSz == 0) {
+            if (ret == 0 && fragContent && encryptedContentSz == 0) {
                 ret = ASN_PARSE_E;
             }
             if (ret != 0) {
                 break;
             }
         #ifndef NO_PKCS7_STREAM
-            if (indefContent) {
+            if (fragContent) {
                 tmpIdx = fragStart;
             }
         #endif
 
-            if (!indefContent) {
+            if (!fragContent) {
                 /* AES-GCM/CCM does NOT require padding for plaintext content
                  * or AAD inputs RFC 5084 section 3.1 and 3.2, but we must
                  * alloc full blocks to ensure crypto only gets full blocks */
@@ -18442,6 +18594,12 @@ authenv_atrbend:
             }
             XMEMCPY(output, encryptedContent, (word32)encryptedContentSz);
 
+        #ifndef NO_PKCS7_STREAM
+            wc_PKCS7_DropPriorAttribs(pkcs7, pkcs7->stream->priorAttrib);
+        #else
+            wc_PKCS7_DropPriorAttribs(pkcs7, priorAttrib);
+        #endif
+
             /* free memory, zero out keys */
             ForceZero(encryptedContent, (word32)encryptedContentSz);
             XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
@@ -18490,6 +18648,15 @@ authenv_atrbend:
             encodedAttribs = NULL;
         #ifndef NO_PKCS7_STREAM
             pkcs7->stream->aad = NULL;
+        #endif
+        }
+
+        /* ret is the content size on success */
+        if (ret < 0) {
+        #ifndef NO_PKCS7_STREAM
+            wc_PKCS7_DropNewAttribs(pkcs7, pkcs7->stream->priorAttrib);
+        #else
+            wc_PKCS7_DropNewAttribs(pkcs7, priorAttrib);
         #endif
         }
     }
@@ -18872,6 +19039,9 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 
     if (pkiMsg == NULL || pkiMsgSz == 0 ||
         output == NULL || outputSz == 0)
+        return BAD_FUNC_ARG;
+    if (wc_PKCS7_InDecodedAttrib(pkcs7, pkiMsg) ||
+            wc_PKCS7_InDecodedAttrib(pkcs7, output))
         return BAD_FUNC_ARG;
 
 #ifndef NO_PKCS7_STREAM
