@@ -26333,8 +26333,10 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
     }
 
 #ifdef WOLFSSL_ASYNC_CRYPT
-    /* if async is not okay, then block */
-    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E) && !asyncOkay) {
+    /* If async is not okay, block until the poll completes the op. A pend
+     * the poll does not complete is returned, and Encrypt() fails it. */
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E) && !asyncOkay &&
+            wolfssl_local_AsyncPollCompletes(asyncDev)) {
         ret = wc_AsyncWait(ret, asyncDev, event_flags);
     }
 #endif
@@ -26443,16 +26445,20 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
         #ifdef WOLFSSL_ASYNC_CRYPT
             /* If pending, then leave and return will resume below */
             if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-            #ifdef WOLFSSL_NO_ASYNC_CIPHER_COMPLETION
-                /* No completion path for a pending bulk cipher op. Rewind the
-                 * state so a retry re-runs the cipher instead of resuming at
-                 * CIPHER_STATE_END over an unfilled output buffer. */
-                ssl->encrypt.state = CIPHER_STATE_BEGIN;
-                WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
-                return ASYNC_OP_E;
-            #else
+                /* Only the poll (or a blocking wait on it) fills the output
+                 * buffer. The cipher cannot be called again instead: the
+                 * sequence number is already consumed. Rewind the state so
+                 * a retry does not resume at CIPHER_STATE_END over an
+                 * unfilled output buffer, and drop the queued event. */
+                if (!asyncOkay ||
+                        !wolfssl_local_AsyncPollCompletes(ssl->asyncDev)) {
+                    if (asyncOkay)
+                        (void)AsyncDetachEvent(ssl);
+                    ssl->encrypt.state = CIPHER_STATE_BEGIN;
+                    WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
+                    return ASYNC_OP_E;
+                }
                 return ret;
-            #endif
             }
         #endif
         }
@@ -26958,16 +26964,18 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
         #ifdef WOLFSSL_ASYNC_CRYPT
             /* If pending, leave and return below */
             if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
-            #ifdef WOLFSSL_NO_ASYNC_CIPHER_COMPLETION
-                /* No completion path for a pending bulk cipher op. Rewind the
-                 * state so a retry re-runs the cipher instead of resuming at
-                 * CIPHER_STATE_END over an unfilled output buffer. */
-                ssl->decrypt.state = CIPHER_STATE_BEGIN;
-                WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
-                return ASYNC_OP_E;
-            #else
+                /* Only the poll fills the output buffer. The cipher cannot
+                 * be called again instead: the sequence number is already
+                 * consumed. Rewind the state so a retry does not resume at
+                 * CIPHER_STATE_END over an unfilled output buffer, and drop
+                 * the queued event. */
+                if (!wolfssl_local_AsyncPollCompletes(ssl->asyncDev)) {
+                    (void)AsyncDetachEvent(ssl);
+                    ssl->decrypt.state = CIPHER_STATE_BEGIN;
+                    WOLFSSL_ERROR_VERBOSE(ASYNC_OP_E);
+                    return ASYNC_OP_E;
+                }
                 return ret;
-            #endif
             }
         #endif
         }
@@ -51136,6 +51144,13 @@ int wolfSSL_AsyncInit(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev, word32 flags)
     /* grab event pointer */
     event = &asyncDev->event;
 
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
+    /* No device completes this op at poll time unless the crypto callback
+     * dispatch records one when it pends the op. Reset here, before the op
+     * runs and its event is queued, so that only this thread writes it. */
+    asyncDev->cryptocbDevId = INVALID_DEVID;
+#endif
+
     /* init event */
     ret = wolfAsync_EventInit(event, WOLF_EVENT_TYPE_ASYNC_WOLFSSL, ssl, flags);
 
@@ -51175,6 +51190,32 @@ int wolfSSL_AsyncPush(WOLFSSL* ssl, WC_ASYNC_DEV* asyncDev)
     WOLFSSL_LEAVE("wolfSSL_AsyncPush", ret);
 
     return ret;
+}
+
+/* Whether a record cipher op that pended on asyncDev is completed by the
+ * poll, so the record layer resumes past the cipher and uses the output
+ * buffer as filled. Otherwise wolfSSL_AsyncPop() drops the event and the
+ * resume must call the cipher again. A crypto callback op is completed by
+ * the poll only when the device that pended it was recorded for the poll
+ * (see wc_CryptoCb_Poll()). */
+int wolfssl_local_AsyncPollCompletes(const WC_ASYNC_DEV* asyncDev)
+{
+#if defined(WOLFSSL_ASYNC_CRYPT_SW) || defined(HAVE_INTEL_QA) || \
+    defined(HAVE_CAVIUM)
+    /* The backend completes every cipher op it pends. A pend from
+     * PerformTlsRecordProcessingCb is not one of them, yet it is queued and
+     * reported here as completed, and wolfSSL_AsyncPop() never drops a
+     * pending event in these builds: the record waits for a completion that
+     * never comes. Record processing callbacks must not pend with these
+     * backends. */
+    (void)asyncDev;
+    return 1;
+#elif defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_ASYNC_POLL)
+    return (asyncDev != NULL) && (asyncDev->cryptocbDevId != INVALID_DEVID);
+#else
+    (void)asyncDev;
+    return 0;
+#endif
 }
 
 #endif /* WOLFSSL_ASYNC_CRYPT */
