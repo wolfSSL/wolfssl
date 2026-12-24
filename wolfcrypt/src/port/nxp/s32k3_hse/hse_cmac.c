@@ -385,8 +385,10 @@ int wc_s32k3_cmac_update(Cmac* cmac, const byte* in, word32 inSz)
             WC_HSE_EXPORT_STREAMING_CONTEXT, (uint8_t)streamId, NULL,
             hseCtx->hseInternalContext, WC_HSE_DMA_MODE_BOUNCE,
             cmac->aes.heap);
-        hseCtx->hseContextValid = WC_HSE_CMAC_CTX_VALID;
         ret = wc_HSE_MapRsp(rsp);
+        if (ret == 0) {
+            hseCtx->hseContextValid = WC_HSE_CMAC_CTX_VALID;
+        }
     }
     if (ret != 0) {
         wc_s32k3_cmac_reset(cmac, WC_HSE_CMAC_RESET_FAIL);
@@ -854,7 +856,10 @@ static WC_NO_INLINE int wc_s32k3_cmac_feed_blocks(Cmac* cmac, const byte* in,
             wc_s32k3_cmac_reset(cmac, WC_HSE_CMAC_RESET_FAIL);
             return wc_HSE_MapRsp(rsp);
         }
-        cmac->bufferSz = 0U;
+        if (cmac->bufferSz > 0U) {
+            wc_ForceZero(cmac->buffer, sizeof(cmac->buffer));
+            cmac->bufferSz = 0U;
+        }
         in            += fromInput;
         inSz          -= fromInput;
         cmac->totalSz += processLen;

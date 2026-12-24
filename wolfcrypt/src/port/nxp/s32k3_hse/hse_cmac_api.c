@@ -315,7 +315,7 @@ uint32_t wc_HSE_Cmac_Update_Ex_ex(uint8_t muInstance, int8_t requestedCh,
     uint32_t       bufSz;
     uint32_t       response = WC_HSE_SRV_RSP_GENERAL_ERROR;
     uint8_t        sgtOpt = WC_HSE_SGT_OPTION_NONE;
-#ifdef WC_HSE_ZERO_COPY_ENABLED
+#if defined(WC_HSE_ZERO_COPY_ENABLED) && defined(HSE_SPT_SGT_OPTION)
     wc_hseScatterList_t* sgl;
     const void*          userBuf = NULL;
     int                  useSgt;
@@ -339,7 +339,7 @@ uint32_t wc_HSE_Cmac_Update_Ex_ex(uint8_t muInstance, int8_t requestedCh,
     }
 
     bufSz = totalLen;
-#ifdef WC_HSE_ZERO_COPY_ENABLED
+#if defined(WC_HSE_ZERO_COPY_ENABLED) && defined(HSE_SPT_SGT_OPTION)
     useSgt = (prefixLen > 0U && inputLen > 0U &&
               wc_HSE_CanDmaIn(pInput, inputLen));
     if (useSgt) {
@@ -356,7 +356,7 @@ uint32_t wc_HSE_Cmac_Update_Ex_ex(uint8_t muInstance, int8_t requestedCh,
         wc_HSE_Cleanup_ex(srvDesc, heap);
         return WC_HSE_SRV_RSP_INVALID_PARAM;
     }
-#ifdef WC_HSE_ZERO_COPY_ENABLED
+#if defined(WC_HSE_ZERO_COPY_ENABLED) && defined(HSE_SPT_SGT_OPTION)
     if (useSgt) {
         uint8_t* prefix;
 
@@ -391,7 +391,7 @@ uint32_t wc_HSE_Cmac_Update_Ex_ex(uint8_t muInstance, int8_t requestedCh,
     srvDesc->hseSrv.macReq.pInput      = WC_HSE_HOST_ADDR(hseBuf);
     (void)wc_HSE_SendServiceRequest(muInstance, requestedCh,
                                     (wc_hseSrvDescriptor_t*)srvDesc, &response);
-#ifdef WC_HSE_ZERO_COPY_ENABLED
+#if defined(WC_HSE_ZERO_COPY_ENABLED) && defined(HSE_SPT_SGT_OPTION)
     if (response == WC_HSE_SRV_RSP_TIMEOUT) {
         wc_HSE_AbandonChannelUser_ex(muInstance, requestedCh, srvDesc, hseBuf,
                                      bufSz, heap, userBuf, NULL, 0U);

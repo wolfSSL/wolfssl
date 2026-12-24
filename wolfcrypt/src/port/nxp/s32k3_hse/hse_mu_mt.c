@@ -317,6 +317,7 @@ static void wc_HSE_ResetTicketLock(wc_HSE_TicketLock_t *lock, uint32_t value)
     lock->next_ticket    = value;
     lock->now_serving    = value;
     lock->cancelled_mask = 0U;
+    lock->rrOffset       = 0U;
     return;
 }
 #endif

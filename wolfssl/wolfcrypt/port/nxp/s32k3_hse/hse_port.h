@@ -689,11 +689,17 @@ typedef hseAccessMode_t                  wc_hseAccessMode_t;
 typedef hseSGTOption_t                   wc_hseSGTOption_t;
 typedef hseStreamId_t                    wc_hseStreamId_t;
 typedef hseSymCipherSrv_t                wc_hseSymCipherSrv_t;
+#ifdef HSE_SPT_AEAD
 typedef hseAeadSrv_t                     wc_hseAeadSrv_t;
+#endif
+#ifdef HSE_SPT_IMPORT_KEY
 typedef hseImportKeySrv_t                wc_hseImportKeySrv_t;
+#endif
 typedef hseMacSrv_t                      wc_hseMacSrv_t;
 typedef hseFastCMACSrv_t                 wc_hseFastCMACSrv_t;
+#ifdef HSE_SPT_SGT_OPTION
 typedef hseScatterList_t                 wc_hseScatterList_t;
+#endif
 
 /* =============================================================================
  *  CORE HSE & MU FUNCTIONS

@@ -385,7 +385,9 @@ int wc_s32k3_sha256_copy(wc_Sha256* src, wc_Sha256* dst)
     }
 
 #ifdef WOLFSSL_HASH_KEEP
-    if (src->msg == NULL) {
+    if (src->msg == NULL || src->len == 0U) {
+        dst->len  = 0U;
+        dst->used = 0U;
         return 0;
     }
     dst->msg = (byte*)XMALLOC(src->len, dst->heap, DYNAMIC_TYPE_TMP_BUFFER);

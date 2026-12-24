@@ -737,6 +737,32 @@ write_settings '#define SINGLE_THREADED
 #define WC_HSE_DISABLE_TIMEOUT_QUARANTINE'
 build_leg "no-timeout-quarantine-st-polling" ""
 
+# 26d. RNG-only with vendor AEAD/IMPORT_KEY/EXPORT_KEY/SGT_OPTION disabled,
+# plus zero-copy CMAC without HSE_SPT_SGT_OPTION
+mkdir -p "$CFG/no_opt_hse"
+cat > "$CFG/no_opt_hse/hse_platform.h" <<'EOF'
+#include_next "hse_platform.h"
+#undef HSE_SPT_AEAD
+#undef HSE_SPT_IMPORT_KEY
+#undef HSE_SPT_EXPORT_KEY
+#undef HSE_SPT_SGT_OPTION
+EOF
+write_settings '#define SINGLE_THREADED
+#define WOLFSSL_S32K3_TRNG'
+build_leg "rng-only-minimal-vendor-hse" "-I$CFG/no_opt_hse"
+
+mkdir -p "$CFG/no_sgt_hse"
+cat > "$CFG/no_sgt_hse/hse_platform.h" <<'EOF'
+#include_next "hse_platform.h"
+#undef HSE_SPT_SGT_OPTION
+EOF
+write_settings '#define SINGLE_THREADED
+#define WOLFSSL_CMAC
+#define WOLFSSL_S32K3_CMAC
+#define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
+#define WC_HSE_DMA_REACHABLE_END 0x20444000U'
+build_leg "cmac-zero-copy-no-sgt" "-I$CFG/no_sgt_hse"
+
 # 27. Negative #error config guards
 echo "== leg: negative-config-guards =="
 check_neg "rng-class-typo" \
@@ -799,5 +825,35 @@ check_neg "rng-direct-zc-no-bounds" \
 check_neg "static-bounce-unaligned" \
   $'#define SINGLE_THREADED\n#define WC_HSE_NO_ALLOC\n#define WC_HSE_STATIC_BOUNCE_SIZE 48U' \
   wolfcrypt/src/port/nxp/s32k3_hse/hse_dma.c "WC_HSE_STATIC_BOUNCE_SIZE must be a non-zero multiple"
+check_neg "keystore-with-no-alloc" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_KEYSTORE\n#define WC_HSE_NO_ALLOC' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_mu.c "WOLFSSL_S32K3_KEYSTORE is incompatible with WC_HSE_NO_ALLOC"
+check_neg "aes-no-key-set-check" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_AES\n#define WOLFSSL_NO_AES_KEY_SET_CHECK' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_aes.c "WOLFSSL_S32K3_AES requires AES key-set check"
+check_neg "cmac-no-key-set-check" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_CMAC\n#define WOLFSSL_S32K3_CMAC\n#define WOLFSSL_NO_AES_KEY_SET_CHECK' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_cmac.c "WOLFSSL_S32K3_CMAC requires AES key-set check"
+check_neg "max-devid-cb-sha-too-small" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_SHA\n#define MAX_CRYPTO_DEVID_CALLBACKS 2' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_cryptocb.c "MAX_CRYPTO_DEVID_CALLBACKS too small for HSE SHA devIds"
+check_neg "max-devid-cb-rng-too-small" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_TRNG\n#define WOLFSSL_S32K3_RNG_MULTI_DEVID\n#define MAX_CRYPTO_DEVID_CALLBACKS 6' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_cryptocb.c "MAX_CRYPTO_DEVID_CALLBACKS too small for HSE RNG devIds"
+check_neg "max-devid-cb-rng-sha-too-small" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_TRNG\n#define WOLFSSL_S32K3_RNG_MULTI_DEVID\n#define WOLFSSL_S32K3_SHA\n#define MAX_CRYPTO_DEVID_CALLBACKS 8' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_cryptocb.c "MAX_CRYPTO_DEVID_CALLBACKS too small for HSE RNG+SHA devIds"
+check_neg "sha-mu-oob" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_SHA\n#define WC_HSE_NUM_MU_INSTANCES 1\n#define WC_DEFAULT_SHA_MU 1' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_hash.c "WC_DEFAULT_SHA_MU must be < WC_HSE_NUM_MU_INSTANCES"
+check_neg "sha-chunk-too-small" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_S32K3_SHA\n#define WC_HSE_SHA_CHUNK_SIZE 32U' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_hash.c "WC_HSE_SHA_CHUNK_SIZE must be at least WC_SHA256_BLOCK_SIZE"
+check_neg "cmac-input-max-unaligned" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_CMAC\n#define WOLFSSL_S32K3_CMAC\n#define WC_HSE_CMAC_INPUT_MAX_SIZE 24U' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_cmac.c "WC_HSE_CMAC_INPUT_MAX_SIZE must be a non-zero multiple of 16"
+check_neg "fast-cmac-max-oob" \
+  $'#define SINGLE_THREADED\n#define WOLFSSL_CMAC\n#define WOLFSSL_S32K3_CMAC\n#define WC_HSE_FAST_CMAC_MAX_SIZE 256U' \
+  wolfcrypt/src/port/nxp/s32k3_hse/hse_cmac.c "WC_HSE_FAST_CMAC_MAX_SIZE must be between 1 and 255"
 
 echo "All S32K3 HSE Cortex-M7 compile configurations and guards passed!"

@@ -392,8 +392,7 @@ WC_HSE_LOCAL uint32_t wc_HSE_Hash_AutoChannel(
      WC_HSE_KEY_HANDLE_FIELD_MASK)
 #define WC_HSE_KEY_HANDLE_SLOT(h) \
     ((uint32_t)(h) & WC_HSE_KEY_HANDLE_FIELD_MASK)
-#define WC_HSE_IS_INVALID_KEY_HANDLE(h) \
-    (((h) == WC_HSE_INVALID_KEY_HANDLE) || ((h) == 0U))
+#define WC_HSE_IS_INVALID_KEY_HANDLE(h) ((h) == WC_HSE_INVALID_KEY_HANDLE)
 
 /* Map an HSE service response to 0, WC_TIMEOUT_E, or WC_HW_E (hse_util.c). */
 WC_HSE_LOCAL int wc_HSE_MapRsp(uint32_t hseRsp);
