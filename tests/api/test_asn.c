@@ -9505,6 +9505,30 @@ int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void)
     return EXPECT_RESULT();
 }
 
+/* PBES1 with MD5 and DES must decrypt in a build without SHA-1. */
+int test_wc_DecryptPKCS8Key_pbes1Md5Des(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS8) && !defined(NO_ASN) && !defined(NO_PWDBASED) && \
+    !defined(NO_DES3) && !defined(NO_MD5) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
+    const char password[] = "yassl123";
+    byte* enc = NULL;
+    byte* der = NULL;
+    size_t encSz = 0;
+    size_t derSz = 0;
+
+    ExpectIntEQ(load_file("./certs/ecc-keyPkcs8Enc.der", &enc, &encSz), 0);
+    ExpectIntEQ(load_file("./certs/ecc-keyPkcs8.der", &der, &derSz), 0);
+    ExpectIntEQ(wc_DecryptPKCS8Key(enc, (word32)encSz, password,
+        (int)XSTRLEN(password)), (int)derSz);
+    ExpectBufEQ(enc, der, derSz);
+    XFREE(enc, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WC_RSA_PSS) && \
     defined(TEST_SIGN_CERT_BOUNDS_RSA) && !defined(NO_CERTS) && \
     !defined(WOLFCRYPT_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY) && \
