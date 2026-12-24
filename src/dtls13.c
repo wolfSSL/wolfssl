@@ -1450,7 +1450,7 @@ int Dtls13EncryptRecordNumber(WOLFSSL* ssl, byte* hdr, word16 recordLength)
     if (recordLength < Dtls13MinimumRecordLength(ssl))
         return BUFFER_ERROR;
 
-    seqLength = (*hdr & DTLS13_LEN_BIT) ? DTLS13_SEQ_16_LEN : DTLS13_SEQ_8_LEN;
+    seqLength = (*hdr & DTLS13_SEQ_LEN_BIT) ? DTLS13_SEQ_16_LEN : DTLS13_SEQ_8_LEN;
 
     cidSz = DtlsGetCidTxSize(ssl);
     /* header flags + seq number + CID size*/
