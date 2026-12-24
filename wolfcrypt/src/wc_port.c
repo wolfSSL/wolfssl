@@ -669,6 +669,9 @@ static void ForkParent(void)
 static void ForkChild(void)
 {
     wc_ForkLock* n;
+#ifdef WC_RNG_HAVE_ENTROPY_EPOCH
+    wc_local_RNG_ForkChild();
+#endif
     for (n = forkList; n != NULL; n = n->next) {   /* forward links stay whole */
         if (n->forkState == WC_FORK_LOCK_TAKEN) {
             (void)sem_post(&n->sem);
