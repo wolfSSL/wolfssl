@@ -127,6 +127,7 @@ int test_tls_set_curves_list_ecc_fallback(void);
 int test_tls12_corrupted_finished(void);
 int test_tls12_peerauth_failsafe(void);
 int test_tls12_ecdhe_ecdsa_rsa_client_cert(void);
+int test_tls12_ccm_nonce_after_import(void);
 int test_tls12_ecdhe_rsa_ecdsa_client_cert(void);
 int test_tls12_ed25519_dev_private_key(void);
 int test_tls12_ed448_dev_private_key(void);
@@ -151,6 +152,7 @@ int test_internal_BuildMessage_DecisionCoverage(void);
 int test_record_size_preserves_build_msg_state(void);
 int test_record_size_cache_invalidated_on_renegotiation(void);
 int test_wolfSSL_get_shared_ciphers(void);
+int test_tls_rw_threaded_poly1305_split(void);
 int test_tls12_aesgcm_record_nonce_unique(void);
 int test_tls_param_flags_crl_check(void);
 int test_tls_hmac_inner_cid_decision_coverage(void);
@@ -268,6 +270,7 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls12_corrupted_finished),                 \
         TEST_DECL_GROUP("tls", test_tls12_peerauth_failsafe),                  \
         TEST_DECL_GROUP("tls", test_tls12_ecdhe_ecdsa_rsa_client_cert),        \
+        TEST_DECL_GROUP("tls", test_tls12_ccm_nonce_after_import),             \
         TEST_DECL_GROUP("tls", test_tls12_ecdhe_rsa_ecdsa_client_cert),        \
         TEST_DECL_GROUP("tls", test_tls12_ed25519_dev_private_key),            \
         TEST_DECL_GROUP("tls", test_tls12_ed448_dev_private_key),              \
@@ -279,6 +282,7 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls",                                                 \
             test_record_size_cache_invalidated_on_renegotiation),              \
         TEST_DECL_GROUP("tls", test_wolfSSL_get_shared_ciphers),               \
+        TEST_DECL_GROUP("tls", test_tls_rw_threaded_poly1305_split),           \
         TEST_DECL_GROUP("tls", test_tls12_aesgcm_record_nonce_unique),         \
         TEST_DECL_GROUP("tls", test_tls_param_flags_crl_check),                \
         TEST_DECL_GROUP("tls", test_dhe_psk_max_premaster),                    \
