@@ -4520,6 +4520,55 @@ int wolfSSL_EVP_PKEY_cmp(const WOLFSSL_EVP_PKEY *a, const WOLFSSL_EVP_PKEY *b)
     return ret;
 }
 
+#if !defined(NO_DH) && defined(HAVE_FFDHE) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+/* Returns 1 when p and g are those of a known FFDHE group, 0 otherwise. */
+static int DH_param_is_named(WOLFSSL_DH* dh_key)
+{
+    static const int names[] = {
+    #ifdef HAVE_FFDHE_2048
+        WC_FFDHE_2048,
+    #endif
+    #ifdef HAVE_FFDHE_3072
+        WC_FFDHE_3072,
+    #endif
+    #ifdef HAVE_FFDHE_4096
+        WC_FFDHE_4096,
+    #endif
+    #ifdef HAVE_FFDHE_6144
+        WC_FFDHE_6144,
+    #endif
+    #ifdef HAVE_FFDHE_8192
+        WC_FFDHE_8192,
+    #endif
+    };
+    int found = 0;
+    int pSz = wolfSSL_BN_num_bytes(dh_key->p);
+    int gSz = wolfSSL_BN_num_bytes(dh_key->g);
+    byte* buf;
+    size_t i;
+
+    buf = (byte*)XMALLOC((size_t)pSz + (size_t)gSz + 1, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    if (buf == NULL) {
+        return 0;
+    }
+    if (wolfSSL_BN_bn2bin(dh_key->p, buf) == pSz &&
+            wolfSSL_BN_bn2bin(dh_key->g, buf + pSz) == gSz) {
+        for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+            found |= wc_DhCmpNamedKey(names[i], 1, buf, (word32)pSz,
+                buf + pSz, (word32)gSz, NULL, 0);
+        }
+    }
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+    return found;
+}
+#endif
+
+/* smallest p accepted, as OpenSSL DH_check */
+#define DH_PARAM_CHECK_MIN_BITS 512
+
 /**
  * validate DH algorithm parameters
  * @param dh_key  a pointer to WOLFSSL_EVP_PKEY_CTX structure
@@ -4530,8 +4579,25 @@ static int DH_param_check(WOLFSSL_DH* dh_key)
     int ret = WOLFSSL_SUCCESS;
     WOLFSSL_BIGNUM *num1 = NULL;
     WOLFSSL_BIGNUM *num2 = NULL;
+#ifndef NO_DH
+#ifndef WC_NO_RNG
+    WC_RNG rng;
+#endif
+    int isPrime = MP_NO;
+    int pBits = 0;
+    int rounds;
+#endif
 
     WOLFSSL_ENTER("DH_param_check");
+
+#if !defined(NO_DH) && defined(HAVE_FFDHE) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+    /* as OpenSSL, a known named group needs no further checks */
+    if (DH_param_is_named(dh_key)) {
+        WOLFSSL_LEAVE("DH_param_check", WOLFSSL_SUCCESS);
+        return WOLFSSL_SUCCESS;
+    }
+#endif
 
     num1 = wolfSSL_BN_new();
     num2 = wolfSSL_BN_new();
@@ -4540,14 +4606,82 @@ static int DH_param_check(WOLFSSL_DH* dh_key)
         ret = WOLFSSL_FAILURE;
     }
 
-    /* prime check */
+#ifndef NO_DH
     if (ret == WOLFSSL_SUCCESS &&
-        wolfSSL_BN_is_odd(dh_key->p) == 0){
-        WOLFSSL_MSG("dh_key->p is not prime");
+        (dh_key->p == NULL || dh_key->p->internal == NULL ||
+         dh_key->g == NULL)) {
         ret = WOLFSSL_FAILURE;
-    } /* TODO safe prime check. need BN_rshift1 */
+    }
 
-    /* generator check */
+    /* size check, as OpenSSL DH_check */
+    if (ret == WOLFSSL_SUCCESS) {
+        pBits = wolfSSL_BN_num_bits(dh_key->p);
+        if (pBits < DH_PARAM_CHECK_MIN_BITS || pBits > DH_MAX_SIZE) {
+            WOLFSSL_MSG("dh_key->p size not supported");
+            ret = WOLFSSL_FAILURE;
+        }
+    }
+    /* as OpenSSL, more Miller-Rabin rounds for untrusted parameters */
+    rounds = (pBits > 2048) ? 128 : 64;
+
+    /* p - 1 */
+    if (ret == WOLFSSL_SUCCESS &&
+        (wolfSSL_BN_copy(num2, dh_key->p) == NULL ||
+         wolfSSL_BN_sub_word(num2, 1) != WOLFSSL_SUCCESS)) {
+        ret = WOLFSSL_FAILURE;
+    }
+
+    /* (p - 1) / 2 for the safe prime check */
+    if (ret == WOLFSSL_SUCCESS && dh_key->q == NULL) {
+        if (wolfSSL_BN_copy(num1, num2) == NULL) {
+            ret = WOLFSSL_FAILURE;
+        }
+        else {
+            mp_rshb((mp_int*)num1->internal, 1);
+        }
+    }
+
+    /* prime check, and safe prime check when there is no q */
+#ifndef WC_NO_RNG
+    if (ret == WOLFSSL_SUCCESS && wc_InitRng(&rng) != 0) {
+        ret = WOLFSSL_FAILURE;
+    }
+    if (ret == WOLFSSL_SUCCESS) {
+        if (mp_prime_is_prime_ex((mp_int*)dh_key->p->internal, rounds,
+                &isPrime, &rng) != MP_OKAY) {
+            ret = WOLFSSL_FAILURE;
+        }
+        if (ret == WOLFSSL_SUCCESS && isPrime == MP_YES &&
+                dh_key->q == NULL) {
+            if (mp_prime_is_prime_ex((mp_int*)num1->internal, rounds,
+                    &isPrime, &rng) != MP_OKAY) {
+                ret = WOLFSSL_FAILURE;
+            }
+        }
+        wc_FreeRng(&rng);
+    }
+#else
+    if (ret == WOLFSSL_SUCCESS &&
+        mp_prime_is_prime((mp_int*)dh_key->p->internal, rounds, &isPrime) !=
+            MP_OKAY) {
+        ret = WOLFSSL_FAILURE;
+    }
+    if (ret == WOLFSSL_SUCCESS && isPrime == MP_YES && dh_key->q == NULL) {
+        if (mp_prime_is_prime((mp_int*)num1->internal, rounds, &isPrime) !=
+                MP_OKAY) {
+            ret = WOLFSSL_FAILURE;
+        }
+    }
+#endif
+    if (ret == WOLFSSL_SUCCESS && isPrime != MP_YES) {
+        WOLFSSL_MSG("dh_key->p is not prime, or not a safe prime");
+        ret = WOLFSSL_FAILURE;
+    }
+#else
+    ret = WOLFSSL_FAILURE;
+#endif
+
+    /* generator check: g must be in the range [2, p-2] */
     if (ret == WOLFSSL_SUCCESS &&
        (wolfSSL_BN_is_one(dh_key->g) ||
         wolfSSL_BN_is_negative(dh_key->g) ||
@@ -4557,7 +4691,7 @@ static int DH_param_check(WOLFSSL_DH* dh_key)
     }
 
     if (ret == WOLFSSL_SUCCESS &&
-        wolfSSL_BN_cmp(dh_key->p, dh_key->g) <= 0) {
+        wolfSSL_BN_cmp(num2, dh_key->g) <= 0) {
         WOLFSSL_MSG("dh_key->g is not suitable generator");
         ret = WOLFSSL_FAILURE;
     }
@@ -4565,6 +4699,14 @@ static int DH_param_check(WOLFSSL_DH* dh_key)
     if (ret == WOLFSSL_SUCCESS &&
         dh_key->q != NULL)
     {
+        /* q must be less than p and divide p - 1 */
+        if (wolfSSL_BN_cmp(dh_key->q, dh_key->p) >= 0 ||
+                wolfSSL_BN_mod(num1, num2, dh_key->q, NULL) !=
+                    WOLFSSL_SUCCESS ||
+                !wolfSSL_BN_is_zero(num1)) {
+            WOLFSSL_MSG("dh_key->q does not divide p - 1");
+            ret = WOLFSSL_FAILURE;
+        }
         if (ret == WOLFSSL_SUCCESS &&
             wolfSSL_BN_mod_exp(num1, dh_key->g, dh_key->q, dh_key->p, NULL)
                == WC_NO_ERR_TRACE(WOLFSSL_FAILURE))
@@ -4584,7 +4726,7 @@ static int DH_param_check(WOLFSSL_DH* dh_key)
             (wolfSSL_BN_is_prime_ex(dh_key->q, 64, NULL, NULL) <= 0)) {
             WOLFSSL_MSG("dh_key->q is not prime or error during check.");
             ret = WOLFSSL_FAILURE;
-        } /* else TODO check q div q - 1. need BN_div */
+        }
 #endif
     }
 

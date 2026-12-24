@@ -1853,6 +1853,37 @@ int test_wolfSSL_EVP_PKEY_paramgen(void)
     return EXPECT_RESULT();
 }
 
+#if (defined(OPENSSL_ALL) || defined(WOLFSSL_QT)) && !defined(NO_DH) && \
+    defined(WOLFSSL_DH_EXTRA) && !defined(NO_FILESYSTEM)
+/* Run EVP_PKEY_param_check() on p, q and g. Takes ownership of them. */
+static int test_dh_param_check_pqg(BIGNUM* p, BIGNUM* q, BIGNUM* g)
+{
+    int ret = -1;
+    DH* dh = NULL;
+    EVP_PKEY* pkey = NULL;
+    EVP_PKEY_CTX* ctx = NULL;
+
+    if ((p != NULL) && (g != NULL) && ((dh = DH_new()) != NULL) &&
+            (DH_set0_pqg(dh, p, q, g) == 1)) {
+        p = NULL;
+        q = NULL;
+        g = NULL;
+        if (((pkey = EVP_PKEY_new()) != NULL) &&
+                (EVP_PKEY_set1_DH(pkey, dh) == WOLFSSL_SUCCESS) &&
+                ((ctx = EVP_PKEY_CTX_new(pkey, NULL)) != NULL)) {
+            ret = EVP_PKEY_param_check(ctx);
+        }
+    }
+    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_free(pkey);
+    DH_free(dh);
+    BN_free(p);
+    BN_free(q);
+    BN_free(g);
+    return ret;
+}
+#endif
+
 int test_wolfSSL_EVP_PKEY_param_check(void)
 {
     EXPECT_DECLS;
@@ -1863,6 +1894,8 @@ int test_wolfSSL_EVP_PKEY_param_check(void)
     DH       *setDh = NULL;
     EVP_PKEY *pkey  = NULL;
     EVP_PKEY_CTX*   ctx = NULL;
+    BIGNUM   *p     = NULL;
+    BIGNUM   *g     = NULL;
 
     FILE* f = NULL;
     unsigned char buf[512];
@@ -1891,15 +1924,114 @@ int test_wolfSSL_EVP_PKEY_param_check(void)
     ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
     ExpectIntEQ(EVP_PKEY_param_check(ctx), 1/* valid */);
 
-    /* TODO: more invalid cases */
     ExpectIntEQ(EVP_PKEY_param_check(NULL), 0);
 
     EVP_PKEY_CTX_free(ctx);
+    ctx = NULL;
     EVP_PKEY_free(pkey);
+    pkey = NULL;
+
+    if (setDh != NULL) {
+        const BIGNUM* sp = NULL;
+        const BIGNUM* sg = NULL;
+
+        DH_get0_pqg(setDh, &sp, NULL, &sg);
+        /* g = p - 1 has order 2 */
+        p = BN_dup(sp);
+        g = BN_dup(sp);
+        ExpectIntEQ(BN_sub_word(g, 1), 1);
+        ExpectIntEQ(test_dh_param_check_pqg(p, NULL, g), 0);
+        /* g = p - 2 is in range */
+        p = BN_dup(sp);
+        g = BN_dup(sp);
+        ExpectIntEQ(BN_sub_word(g, 2), 1);
+        ExpectIntEQ(test_dh_param_check_pqg(p, NULL, g), 1);
+        /* odd composite p = 3 * p */
+        p = BN_dup(sp);
+        ExpectIntEQ(BN_mul_word(p, 3), 1);
+        ExpectIntEQ(test_dh_param_check_pqg(p, NULL, BN_dup(sg)), 0);
+        p = NULL;
+        g = NULL;
+    }
     DH_free(setDh);
     setDh = NULL;
+
+#ifndef NO_DSA
+    {
+        /* DSA parameters: p is prime but not a safe prime, q divides p - 1 */
+        DSA* dsa = NULL;
+        const BIGNUM* dp = NULL;
+        const BIGNUM* dq = NULL;
+        const BIGNUM* dg = NULL;
+        BIGNUM* q = NULL;
+        const char* dsaParams = "./certs/dsaparams.der";
+
+        XMEMSET(buf, 0, sizeof(buf));
+        pt = buf;
+        ExpectTrue((f = XFOPEN(dsaParams, "rb")) != XBADFILE);
+        ExpectTrue((len = (long)XFREAD(buf, 1, sizeof(buf), f)) > 0);
+        if (f != XBADFILE)
+            XFCLOSE(f);
+        ExpectNotNull(dsa = d2i_DSAparams(NULL, &pt, len));
+        if (dsa != NULL) {
+            DSA_get0_pqg(dsa, &dp, &dq, &dg);
+            ExpectIntEQ(test_dh_param_check_pqg(BN_dup(dp), BN_dup(dq),
+                BN_dup(dg)), 1);
+            /* no q: p must be a safe prime */
+            ExpectIntEQ(test_dh_param_check_pqg(BN_dup(dp), NULL,
+                BN_dup(dg)), 0);
+            /* q does not divide p - 1 */
+            q = BN_dup(dq);
+            ExpectIntEQ(BN_add_word(q, 2), 1);
+            ExpectIntEQ(test_dh_param_check_pqg(BN_dup(dp), q, BN_dup(dg)),
+                0);
+            /* q = p */
+            ExpectIntEQ(test_dh_param_check_pqg(BN_dup(dp), BN_dup(dp),
+                BN_dup(dg)), 0);
+        }
+        DSA_free(dsa);
+    }
+#endif
+
+    /* p = 2^64 + 1 is too small (and composite) */
+    ExpectNotNull(dh = DH_new());
+    ExpectNotNull(p = BN_new());
+    ExpectNotNull(g = BN_new());
+    ExpectIntGT(BN_hex2bn(&p, "010000000000000001"), 0);
+    ExpectIntEQ(BN_set_word(g, 2), 1);
+    ExpectIntEQ(DH_set0_pqg(dh, p, NULL, g), 1);
+    if (EXPECT_SUCCESS()) {
+        p = NULL;
+        g = NULL;
+    }
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_DH(pkey, dh), WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
+    ExpectIntEQ(EVP_PKEY_param_check(ctx), 0);
+
+    EVP_PKEY_CTX_free(ctx);
+    ctx = NULL;
+    EVP_PKEY_free(pkey);
+    pkey = NULL;
+    BN_free(p);
+    BN_free(g);
     DH_free(dh);
     dh = NULL;
+
+#if defined(HAVE_FFDHE_2048) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
+    /* a known named group */
+    ExpectNotNull(dh = DH_new_by_nid(NID_ffdhe2048));
+    ExpectNotNull(pkey = wolfSSL_EVP_PKEY_new());
+    ExpectIntEQ(EVP_PKEY_set1_DH(pkey, dh), WOLFSSL_SUCCESS);
+    ExpectNotNull(ctx = EVP_PKEY_CTX_new(pkey, NULL));
+    ExpectIntEQ(EVP_PKEY_param_check(ctx), 1);
+
+    EVP_PKEY_CTX_free(ctx);
+    EVP_PKEY_free(pkey);
+    DH_free(dh);
+    dh = NULL;
+#endif
 #endif
 #endif
     return EXPECT_RESULT();
