@@ -643,7 +643,11 @@ WOLFSSL_API void wolfSSL_BIO_ADDR_clear(WOLFSSL_BIO_ADDR *addr);
 
 #if defined(WOLFSSL_DTLS) && defined(OPENSSL_EXTRA)
 WOLFSSL_API  int wolfIO_SendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int wrFlags);
+WOLFSSL_LOCAL int wolfssl_local_IOSendTo(SOCKET_T sd, WOLFSSL_BIO_ADDR* addr,
+    word32 addrSz, char* buf, int sz, int wrFlags);
 WOLFSSL_API  int wolfIO_RecvFrom(SOCKET_T sd, WOLFSSL_BIO_ADDR *addr, char *buf, int sz, int rdFlags);
+WOLFSSL_LOCAL int wolfssl_local_IORecvFrom(SOCKET_T sd, WOLFSSL_BIO_ADDR* addr,
+    word32* addrSz, char* buf, int sz, int rdFlags);
 #endif
 
 #endif /* WOLFSSL_HAVE_BIO_ADDR */

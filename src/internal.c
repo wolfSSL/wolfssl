@@ -10844,6 +10844,10 @@ static void FreeSSL_DtlsResources(WOLFSSL* ssl)
             DYNAMIC_TYPE_SOCKADDR);
     ssl->buffers.dtlsCtx.pendingPeer.sa = NULL;
 #endif
+#ifdef WOLFSSL_DTLS_SENDER
+    XFREE(ssl->buffers.dtlsCtx.sender.sa, ssl->heap, DYNAMIC_TYPE_SOCKADDR);
+    ssl->buffers.dtlsCtx.sender.sa = NULL;
+#endif
 #ifndef NO_WOLFSSL_SERVER
     FreeCookieSecret(ssl, &ssl->buffers.dtlsCookieSecret);
     FreeCookieSecret(ssl, &ssl->buffers.dtlsCookieSecretSecondary);
@@ -14125,6 +14129,24 @@ WC_MAYBE_UNUSED static int SendHandshakeMsg(WOLFSSL* ssl, byte* input,
 }
 
 
+#ifdef WOLFSSL_DTLS_SENDER
+/* Only some receives tell who sent a datagram: forget the sender of the last
+ * one before the next is put in the input buffer. */
+int wolfssl_local_DtlsForgetSender(WOLFSSL* ssl)
+{
+#ifdef WOLFSSL_RW_THREADED
+    if (wc_LockRwLock_Wr(&ssl->buffers.dtlsCtx.peerLock) != 0)
+        return WOLFSSL_FATAL_ERROR;
+#endif
+    ssl->buffers.dtlsCtx.senderKnown = 0;
+#ifdef WOLFSSL_RW_THREADED
+    if (wc_UnLockRwLock(&ssl->buffers.dtlsCtx.peerLock) != 0)
+        return WOLFSSL_FATAL_ERROR;
+#endif
+    return 0;
+}
+#endif
+
 /* return bytes received, WANT_READ or WANT_WRITE to call again,
  * WOLFSSL_FATAL_ERROR on error, or BAD_FUNC_ARG if ssl is null */
 static int wolfSSLReceive(WOLFSSL* ssl, byte* buf, word32 sz)
@@ -14150,6 +14172,10 @@ static int wolfSSLReceive(WOLFSSL* ssl, byte* buf, word32 sz)
     }
 
 retry:
+#ifdef WOLFSSL_DTLS_SENDER
+    if (ssl->options.dtls && (wolfssl_local_DtlsForgetSender(ssl) != 0))
+        return WOLFSSL_FATAL_ERROR;
+#endif
     recvd = ssl->CBIORecv(ssl, (char *)buf, (int)sz, ssl->IOCB_ReadCtx);
     if (recvd < 0) {
         switch (recvd) {
@@ -28620,7 +28646,13 @@ static void dtlsProcessPendingPeer(WOLFSSL* ssl, int deprotected, int isNewest)
      * without the lock. DtlsResetState() and ProcessReplyEx() do the same. */
     locked = (wc_LockRwLock_Wr(&ssl->buffers.dtlsCtx.peerLock) == 0);
 #endif
-    if (ssl->buffers.dtlsCtx.pendingPeer.sa != NULL) {
+    /* A record from a sender other than the staged peer cannot promote it.
+     * ProcessReplyEx() still ends the staging once any record is processed. */
+    if ((ssl->buffers.dtlsCtx.pendingPeer.sa != NULL)
+#ifdef WOLFSSL_DTLS_SENDER
+            && wolfssl_local_DtlsFromPendingPeer(&ssl->buffers.dtlsCtx)
+#endif
+        ) {
         if (!deprotected) {
             /* Here we have just read an entire record from the network. It is
              * still encrypted. If processingPendingRecord is set then that
@@ -28659,12 +28691,14 @@ static void dtlsProcessPendingPeer(WOLFSSL* ssl, int deprotected, int isNewest)
                      * the check rather than fail safe. */
                     ssl->buffers.dtlsCtx.userSet = 0;
                 }
+                /* As from wolfSSL_dtls_set_peer, not where a BIO was aimed. */
+                ssl->buffers.dtlsCtx.peerFromBio = 0;
             }
             ssl->buffers.dtlsCtx.processingPendingRecord = 0;
             dtlsClearPeer(&ssl->buffers.dtlsCtx.pendingPeer);
         }
     }
-    else {
+    else if (ssl->buffers.dtlsCtx.pendingPeer.sa == NULL) {
         ssl->buffers.dtlsCtx.processingPendingRecord = 0;
     }
 #ifdef WOLFSSL_RW_THREADED
