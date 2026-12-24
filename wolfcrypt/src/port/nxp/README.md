@@ -785,11 +785,12 @@ table 99). On MCX N nothing leaves it resident: NXP's driver derives it from
 slot 0 in two CKDF steps, the second with derivation data hashed from the
 CMPA root key table hash and the lifecycle state, so an application has to
 reproduce that chain first (see `mcuxClPsaDriver_Oracle_KeyRecipes.h` for
-`mcxn` in the els_pkc PSA driver). The port carries no EdgeLock 2GO code. An application derives the import
-keys from that slot with `wc_KeyStore_Derive()`, checks each secure object's
-CMAC with a slot bound through `wc_ElsPkc_CmacUseSlot()`, and unwraps the key
-container with `wc_KeyStore_ImportWrapped()`; since the port copies the
-parent's protection bits, the keys come out identical to those of NXP's RW61x
+`mcxn` in the els_pkc PSA driver). The port carries no EdgeLock 2GO code. An
+application derives the import keys from `NXP_DIE_EL2GOOEM_MK_SK` with
+`wc_KeyStore_Derive()`, checks each secure object's CMAC with a slot bound
+through `wc_ElsPkc_CmacUseSlot()`, and unwraps the key container with
+`wc_KeyStore_ImportWrapped()`; since the port copies the parent's protection
+bits, the keys come out identical to those of NXP's RW61x
 driver. A P-256 key arrives as a `WC_ELSPKC_KEY_ECC_SEED` holding the private
 scalar, and `wc_ElsPkc_EccKeyGenFromSeed()` turns it into a key pair in the
 same slots and returns the public point; the ELS marks the result
