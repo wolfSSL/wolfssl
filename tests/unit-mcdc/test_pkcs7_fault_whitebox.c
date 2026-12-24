@@ -574,11 +574,11 @@ static void wb_ktri_recipinfos(void)
     WB_NOTE("wc_PKCS7_KtriFakeCEK(): 2-operand OR guard baseline+pairs");
     {
         byte out[MAX_CONTENT_KEY_LEN];
-        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, out);
+        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL, 0, out);
         WB_CHECK(ret == 0, "baseline (all false): random fake-CEK generation");
-        ret = wc_PKCS7_KtriFakeCEK(NULL, out);
+        ret = wc_PKCS7_KtriFakeCEK(NULL, NULL, 0, out);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "pkcs7==NULL true");
-        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL);
+        ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL, 0, NULL);
         WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), "out==NULL true");
     }
 
@@ -639,6 +639,43 @@ static void wb_ktri_recipinfos(void)
 #endif
     }
 }
+
+#if !defined(NO_HMAC) && !defined(NO_SHA256)
+static void wb_ktri_keyed_cek(void)
+{
+    wc_PKCS7 pkcs7;
+    byte priv[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    byte encKey[4] = { 9, 10, 11, 12 };
+    byte out[MAX_CONTENT_KEY_LEN];
+    byte out2[MAX_CONTENT_KEY_LEN];
+    int ret;
+
+    XMEMSET(&pkcs7, 0, sizeof(pkcs7));
+    pkcs7.privateKey = priv;
+    pkcs7.privateKeySz = (word32)sizeof(priv);
+
+    WB_NOTE("wc_PKCS7_KtriFakeCEK(): 3-operand AND keyed-CEK guard pairs");
+    ret = wc_PKCS7_KtriFakeCEK(&pkcs7, encKey, (word32)sizeof(encKey), out);
+    WB_CHECK(ret == 0, "all true: keyed CEK");
+    ret = wc_PKCS7_KtriFakeCEK(&pkcs7, encKey, (word32)sizeof(encKey), out2);
+    WB_CHECK(ret == 0 && XMEMCMP(out, out2, sizeof(out)) == 0,
+             "keyed CEK repeats for the same encrypted key");
+    pkcs7.privateKeySz = 0;
+    ret = wc_PKCS7_KtriFakeCEK(&pkcs7, encKey, (word32)sizeof(encKey), out2);
+    WB_CHECK(ret == 0, "privateKeySz==0: random CEK");
+    pkcs7.privateKeySz = (word32)sizeof(priv);
+    ret = wc_PKCS7_KtriFakeCEK(&pkcs7, NULL, 0, out2);
+    WB_CHECK(ret == 0, "encryptedKey==NULL: random CEK");
+    pkcs7.privateKey = NULL;
+    ret = wc_PKCS7_KtriFakeCEK(&pkcs7, encKey, (word32)sizeof(encKey), out2);
+    WB_CHECK(ret == 0, "privateKey==NULL: random CEK");
+}
+#else
+static void wb_ktri_keyed_cek(void)
+{
+    WB_NOTE("no HMAC-SHA256; KtriFakeCEK keyed-CEK section skipped");
+}
+#endif
 
 /* ------------------------------------------------------------------------- *
  * Section 8: KARI (Key Agreement RecipientInfo) family -- a real ECC
@@ -1261,6 +1298,7 @@ int main(void)
     wb_ori_pwri();
     wb_kekri_other();
     wb_ktri_recipinfos();
+    wb_ktri_keyed_cek();
     wb_kari_full();
     wb_alloc_fault_encodestream();
     wb_growstream_bufsz();
