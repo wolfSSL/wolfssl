@@ -9434,18 +9434,27 @@ int crypto_ex_cb_dup_data(const WOLFSSL_CRYPTO_EX_DATA *in,
         WOLFSSL_CRYPTO_EX_DATA *out, CRYPTO_EX_cb_ctx* cb_ctx)
 {
     int idx = 0;
+    int ret = WOLFSSL_SUCCESS;
     for (; cb_ctx != NULL; idx++, cb_ctx = cb_ctx->next) {
         if (cb_ctx->dup_func != NULL) {
             void* ptr = wolfSSL_CRYPTO_get_ex_data(in, idx);
             if (!cb_ctx->dup_func(out, in,
                     &ptr, idx,
                     cb_ctx->ctx_l, cb_ctx->ctx_ptr)) {
-                return WOLFSSL_FAILURE;
+                ptr = NULL;
+                ret = WOLFSSL_FAILURE;
             }
-            wolfSSL_CRYPTO_set_ex_data(out, idx, ptr);
+            /* The setter would run the cleanup routine out has from in. */
+            if (idx < MAX_EX_DATA)
+                out->ex_data[idx] = ptr;
+        }
+        else if (cb_ctx->free_func != NULL) {
+            /* Without a copy to free of its own, out has none: in keeps it. */
+            if (idx < MAX_EX_DATA)
+                out->ex_data[idx] = NULL;
         }
     }
-    return WOLFSSL_SUCCESS;
+    return ret;
 }
 
 void crypto_ex_cb_free_data(void *obj, CRYPTO_EX_cb_ctx* cb_ctx,

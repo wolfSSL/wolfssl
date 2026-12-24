@@ -1436,10 +1436,6 @@ static int GetSessionFromCache(WOLFSSL* ssl, WOLFSSL_SESSION* output,
             found = 1;
 
             error = wolfSSL_DupSession(extSess, output, 0);
-#ifdef HAVE_EX_DATA
-            extSess->ownExData = 1;
-            output->ownExData = 0;
-#endif
             /* We want to restore the bogus ID for TLS compatibility */
             if (ssl->session->haveAltSessionID &&
                     output == ssl->session) {
@@ -4561,13 +4557,21 @@ static int wolfSSL_DupSessionEx(const WOLFSSL_SESSION* input,
         output->peer = NULL;
 #endif
 
-#ifdef HAVE_EX_DATA_CRYPTO
-    if (ret == WOLFSSL_SUCCESS && transferExData &&
+#ifdef HAVE_EX_DATA
+    if (transferExData &&
             input->type != WOLFSSL_SESSION_TYPE_CACHE &&
             output->type != WOLFSSL_SESSION_TYPE_CACHE) {
-        /* Not called with cache as that passes ownership of ex_data */
-        ret = crypto_ex_cb_dup_data(&input->ex_data, &output->ex_data,
-                                    crypto_ex_cb_ctx_session);
+        /* What the cache has for input stays there. */
+        output->ownExData = input->ownExData;
+    #ifdef HAVE_EX_DATA_CRYPTO
+        /* Not called with cache as that passes ownership of ex_data. Called
+         * after a failure too, or output would free what input has. */
+        if (input->ownExData) {
+            if (crypto_ex_cb_dup_data(&input->ex_data, &output->ex_data,
+                    crypto_ex_cb_ctx_session) != WOLFSSL_SUCCESS)
+                ret = WOLFSSL_FAILURE;
+        }
+    #endif
     }
 #endif
 

@@ -376,9 +376,17 @@ static int wb_external_cache_lookup(WOLFSSL_CTX* ctx)
                 WC_NO_ERR_TRACE(WOLFSSL_FAILURE) ||
             cache.lookups != 0)
         goto done;
+#ifdef HAVE_EX_DATA
+    /* The internal cache owns the ex_data: fetching adds no second owner. */
+    cache.session->ownExData = 0;
+#endif
     if (GetSessionFromCache(ssl, output, 0) != WOLFSSL_SUCCESS ||
             cache.lookups != 1)
         goto done;
+#ifdef HAVE_EX_DATA
+    if (cache.session->ownExData || output->ownExData)
+        goto done;
+#endif
 
     cache.session->version = MakeTLSv1_3();
     if (GetSessionFromCache(ssl, output, 0) !=
@@ -389,9 +397,20 @@ static int wb_external_cache_lookup(WOLFSSL_CTX* ctx)
     ssl->options.haveSessionId = 0;
     ssl->session->haveAltSessionID = 1;
     cache.session->haveAltSessionID = 1;
+#ifdef HAVE_EX_DATA
+    /* One that the internal cache does not have comes with its ex_data. */
+    cache.session->ownExData = 1;
+    if (wolfSSL_SESSION_set_ex_data(cache.session, 0, &cache) !=
+            WOLFSSL_SUCCESS)
+        goto done;
+#endif
     if (GetSessionFromCache(ssl, output, 0) != WOLFSSL_SUCCESS ||
             cache.lookups != 3)
         goto done;
+#ifdef HAVE_EX_DATA
+    if (wolfSSL_SESSION_get_ex_data(output, 0) != &cache)
+        goto done;
+#endif
     cache.transfer = 1;
     if (GetSessionFromCache(ssl, ssl->session, 0) != WOLFSSL_SUCCESS ||
             cache.lookups != 4 || cache.session != NULL)
