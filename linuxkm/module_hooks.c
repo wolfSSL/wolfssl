@@ -2881,7 +2881,6 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
         switch ((enum FipsModeId)cur_fipsMode) {
         case FIPS_MODE_INIT:
         case FIPS_MODE_DEGRADED:
-        case FIPS_MODE_DEGRADED_PENDING:
             ret = wolfCrypt_IntegrityTest_fips();
             break;
         case FIPS_MODE_NORMAL:
@@ -2896,11 +2895,6 @@ static ssize_t FIPS_rerun_self_test_handler(WC_MODULE_ATTR_CONST struct module_a
         case FIPS_MODE_FAILED:
             pr_crit("ERROR: fipsMode is _FAILED -- restart required.\n");
             ret = FIPS_NOT_ALLOWED_E;
-            break;
-        case FIPS_MODE_UNENTERED:
-        case FIPS_MODE_IN_ENTRY_SETUP:
-            pr_warn("warning: FIPS self-test triggered before initial setup completed.\n");
-            ret = NOT_READY_E;
             break;
         default:
             pr_err("ERROR: fipsMode has unexpected value %d.\n", cur_fipsMode);
