@@ -1323,6 +1323,7 @@ static int test_tls13_feat_ech_psk_round(int mode)
 {
     EXPECT_DECLS;
 #if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
