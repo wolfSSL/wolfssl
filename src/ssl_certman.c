@@ -1626,9 +1626,6 @@ static WC_INLINE int cm_store_cert_row(WOLFSSL_CERT_MANAGER* cm, byte* current,
         /* Sides that may not anchor to it. */
         current[added] = SIGNER_NO_SIDES(list);
         added++;
-
-        /* Next certificate in row. */
-        list = list->next;
     }
 
     return added;
