@@ -2466,8 +2466,15 @@ int wolfSSL_CTX_SetMinVersion(WOLFSSL_CTX* ctx, int version)
 
     ret = SetMinVersionHelper(&ctx->minDowngrade, version,
         ctx->method->version.major);
-    if (ret == WOLFSSL_SUCCESS)
+    if (ret == WOLFSSL_SUCCESS) {
         ctx->minVersionSet = 1;
+        ctx->minProto = 0; /* no longer the automatic minimum */
+    #ifdef OPENSSL_EXTRA
+        /* replaces a min set with wolfSSL_CTX_set_min_proto_version() */
+        ctx->mask &= ~(ctx->minProtoMask & ~ctx->maxProtoMask);
+        ctx->minProtoMask = 0;
+    #endif
+    }
 
     return ret;
 }
@@ -2512,6 +2519,12 @@ int wolfSSL_SetMinVersion(WOLFSSL* ssl, int version)
         ssl->version.major);
     if (ret == WOLFSSL_SUCCESS) {
         ssl->options.minVersionSet = 1;
+    #ifdef OPENSSL_EXTRA
+        /* replaces a min set with wolfSSL_set_min_proto_version() */
+        ssl->options.mask &= ~(ssl->options.minProtoMask &
+            ~ssl->options.maxProtoMask);
+        ssl->options.minProtoMask = 0;
+    #endif
         RestoreDowngrade(ssl);
     }
 
@@ -2628,7 +2641,8 @@ int wolfSSL_SetVersion(WOLFSSL* ssl, int version)
 
     if (AllocateSuites(ssl) != 0)
         return WOLFSSL_FAILURE;
-    InitSuites(ssl->suites, ssl->version, keySz, haveRSA, havePSK,
+    InitSuites(ssl->suites, ssl->version, keySz, haveRSA,
+               DEFAULT_SUITES_PSK(havePSK),
                ssl->options.haveDH, ssl->options.haveECDSAsig,
                ssl->options.haveECC, TRUE, ssl->options.haveStaticECC,
                ssl->options.useAnon, TRUE, TRUE, TRUE, TRUE, ssl->options.side);
@@ -4394,6 +4408,8 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
 
         ctx->havePSK = 1;
         ctx->client_psk_cb = cb;
+        /* add PSK to the suites derived before */
+        RefreshCtxSuites(ctx);
     }
 
     void wolfSSL_set_psk_client_callback(WOLFSSL* ssl,wc_psk_client_callback cb)
@@ -4472,6 +4488,8 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
             return;
         ctx->havePSK = 1;
         ctx->server_psk_cb = cb;
+        /* add PSK to the suites derived before */
+        RefreshCtxSuites(ctx);
     }
 
     void wolfSSL_set_psk_server_callback(WOLFSSL* ssl,wc_psk_server_callback cb)
@@ -4527,10 +4545,6 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
         if (hint == 0)
             ctx->server_hint[0] = '\0';
         else {
-            /* Qt does not call CTX_set_*_psk_callbacks where havePSK is set */
-            #ifdef WOLFSSL_QT
-            ctx->havePSK=1;
-            #endif
             XSTRNCPY(ctx->server_hint, hint, MAX_PSK_ID_LEN);
             ctx->server_hint[MAX_PSK_ID_LEN] = '\0'; /* null term */
         }
@@ -4590,6 +4604,8 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
 
         ctx->useAnon = 1;
         ctx->anonFromCipherList = 0;
+        /* add anon to the suites derived before */
+        RefreshCtxSuites(ctx);
 
         return WOLFSSL_SUCCESS;
     }
@@ -5021,6 +5037,11 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
             return BAD_FUNC_ARG;
 
         ctx->mask = (unsigned long)wolf_set_options((long)ctx->mask, opt);
+#ifdef OPENSSL_EXTRA
+        /* versions disabled here belong to the application */
+        ctx->minProtoMask &= (unsigned long)~opt;
+        ctx->maxProtoMask &= (unsigned long)~opt;
+#endif
 #if defined(HAVE_SESSION_TICKET) && (defined(OPENSSL_EXTRA) \
         || defined(HAVE_WEBSERVER) || defined(WOLFSSL_WPAS_SMALL))
         if ((ctx->mask & WOLFSSL_OP_NO_TICKET) == WOLFSSL_OP_NO_TICKET) {
@@ -5045,6 +5066,10 @@ int wolfSSL_set_compression(WOLFSSL* ssl)
         if(ctx == NULL)
             return BAD_FUNC_ARG;
         ctx->mask &= (unsigned long)~opt;
+#ifdef OPENSSL_EXTRA
+        ctx->minProtoMask &= (unsigned long)~opt;
+        ctx->maxProtoMask &= (unsigned long)~opt;
+#endif
         return (long)ctx->mask;
     }
 
@@ -5600,6 +5625,23 @@ static int CheckSslMethodVersion(byte major, unsigned long options)
     return WOLFSSL_SUCCESS;
 }
 
+/* Returns WOLFSSL_FAILURE when a TLS range leaves no version at or above
+ * the minimum. */
+static int TlsVersionLeft(byte major, int downgrade, unsigned long mask,
+    byte minDowngrade)
+{
+    int minor;
+
+    if (major != SSLv3_MAJOR || !downgrade)
+        return WOLFSSL_SUCCESS;
+    for (minor = TLSv1_3_MINOR; minor >= (int)minDowngrade; minor--) {
+        if (TlsMinorAllowed(mask, minor))
+            return WOLFSSL_SUCCESS;
+    }
+    WOLFSSL_MSG("No TLS version left at or above the minimum");
+    return WOLFSSL_FAILURE;
+}
+
 #ifdef WOLFSSL_DTLS
 /* Returns 0 when the CTX mask and minimum leave no DTLS version. */
 static int CtxDtlsVersionLeft(const WOLFSSL_CTX* ctx)
@@ -5640,6 +5682,8 @@ static int SslDtlsVersionLeft(const WOLFSSL* ssl)
 /* The CTX version settings a rejected minimum or maximum restores. */
 typedef struct CtxVersionState {
     unsigned long   mask;
+    unsigned long   minProtoMask;
+    unsigned long   maxProtoMask;
     ProtocolVersion version;
     byte            minDowngrade;
     byte            minVersionSet;
@@ -5650,6 +5694,8 @@ typedef struct CtxVersionState {
 static void CtxVersionSave(const WOLFSSL_CTX* ctx, CtxVersionState* st)
 {
     st->mask = ctx->mask;
+    st->minProtoMask = ctx->minProtoMask;
+    st->maxProtoMask = ctx->maxProtoMask;
     st->version = ctx->method->version;
     st->minDowngrade = ctx->minDowngrade;
     st->minVersionSet = ctx->minVersionSet;
@@ -5662,14 +5708,75 @@ static int CtxVersionRestore(WOLFSSL_CTX* ctx, const CtxVersionState* st,
 {
     if (ret != WOLFSSL_SUCCESS) {
         ctx->mask = st->mask;
+        ctx->minProtoMask = st->minProtoMask;
+        ctx->maxProtoMask = st->maxProtoMask;
         ctx->method->version = st->version;
         ctx->minDowngrade = st->minDowngrade;
         ctx->minVersionSet = st->minVersionSet;
         ctx->minProto = st->minProto;
         ctx->maxProto = st->maxProto;
     }
+    else if (ctx->method->version.major == DTLS_MAJOR ?
+            ctx->method->version.minor < st->version.minor :
+            ctx->method->version.minor > st->version.minor) {
+        /* Add the suites of a raised version. SSLs get the suites of a
+         * lowered version in SetSSL_CTX(). */
+        RefreshCtxSuites(ctx);
+    }
     return ret;
 }
+
+/* The SSL version settings a rejected minimum or maximum restores. */
+typedef struct SslVersionState {
+    unsigned long   mask;
+    unsigned long   minProtoMask;
+    unsigned long   maxProtoMask;
+    ProtocolVersion version;
+    byte            minDowngrade;
+    byte            maxVersionMinor;
+    word16          minVersionSet:1;
+    word16          downgrade:1;
+} SslVersionState;
+
+static void SslVersionSave(const WOLFSSL* ssl, SslVersionState* st)
+{
+    st->mask = ssl->options.mask;
+    st->minProtoMask = ssl->options.minProtoMask;
+    st->maxProtoMask = ssl->options.maxProtoMask;
+    st->version = ssl->version;
+    st->minDowngrade = ssl->options.minDowngrade;
+    st->maxVersionMinor = ssl->options.maxVersionMinor;
+    st->minVersionSet = ssl->options.minVersionSet;
+    st->downgrade = ssl->options.downgrade;
+}
+
+static int SslVersionRestore(WOLFSSL* ssl, const SslVersionState* st, int ret)
+{
+    if (ret != WOLFSSL_SUCCESS) {
+        ssl->options.mask = st->mask;
+        ssl->options.minProtoMask = st->minProtoMask;
+        ssl->options.maxProtoMask = st->maxProtoMask;
+        ssl->version = st->version;
+        ssl->options.minDowngrade = st->minDowngrade;
+        ssl->options.maxVersionMinor = st->maxVersionMinor;
+        ssl->options.minVersionSet = st->minVersionSet;
+        ssl->options.downgrade = st->downgrade;
+    }
+    return ret;
+}
+
+/* Replaces the NO_* bits a min or max setter owns with want. Bits set by the
+ * application, or owned by the other setter, stay set. */
+static void SetOwnedProtoMask(unsigned long* mask, unsigned long* own,
+    unsigned long other, unsigned long want)
+{
+    unsigned long drop = *own & ~want & ~other;
+
+    *own = want & (*own | other | ~*mask);
+    *mask = (*mask & ~drop) | want;
+}
+
+static int Set_CTX_max_proto_version(WOLFSSL_CTX* ctx, int ver);
 
 /* Returns <0, >0 or 0 as ver is below, above or at a fixed TLS method's
  * version, and 0 for any other method or version. */
@@ -5727,6 +5834,8 @@ static const int protoVerTbl[] = {
  */
 static int Set_CTX_min_proto_version(WOLFSSL_CTX* ctx, int version)
 {
+    unsigned long want = 0;
+
     WOLFSSL_ENTER("wolfSSL_CTX_set_min_proto_version_ex");
 
     if (ctx == NULL) {
@@ -5793,16 +5902,16 @@ static int Set_CTX_min_proto_version(WOLFSSL_CTX* ctx, int version)
     switch (version) {
 #ifndef NO_TLS
     case TLS1_3_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_2);
+        want |= WOLFSSL_OP_NO_TLSv1_2;
         FALL_THROUGH;
     case TLS1_2_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_1);
+        want |= WOLFSSL_OP_NO_TLSv1_1;
         FALL_THROUGH;
     case TLS1_1_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1);
+        want |= WOLFSSL_OP_NO_TLSv1;
         FALL_THROUGH;
     case TLS1_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_SSLv3);
+        want |= WOLFSSL_OP_NO_SSLv3;
         break;
     case SSL3_VERSION:
     case SSL2_VERSION:
@@ -5821,6 +5930,7 @@ static int Set_CTX_min_proto_version(WOLFSSL_CTX* ctx, int version)
         WOLFSSL_MSG("Unrecognized protocol version or not compiled in");
         return WOLFSSL_FAILURE;
     }
+    SetOwnedProtoMask(&ctx->mask, &ctx->minProtoMask, ctx->maxProtoMask, want);
 
 #ifdef WOLFSSL_DTLS
     if (!CtxDtlsVersionLeft(ctx))
@@ -5838,6 +5948,7 @@ int wolfSSL_CTX_set_min_proto_version(WOLFSSL_CTX* ctx, int version)
     int maxProto = 0;
     int i;
     int idx = 0;
+    int dropMax;
     CtxVersionState st;
 
     WOLFSSL_ENTER("wolfSSL_CTX_set_min_proto_version");
@@ -5884,16 +5995,29 @@ int wolfSSL_CTX_set_min_proto_version(WOLFSSL_CTX* ctx, int version)
             break;
         }
     }
-    if (idx < i && ctx->method->version.major != DTLS_MAJOR) {
-        wolfSSL_CTX_clear_options(ctx, WOLFSSL_OP_NO_TLSv1 |
-                WOLFSSL_OP_NO_TLSv1_1 | WOLFSSL_OP_NO_TLSv1_2 |
-                WOLFSSL_OP_NO_TLSv1_3);
+    dropMax = (idx < i && ctx->method->version.major != DTLS_MAJOR);
+    if (dropMax) {
+        /* A min above the max drops the max */
+        ctx->mask &= ~(ctx->maxProtoMask & ~ctx->minProtoMask);
+        ctx->maxProtoMask = 0;
     }
 
     ret = Set_CTX_min_proto_version(ctx, proto);
     if (ret == WOLFSSL_SUCCESS) {
         /* Version 0 picks the lowest, so the user set no minimum */
         ctx->minVersionSet = (version != 0);
+        if (dropMax) {
+            /* and makes the highest version left the max */
+            for (i = NUMBER_OF_PROTOCOLS - 1; i >= 0; i--) {
+                if (Set_CTX_max_proto_version(ctx, protoVerTbl[i]) ==
+                        WOLFSSL_SUCCESS) {
+                    ctx->maxProto = 1;
+                    break;
+                }
+            }
+        }
+        ret = TlsVersionLeft(ctx->method->version.major,
+            ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
     }
 
     ret = CtxVersionRestore(ctx, &st, ret);
@@ -5927,6 +6051,8 @@ int wolfSSL_CTX_set_min_proto_version(WOLFSSL_CTX* ctx, int version)
 static int Set_CTX_max_proto_version(WOLFSSL_CTX* ctx, int ver)
 {
     int ret;
+    unsigned long want = 0;
+
     WOLFSSL_ENTER("Set_CTX_max_proto_version");
 
     if (!ctx || !ctx->method) {
@@ -5954,16 +6080,16 @@ static int Set_CTX_max_proto_version(WOLFSSL_CTX* ctx, int ver)
         return WOLFSSL_FAILURE;
 #endif
     case SSL3_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1);
+        want |= WOLFSSL_OP_NO_TLSv1;
         FALL_THROUGH;
     case TLS1_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_1);
+        want |= WOLFSSL_OP_NO_TLSv1_1;
         FALL_THROUGH;
     case TLS1_1_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_2);
+        want |= WOLFSSL_OP_NO_TLSv1_2;
         FALL_THROUGH;
     case TLS1_2_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_3);
+        want |= WOLFSSL_OP_NO_TLSv1_3;
         FALL_THROUGH;
     case TLS1_3_VERSION:
         /* Nothing to do here */
@@ -5972,12 +6098,12 @@ static int Set_CTX_max_proto_version(WOLFSSL_CTX* ctx, int ver)
 #ifdef WOLFSSL_DTLS
     #ifndef NO_OLD_TLS
     case DTLS1_VERSION:
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_2);
+        want |= WOLFSSL_OP_NO_TLSv1_2;
         FALL_THROUGH;
     #endif
     case DTLS1_2_VERSION:
     #ifdef WOLFSSL_DTLS13
-        wolfSSL_CTX_set_options(ctx, WOLFSSL_OP_NO_TLSv1_3);
+        want |= WOLFSSL_OP_NO_TLSv1_3;
     #endif
         break;
     #ifdef WOLFSSL_DTLS13
@@ -5989,6 +6115,7 @@ static int Set_CTX_max_proto_version(WOLFSSL_CTX* ctx, int ver)
         WOLFSSL_MSG("Unrecognized protocol version or not compiled in");
         return WOLFSSL_FAILURE;
     }
+    SetOwnedProtoMask(&ctx->mask, &ctx->maxProtoMask, ctx->minProtoMask, want);
 
     ret = CheckSslMethodVersion(ctx->method->version.major, ctx->mask);
     if (ret == WOLFSSL_SUCCESS) {
@@ -6078,8 +6205,6 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
 {
     int i;
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
-    int minProto;
-    byte minVersionSet;
     CtxVersionState st;
 
     WOLFSSL_ENTER("wolfSSL_CTX_set_max_proto_version");
@@ -6089,17 +6214,13 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
     }
     CtxVersionSave(ctx, &st);
 
-    /* clear out flags and reset min protocol version */
-    minProto = wolfSSL_CTX_get_min_proto_version(ctx);
-    wolfSSL_CTX_clear_options(ctx,
-            WOLFSSL_OP_NO_TLSv1 | WOLFSSL_OP_NO_TLSv1_1 |
-            WOLFSSL_OP_NO_TLSv1_2 | WOLFSSL_OP_NO_TLSv1_3);
-    minVersionSet = ctx->minVersionSet;
-    wolfSSL_CTX_set_min_proto_version(ctx, minProto);
-    ctx->minVersionSet = minVersionSet; /* restoring, not setting, a minimum */
     if (version != 0) {
         ctx->maxProto = 0; /* turn max proto flag off */
         ret = Set_CTX_max_proto_version(ctx, version);
+        if (ret == WOLFSSL_SUCCESS) {
+            ret = TlsVersionLeft(ctx->method->version.major,
+                ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
+        }
         ret = CtxVersionRestore(ctx, &st, ret);
         return ret;
     }
@@ -6114,6 +6235,10 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
             break;
         }
     }
+    if (ret == WOLFSSL_SUCCESS) {
+        ret = TlsVersionLeft(ctx->method->version.major,
+            ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
+    }
 
     ret = CtxVersionRestore(ctx, &st, ret);
     return ret;
@@ -6122,6 +6247,7 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
 
 static int Set_SSL_min_proto_version(WOLFSSL* ssl, int ver)
 {
+    unsigned long want = 0;
 #ifdef WOLFSSL_DTLS
     byte minDowngrade;
 #endif
@@ -6210,16 +6336,16 @@ static int Set_SSL_min_proto_version(WOLFSSL* ssl, int ver)
     switch (ver) {
 #ifndef NO_TLS
     case TLS1_3_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_2;
+        want |= WOLFSSL_OP_NO_TLSv1_2;
         FALL_THROUGH;
     case TLS1_2_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_1;
+        want |= WOLFSSL_OP_NO_TLSv1_1;
         FALL_THROUGH;
     case TLS1_1_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_TLSv1;
+        want |= WOLFSSL_OP_NO_TLSv1;
         FALL_THROUGH;
     case TLS1_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_SSLv3;
+        want |= WOLFSSL_OP_NO_SSLv3;
         break;
     case SSL3_VERSION:
     case SSL2_VERSION:
@@ -6238,6 +6364,8 @@ static int Set_SSL_min_proto_version(WOLFSSL* ssl, int ver)
         WOLFSSL_MSG("Unrecognized protocol version or not compiled in");
         return WOLFSSL_FAILURE;
     }
+    SetOwnedProtoMask(&ssl->options.mask, &ssl->options.minProtoMask,
+        ssl->options.maxProtoMask, want);
 
     return CheckSslMethodVersion(ssl->version.major, ssl->options.mask);
 }
@@ -6245,19 +6373,36 @@ static int Set_SSL_min_proto_version(WOLFSSL* ssl, int ver)
 int wolfSSL_set_min_proto_version(WOLFSSL* ssl, int version)
 {
     int i;
-    int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);;
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+    int dropMax = 0;
+    SslVersionState st;
 
     WOLFSSL_ENTER("wolfSSL_set_min_proto_version");
 
     if (ssl == NULL) {
         return WOLFSSL_FAILURE;
     }
+    SslVersionSave(ssl, &st);
     if (version != 0) {
         ret = Set_SSL_min_proto_version(ssl, version);
+        if (ret != WOLFSSL_SUCCESS && st.maxProtoMask != 0 &&
+                ssl->version.major != DTLS_MAJOR) {
+            /* A min above the max drops the max */
+            (void)SslVersionRestore(ssl, &st, WOLFSSL_FAILURE);
+            ssl->options.mask &= ~(ssl->options.maxProtoMask &
+                ~ssl->options.minProtoMask);
+            ssl->options.maxProtoMask = 0;
+            if (ssl->options.downgrade)
+                ssl->options.maxVersionMinor = TLSv1_3_MINOR;
+            dropMax = 1;
+            ret = Set_SSL_min_proto_version(ssl, version);
+        }
     }
     else {
         /* when 0 is specified as version, try to find out the min version */
         for (i= 0; (unsigned)i < NUMBER_OF_PROTOCOLS; i++) {
+            /* each try starts from the state before the call */
+            (void)SslVersionRestore(ssl, &st, WOLFSSL_FAILURE);
             ret = Set_SSL_min_proto_version(ssl, protoVerTbl[i]);
             if (ret == WOLFSSL_SUCCESS)
                 break;
@@ -6268,18 +6413,25 @@ int wolfSSL_set_min_proto_version(WOLFSSL* ssl, int version)
         /* Version 0 picks the lowest, so the user set no minimum */
         ssl->options.minVersionSet = (version != 0);
         RestoreDowngrade(ssl);
+        /* Dropping the SSL max does not lift the CTX max */
+        if (dropMax && SslAllowedMinor(ssl, SslMaxMinor(ssl)) < 0) {
+            WOLFSSL_MSG("Minimum above the maximum of the ctx");
+            ret = WOLFSSL_FAILURE;
+        }
+    }
+    if (ret == WOLFSSL_SUCCESS) {
+        ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
+            ssl->options.mask, ssl->options.minDowngrade);
     }
 
-    return ret;
+    return SslVersionRestore(ssl, &st, ret);
 }
 
 static int Set_SSL_max_proto_version(WOLFSSL* ssl, int ver)
 {
+    unsigned long want = 0;
 #ifdef WOLFSSL_DTLS
     unsigned long mask;
-    unsigned long maxMask;
-    unsigned long want = 0;
-    unsigned long cleared;
 #endif
 
     WOLFSSL_ENTER("Set_SSL_max_proto_version");
@@ -6294,7 +6446,6 @@ static int Set_SSL_max_proto_version(WOLFSSL* ssl, int ver)
         return WOLFSSL_FAILURE;
     }
     mask = ssl->options.mask;
-    maxMask = ssl->options.dtlsMaxMask;
 #endif
     if (FixedTlsVersionCmp(ssl->version, ssl->options.downgrade, ver) < 0) {
         WOLFSSL_MSG("Maximum below the fixed TLS version");
@@ -6307,16 +6458,16 @@ static int Set_SSL_max_proto_version(WOLFSSL* ssl, int ver)
         return WOLFSSL_FAILURE;
 #ifndef NO_TLS
     case SSL3_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_TLSv1;
+        want |= WOLFSSL_OP_NO_TLSv1;
         FALL_THROUGH;
     case TLS1_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_1;
+        want |= WOLFSSL_OP_NO_TLSv1_1;
         FALL_THROUGH;
     case TLS1_1_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_2;
+        want |= WOLFSSL_OP_NO_TLSv1_2;
         FALL_THROUGH;
     case TLS1_2_VERSION:
-        ssl->options.mask |= WOLFSSL_OP_NO_TLSv1_3;
+        want |= WOLFSSL_OP_NO_TLSv1_3;
         FALL_THROUGH;
     case TLS1_3_VERSION:
         /* Nothing to do here */
@@ -6344,40 +6495,45 @@ static int Set_SSL_max_proto_version(WOLFSSL* ssl, int ver)
     }
 
 #ifdef WOLFSSL_DTLS
+    if (ssl->version.major == DTLS_MAJOR && !ssl->options.downgrade &&
+            DtlsMaskAllowedMinor(want, ssl->version.minor, DTLS_MINOR) !=
+            ssl->version.minor) {
+        WOLFSSL_MSG("Maximum below the fixed DTLS version");
+        return WOLFSSL_FAILURE;
+    }
+#endif
+    SetOwnedProtoMask(&ssl->options.mask, &ssl->options.maxProtoMask,
+        ssl->options.minProtoMask, want);
+#ifdef WOLFSSL_DTLS
     if (ssl->version.major == DTLS_MAJOR) {
-        /* Clear only the bits the previous maximum set. */
-        cleared = mask & ~(maxMask & ~want);
-        if ((cleared | want) != mask && SslHandshakeStarted(ssl)) {
+        if (ssl->options.mask != mask && SslHandshakeStarted(ssl)) {
             WOLFSSL_MSG("DTLS handshake already started");
             return WOLFSSL_FAILURE;
         }
-        if (!ssl->options.downgrade && DtlsMaskAllowedMinor(want,
-                ssl->version.minor, DTLS_MINOR) != ssl->version.minor) {
-            WOLFSSL_MSG("Maximum below the fixed DTLS version");
+        if (!SslDtlsVersionLeft(ssl))
             return WOLFSSL_FAILURE;
-        }
-        ssl->options.dtlsMaxMask = want & (maxMask | ~mask);
-        ssl->options.mask = cleared | want;
-        if (!SslDtlsVersionLeft(ssl)) {
-            ssl->options.mask = mask;
-            ssl->options.dtlsMaxMask = maxMask;
-            return WOLFSSL_FAILURE;
-        }
     }
 #endif
+    if ((ver >> 8) == SSLv3_MAJOR && ssl->options.downgrade) {
+        /* replaces the maximum of a wolfSSL_SetVersion() range. A pinned
+         * version stays pinned. */
+        ssl->options.maxVersionMinor = (byte)ver;
+    }
     return CheckSslMethodVersion(ssl->version.major, ssl->options.mask);
 }
 
 int wolfSSL_set_max_proto_version(WOLFSSL* ssl, int version)
 {
     int i;
-    int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);;
+    int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+    SslVersionState st;
 
     WOLFSSL_ENTER("wolfSSL_set_max_proto_version");
 
     if (ssl == NULL) {
         return WOLFSSL_FAILURE;
     }
+    SslVersionSave(ssl, &st);
 #ifdef WOLFSSL_DTLS
     if (version == 0 && ssl->version.major == DTLS_MAJOR) {
     #ifdef WOLFSSL_DTLS13
@@ -6388,19 +6544,30 @@ int wolfSSL_set_max_proto_version(WOLFSSL* ssl, int version)
     }
 #endif
     if (version != 0) {
-        return Set_SSL_max_proto_version(ssl, version);
+        ret = Set_SSL_max_proto_version(ssl, version);
+        if (ret == WOLFSSL_SUCCESS) {
+            ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
+                ssl->options.mask, ssl->options.minDowngrade);
+        }
+        return SslVersionRestore(ssl, &st, ret);
     }
 
     /* when 0 is specified as version, try to find out the min version from
      * the bottom to top of the protoverTbl.
      */
     for (i = NUMBER_OF_PROTOCOLS -1; i >= 0; i--) {
+        /* each try starts from the state before the call */
+        (void)SslVersionRestore(ssl, &st, WOLFSSL_FAILURE);
         ret = Set_SSL_max_proto_version(ssl, protoVerTbl[i]);
         if (ret == WOLFSSL_SUCCESS)
             break;
     }
+    if (ret == WOLFSSL_SUCCESS) {
+        ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
+            ssl->options.mask, ssl->options.minDowngrade);
+    }
 
-    return ret;
+    return SslVersionRestore(ssl, &st, ret);
 }
 
 static int GetMinProtoVersion(int minDowngrade)
@@ -8834,8 +9001,10 @@ long wolfSSL_set_options(WOLFSSL* ssl, long op)
     }
 #endif
 
-#ifdef WOLFSSL_DTLS
-    ssl->options.dtlsMaxMask &= (unsigned long)~op;
+#ifdef OPENSSL_EXTRA
+    /* versions disabled here belong to the application */
+    ssl->options.minProtoMask &= (unsigned long)~op;
+    ssl->options.maxProtoMask &= (unsigned long)~op;
 #endif
 
     return (long)ssl->options.mask;
@@ -8902,9 +9071,8 @@ long wolfSSL_clear_options(WOLFSSL* ssl, long opt)
     WOLFSSL_ENTER("wolfSSL_clear_options");
     if(ssl == NULL)
         return WOLFSSL_FAILURE;
-#ifdef WOLFSSL_DTLS
-    ssl->options.dtlsMaxMask &= (unsigned long)~opt;
-#endif
+    ssl->options.minProtoMask &= (unsigned long)~opt;
+    ssl->options.maxProtoMask &= (unsigned long)~opt;
     ssl->options.mask &= (unsigned long)~opt;
     return (long)ssl->options.mask;
 }
@@ -11176,20 +11344,8 @@ int set_curves_list(WOLFSSL* ssl, WOLFSSL_CTX *ctx, const char* names,
         else {
             disabled &= ~(1U << curve);
         }
-    #if defined(HAVE_SUPPORTED_CURVES) && !defined(NO_TLS)
-    #if !defined(WOLFSSL_OLD_SET_CURVES_LIST)
-        /* using the wolfSSL API to set the groups, this will populate
-         * (ssl|ctx)->groups and reset any TLSX_SUPPORTED_GROUPS.
-         * The order in (ssl|ctx)->groups will then be respected
-         * when TLSX_KEY_SHARE needs to be established */
-        if ((ssl && wolfSSL_set_groups(ssl, groups, groups_len)
-                        != WOLFSSL_SUCCESS)
-            || (ctx && wolfSSL_CTX_set_groups(ctx, groups, groups_len)
-                           != WOLFSSL_SUCCESS)) {
-            WOLFSSL_MSG("Unable to set supported curve");
-            goto leave;
-        }
-    #elif !defined(NO_WOLFSSL_CLIENT)
+    #if defined(HAVE_SUPPORTED_CURVES) && !defined(NO_TLS) && \
+        defined(WOLFSSL_OLD_SET_CURVES_LIST) && !defined(NO_WOLFSSL_CLIENT)
         /* set the supported curve so client TLS extension contains only the
          * desired curves */
         if ((ssl && wolfSSL_UseSupportedCurve(ssl, curve) != WOLFSSL_SUCCESS)
@@ -11199,8 +11355,26 @@ int set_curves_list(WOLFSSL* ssl, WOLFSSL_CTX *ctx, const char* names,
             goto leave;
         }
     #endif
-    #endif /* HAVE_SUPPORTED_CURVES && !NO_TLS */
     }
+
+#if defined(HAVE_SUPPORTED_CURVES) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_OLD_SET_CURVES_LIST)
+    /* using the wolfSSL API to set the groups, this will populate
+     * (ssl|ctx)->groups and reset any TLSX_SUPPORTED_GROUPS.
+     * The order in (ssl|ctx)->groups will then be respected
+     * when TLSX_KEY_SHARE needs to be established */
+    if (groups_len > 0) {
+        if (ssl != NULL)
+            ret = wolfSSL_set_groups(ssl, groups, groups_len);
+        else
+            ret = wolfSSL_CTX_set_groups(ctx, groups, groups_len);
+        if (ret != WOLFSSL_SUCCESS) {
+            WOLFSSL_MSG("Unable to set supported curve");
+            ret = WOLFSSL_FAILURE;
+            goto leave;
+        }
+    }
+#endif
 
     if (ssl != NULL)
         ssl->disabledCurves = disabled;
