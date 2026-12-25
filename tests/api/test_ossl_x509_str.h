@@ -44,6 +44,7 @@ int test_wolfSSL_X509_STORE_CTX_verify_cb(void);
 int test_wolfSSL_X509_STORE_CTX_verify_cb_check_id(void);
 int test_X509_verify_cert_untrusted_inter(void);
 int test_X509_verify_cert_issuer_retry_errors(void);
+int test_X509_verify_cert_issuer_retry_candidates(void);
 int test_X509_verify_cert_ca_no_keycertsign(void);
 int test_X509_verify_cert_selfsigned_anchor_no_keycertsign(void);
 int test_X509_verify_cert_stale_temp_ca(void);
@@ -122,6 +123,8 @@ int test_wolfSSL_sys_ca_x509_held_intermediate_oom(void);
     TEST_DECL_GROUP("ossl_x509_store", test_X509_verify_cert_untrusted_inter), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                             test_X509_verify_cert_issuer_retry_errors), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                            test_X509_verify_cert_issuer_retry_candidates), \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                   test_X509_verify_cert_ca_no_keycertsign),    \
     TEST_DECL_GROUP("ossl_x509_store",                                         \

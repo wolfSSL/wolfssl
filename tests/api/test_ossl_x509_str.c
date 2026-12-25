@@ -3791,6 +3791,341 @@ int test_X509_verify_cert_issuer_retry_errors(void)
 }
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_GEN) && !defined(NO_SHA256) && !defined(NO_ASN_TIME)
+static int reject_date_waive_missing(int ok, X509_STORE_CTX* ctx)
+{
+    int err = X509_STORE_CTX_get_error(ctx);
+
+    (void)ok;
+    if (err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY ||
+            err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT) {
+        return 1;
+    }
+    if (err == X509_V_ERR_CERT_HAS_EXPIRED ||
+            err == X509_V_ERR_CERT_NOT_YET_VALID) {
+        return 0;
+    }
+    return ok;
+}
+
+static int gen_retry_rsa_cert(byte* out, int outMax, RsaKey* subj, RsaKey* issuer,
+    WC_RNG* rng, const char* cn, const byte* issuerDer, int issuerDerSz,
+    int isCA, int daysValid)
+{
+    Cert cert;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA = isCA;
+    cert.sigType = CTC_SHA256wRSA;
+    cert.daysValid = daysValid;
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (issuerDer == NULL)
+        cert.selfSigned = 1;
+    else if (wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        return -1;
+    if (wc_MakeCert(&cert, out, (word32)outMax, subj, NULL, rng) < 0)
+        return -1;
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+        issuerDer == NULL ? subj : issuer, NULL, rng);
+}
+
+#ifdef HAVE_ECC
+static int gen_retry_ecc_ca(byte* out, int outMax, ecc_key* subj, RsaKey* issuer,
+    WC_RNG* rng, const char* cn, const byte* issuerDer, int issuerDerSz)
+{
+    Cert cert;
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    cert.daysValid = 3650;
+    cert.keyUsage = KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN;
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        return -1;
+    if (wc_MakeCert(&cert, out, (word32)outMax, NULL, subj, rng) < 0)
+        return -1;
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+        issuer, NULL, rng);
+}
+#endif
+
+static int gen_retry_expired_ca(byte* out, int outMax, RsaKey* subj,
+    RsaKey* issuer, WC_RNG* rng, const char* cn, const byte* issuerDer,
+    int issuerDerSz)
+{
+    Cert cert;
+    static const byte before[] = {
+        0x17, 0x0d, '0', '1', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0',
+        'Z'
+    };
+    static const byte after[] = {
+        0x17, 0x0d, '0', '2', '0', '1', '0', '1', '0', '0', '0', '0', '0', '0',
+        'Z'
+    };
+
+    if (wc_InitCert(&cert) != 0)
+        return -1;
+    cert.isCA = 1;
+    cert.sigType = CTC_SHA256wRSA;
+    cert.daysValid = 3650;
+    XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
+    if (wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
+        return -1;
+    XMEMCPY(cert.beforeDate, before, sizeof(before));
+    cert.beforeDateSz = (int)sizeof(before);
+    XMEMCPY(cert.afterDate, after, sizeof(after));
+    cert.afterDateSz = (int)sizeof(after);
+    if (wc_MakeCert(&cert, out, (word32)outMax, subj, NULL, rng) < 0)
+        return -1;
+    return wc_SignCert(cert.bodySz, cert.sigType, out, (word32)outMax,
+        issuer, NULL, rng);
+}
+
+static X509* load_retry_der(const byte* der, int derSz)
+{
+    const byte* p = der;
+
+    if (der == NULL || derSz <= 0)
+        return NULL;
+    return d2i_X509(NULL, &p, derSz);
+}
+
+static int verify_retry_chain(X509* leaf, X509* root, X509** untrusted, int n,
+    int (*cb)(int, X509_STORE_CTX*), time_t checkTime, short minRsa,
+    int* verifyRet, int* verifyErr)
+{
+    EXPECT_DECLS;
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    STACK_OF(X509)* un = NULL;
+    int i;
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, root), 1);
+    if (minRsa > 0 && store != NULL && store->cm != NULL)
+        store->cm->minRsaKeySz = minRsa;
+    ExpectNotNull(un = sk_X509_new_null());
+    for (i = 0; i < n; i++)
+        ExpectIntGT(sk_X509_push(un, untrusted[i]), 0);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, un), 1);
+    if (cb != NULL)
+        X509_STORE_CTX_set_verify_cb(ctx, cb);
+    if (checkTime != 0)
+        X509_STORE_CTX_set_time(ctx, 0, checkTime);
+    if (verifyRet != NULL)
+        *verifyRet = X509_verify_cert(ctx);
+    if (verifyErr != NULL && ctx != NULL)
+        *verifyErr = X509_STORE_CTX_get_error(ctx);
+    X509_STORE_CTX_free(ctx);
+    sk_X509_free(un);
+    X509_STORE_free(store);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A key mismatch tries the next issuer of the same certificate. A date or
+ * key-size failure stays on that certificate. A missing-issuer waiver must
+ * not accept the chain. */
+int test_X509_verify_cert_issuer_retry_candidates(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_CERTS) && \
+    defined(WOLFSSL_CERT_GEN) && !defined(NO_SHA256) && !defined(NO_ASN_TIME)
+    WC_RNG rng;
+    RsaKey kRoot, kInter, kInter2, kLeaf, kDeep;
+#ifdef HAVE_ECC
+    ecc_key kEcc;
+#endif
+    byte derRoot[2048], derInter[2048], derInter2[2048], derLeaf[2048];
+    byte derDeep[2048], derShort[2048], derExp[2048];
+#ifdef HAVE_ECC
+    byte derEcc[2048];
+#endif
+    int szRoot = 0, szInter = 0, szInter2 = 0, szLeaf = 0, szDeep = 0;
+    int szShort = 0, szExp = 0;
+#ifdef HAVE_ECC
+    int szEcc = 0;
+#endif
+    X509 *root = NULL, *inter = NULL, *inter2 = NULL, *leaf = NULL;
+    X509 *deep = NULL, *shortInter = NULL, *expired = NULL;
+#ifdef HAVE_ECC
+    X509 *ecc = NULL;
+#endif
+    int ret = 0, err = 0;
+    int rngOk = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&kRoot, 0, sizeof(kRoot));
+    XMEMSET(&kInter, 0, sizeof(kInter));
+    XMEMSET(&kInter2, 0, sizeof(kInter2));
+    XMEMSET(&kLeaf, 0, sizeof(kLeaf));
+    XMEMSET(&kDeep, 0, sizeof(kDeep));
+#ifdef HAVE_ECC
+    XMEMSET(&kEcc, 0, sizeof(kEcc));
+#endif
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS())
+        rngOk = 1;
+    ExpectIntEQ(wc_InitRsaKey(&kRoot, NULL), 0);
+    ExpectIntEQ(wc_InitRsaKey(&kInter, NULL), 0);
+    ExpectIntEQ(wc_InitRsaKey(&kInter2, NULL), 0);
+    ExpectIntEQ(wc_InitRsaKey(&kLeaf, NULL), 0);
+    ExpectIntEQ(wc_InitRsaKey(&kDeep, NULL), 0);
+#ifdef HAVE_ECC
+    ExpectIntEQ(wc_ecc_init(&kEcc), 0);
+#endif
+    ExpectIntEQ(wc_MakeRsaKey(&kRoot, 2048, 65537, &rng), 0);
+    ExpectIntEQ(wc_MakeRsaKey(&kInter, 2048, 65537, &rng), 0);
+    ExpectIntEQ(wc_MakeRsaKey(&kInter2, 2048, 65537, &rng), 0);
+    ExpectIntEQ(wc_MakeRsaKey(&kLeaf, 2048, 65537, &rng), 0);
+    ExpectIntEQ(wc_MakeRsaKey(&kDeep, 2048, 65537, &rng), 0);
+#ifdef HAVE_ECC
+    ExpectIntEQ(wc_ecc_make_key(&rng, 32, &kEcc), 0);
+#endif
+
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(szRoot = gen_retry_rsa_cert(derRoot, (int)sizeof(derRoot),
+            &kRoot, NULL, &rng, "Root", NULL, 0, 1, 3650), 0);
+        ExpectIntGT(szInter = gen_retry_rsa_cert(derInter, (int)sizeof(derInter),
+            &kInter, &kRoot, &rng, "Inter", derRoot, szRoot, 1, 3650), 0);
+        ExpectIntGT(szInter2 = gen_retry_rsa_cert(derInter2,
+            (int)sizeof(derInter2), &kInter2, &kInter, &rng, "Inter2",
+            derInter, szInter, 1, 3650), 0);
+        ExpectIntGT(szLeaf = gen_retry_rsa_cert(derLeaf, (int)sizeof(derLeaf),
+            &kLeaf, &kInter, &rng, "leaf", derInter, szInter, 0, 3650), 0);
+        ExpectIntGT(szDeep = gen_retry_rsa_cert(derDeep, (int)sizeof(derDeep),
+            &kDeep, &kInter2, &rng, "deep", derInter2, szInter2, 0, 3650), 0);
+        ExpectIntGT(szShort = gen_retry_rsa_cert(derShort, (int)sizeof(derShort),
+            &kInter, &kRoot, &rng, "Inter", derRoot, szRoot, 1, 1), 0);
+        ExpectIntGT(szExp = gen_retry_expired_ca(derExp, (int)sizeof(derExp),
+            &kInter, &kRoot, &rng, "Inter", derRoot, szRoot), 0);
+#ifdef HAVE_ECC
+        ExpectIntGT(szEcc = gen_retry_ecc_ca(derEcc, (int)sizeof(derEcc),
+            &kEcc, &kRoot, &rng, "Inter", derRoot, szRoot), 0);
+#endif
+    }
+
+    ExpectNotNull(root = load_retry_der(derRoot, szRoot));
+    ExpectNotNull(inter = load_retry_der(derInter, szInter));
+    ExpectNotNull(inter2 = load_retry_der(derInter2, szInter2));
+    ExpectNotNull(leaf = load_retry_der(derLeaf, szLeaf));
+    ExpectNotNull(deep = load_retry_der(derDeep, szDeep));
+    ExpectNotNull(shortInter = load_retry_der(derShort, szShort));
+    ExpectNotNull(expired = load_retry_der(derExp, szExp));
+#ifdef HAVE_ECC
+    ExpectNotNull(ecc = load_retry_der(derEcc, szEcc));
+#endif
+
+#ifdef HAVE_ECC
+    if (EXPECT_SUCCESS()) {
+        X509* orderBad[2];
+        X509* orderGood[2];
+        X509* deepBad[3];
+
+        orderBad[0] = ecc;
+        orderBad[1] = inter;
+        orderGood[0] = inter;
+        orderGood[1] = ecc;
+        ExpectIntEQ(verify_retry_chain(leaf, root, orderBad, 2, NULL, 0, 0,
+            &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 1);
+        ExpectIntEQ(err, X509_V_OK);
+        ExpectIntEQ(verify_retry_chain(leaf, root, orderGood, 2, NULL, 0, 0,
+            &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 1);
+        ExpectIntEQ(err, X509_V_OK);
+
+        deepBad[0] = inter2;
+        deepBad[1] = ecc;
+        deepBad[2] = inter;
+        ExpectIntEQ(verify_retry_chain(deep, root, deepBad, 3, NULL, 0, 0,
+            &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 1);
+        ExpectIntEQ(err, X509_V_OK);
+    }
+#endif
+
+    if (EXPECT_SUCCESS()) {
+        X509* onlyExp[1];
+        X509* expThenGood[2];
+
+        onlyExp[0] = expired;
+        ExpectIntEQ(verify_retry_chain(leaf, root, onlyExp, 1, NULL, 0, 0,
+            &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 0);
+        ExpectIntEQ(err, X509_V_ERR_CERT_HAS_EXPIRED);
+        ExpectIntEQ(verify_retry_chain(leaf, root, onlyExp, 1,
+            reject_date_waive_missing, 0, 0, &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 0);
+        ExpectIntNE(err, X509_V_OK);
+        ExpectIntNE(err, X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+
+        expThenGood[0] = expired;
+        expThenGood[1] = inter;
+        ExpectIntEQ(verify_retry_chain(leaf, root, expThenGood, 2, NULL, 0, 0,
+            &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 1);
+        ExpectIntEQ(err, X509_V_OK);
+    }
+
+    if (EXPECT_SUCCESS()) {
+        X509* onlyShort[1];
+        time_t future = (time_t)1893456000; /* 2030-01-01 */
+
+        onlyShort[0] = shortInter;
+        ExpectIntEQ(verify_retry_chain(leaf, root, onlyShort, 1, NULL, future,
+            0, &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 0);
+        ExpectIntEQ(err, X509_V_ERR_CERT_HAS_EXPIRED);
+        ExpectIntEQ(verify_retry_chain(leaf, root, onlyShort, 1,
+            reject_date_waive_missing, future, 0, &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 0);
+        ExpectIntEQ(err, X509_V_ERR_CERT_HAS_EXPIRED);
+    }
+
+    if (EXPECT_SUCCESS()) {
+        X509* onlyInter[1];
+
+        onlyInter[0] = inter;
+        ExpectIntEQ(verify_retry_chain(leaf, root, onlyInter, 1, NULL, 0, 4096,
+            &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 0);
+        ExpectIntNE(err, X509_V_OK);
+        ExpectIntNE(err, X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+        ExpectIntEQ(verify_retry_chain(leaf, root, onlyInter, 1,
+            reject_date_waive_missing, 0, 4096, &ret, &err), TEST_SUCCESS);
+        ExpectIntEQ(ret, 0);
+        ExpectIntNE(err, X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+    }
+
+    X509_free(root);
+    X509_free(inter);
+    X509_free(inter2);
+    X509_free(leaf);
+    X509_free(deep);
+    X509_free(shortInter);
+    X509_free(expired);
+#ifdef HAVE_ECC
+    X509_free(ecc);
+    wc_ecc_free(&kEcc);
+#endif
+    wc_FreeRsaKey(&kRoot);
+    wc_FreeRsaKey(&kInter);
+    wc_FreeRsaKey(&kInter2);
+    wc_FreeRsaKey(&kLeaf);
+    wc_FreeRsaKey(&kDeep);
+    if (rngOk)
+        wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_CERTS) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     !defined(NO_SHA256) && defined(USE_CERT_BUFFERS_2048) && \
     !defined(NO_ASN_TIME) && !defined(ALLOW_INVALID_CERTSIGN)
