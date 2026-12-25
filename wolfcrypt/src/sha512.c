@@ -3251,6 +3251,15 @@ int wc_Sha384Final(wc_Sha384* sha384, byte* hash)
     XMEMCPY(hash, sha384->digest, WC_SHA384_DIGEST_SIZE);
 #endif
 
+#ifdef WOLFSSL_HASH_KEEP
+    /* InitSha384() clears msg, so free it first or it leaks */
+    if (sha384->msg != NULL) {
+        ForceZero(sha384->msg, sha384->len);
+        XFREE(sha384->msg, sha384->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        sha384->msg = NULL;
+    }
+#endif
+
     return InitSha384(sha384);  /* reset state */
 }
 

@@ -7948,6 +7948,66 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+/* Final must not lose the message kept by wc_Sha224_Grow(), or the heap that
+ * Free needs. Starts from a garbage struct, so Init must set those fields.
+ * The leak itself is only caught with static memory (or under ASan). */
+static wc_test_ret_t sha224_hash_keep_test(wc_Sha224* sha)
+{
+    static const char* kept_input = "message kept by Grow";
+    static const char* test_input = "abc";
+    static const char* test_output =
+        "\x23\x09\x7d\x22\x34\x05\xd8\x22"
+        "\x86\x42\xa4\x77\xbd\xa2\x55\xb3"
+        "\x2a\xad\xbc\xe4\xbd\xa0\xb3\xf7"
+        "\xe3\x6c\x9d\xa7";
+    byte hash[WC_SHA224_DIGEST_SIZE];
+    wc_test_ret_t ret;
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    WOLFSSL_MEM_STATS before, after;
+
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &before);
+#endif
+
+    XMEMSET(sha, 0xA5, sizeof(*sha));
+    ret = wc_InitSha224_ex(sha, HEAP_HINT, devId);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Sha224_Grow(sha, (const byte*)kept_input,
+        (int)XSTRLEN(kept_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (sha->heap != HEAP_HINT)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* the context must still work after Final */
+    ret = wc_Sha224Update(sha, (const byte*)test_input,
+        (word32)XSTRLEN(test_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha224Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, test_output, WC_SHA224_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+exit:
+    wc_Sha224Free(sha);
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    /* everything taken from the pool must be back */
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &after);
+    if (ret == 0 && after.curAlloc != before.curAlloc)
+        ret = WC_TEST_RET_ENC_NC;
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_HASH_KEEP */
+
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha224_test(void)
 {
     wc_Sha224 sha, shaCopy;
@@ -7970,6 +8030,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha224_test(void)
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST)
     if ((ret = sha224_reset_test(&sha)) != 0)
+        return ret;
+#endif
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+    if ((ret = sha224_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
     return 0;
@@ -8466,6 +8533,66 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+/* Final must not lose the message kept by wc_Sha256_Grow(), or the heap that
+ * Free needs. Starts from a garbage struct, so Init must set those fields.
+ * The leak itself is only caught with static memory (or under ASan). */
+static wc_test_ret_t sha256_hash_keep_test(wc_Sha256* sha)
+{
+    static const char* kept_input = "message kept by Grow";
+    static const char* test_input = "abc";
+    static const char* test_output =
+        "\xba\x78\x16\xbf\x8f\x01\xcf\xea"
+        "\x41\x41\x40\xde\x5d\xae\x22\x23"
+        "\xb0\x03\x61\xa3\x96\x17\x7a\x9c"
+        "\xb4\x10\xff\x61\xf2\x00\x15\xad";
+    byte hash[WC_SHA256_DIGEST_SIZE];
+    wc_test_ret_t ret;
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    WOLFSSL_MEM_STATS before, after;
+
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &before);
+#endif
+
+    XMEMSET(sha, 0xA5, sizeof(*sha));
+    ret = wc_InitSha256_ex(sha, HEAP_HINT, devId);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Sha256_Grow(sha, (const byte*)kept_input,
+        (int)XSTRLEN(kept_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha256Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (sha->heap != HEAP_HINT)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* the context must still work after Final */
+    ret = wc_Sha256Update(sha, (const byte*)test_input,
+        (word32)XSTRLEN(test_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha256Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, test_output, WC_SHA256_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+exit:
+    wc_Sha256Free(sha);
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    /* everything taken from the pool must be back */
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &after);
+    if (ret == 0 && after.curAlloc != before.curAlloc)
+        ret = WC_TEST_RET_ENC_NC;
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_HASH_KEEP */
+
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha256_test(void)
 {
     wc_Sha256 sha, shaCopy;
@@ -8492,6 +8619,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha256_test(void)
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST)
     if ((ret = sha256_reset_test(&sha)) != 0)
+        return ret;
+#endif
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+    if ((ret = sha256_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
     return 0;
@@ -8799,6 +8933,70 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+/* Final must not lose the message kept by wc_Sha512_Grow(), or the heap that
+ * Free needs. Starts from a garbage struct, so Init must set those fields.
+ * The leak itself is only caught with static memory (or under ASan). */
+static wc_test_ret_t sha512_hash_keep_test(wc_Sha512* sha)
+{
+    static const char* kept_input = "message kept by Grow";
+    static const char* test_input = "abc";
+    static const char* test_output =
+        "\xdd\xaf\x35\xa1\x93\x61\x7a\xba"
+        "\xcc\x41\x73\x49\xae\x20\x41\x31"
+        "\x12\xe6\xfa\x4e\x89\xa9\x7e\xa2"
+        "\x0a\x9e\xee\xe6\x4b\x55\xd3\x9a"
+        "\x21\x92\x99\x2a\x27\x4f\xc1\xa8"
+        "\x36\xba\x3c\x23\xa3\xfe\xeb\xbd"
+        "\x45\x4d\x44\x23\x64\x3c\xe8\x0e"
+        "\x2a\x9a\xc9\x4f\xa5\x4c\xa4\x9f";
+    byte hash[WC_SHA512_DIGEST_SIZE];
+    wc_test_ret_t ret;
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    WOLFSSL_MEM_STATS before, after;
+
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &before);
+#endif
+
+    XMEMSET(sha, 0xA5, sizeof(*sha));
+    ret = wc_InitSha512_ex(sha, HEAP_HINT, devId);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Sha512_Grow(sha, (const byte*)kept_input,
+        (int)XSTRLEN(kept_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha512Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (sha->heap != HEAP_HINT)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* the context must still work after Final */
+    ret = wc_Sha512Update(sha, (const byte*)test_input,
+        (word32)XSTRLEN(test_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha512Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, test_output, WC_SHA512_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+exit:
+    wc_Sha512Free(sha);
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    /* everything taken from the pool must be back */
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &after);
+    if (ret == 0 && after.curAlloc != before.curAlloc)
+        ret = WC_TEST_RET_ENC_NC;
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_HASH_KEEP */
+
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha512_test(void)
 {
     wc_Sha512 sha, shaCopy;
@@ -8817,6 +9015,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha512_test(void)
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
      !defined(HAVE_SELFTEST)
     if ((ret = sha512_reset_test(&sha)) != 0)
+        return ret;
+#endif
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+    if ((ret = sha512_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
     return 0;
@@ -9554,6 +9759,68 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+/* Final must not lose the message kept by wc_Sha384_Grow(), or the heap that
+ * Free needs. Starts from a garbage struct, so Init must set those fields.
+ * The leak itself is only caught with static memory (or under ASan). */
+static wc_test_ret_t sha384_hash_keep_test(wc_Sha384* sha)
+{
+    static const char* kept_input = "message kept by Grow";
+    static const char* test_input = "abc";
+    static const char* test_output =
+        "\xcb\x00\x75\x3f\x45\xa3\x5e\x8b"
+        "\xb5\xa0\x3d\x69\x9a\xc6\x50\x07"
+        "\x27\x2c\x32\xab\x0e\xde\xd1\x63"
+        "\x1a\x8b\x60\x5a\x43\xff\x5b\xed"
+        "\x80\x86\x07\x2b\xa1\xe7\xcc\x23"
+        "\x58\xba\xec\xa1\x34\xc8\x25\xa7";
+    byte hash[WC_SHA384_DIGEST_SIZE];
+    wc_test_ret_t ret;
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    WOLFSSL_MEM_STATS before, after;
+
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &before);
+#endif
+
+    XMEMSET(sha, 0xA5, sizeof(*sha));
+    ret = wc_InitSha384_ex(sha, HEAP_HINT, devId);
+    if (ret != 0)
+        return WC_TEST_RET_ENC_EC(ret);
+    ret = wc_Sha384_Grow(sha, (const byte*)kept_input,
+        (int)XSTRLEN(kept_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha384Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (sha->heap != HEAP_HINT)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+
+    /* the context must still work after Final */
+    ret = wc_Sha384Update(sha, (const byte*)test_input,
+        (word32)XSTRLEN(test_input));
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    ret = wc_Sha384Final(sha, hash);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit);
+    if (XMEMCMP(hash, test_output, WC_SHA384_DIGEST_SIZE) != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_NC, exit);
+exit:
+    wc_Sha384Free(sha);
+#if defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_STATIC_MEMORY_LEAN)
+    /* everything taken from the pool must be back */
+    (void)wolfSSL_GetMemStats(HEAP_HINT->memory, &after);
+    if (ret == 0 && after.curAlloc != before.curAlloc)
+        ret = WC_TEST_RET_ENC_NC;
+#endif
+    return ret;
+}
+#endif /* WOLFSSL_HASH_KEEP */
+
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha384_test(void)
 {
     wc_Sha384 sha, shaCopy;
@@ -9572,6 +9839,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha384_test(void)
 #if (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
     !defined(HAVE_SELFTEST)
     if ((ret = sha384_reset_test(&sha)) != 0)
+        return ret;
+#endif
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+    if ((ret = sha384_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
     return 0;
