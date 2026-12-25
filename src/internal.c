@@ -16892,6 +16892,19 @@ WC_MAYBE_UNUSED static void ResetSessionCertChain(WOLFSSL* ssl)
 }
 #endif
 
+#if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS)
+/* Drop the peer certificate restored by a resumption that was declined. */
+void wolfssl_local_DropResumedPeerCert(WOLFSSL* ssl)
+{
+#ifdef KEEP_PEER_CERT
+    FreePeerCert(ssl);
+#endif
+#ifdef SESSION_CERTS
+    ResetSessionCertChain(ssl);
+#endif
+}
+#endif
+
 #if defined(KEEP_PEER_CERT) || defined(SESSION_CERTS) || \
     defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
     defined(WOLFSSL_ACERT)
@@ -46089,6 +46102,12 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 /* SERVER: peer auth based on session secret. */
                 ssl->options.peerAuthGood = (ret == 0);
                 ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+                /* A resumption verifies no certificate: report the original
+                 * result. */
+                ssl->peerVerifyRet =
+                    (unsigned long)ssl->session->peerVerifyRet;
+            #endif
 
                 return ret;
             }
@@ -46186,6 +46205,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
             #ifdef HAVE_SECURE_RENEGOTIATION
                 ScrPeerCertFromSession(ssl);
+            #endif
+            #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+                ssl->peerVerifyRet =
+                    (unsigned long)ssl->session->peerVerifyRet;
             #endif
             }
             if (ret != 0)
@@ -46336,6 +46359,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         #ifdef HAVE_SECURE_RENEGOTIATION
             if (ret == 0 && ssl->options.resuming)
                 ScrPeerCertFromSession(ssl);
+        #endif
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+            if (ret == 0) {
+                /* A resumption verifies no certificate: report the original
+                 * result. */
+                ssl->peerVerifyRet = (unsigned long)ssl->session->peerVerifyRet;
+            }
         #endif
         }
 
@@ -48044,6 +48074,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     #ifdef HAVE_SECURE_RENEGOTIATION
         ScrPeerCertToSession(ssl, &it->scrPeerCertState, it->scrPeerCertHash);
     #endif
+    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        it->peerVerifyRet = (byte)ssl->peerVerifyRet;
+    #endif
 
     #ifdef WOLFSSL_EARLY_DATA
         c32toa(ssl->options.maxEarlyDataSz, it->maxEarlyDataSz);
@@ -48575,6 +48608,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         XMEMCPY(ssl->session->scrPeerCertHash, it->scrPeerCertHash,
                 KEYID_SIZE);
 #endif
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        ssl->session->peerVerifyRet = it->peerVerifyRet;
+#endif
 
         if (!IsAtLeastTLSv1_3(ssl->version)) {
             if (ssl->arrays == NULL)
@@ -48669,6 +48705,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef HAVE_SECURE_RENEGOTIATION
         it->scrPeerCertState = sess->scrPeerCertState;
         XMEMCPY(it->scrPeerCertHash, sess->scrPeerCertHash, KEYID_SIZE);
+#endif
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+        it->peerVerifyRet = sess->peerVerifyRet;
 #endif
         c32toa(sess->ticketAdd, it->ageAdd);
         c16toa(sess->namedGroup, it->namedGroup);
