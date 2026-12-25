@@ -19462,24 +19462,39 @@ static int IsPostSigParseErr(int ret)
 
 #if defined(HAVE_RPK)
 /* Certificate type negotiated for the peer's certificate: the server cert type
- * received (client side) or the client cert type selected (server side). When
- * no type was negotiated the default is X.509 (RFC 7250 Section 4.1).
+ * received (client) or the client cert type selected (server). If none was,
+ * X.509 (RFC 7250 Section 4.1) when the peer allows it.
  *
  * @param [in] ssl  SSL/TLS object.
  * @return  the negotiated WOLFSSL_CERT_TYPE_* value.
+ * @return  WOLFSSL_CERT_TYPE_UNKNOWN when no type was negotiated and the types
+ *          accepted from the peer exclude X.509.
  */
 static int GetPeerCertType(const WOLFSSL* ssl)
 {
+    const byte* types = NULL;
+    byte cnt = 0;
+    int i;
+
     if (ssl->options.side == WOLFSSL_CLIENT_END) {
         if (ssl->options.rpkState.received_ServerCertTypeCnt == 1)
             return ssl->options.rpkState.received_ServerCertTypes[0];
+        types = ssl->options.rpkConfig.preferred_ServerCertTypes;
+        cnt = ssl->options.rpkConfig.preferred_ServerCertTypeCnt;
     }
     else if (ssl->options.side == WOLFSSL_SERVER_END) {
         if (ssl->options.rpkState.sending_ClientCertTypeCnt == 1)
             return ssl->options.rpkState.sending_ClientCertTypes[0];
+        types = ssl->options.rpkConfig.preferred_ClientCertTypes;
+        cnt = ssl->options.rpkConfig.preferred_ClientCertTypeCnt;
     }
 
-    return WOLFSSL_CERT_TYPE_X509;
+    for (i = 0; i < cnt; i++) {
+        if (types[i] == WOLFSSL_CERT_TYPE_X509)
+            return WOLFSSL_CERT_TYPE_X509;
+    }
+
+    return (cnt == 0) ? WOLFSSL_CERT_TYPE_X509 : WOLFSSL_CERT_TYPE_UNKNOWN;
 }
 #endif /* HAVE_RPK */
 
@@ -19573,9 +19588,6 @@ PRAGMA_GCC_DIAG_POP
     cert = &args->certs[args->certIdx];
 
 #if defined(HAVE_RPK)
-    /* The certificate type negotiated with the peer: the received server cert
-     * type (client) or the selected client cert type (server). When no type
-     * was negotiated the default is X.509 (RFC 7250/8446). */
     cType = GetPeerCertType(ssl);
 
     /* A raw public key (RFC 7250) has no chain, so ParseCertRelative() rejects
@@ -19683,13 +19695,15 @@ PRAGMA_GCC_DIAG_POP
     SslWaivedCAsSplit(waivedTail);
 
 #if defined(HAVE_RPK)
-    /* Confirm the received certificate's form (X.509 vs raw public key) matches
-     * the type negotiated with the peer. An un-negotiated bare key is reported
-     * as a type mismatch even though ParseCertRelative() already rejected it
-     * under a verifying mode (no signer), so that a verify callback accepting
-     * X.509 issuer-lookup errors cannot accept it. */
-    if ((cType == WOLFSSL_CERT_TYPE_RPK && ret == 0 && !args->dCert->isRPK) ||
-        (cType != WOLFSSL_CERT_TYPE_RPK && args->dCert->isRPK)) {
+    /* Confirm the certificate's form (X.509 vs raw public key) matches the type
+     * negotiated with the peer, so a verify callback waiving a later error
+     * cannot accept the wrong form. */
+    if (ret != WC_NO_ERR_TRACE(ASN_PARSE_E) &&
+        ret != WC_NO_ERR_TRACE(BUFFER_E) &&
+        ret != WC_NO_ERR_TRACE(MEMORY_E) &&
+        ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG) &&
+        ((cType == WOLFSSL_CERT_TYPE_RPK && !args->dCert->isRPK) ||
+         (cType != WOLFSSL_CERT_TYPE_RPK && args->dCert->isRPK))) {
         /* cert type mismatch - includes an un-negotiated raw public key */
         WOLFSSL_MSG("unsupported certificate type received");
         ret = UNSUPPORTED_CERTIFICATE;
@@ -21470,6 +21484,17 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     SendAlert(ssl, alert_fatal, decode_error);
                 }
             }
+        #if defined(HAVE_RPK)
+            /* No type was negotiated and the types accepted from the peer
+             * exclude X.509. */
+            else if (GetPeerCertType(ssl) == WOLFSSL_CERT_TYPE_UNKNOWN) {
+                WOLFSSL_MSG("X.509 certificate not an accepted type");
+                ret = UNSUPPORTED_CERTIFICATE;
+                WOLFSSL_ERROR_VERBOSE(ret);
+                DoCertFatalAlert(ssl, ret);
+                goto exit_ppc;
+            }
+        #endif /* HAVE_RPK */
         #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_TLS13)
             /* Without an agreed CKS value the peer signs natively. CKS is TLS
              * 1.3 only, so a TLS 1.2 peer always does. */
