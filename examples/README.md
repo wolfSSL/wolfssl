@@ -90,3 +90,6 @@ This directory contains an example that prints the ASN.1 data of a BER/DER or PE
 
 ## pem
 This directory contains an example of converting to/from PEM and DER. Configure wolfSSL with `--enable-coding`
+
+## mtc
+This directory contains a TLS client that verifies a server's Merkle Tree certificate (draft-ietf-plants-merkle-tree-certs). Configure wolfSSL with `--enable-mtc`. See [mtc/README.md](mtc/README.md) for how to run it against the example server with the test certificates in `certs/mtc`.

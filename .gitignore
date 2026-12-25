@@ -99,6 +99,7 @@ examples/ocsp_responder/ocsp_responder
 examples/tsp/tsp_query
 examples/tsp/tsp_reply
 examples/tsp/tsp_verify
+examples/mtc/mtc_client
 server_ready
 snifftest
 output
