@@ -505,6 +505,84 @@ int test_wc_DhKeyDecode_x942_agree(void)
     return EXPECT_RESULT();
 }
 
+/* wc_DhAgree() leaves no copies of secret bytes past the length it returns
+ * when it drops the leading zeros of the secret. */
+int test_wc_DhAgree_wipes_tail(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_DH) && defined(HAVE_FFDHE_2048) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS) && !defined(WOLFSSL_KCAPI_DH)
+    /* The last bytes of the private keys. With the public values 2 and 4 the
+     * secrets start with one zero byte. */
+    static const byte privEnd[2][2] = { { 0x01, 0x2A }, { 0x00, 0xD2 } };
+    /* The public values. 2 uses the FFDHE specific exponentiation. */
+    static const byte pubVal[2] = { 2, 4 };
+    /* The last bytes of the secrets. */
+    static const byte agreeEnd[2][4] = {
+        { 0x61, 0x8D, 0x15, 0x1D }, { 0x51, 0x2F, 0x51, 0x8E }
+    };
+    DhKey  key;
+#ifdef WC_DH_NONBLOCK
+    DhNb   nb;
+    int    rounds;
+#endif
+    byte   priv[32];
+    byte   pub[1];
+    byte   agree[256];
+    word32 agreeSz = 0;
+    word32 i;
+    int    j;
+    int    k;
+    int    modes = 1;
+    int    ret;
+
+#ifdef WC_DH_NONBLOCK
+    /* Also agree with the non-blocking implementation. */
+    modes = 2;
+#endif
+    XMEMSET(&key, 0, sizeof(key));
+    ExpectIntEQ(wc_InitDhKey(&key), 0);
+    ExpectIntEQ(wc_DhSetNamedKey(&key, WC_FFDHE_2048), 0);
+    XMEMSET(priv, 0x5A, sizeof(priv));
+    for (k = 0; k < modes; k++) {
+    #ifdef WC_DH_NONBLOCK
+        XMEMSET(&nb, 0, sizeof(nb));
+        ExpectIntEQ(wc_DhSetNonBlock(&key, (k == 1) ? &nb : NULL), 0);
+    #endif
+        for (j = 0; j < 2; j++) {
+            priv[30] = privEnd[j][0];
+            priv[31] = privEnd[j][1];
+            pub[0] = pubVal[j];
+            XMEMSET(agree, 0, sizeof(agree));
+            agreeSz = sizeof(agree);
+            ret = wc_DhAgree(&key, agree, &agreeSz, priv, sizeof(priv), pub,
+                sizeof(pub));
+        #ifdef WC_DH_NONBLOCK
+            for (rounds = 0; (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK)) &&
+                    (rounds < 200000); rounds++) {
+                agreeSz = sizeof(agree);
+                ret = wc_DhAgree(&key, agree, &agreeSz, priv, sizeof(priv),
+                    pub, sizeof(pub));
+            }
+        #endif
+            ExpectIntEQ(ret, 0);
+            ExpectIntEQ(agreeSz, sizeof(agree) - 1);
+            if (EXPECT_SUCCESS()) {
+                ExpectBufEQ(agree + agreeSz - 4, agreeEnd[j], 4);
+                for (i = agreeSz; i < sizeof(agree); i++) {
+                    ExpectIntEQ(agree[i], 0);
+                }
+            }
+        }
+    }
+#ifdef WC_DH_NONBLOCK
+    ExpectIntEQ(wc_DhSetNonBlock(&key, NULL), 0);
+#endif
+    wc_FreeDhKey(&key);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Tests that wc_DhAgree rejects peer public keys that are not in the expected
  * subgroup when the group order q is known (SP 800-56Ar3 section 5.6.2.3.1).

@@ -9266,6 +9266,11 @@ static int _sp_div(const sp_int* a, const sp_int* d, sp_int* r, sp_int* rem,
     sp_uint8 signA = MP_ZPOS;
     sp_uint8 signD = MP_ZPOS;
 #endif /* WOLFSSL_SP_INT_NEGATIVE */
+#if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
+    !defined(WOLFSSL_SP_NO_MALLOC)
+    /* Number of temporaries allocated. */
+    unsigned int cnt = 4;
+#endif
     /* Intermediates will always be less than or equal to dividend. */
     DECL_SP_INT_ARRAY(td, used, 4);
 
@@ -9322,7 +9327,6 @@ static int _sp_div(const sp_int* a, const sp_int* d, sp_int* r, sp_int* rem,
     if ((!done) && (err == MP_OKAY)) {
     #if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
         !defined(WOLFSSL_SP_NO_MALLOC)
-        unsigned int cnt = 4;
         /* Reuse remainder sp_int where possible. */
         if ((rem != NULL) && (rem != d) && (rem->size > a->used)) {
             sa = rem;
@@ -9360,8 +9364,9 @@ static int _sp_div(const sp_int* a, const sp_int* d, sp_int* r, sp_int* rem,
         _sp_init_size(sa, used);
         _sp_init_size(tr, (unsigned int)(a->used - d->used + 2));
     #endif
-        sd    = td[0];
-        trial = td[1];
+        /* td[0] keeps its allocated size so that all of td is zeroized. */
+        trial = td[0];
+        sd    = td[1];
 
         /* Initialize sizes to minimal values. */
         _sp_init_size(sd, (sp_size_t)(d->used + 1U));
@@ -9411,7 +9416,8 @@ static int _sp_div(const sp_int* a, const sp_int* d, sp_int* r, sp_int* rem,
         }
     }
 
-    FREE_SP_INT_ARRAY(td, NULL);
+    /* td holds the dividend, which may be secret, and values from it. */
+    FREE_SP_INT_ARRAY_ZERO(td, cnt, NULL);
     return err;
 }
 
@@ -9628,6 +9634,8 @@ static int _sp_mul_nxn(const sp_int* a, const sp_int* b, sp_int* r)
     unsigned int k;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
     sp_int_digit* t = NULL;
+    /* Size of t in bytes, kept as r may be a or b. */
+    size_t tSz = 0;
 #elif defined(WOLFSSL_SP_DYN_STACK)
     sp_int_digit t[a->used];
 #else
@@ -9635,8 +9643,8 @@ static int _sp_mul_nxn(const sp_int* a, const sp_int* b, sp_int* r)
 #endif
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
-    t = (sp_int_digit*)XMALLOC(sizeof(sp_int_digit) * a->used, NULL,
-        DYNAMIC_TYPE_BIGINT);
+    tSz = sizeof(sp_int_digit) * a->used;
+    t = (sp_int_digit*)XMALLOC(tSz, NULL, DYNAMIC_TYPE_BIGINT);
     if (t == NULL) {
         err = MP_MEM;
     }
@@ -9681,6 +9689,10 @@ static int _sp_mul_nxn(const sp_int* a, const sp_int* b, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, tSz);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -9703,6 +9715,8 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
     sp_size_t k;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
     sp_int_digit* t = NULL;
+    /* Size of t in bytes, kept as r may be a or b. */
+    size_t tSz = 0;
 #elif defined(WOLFSSL_SP_DYN_STACK)
     sp_int_digit t[a->used + b->used];
 #else
@@ -9710,8 +9724,8 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
 #endif
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
-    t = (sp_int_digit*)XMALLOC(sizeof(sp_int_digit) *
-        (size_t)(a->used + b->used), NULL, DYNAMIC_TYPE_BIGINT);
+    tSz = sizeof(sp_int_digit) * (size_t)(a->used + b->used);
+    t = (sp_int_digit*)XMALLOC(tSz, NULL, DYNAMIC_TYPE_BIGINT);
     if (t == NULL) {
         err = MP_MEM;
     }
@@ -9755,6 +9769,10 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, tSz);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -9777,6 +9795,8 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
     sp_size_t k;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
     sp_int_digit* t = NULL;
+    /* Size of t in bytes, kept as r may be a or b. */
+    size_t tSz = 0;
 #elif defined(WOLFSSL_SP_DYN_STACK)
     sp_int_digit t[a->used + b->used];
 #else
@@ -9784,8 +9804,8 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
 #endif
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
-    t = (sp_int_digit*)XMALLOC(sizeof(sp_int_digit) *
-        (size_t)(a->used + b->used), NULL, DYNAMIC_TYPE_BIGINT);
+    tSz = sizeof(sp_int_digit) * (size_t)(a->used + b->used);
+    t = (sp_int_digit*)XMALLOC(tSz, NULL, DYNAMIC_TYPE_BIGINT);
     if (t == NULL) {
         err = MP_MEM;
     }
@@ -9836,6 +9856,10 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, tSz);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -9960,6 +9984,10 @@ static int _sp_mul_4(const sp_int* a, const sp_int* b, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (w != NULL) {
+        /* w holds partial products, which may be secret. */
+        ForceZero(w, sizeof(sp_int_word) * 16);
+    }
     XFREE(w, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -10952,6 +10980,10 @@ static int _sp_mul_16(const sp_int* a, const sp_int* b, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, sizeof(sp_int_digit) * 16);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -11757,6 +11789,10 @@ static int _sp_mul_24(const sp_int* a, const sp_int* b, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, sizeof(sp_int_digit) * 24);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -11927,8 +11963,9 @@ static int _sp_mul_32(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 64;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT_ARRAY(t, NULL);
+    /* z holds partial products and t halves of a and b. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 64 */
@@ -12097,8 +12134,9 @@ static int _sp_mul_48(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 96;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT_ARRAY(t, NULL);
+    /* z holds partial products and t halves of a and b. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 96 */
@@ -12267,8 +12305,9 @@ static int _sp_mul_64(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 128;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT_ARRAY(t, NULL);
+    /* z holds partial products and t halves of a and b. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 128 */
@@ -12437,8 +12476,9 @@ static int _sp_mul_96(const sp_int* a, const sp_int* b, sp_int* r)
         r->used = 192;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT_ARRAY(t, NULL);
+    /* z holds partial products and t halves of a and b. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ARRAY_ZERO(t, 2, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 192 */
@@ -15896,6 +15936,8 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
     sp_size_t k;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
     sp_int_digit* t = NULL;
+    /* Size of t in bytes, kept as r may be a. */
+    size_t tSz = 0;
 #elif defined(WOLFSSL_SP_DYN_STACK)
     sp_int_digit t[((a->used + 1) / 2) * 2 + 1];
 #else
@@ -15903,9 +15945,8 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
 #endif
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
-    t = (sp_int_digit*)XMALLOC(
-        sizeof(sp_int_digit) * (size_t)(((a->used + 1) / 2) * 2 + 1), NULL,
-        DYNAMIC_TYPE_BIGINT);
+    tSz = sizeof(sp_int_digit) * (size_t)(((a->used + 1) / 2) * 2 + 1);
+    t = (sp_int_digit*)XMALLOC(tSz, NULL, DYNAMIC_TYPE_BIGINT);
     if (t == NULL) {
         err = MP_MEM;
     }
@@ -15988,6 +16029,10 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, tSz);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -16009,6 +16054,8 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
     sp_size_t k;
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
     sp_int_digit* t = NULL;
+    /* Size of t in bytes, kept as r may be a. */
+    size_t tSz = 0;
 #elif defined(WOLFSSL_SP_DYN_STACK)
     sp_int_digit t[a->used * 2];
 #else
@@ -16016,8 +16063,8 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
 #endif
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
-    t = (sp_int_digit*)XMALLOC(sizeof(sp_int_digit) * (size_t)(a->used * 2),
-        NULL, DYNAMIC_TYPE_BIGINT);
+    tSz = sizeof(sp_int_digit) * (size_t)(a->used * 2);
+    t = (sp_int_digit*)XMALLOC(tSz, NULL, DYNAMIC_TYPE_BIGINT);
     if (t == NULL) {
         err = MP_MEM;
     }
@@ -16091,6 +16138,10 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, tSz);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -16203,6 +16254,10 @@ static int _sp_sqr_4(const sp_int* a, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (w != NULL) {
+        /* w holds partial products, which may be secret. */
+        ForceZero(w, sizeof(sp_int_word) * 10);
+    }
     XFREE(w, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -17023,6 +17078,10 @@ static int _sp_sqr_16(const sp_int* a, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, sizeof(sp_int_digit) * 16);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -17595,6 +17654,10 @@ static int _sp_sqr_24(const sp_int* a, sp_int* r)
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+    if (t != NULL) {
+        /* t holds the product, which may be secret. */
+        ForceZero(t, sizeof(sp_int_digit) * 24);
+    }
     XFREE(t, NULL, DYNAMIC_TYPE_BIGINT);
 #endif
     return err;
@@ -17627,7 +17690,7 @@ static int _sp_sqr_32(const sp_int* a, sp_int* r)
     DECL_SP_INT(a1, 16);
     DECL_SP_INT_ARRAY(z, 33, 2);
 
-    ALLOC_SP_INT(a1, 16, err, NULL);
+    ALLOC_SP_INT_SIZE(a1, 16, err, NULL);
     ALLOC_SP_INT_ARRAY(z, 33, 2, err, NULL);
     if (err == MP_OKAY) {
         z1 = z[0];
@@ -17732,8 +17795,9 @@ static int _sp_sqr_32(const sp_int* a, sp_int* r)
         r->used = 64;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT(a1, NULL);
+    /* z holds partial products and a1 half of a. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ZERO(a1, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 64 */
@@ -17764,7 +17828,7 @@ static int _sp_sqr_48(const sp_int* a, sp_int* r)
     DECL_SP_INT(a1, 24);
     DECL_SP_INT_ARRAY(z, 49, 2);
 
-    ALLOC_SP_INT(a1, 24, err, NULL);
+    ALLOC_SP_INT_SIZE(a1, 24, err, NULL);
     ALLOC_SP_INT_ARRAY(z, 49, 2, err, NULL);
     if (err == MP_OKAY) {
         z1 = z[0];
@@ -17869,8 +17933,9 @@ static int _sp_sqr_48(const sp_int* a, sp_int* r)
         r->used = 96;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT(a1, NULL);
+    /* z holds partial products and a1 half of a. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ZERO(a1, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 96 */
@@ -17901,7 +17966,7 @@ static int _sp_sqr_64(const sp_int* a, sp_int* r)
     DECL_SP_INT(a1, 32);
     DECL_SP_INT_ARRAY(z, 65, 2);
 
-    ALLOC_SP_INT(a1, 32, err, NULL);
+    ALLOC_SP_INT_SIZE(a1, 32, err, NULL);
     ALLOC_SP_INT_ARRAY(z, 65, 2, err, NULL);
     if (err == MP_OKAY) {
         z1 = z[0];
@@ -18006,8 +18071,9 @@ static int _sp_sqr_64(const sp_int* a, sp_int* r)
         r->used = 128;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT(a1, NULL);
+    /* z holds partial products and a1 half of a. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ZERO(a1, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 128 */
@@ -18038,7 +18104,7 @@ static int _sp_sqr_96(const sp_int* a, sp_int* r)
     DECL_SP_INT(a1, 48);
     DECL_SP_INT_ARRAY(z, 97, 2);
 
-    ALLOC_SP_INT(a1, 48, err, NULL);
+    ALLOC_SP_INT_SIZE(a1, 48, err, NULL);
     ALLOC_SP_INT_ARRAY(z, 97, 2, err, NULL);
     if (err == MP_OKAY) {
         z1 = z[0];
@@ -18143,8 +18209,9 @@ static int _sp_sqr_96(const sp_int* a, sp_int* r)
         r->used = 192;
     }
 
-    FREE_SP_INT_ARRAY(z, NULL);
-    FREE_SP_INT(a1, NULL);
+    /* z holds partial products and a1 half of a. */
+    FREE_SP_INT_ARRAY_ZERO(z, 2, NULL);
+    FREE_SP_INT_ZERO(a1, NULL);
     return err;
 }
     #endif /* SP_INT_DIGITS >= 192 */
