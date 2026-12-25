@@ -25,6 +25,12 @@
   `-DWOLFSSL_SCT=no`) to handle the extension in the application. by
   @SparkiDev (PR 12257)
 
+## Fixes
+
+* A TLS 1.3 or DTLS 1.3 client no longer offers early data with a ticket that does not allow it. The ClientHello had an empty `early_data` extension, and a client that had called `wolfSSL_set_max_early_data()` also sent the data.
+* A TLS 1.3 server that answers a resumption with a HelloRetryRequest now rejects the client's early data. It had accepted the data, used up the ticket for early data and then failed the handshake with `PARSE_ERROR`.
+* A TLS 1.3 client can resume a session with a key share of another group than the session's, such as when moving to a hybrid group. It had failed with `PSK_KEY_ERROR`.
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA
