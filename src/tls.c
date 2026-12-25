@@ -2496,6 +2496,7 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
 #ifndef NO_WOLFSSL_SERVER
     word16 size = 0;
     word16 offset = 0;
+    word16 i;
     int cacheOnly = 0;
     int checkPublic = 0;
     SNI* sni = NULL;
@@ -2581,6 +2582,15 @@ static int TLSX_SNI_Parse(WOLFSSL* ssl, const byte* input, word16 length,
     if (TLSX_SNI_ParseList(input, length, &offset, &size) != 0)
         return BUFFER_ERROR;
     type = WOLFSSL_SNI_HOST_NAME;
+
+    /* RFC 6066 Sec. 3: HostName is an ASCII DNS name, so it has no NUL. */
+    for (i = 0; i < size; i++) {
+        if (input[offset + i] == '\0') {
+            SendAlert(ssl, alert_fatal, illegal_parameter);
+            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+            return INVALID_PARAMETER;
+        }
+    }
 
     if (!cacheOnly && !checkPublic &&
             !(sni = TLSX_SNI_Find((SNI*)extension->data, type)))
