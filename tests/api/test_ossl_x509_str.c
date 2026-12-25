@@ -3791,7 +3791,8 @@ int test_X509_verify_cert_issuer_retry_errors(void)
 }
 
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_CERTS) && \
-    defined(WOLFSSL_CERT_GEN) && !defined(NO_SHA256) && !defined(NO_ASN_TIME)
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_KEY_GEN) && \
+    !defined(NO_SHA256) && !defined(NO_ASN_TIME)
 static int reject_date_waive_missing(int ok, X509_STORE_CTX* ctx)
 {
     int err = X509_STORE_CTX_get_error(ctx);
@@ -3841,7 +3842,9 @@ static int gen_retry_ecc_ca(byte* out, int outMax, ecc_key* subj, RsaKey* issuer
     cert.isCA = 1;
     cert.sigType = CTC_SHA256wRSA;
     cert.daysValid = 3650;
+#ifdef WOLFSSL_CERT_EXT
     cert.keyUsage = KEYUSE_KEY_CERT_SIGN | KEYUSE_CRL_SIGN;
+#endif
     XSTRNCPY(cert.subject.commonName, cn, CTC_NAME_SIZE - 1);
     if (wc_SetIssuerBuffer(&cert, issuerDer, issuerDerSz) != 0)
         return -1;
@@ -3934,7 +3937,8 @@ int test_X509_verify_cert_issuer_retry_candidates(void)
 {
     EXPECT_DECLS;
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_CERTS) && \
-    defined(WOLFSSL_CERT_GEN) && !defined(NO_SHA256) && !defined(NO_ASN_TIME)
+    defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_KEY_GEN) && \
+    !defined(NO_SHA256) && !defined(NO_ASN_TIME)
     WC_RNG rng;
     RsaKey kRoot, kInter, kInter2, kLeaf, kDeep;
 #ifdef HAVE_ECC
