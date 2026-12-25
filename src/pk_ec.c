@@ -670,6 +670,9 @@ WOLFSSL_EC_GROUP* wolfSSL_EC_GROUP_dup(const WOLFSSL_EC_GROUP *src)
  *
  * Return code compliant with OpenSSL.
  *
+ * An EC group does not hold explicit curve parameters.
+ * Use wolfSSL_EVP_PKEY_cmp() to compare such keys.
+ *
  * @param [in] a    First EC group.
  * @param [in] b    Second EC group.
  * @param [in] ctx  Big number context to use when comparing fields. Unused.
@@ -693,6 +696,12 @@ int wolfSSL_EC_GROUP_cmp(const WOLFSSL_EC_GROUP *a, const WOLFSSL_EC_GROUP *b,
         WOLFSSL_MSG("wolfSSL_EC_GROUP_cmp Bad arguments");
         /* Return error value. */
         ret = WOLFSSL_FATAL_ERROR;
+    }
+    else if (a == b) {
+        ret = 0;
+    }
+    else if (a->curve_nid <= 0) {
+        ret = 1;
     }
     /* Compare NID and wolfSSL curve index. */
     else {
