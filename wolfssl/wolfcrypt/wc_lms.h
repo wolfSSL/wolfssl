@@ -958,6 +958,10 @@ WOLFSSL_API const byte* wc_LmsKey_GetKidFromPrivRaw(const byte* priv,
     word32 privSz);
 #endif
 
+/* Find a parameter set from its levels and RFC 8554 typecodes. */
+WOLFSSL_LOCAL const LmsParams* wc_lms_params_from_types(word32 levels,
+    word32 lmsType, word32 lmOtsType);
+
 #ifndef WOLF_CRYPTO_CB_ONLY_LMS
 /* Work out what the CPU can do; called from wc_LmsKey_Init().  Internal to
  * the library, not part of the API. */

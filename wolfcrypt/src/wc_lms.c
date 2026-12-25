@@ -639,6 +639,41 @@ static const wc_LmsParamsMap wc_lms_map[] = {
 /* Number of parameter sets supported. */
 #define WC_LMS_MAP_LEN      ((int)(sizeof(wc_lms_map) / sizeof(*wc_lms_map)))
 
+/* Find the parameters of an LMS/HSS parameter set from its RFC 8554 values.
+ *
+ * Each level of an HSS signature may use a different LMS and LM-OTS
+ * parameter set (RFC 8554, Section 6). A level below the root is one tree, so
+ * it is looked up with one level: the entry then has that tree's own height,
+ * Winternitz width, p, hash length and signature length. Every typecode pair
+ * in the table has a one-level entry.
+ *
+ * @param [in] levels     Number of levels.
+ * @param [in] lmsType    LMS typecode as read from a public key.
+ * @param [in] lmOtsType  LM-OTS typecode as read from a public key.
+ * @return  Parameters of the parameter set on success.
+ * @return  NULL when the parameter set is unknown or not compiled in.
+ */
+const LmsParams* wc_lms_params_from_types(word32 levels, word32 lmsType,
+    word32 lmOtsType)
+{
+    const LmsParams* params = NULL;
+    int i;
+
+    for (i = 0; i < WC_LMS_MAP_LEN; i++) {
+        /* Wire typecodes hold no internal hash family flags. */
+        if (((word32)wc_lms_map[i].params.levels == levels) &&
+                ((word32)(wc_lms_map[i].params.lmsType & LMS_H_W_MASK) ==
+                    lmsType) &&
+                ((word32)(wc_lms_map[i].params.lmOtsType & LMS_H_W_MASK) ==
+                    lmOtsType)) {
+            params = &wc_lms_map[i].params;
+            break;
+        }
+    }
+
+    return params;
+}
+
 /* Initialize LMS key.
  *
  * Call this before setting the params of an LMS key.
@@ -1996,21 +2031,10 @@ int wc_LmsKey_ImportPubRaw(LmsKey* key, const byte* in, word32 inLen)
             /* Auto-derive: find matching entry in the static map. Hold
              * the candidate in a local until the length check passes to
              * avoid leaving key->params half-set on failure. */
-            int i;
-            ret = WC_NO_ERR_TRACE(NOT_COMPILED_IN);
-            for (i = 0; i < WC_LMS_MAP_LEN; i++) {
-                if (((word32)wc_lms_map[i].params.levels == levels) &&
-                    ((word32)(wc_lms_map[i].params.lmsType & LMS_H_W_MASK) ==
-                                                                     lmsType) &&
-                    ((word32)(wc_lms_map[i].params.lmOtsType& LMS_H_W_MASK) ==
-                                                                   lmOtsType)) {
-                    matched = &wc_lms_map[i].params;
-                    ret = 0;
-                    break;
-                }
-            }
-            if (ret != 0) {
+            matched = wc_lms_params_from_types(levels, lmsType, lmOtsType);
+            if (matched == NULL) {
                 WOLFSSL_MSG("error: LMS params from pub key not supported");
+                ret = NOT_COMPILED_IN;
             }
         }
         else {
@@ -2074,6 +2098,11 @@ int wc_LmsKey_GetSigLen(const LmsKey* key, word32* len)
 
 /* Verify the signature of the message with public key.
  *
+ * With a crypto callback, only the one-level length and the HSS_MAX_SIG_LEN
+ * bound are checked before the callback is called. For a multi-level key the
+ * callback must check the exact length and the typecodes, so BUFFER_E,
+ * PUBLIC_KEY_E and SIG_TYPE_E below are only guaranteed in software.
+ *
  * @param [in] key    LMS key.
  * @param [in] sig    Signature to verify.
  * @param [in] sigSz  Size of signature in bytes.
@@ -2084,7 +2113,15 @@ int wc_LmsKey_GetSigLen(const LmsKey* key, word32* len)
  * @return  BAD_FUNC_ARG when msgSz is negative.
  * @return  SIG_VERIFY_E when signature did not verify message.
  * @return  BAD_STATE_E when wrong state for operation.
- * @return  BUFFER_E when sigSz is invalid for parameters.
+ * @return  BUFFER_E when sigSz is not the signature length of a one-level
+ *          key, is more than HSS_MAX_SIG_LEN, or is not exactly the length
+ *          given by the typecodes of each level (trailing bytes are
+ *          rejected).
+ * @return  PUBLIC_KEY_E when a signed public key has an unknown or not
+ *          compiled in typecode, or uses another hash function than the root
+ *          (NIST SP 800-208, Section 4).
+ * @return  SIG_TYPE_E when a typecode in an LMS signature differs from its
+ *          public key's.
  */
 int wc_LmsKey_Verify(LmsKey* key, const byte* sig, word32 sigSz,
     const byte* msg, int msgSz)
@@ -2115,8 +2152,15 @@ int wc_LmsKey_Verify(LmsKey* key, const byte* sig, word32 sigSz,
         WOLFSSL_MSG("error: LMS key not ready for verification");
         ret = BAD_STATE_E;
     }
-    /* Check signature length. */
-    if ((ret == 0) && (sigSz != key->params->sig_len)) {
+    /* A single tree has one signature length. With more levels, the levels
+     * below the root may use other parameter sets (RFC 8554, Section 6), so
+     * the length depends on the typecodes in the signature: only bound it
+     * here and let wc_hss_verify() check it exactly. */
+    if ((ret == 0) && (key->params->levels == 1) &&
+            (sigSz != key->params->sig_len)) {
+        ret = BUFFER_E;
+    }
+    if ((ret == 0) && (sigSz > (word32)HSS_MAX_SIG_LEN)) {
         ret = BUFFER_E;
     }
 

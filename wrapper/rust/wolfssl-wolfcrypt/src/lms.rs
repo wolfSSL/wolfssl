@@ -793,12 +793,9 @@ impl Lms {
     /// the wolfSSL library error code value (including a verification failure
     /// code).
     pub fn verify(&mut self, sig: &[u8], msg: &[u8]) -> Result<(), i32> {
-        // wc_lms.c validates sigSz, but ext_lms.c passes sigSz through to
-        // hss_validate_signature without checking it. Validate here for both.
-        let expected_sig_len = self.get_sig_len()?;
-        if sig.len() != expected_sig_len {
-            return Err(sys::wolfCrypt_ErrorCodes_BUFFER_E);
-        }
+        // wc_LmsKey_Verify() checks sig.len(): a multi-level signature from
+        // another signer may be longer than get_sig_len(), as its lower
+        // levels may use other parameter sets (RFC 8554, Section 6).
         let sig_sz = crate::buffer_len_to_u32(sig.len())?;
         let msg_sz = crate::buffer_len_to_i32(msg.len())?;
         let rc = unsafe {
