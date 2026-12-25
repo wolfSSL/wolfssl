@@ -2731,6 +2731,8 @@ static int SetupKeys(const byte* input, int* sslBytes, SnifferSession* session,
     #ifdef WOLFSSL_ASYNC_CRYPT
         args->key = (SnifferKey*)XMALLOC(sizeof(SnifferKey), NULL,
             DYNAMIC_TYPE_SNIFFER_KEY);
+        if (args->key != NULL)
+            XMEMSET(args->key, 0, sizeof(SnifferKey));
     #endif
     }
 
@@ -2747,7 +2749,6 @@ static int SetupKeys(const byte* input, int* sslBytes, SnifferSession* session,
     #if defined(WOLFSSL_SNIFFER_KEYLOGFILE)
     if (session->context->useKeyLogFile) {
         ret = 0;
-        XMEMSET(args, 0, sizeof(SetupKeysArgs));
 
         /* We want to skip all the key setup and go right to master secret generation, which is
          * where we inject the master secret obtained from the keylog file */
