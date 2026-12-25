@@ -138,6 +138,10 @@ int wc_HSE_AcquireStream(uint8_t muInstance, int8_t* outStreamId)
             return ret;
         }
         sid = wc_HSE_TryClaimStStream(muInstance);
+        if (sid < 0) {
+            wc_HSE_ReclaimAll(WC_HSE_LOCK_HELD);
+            sid = wc_HSE_TryClaimStStream(muInstance);
+        }
         wolfSSL_CryptHwMutexUnLock();
         if (sid >= 0) {
             *outStreamId = sid;
@@ -164,6 +168,17 @@ void wc_HSE_ReleaseStream(uint8_t muInstance, int8_t streamId)
     else {
         WC_HSE_MEMORY_BARRIER();
     }
+    return;
+}
+
+void wc_HSE_ReleaseStStreamLocked(uint8_t muInstance, int8_t streamId)
+{
+    if (muInstance >= WC_HSE_NUM_MU_INSTANCES ||
+        !WC_HSE_VALID_STREAM_ID(streamId)) {
+        return;
+    }
+    s_stStreamClaim[muInstance][(uint8_t)streamId] = WC_HSE_SLOT_INACTIVE;
+    WC_HSE_MEMORY_BARRIER();
     return;
 }
 
