@@ -108,7 +108,9 @@ extern "C" {
 /* Big-number assembly - speeds up RSA, DH and ECC. */
 #define WC_CFG_ASM_SP              1
 
-/* Per-algorithm assembly - AES, SHA-2, SHA-3, ChaCha20, Poly1305. */
+/* Per-algorithm assembly - AES, SHA-2, SHA-3, ChaCha20, Poly1305, and on
+ * RISC-V 64 also X25519/Ed25519: add riscv-64-curve25519-asm.S to the
+ * project, or riscv-64-curve25519-asm_c.c with WC_CFG_ASM_INLINE. */
 #define WC_CFG_ASM_CRYPTO          1
 
 /* Set when the toolchain cannot assemble .S files. Uses the inline

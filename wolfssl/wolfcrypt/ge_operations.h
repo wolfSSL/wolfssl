@@ -130,6 +130,45 @@ WOLFSSL_LOCAL void ge_msub(ge_p1p1 *r, const ge_p3 *p, const ge_precomp *q);
 WOLFSSL_LOCAL void ge_add(ge_p1p1 *r, const ge_p3 *p, const ge_cached *q);
 WOLFSSL_LOCAL void ge_sub(ge_p1p1 *r, const ge_p3 *p, const ge_cached *q);
 
+/* RISC-V 64-bit double scalar multiplication (riscv-64-curve25519-asm).  The
+ * assembly only emits it inside HAVE_ED25519.  It works out the window digits
+ * and the multiples of A itself, in a buffer from the caller (8-byte aligned;
+ * its size, GE_DSM_RV64_TMP_SIZE, is in ge_operations.c).  Returns 0, or 1
+ * under WOLFSSL_CHECK_VER_FAULTS when the digit loop did not complete.
+ * WOLFSSL_RISCV_CURVE25519_51BIT - the default, see settings.h - selects the
+ * five 51-bit limb versions of the ladder, base point and double scalar
+ * multiplications. */
+#if defined(CURVED25519_RISCV64) && defined(HAVE_ED25519)
+    #define WOLFSSL_GE_HAVE_RISCV64_DSM
+    #ifdef WOLFSSL_RISCV_CURVE25519_51BIT
+/* The 51-bit limb version has its own table of multiples of B. */
+WOLFSSL_LOCAL int ge_double_scalarmult_vartime_riscv64(ge_p2 *r,
+    const unsigned char *a, const ge_p3 *A,
+    const unsigned char *b, byte *buf);
+    #else
+WOLFSSL_LOCAL int ge_double_scalarmult_vartime_riscv64(ge_p2 *r,
+    const unsigned char *a, const ge_p3 *A,
+    const unsigned char *b, const ge_precomp *Bi, byte *buf);
+    #endif
+#endif
+
+/* RISC-V 64-bit base point multiplication (riscv-64-curve25519-asm) - works out
+ * the digits and does the 64 x 8 table lookups itself: in its own table with
+ * WOLFSSL_RISCV_CURVE25519_51BIT, else in the base table passed in.  The
+ * assembly emits it with the group operations. */
+#if defined(CURVED25519_RISCV64) && (defined(HAVE_ED25519) || \
+    defined(WOLFSSL_CURVE25519_USE_ED25519))
+    #define WOLFSSL_GE_HAVE_RISCV64_SMB
+    #ifdef WOLFSSL_RISCV_CURVE25519_51BIT
+/* The 51-bit limb version has its own table of multiples of B. */
+WOLFSSL_LOCAL void ge_scalarmult_base_riscv64(ge_p3 *h,
+    const unsigned char *a);
+    #else
+WOLFSSL_LOCAL void ge_scalarmult_base_riscv64(ge_p3 *h,
+    const unsigned char *a, const ge_precomp *base);
+    #endif
+#endif
+
 /* AVX512-IFMA double scalar multiplication.  The guards mirror the ones the
  * assembly self-enables with in fe_x25519_asm.S, so that the C dispatch and
  * the assembly agree on whether the function exists.  Runtime CPUID decides

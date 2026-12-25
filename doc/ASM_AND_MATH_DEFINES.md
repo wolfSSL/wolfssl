@@ -547,9 +547,9 @@ in a hand-written build you need to supply them yourself.
 
 ### RISC-V (64-bit)
 
-`WOLFSSL_RISCV_ASM` enables AES, SHA-256, SHA-512, SHA-3, ChaCha20 and Poly1305
-assembly from `port/riscv64/`. Then add the defines for whichever extensions
-your hardware implements:
+`WOLFSSL_RISCV_ASM` enables AES, SHA-256, SHA-512, SHA-3, ChaCha20, Poly1305,
+X25519 and Ed25519 assembly from `port/riscv64/`. Then add the defines for
+whichever extensions your hardware implements:
 
 | Define | Extension |
 | --- | --- |
@@ -568,6 +568,17 @@ your hardware implements:
 `WOLFSSL_RISCV_ASM_INLINE` selects the `*_asm_c.c` inline variants in place of
 the `.S` files, as on ARM. `WOLFSSL_RISCV_ASM_NO_UNALIGNED` builds the paths
 that avoid unaligned loads and stores, for a core that does not permit them.
+
+X25519 and Ed25519 come from `riscv-64-curve25519-asm.S` (inline:
+`riscv-64-curve25519-asm_c.c`), base RV64IM only. They use five 51-bit limbs by
+default; define `WOLFSSL_RISCV_CURVE25519_64BIT` for the four 64-bit limb
+version. Define `NO_CURVED25519_RISCV64` (autotools:
+`--enable-curve25519=noasm` or `--enable-ed25519=noasm`) to use the C
+implementation instead. As with the x64 and ARM assembly, X25519 blinding
+(`WOLFSSL_CURVE25519_BLINDING` and the `wc_curve25519_*_blind` and
+`wc_curve25519_set_rng` APIs) is only enabled by default for the C
+implementation; defining `WOLFSSL_CURVE25519_BLINDING` yourself selects the
+C implementation. The assembly is not used in FIPS v6 and later builds.
 
 Three of the defines above are **reported but not selective**:
 `WOLFSSL_RISCV_CARRYLESS`, `WOLFSSL_RISCV_VECTOR_CARRYLESS` and
