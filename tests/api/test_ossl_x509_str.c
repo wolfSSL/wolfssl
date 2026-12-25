@@ -4648,6 +4648,46 @@ int test_X509_verify_cert_issuer_retry_candidates(void)
     }
 #endif
 
+#if defined(WC_RSA_PSS) && !defined(NO_FILESYSTEM)
+    /* A PSS padding failure is retryable. Keep it so a missing-issuer
+     * waiver cannot accept the chain. */
+    if (EXPECT_SUCCESS()) {
+        byte derPssRoot[2048], derPssLeaf[2048];
+        int szPssRoot = 0, szPssLeaf = 0;
+        X509* pssRoot = NULL;
+        X509* pssLeaf = NULL;
+        XFILE fp;
+
+        fp = XFOPEN("./certs/rsapss/ca-rsapss.der", "rb");
+        ExpectTrue(fp != XBADFILE);
+        if (fp != XBADFILE) {
+            szPssRoot = (int)XFREAD(derPssRoot, 1, sizeof(derPssRoot), fp);
+            XFCLOSE(fp);
+        }
+        fp = XFOPEN("./certs/rsapss/server-rsapss.der", "rb");
+        ExpectTrue(fp != XBADFILE);
+        if (fp != XBADFILE) {
+            szPssLeaf = (int)XFREAD(derPssLeaf, 1, sizeof(derPssLeaf), fp);
+            XFCLOSE(fp);
+        }
+        ExpectIntGT(szPssRoot, 8);
+        ExpectIntGT(szPssLeaf, 8);
+        ExpectIntLT(szPssLeaf, (int)sizeof(derPssLeaf));
+        if (szPssLeaf > 8 && szPssLeaf < (int)sizeof(derPssLeaf))
+            derPssLeaf[szPssLeaf - 1] ^= 0xff;
+        ExpectNotNull(pssRoot = load_retry_der(derPssRoot, szPssRoot));
+        ExpectNotNull(pssLeaf = load_retry_der(derPssLeaf, szPssLeaf));
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(verify_retry_chain(pssLeaf, pssRoot, NULL, 0,
+                reject_sig_waive_missing, 0, 0, &ret, &err), TEST_SUCCESS);
+            ExpectIntEQ(ret, 0);
+            ExpectIntEQ(err, X509_V_ERR_CERT_SIGNATURE_FAILURE);
+        }
+        X509_free(pssLeaf);
+        X509_free(pssRoot);
+    }
+#endif
+
     X509_free(root);
     X509_free(inter);
     X509_free(inter2);

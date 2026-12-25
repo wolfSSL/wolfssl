@@ -1312,10 +1312,8 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
     /* ParseCRL reports a bad signature ahead of an expired nextUpdate.
      * A signature waiver must not load that expired CRL. Ask for a
      * separate expiration waiver, as the use-time path already does. */
-    /* ParseCRL already requires nextUpdate, so nextDateFormat is set. */
-    if ((ret == 0) &&
-            (loadErr != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) &&
-            (verify != NO_VERIFY)) {
+    if ((ret == 0) && (loadErr == WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E)) &&
+            (dcrl->nextDateFormat != 0) && (verify != NO_VERIFY)) {
         int dateRet;
     #ifdef WOLFSSL_NO_CRL_NEXT_DATE
         if (dcrl->nextDateFormat == ASN_OTHER_TYPE)
@@ -1325,8 +1323,10 @@ int BufferLoadCRL(WOLFSSL_CRL* crl, const byte* buff, long sz, int type,
             dateRet = CheckCrlNextDate(dcrl->nextDate, dcrl->nextDateFormat,
                 MAX_DATE_SIZE);
         if (dateRet != 0) {
-            /* Expiration needs its own callback waiver. */
-            if (!CrlLoadCallback(crl, dateRet, verify)) {
+            /* A parse error cannot be waived. Expiration needs its own
+             * callback waiver. */
+            if ((dateRet != WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR)) ||
+                    !CrlLoadCallback(crl, dateRet, verify)) {
                 ret = dateRet;
             }
         }
