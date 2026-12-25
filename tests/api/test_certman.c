@@ -833,7 +833,9 @@ int test_wolfSSL_CertManagerSetVerify(void)
 #if !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_SHA256) && \
     defined(WOLFSSL_CERT_GEN) && defined(WOLFSSL_CERT_EXT) && \
     !defined(NO_SKID) && (!defined(NO_WOLFSSL_CLIENT) || \
-    !defined(WOLFSSL_NO_CLIENT_AUTH) || defined(OPENSSL_EXTRA))
+    !defined(WOLFSSL_NO_CLIENT_AUTH) || defined(OPENSSL_EXTRA)) && \
+    !defined(NO_ASN_TIME) && !defined(WC_NO_RNG) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY)
 #define TEST_CM_NAME_SHADOW
 /* Self-signed when issuerDer is NULL. No AKID is written. */
 static int test_cm_shadow_gen(byte* out, int outSz, RsaKey* subjKey,

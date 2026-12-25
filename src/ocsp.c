@@ -230,6 +230,21 @@ int CheckCertOCSP(WOLFSSL_OCSP* ocsp, DecodedCert* cert)
     return CheckCertOCSP_ex(ocsp, cert, NULL);
 }
 
+/* Call with ocspLock held. */
+static OcspEntry* FindOcspEntry(WOLFSSL_OCSP* ocsp, OcspRequest* request)
+{
+    OcspEntry* entry;
+
+    for (entry = ocsp->ocspList; entry; entry = entry->next)
+        if (XMEMCMP(entry->issuerHash,    request->issuerHash,
+                                                         OCSP_DIGEST_SIZE) == 0
+        &&  XMEMCMP(entry->issuerKeyHash, request->issuerKeyHash,
+                                                         OCSP_DIGEST_SIZE) == 0)
+            break;
+
+    return entry;
+}
+
 static int GetOcspEntry(WOLFSSL_OCSP* ocsp, OcspRequest* request,
                                                               OcspEntry** entry)
 {
@@ -242,12 +257,7 @@ static int GetOcspEntry(WOLFSSL_OCSP* ocsp, OcspRequest* request,
         return BAD_MUTEX_E;
     }
 
-    for (*entry = ocsp->ocspList; *entry; *entry = (*entry)->next)
-        if (XMEMCMP((*entry)->issuerHash,    request->issuerHash,
-                                                         OCSP_DIGEST_SIZE) == 0
-        &&  XMEMCMP((*entry)->issuerKeyHash, request->issuerKeyHash,
-                                                         OCSP_DIGEST_SIZE) == 0)
-            break;
+    *entry = FindOcspEntry(ocsp, request);
 
     wc_UnLockMutex(&ocsp->ocspLock);
 
@@ -597,10 +607,22 @@ int CheckOcspRequest(WOLFSSL_OCSP* ocsp, OcspRequest* ocspRequest,
         if (isNew) {
             if (entry->status != NULL) {
                 if (wc_LockMutex(&ocsp->ocspLock) == 0) {
-                    entry->next = ocsp->ocspList;
-                    ocsp->ocspList = entry;
+                    OcspEntry* cur = FindOcspEntry(ocsp, ocspRequest);
+
+                    if (cur != NULL) {
+                        /* Added while the response was fetched. */
+                        entry->status->next = cur->status;
+                        cur->status = entry->status;
+                        cur->ownStatus = 1;
+                        cur->totalStatus++;
+                        entry->status = NULL;
+                    }
+                    else {
+                        entry->next = ocsp->ocspList;
+                        ocsp->ocspList = entry;
+                        isNew = 0;
+                    }
                     wc_UnLockMutex(&ocsp->ocspLock);
-                    isNew = 0;
                 }
             }
             if (isNew) {

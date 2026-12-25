@@ -8485,6 +8485,10 @@ int test_tls13_export_keep_arrays_late(void)
     struct test_memio_ctx test_ctx;
     byte ekm[32];
     const char label[] = "EXPERIMENTAL test";
+#ifdef WOLFSSL_SESSION_EXPORT
+    byte* state = NULL;
+    unsigned int stateSz = 0;
+#endif
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
@@ -8518,6 +8522,34 @@ int test_tls13_export_keep_arrays_late(void)
     /* The client's request was in time for this connection. */
     ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
         label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_SUCCESS);
+
+    /* New arrays do not bring the freed secret back. */
+    wolfSSL_FreeArrays(ssl_c);
+    wolfSSL_KeepArrays(ssl_c);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl_c->arrays);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+
+#ifdef WOLFSSL_SESSION_EXPORT
+    /* Nor does an imported connection use the secret of the last one. */
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_tls_export(ssl_c, NULL, &stateSz),
+        WC_NO_ERR_TRACE(LENGTH_ONLY_E));
+    ExpectNotNull(state = (byte*)XMALLOC(stateSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntGT(wolfSSL_tls_export(ssl_c, state, &stateSz), 0);
+    ExpectIntGT(wolfSSL_tls_import(ssl_c, state, stateSz), 0);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+    XFREE(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);

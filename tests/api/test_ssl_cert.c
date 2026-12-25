@@ -6479,15 +6479,21 @@ static struct {
     int  leafCount;
     int  strayFound;
     int  caAtOne;
+    int  misplaced;
 } test_chain_stray_probe;
 
 static int test_chain_stray_probe_cb(int preverify,
     WOLFSSL_X509_STORE_CTX* store)
 {
     WOLF_STACK_OF(WOLFSSL_X509)* sk = wolfSSL_X509_STORE_CTX_get_chain(store);
+    int depth = wolfSSL_X509_STORE_CTX_get_error_depth(store);
     int i;
 
-    for (i = 0; i < wolfSSL_sk_X509_num(sk); i++) {
+    if (wolfSSL_X509_cmp(wolfSSL_sk_X509_value(sk, depth),
+            wolfSSL_X509_STORE_CTX_get_current_cert(store)) != 0) {
+        test_chain_stray_probe.misplaced = 1;
+    }
+    for (i = 0; depth == 0 && i < wolfSSL_sk_X509_num(sk); i++) {
         int derSz = 0;
         const byte* der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, i),
             &derSz);
@@ -6498,7 +6504,7 @@ static int test_chain_stray_probe_cb(int preverify,
             test_chain_stray_probe.strayFound = 1;
         }
     }
-    if (wolfSSL_X509_STORE_CTX_get_error_depth(store) == 0) {
+    if (depth == 0) {
         int derSz = 0;
         const byte* der = wolfSSL_X509_get_der(wolfSSL_sk_X509_value(sk, 1),
             &derSz);
@@ -6571,6 +6577,7 @@ static int test_chain_stray_run(const char* strayFile, const char* caFile,
     ExpectIntEQ(test_chain_stray_probe.leafCount, expCount);
     ExpectIntEQ(test_chain_stray_probe.strayFound, expStray);
     ExpectIntEQ(test_chain_stray_probe.caAtOne, expCaAtOne);
+    ExpectIntEQ(test_chain_stray_probe.misplaced, 0);
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
@@ -6594,7 +6601,7 @@ int test_wolfSSL_STORE_CTX_get_chain_stray_cert(void)
     /* A trusted root that did not issue the server's cert. */
     ExpectIntEQ(test_chain_stray_run("./certs/ca-ecc-cert.der", NULL, 2, 0, 1),
         TEST_SUCCESS);
-#ifdef WOLFSSL_ALT_CERT_CHAINS
+#if defined(WOLFSSL_ALT_CERT_CHAINS) && (WOLFSSL_MIN_RSA_BITS <= 1024)
     /* The issuer's name on another key, sent by the peer. */
     ExpectIntEQ(test_chain_stray_run("./certs/ca-cert-chain.der", NULL, 2, 0,
         1), TEST_SUCCESS);
@@ -6602,9 +6609,11 @@ int test_wolfSSL_STORE_CTX_get_chain_stray_cert(void)
     /* The real issuer, sent by the peer. */
     ExpectIntEQ(test_chain_stray_run("./certs/ca-cert.der", NULL, 2, 1, 1),
         TEST_SUCCESS);
+#if WOLFSSL_MIN_RSA_BITS <= 1024
     /* The issuer's name on another key, trusted by the client. */
     ExpectIntEQ(test_chain_stray_run("./certs/ca-cert-chain.der",
         "./certs/ca-cert-chain.der", 1, 0, 0), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 }
@@ -6643,8 +6652,8 @@ int test_wolfSSL_STORE_CTX_get_chain_self_issued(void)
     ExpectNotNull(store = wolfSSL_X509_STORE_new());
     ExpectIntEQ(wolfSSL_X509_STORE_add_cert(store, certs[1]), WOLFSSL_SUCCESS);
 
-    /* The root comes from the store, then from the peer. */
-    for (count = 1; count <= 2; count++) {
+    /* No certs, then the root from the store, then from the peer. */
+    for (count = 0; count <= 2; count++) {
         ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
         ExpectIntEQ(wolfSSL_X509_STORE_CTX_init(ctx, store, NULL, NULL),
             WOLFSSL_SUCCESS);
@@ -6653,8 +6662,8 @@ int test_wolfSSL_STORE_CTX_get_chain_self_issued(void)
             ctx->sesChain = peer;
         }
         ExpectNotNull(sk = wolfSSL_X509_STORE_CTX_get_chain(ctx));
-        ExpectIntEQ(wolfSSL_sk_X509_num(sk), 2);
-        for (i = 0; i < 2; i++) {
+        ExpectIntEQ(wolfSSL_sk_X509_num(sk), (count == 0) ? 0 : 2);
+        for (i = 0; count > 0 && i < 2; i++) {
             ExpectIntEQ(wolfSSL_X509_cmp(wolfSSL_sk_X509_value(sk, i),
                 certs[i]), 0);
         }

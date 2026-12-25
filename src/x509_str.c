@@ -2025,6 +2025,7 @@ WOLFSSL_STACK* wolfSSL_X509_STORE_CTX_get_chain(WOLFSSL_X509_STORE_CTX* ctx)
         WOLFSSL_STACK*     sk = wolfSSL_sk_new_node(ctx->heap);
         WOLFSSL_STACK*     peers;
         WOLFSSL_X509*      top = NULL;
+        WOLFSSL_X509*      cur = NULL;
         WOLFSSL_X509*      issuer;
 
         if (sk == NULL)
@@ -2059,14 +2060,20 @@ WOLFSSL_STACK* wolfSSL_X509_STORE_CTX_get_chain(WOLFSSL_X509_STORE_CTX* ctx)
                 error = 1;
                 break;
             }
+            /* A CA from the store may be reported at this depth instead. */
+            if (i == ctx->peerCertDepth &&
+                    wolfSSL_X509_cmp(x509, ctx->current_cert) == 0) {
+                cur = x509;
+            }
         }
 
         if (!error) {
+            /* NULL when the peer sent no certs, for an empty chain. */
             top = wolfSSL_sk_X509_value(peers, 0);
-            if (X509StoreChainPush(sk, top) != WOLFSSL_SUCCESS)
+            if (top != NULL && X509StoreChainPush(sk, top) != WOLFSSL_SUCCESS)
                 error = 1;
         }
-        if (!error) {
+        if (!error && top != NULL) {
             /* Only peer certs that signed the path from the leaf. */
             while (wolfSSL_X509_check_issued(top, top) != WOLFSSL_X509_V_OK &&
                     X509StoreGetIssuerSkip(&issuer, peers, top, sk, 1) ==
@@ -2077,12 +2084,21 @@ WOLFSSL_STACK* wolfSSL_X509_STORE_CTX_get_chain(WOLFSSL_X509_STORE_CTX* ctx)
                 }
                 top = issuer;
             }
+            /* The cert being reported must be at error_depth. When it is not
+             * on the path, give the certs in the order sent. */
+            if (cur != NULL &&
+                    wolfSSL_sk_X509_value(sk, ctx->peerCertDepth) != cur) {
+                wolfSSL_sk_X509_pop_free(sk, NULL);
+                sk = peers;
+                peers = NULL;
+                top = wolfSSL_sk_X509_value(sk, wolfSSL_sk_X509_num(sk) - 1);
+            }
         }
 
 #if defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) || \
     defined(OPENSSL_EXTRA)
         /* add CA used to verify top of chain to the list */
-        if (!error &&
+        if (!error && top != NULL &&
                 wolfSSL_X509_check_issued(top, top) != WOLFSSL_X509_V_OK) {
             issuer = NULL;
             if (wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, ctx, top)

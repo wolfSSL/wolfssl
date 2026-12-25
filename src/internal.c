@@ -1730,6 +1730,11 @@ static int ImportOptions(WOLFSSL* ssl, const byte* exp, word32 len, byte ver,
     word16 dhKeySz;
 #endif
 
+#if defined(HAVE_KEYING_MATERIAL) && defined(WOLFSSL_TLS13)
+    /* The exporter secret is not part of the export. */
+    options->haveExporterSecret = 0;
+#endif
+
     switch (ver) {
         case WOLFSSL_EXPORT_VERSION:
             if (len < DTLS_EXPORT_OPT_SZ) {
@@ -10083,6 +10088,9 @@ void FreeArrays(WOLFSSL* ssl, int keep)
     }
     XFREE(ssl->arrays, ssl->heap, ARRAYS_MEM_TYPE);
     ssl->arrays = NULL;
+#if defined(HAVE_KEYING_MATERIAL) && defined(WOLFSSL_TLS13)
+    ssl->options.haveExporterSecret = 0;
+#endif
 }
 
 void FreeKey(WOLFSSL* ssl, int type, void** pKey)
