@@ -11017,6 +11017,27 @@ static void FreeSSL_StaticMemory(WOLFSSL* ssl)
 }
 #endif /* WOLFSSL_STATIC_MEMORY */
 
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
+/* Frees the post-handshake request contexts of the connection. */
+void wolfssl_local_FreeCertReqCtx(WOLFSSL* ssl)
+{
+    CertReqCtx* curr;
+
+    while (ssl->certReqCtx != NULL) {
+        curr = ssl->certReqCtx;
+        ssl->certReqCtx = curr->next;
+        XFREE(curr, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    while (ssl->certReqCtxSeen != NULL) {
+        curr = ssl->certReqCtxSeen;
+        ssl->certReqCtxSeen = curr->next;
+        XFREE(curr, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    ssl->certReqCtxSeenCnt = 0;
+    ssl->certReqCtxSentCnt = 0;
+}
+#endif
+
 /* In case holding SSL object in array and don't want to free actual ssl */
 void wolfSSL_ResourceFree(WOLFSSL* ssl)
 {
@@ -11290,11 +11311,7 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     }
 #endif /* defined(HAVE_OCSP) && (defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY)) */
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_POST_HANDSHAKE_AUTH)
-    while (ssl->certReqCtx != NULL) {
-        CertReqCtx* curr = ssl->certReqCtx;
-        ssl->certReqCtx = curr->next;
-        XFREE(curr, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
-    }
+    wolfssl_local_FreeCertReqCtx(ssl);
 #endif
 #ifdef WOLFSSL_STATIC_EPHEMERAL
     #ifndef NO_DH
@@ -39011,6 +39028,19 @@ static int IsTls13CipherSuite(byte first, byte second)
         /* We don't want to resume in SCR */
         if (IsSCR(ssl))
             ssl->options.resuming = 0;
+#endif
+
+#if defined(HAVE_SNI) && !defined(NO_TLS)
+        ret = wolfssl_local_ClientSniCapture(ssl);
+        if (ret != 0)
+            return ret;
+        /* RFC 6066 3: offer the session only for the name it was established
+         * with. Decided before the session id and ticket are added. */
+        if (ssl->options.resuming &&
+                !wolfssl_local_ClientSniMatchesSession(ssl)) {
+            WOLFSSL_MSG("SNI differs from the session's, not resuming");
+            ssl->options.resuming = 0;
+        }
 #endif
 
         idSz = ssl->options.resuming ? ssl->session->sessionIDSz : 0;

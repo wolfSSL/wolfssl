@@ -3083,11 +3083,13 @@ static void wb_certificate_request_contexts(void)
         pending.len = cases[i].len;
         pending.ctx = cases[i].ctx;
         ssl->options.connectState = FINISHED_DONE;
-        ssl->certReqCtx = &pending;
+        ssl->certReqCtxSeen = &pending;
+        ssl->certReqCtxSeenCnt = 1;
         wolfSSL_SSLSetIOSend(ssl, wb_discard_send);
         /* Non-duplicates reach the deliberately absent extension length. */
         ret = DoTls13CertificateRequest(ssl, request, &idx, sizeof(request));
-        ssl->certReqCtx = NULL;
+        ssl->certReqCtxSeen = NULL;
+        ssl->certReqCtxSeenCnt = 0;
         if (ret != cases[i].expected) {
             printf("  [wb] CertificateRequest context row %u: got %d, expected %d\n",
                 (unsigned)i, ret, cases[i].expected);
@@ -4516,8 +4518,10 @@ static void wb_ticket_early_data(const byte* binder)
         WOLFSSL_SESSION* cached = wolfSSL_SESSION_new();
         InternalTicket ticket;
         PreSharedKey psk, unknown;
-        TLSX keys, modes, early, share, *saved;
+        TLSX keys, modes, early, share, groups, *saved;
         KeyShareEntry keyShare;
+        /* SupportedCurves layout: count, cap, then the names. */
+        word16 groupList[3];
         Suites suites;
         byte id[] = "ticket", otherId[] = "unknown";
         byte hello[HANDSHAKE_HEADER_SZ + OPAQUE16_LEN +
@@ -4574,6 +4578,14 @@ static void wb_ticket_early_data(const byte* binder)
             share.type = TLSX_KEY_SHARE;
             share.data = &keyShare;
             early.next = &share;
+            /* A mutual group keeps psk_dhe_ke over the psk_ke fallback. */
+            XMEMSET(&groups, 0, sizeof(groups));
+            groupList[0] = 1;
+            groupList[1] = 1;
+            groupList[2] = WOLFSSL_ECC_SECP256R1;
+            groups.type = TLSX_SUPPORTED_GROUPS;
+            groups.data = groupList;
+            share.next = &groups;
         }
         XMEMSET(&suites, 0, sizeof(suites));
         XMEMCPY(suites.suites, ticket.suite, SUITE_LEN);

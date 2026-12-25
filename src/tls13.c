@@ -5213,6 +5213,19 @@ int SendTls13ClientHello(WOLFSSL* ssl)
         }
     }
 
+#ifdef HAVE_SNI
+    ret = wolfssl_local_ClientSniCapture(ssl);
+    if (ret != 0)
+        return ret;
+    /* RFC 8446 4.6.1: resumption checks no certificate, so resume only for
+     * the name the session was established with. Decided before the message
+     * is sized, as resuming changes the legacy session id. */
+    if (ssl->options.resuming && !wolfssl_local_ClientSniMatchesSession(ssl)) {
+        WOLFSSL_MSG("SNI differs from the session's, not resuming");
+        ssl->options.resuming = 0;
+    }
+#endif
+
     suites = WOLFSSL_SUITES(ssl);
     if (suites == NULL) {
         WOLFSSL_MSG("Bad suites pointer in SendTls13ClientHello");
@@ -6014,6 +6027,14 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif /* WOLFSSL_DTLS13 */
 
         if (wantDowngrade && ssl->options.downgrade) {
+            /* RFC 8446 4.1.4: the ServerHello must keep the version the
+             * HelloRetryRequest selected. */
+            if (ssl->msgsReceived.got_hello_retry_request) {
+                WOLFSSL_MSG("ServerHello after HelloRetryRequest downgrades");
+                SendAlert(ssl, alert_fatal, illegal_parameter);
+                WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+                return INVALID_PARAMETER;
+            }
             /* Force client hello version 1.2 to work for static RSA. */
             ssl->chVersion.minor = TLSv1_2_MINOR;
             ssl->version.minor = TLSv1_2_MINOR;
@@ -6142,6 +6163,15 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             WOLFSSL_ERROR_VERBOSE(INCOMPLETE_DATA);
             return INCOMPLETE_DATA;
         }
+        /* RFC 8446 4.1.4: the ServerHello must keep the HelloRetryRequest's
+         * selected_version, so it cannot drop supported_versions. */
+        if (ssl->msgsReceived.got_hello_retry_request) {
+            WOLFSSL_MSG("ServerHello after HelloRetryRequest lacks "
+                        "supported_versions");
+            SendAlert(ssl, alert_fatal, illegal_parameter);
+            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+            return INVALID_PARAMETER;
+        }
 
         if (!ssl->options.downgrade) {
             /* A plain ServerHello with no extensions is not offering TLS 1.3
@@ -6218,6 +6248,15 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                             "extension");
                 WOLFSSL_ERROR_VERBOSE(INCOMPLETE_DATA);
                 return INCOMPLETE_DATA;
+            }
+            /* RFC 8446 4.1.4: the ServerHello must keep the HelloRetryRequest's
+             * selected_version, so it cannot drop supported_versions. */
+            if (ssl->msgsReceived.got_hello_retry_request) {
+                WOLFSSL_MSG("ServerHello after HelloRetryRequest lacks "
+                            "supported_versions");
+                SendAlert(ssl, alert_fatal, illegal_parameter);
+                WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+                return INVALID_PARAMETER;
             }
             if (!ssl->options.downgrade) {
                 WOLFSSL_MSG("Server trying to downgrade to version less than "
@@ -6736,6 +6775,61 @@ static int DoTls13EncryptedExtensions(WOLFSSL* ssl, const byte* input,
 }
 
 #ifndef NO_CERTS
+#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+/* Returns 1 when list holds the request context ctx of len bytes. */
+static int CertReqCtxListHas(const CertReqCtx* list, const byte* ctx,
+                             word16 len)
+{
+    const CertReqCtx* curr;
+    int found = 0;
+
+    for (curr = list; curr != NULL; curr = curr->next) {
+        if (curr->len != len)
+            continue;
+        if (XMEMCMP(&curr->ctx, ctx, len) == 0) {
+            found = 1;
+            break;
+        }
+    }
+
+    return found;
+}
+
+/* Records a received request context so a later reuse is caught after the
+ * pending entry is answered. The oldest is dropped past the limit. */
+static int CertReqCtxRemember(WOLFSSL* ssl, const byte* ctx, word16 len)
+{
+    CertReqCtx* node;
+    CertReqCtx* prev;
+    int ret = 0;
+
+    node = (CertReqCtx*)XMALLOC(sizeof(CertReqCtx) + (len == 0 ? 0 : len - 1),
+        ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (node == NULL)
+        ret = MEMORY_E;
+
+    if (ret == 0) {
+        node->next = ssl->certReqCtxSeen;
+        node->csr = 0;
+        node->len = (byte)len;
+        XMEMCPY(&node->ctx, ctx, len);
+        ssl->certReqCtxSeen = node;
+        ssl->certReqCtxSeenCnt++;
+
+        if (ssl->certReqCtxSeenCnt > WOLFSSL_MAX_PHA_CTX_HISTORY) {
+            prev = ssl->certReqCtxSeen;
+            while (prev->next->next != NULL)
+                prev = prev->next;
+            XFREE(prev->next, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            prev->next = NULL;
+            ssl->certReqCtxSeenCnt--;
+        }
+    }
+
+    return ret;
+}
+#endif /* WOLFSSL_POST_HANDSHAKE_AUTH */
+
 /* handle processing TLS v1.3 certificate_request (13) */
 /* Handle a TLS v1.3 CertificateRequest message.
  * This message is always encrypted.
@@ -6818,16 +6912,13 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
      */
     reqCtxLen = len;
     reqCtxData = input + *inOutIdx;
-    /* Reject a context that duplicates one still pending on the connection. */
+    /* RFC 8446 4.3.2: the context is unique within the connection. The
+     * history holds every context received, answered or still pending. */
     if (ssl->options.connectState >= FINISHED_DONE) {
-        CertReqCtx* dup;
-        for (dup = ssl->certReqCtx; dup != NULL; dup = dup->next) {
-            if (dup->len == reqCtxLen &&
-                    XMEMCMP(&dup->ctx, reqCtxData, reqCtxLen) == 0) {
-                SendAlert(ssl, alert_fatal, illegal_parameter);
-                WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
-                return INVALID_PARAMETER;
-            }
+        if (CertReqCtxListHas(ssl->certReqCtxSeen, reqCtxData, reqCtxLen)) {
+            SendAlert(ssl, alert_fatal, illegal_parameter);
+            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+            return INVALID_PARAMETER;
         }
     }
 #endif
@@ -6850,6 +6941,11 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
 #ifdef HAVE_SIGNED_CERT_TIMESTAMP
     /* Each request asks for SCTs or not. */
     ssl->sctRequested = 0;
+#endif
+#if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST)
+    /* Set again by the parse only when this request carries status_request. */
+    ssl->options.certReqCsr = 0;
 #endif
     if ((ret = wolfssl_local_TLSX_Parse(ssl, input + *inOutIdx, len,
                                         certificate_request, &peerSuites))) {
@@ -6940,10 +7036,17 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
         if (certReqCtx == NULL)
             return MEMORY_E;
         certReqCtx->next = ssl->certReqCtx;
+    #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+        certReqCtx->csr = ssl->options.certReqCsr;
+    #else
+        certReqCtx->csr = 0;
+    #endif
         certReqCtx->len = reqCtxLen;
         XMEMCPY(&certReqCtx->ctx, reqCtxData, reqCtxLen);
         ssl->certReqCtx = certReqCtx;
     }
+    if (ssl->options.connectState >= FINISHED_DONE)
+        ret = CertReqCtxRemember(ssl, reqCtxData, reqCtxLen);
 #endif
 
     WOLFSSL_LEAVE("DoTls13CertificateRequest", ret);
@@ -7492,6 +7595,28 @@ static int PskModesUsable(const WOLFSSL* ssl, const Suites* clSuites)
 #endif
 }
 
+#ifdef HAVE_SUPPORTED_CURVES
+/* Returns 1 when policy requires (EC)DHE with the PSK. A mandatory external
+ * PSK (failNoPSK) needs it, except on session-ticket resumption. */
+static int PskDheRequired(const WOLFSSL* ssl, int resuming)
+{
+    return ssl->options.onlyPskDheKe ||
+           (ssl->options.failNoPSK && !resuming);
+}
+
+/* Returns 1 when psk_ke must be used because no group in extensions is mutual.
+ * RFC 8446 4.1.1: without a mutual group psk_ke still works if offered. A
+ * policy that requires (EC)DHE keeps that path, which then fails with
+ * handshake_failure. Shared with the DTLS 1.3 stateless reply. */
+int wolfssl_local_PskKeOnlyFallback(const WOLFSSL* ssl, TLSX* extensions,
+                                    word32 modes, int resuming)
+{
+    if (PskDheRequired(ssl, resuming) || (modes & (1 << PSK_KE)) == 0)
+        return 0;
+    return !wolfssl_local_TLSX_KeyShare_HaveMutualGroup(ssl, extensions);
+}
+#endif
+
 /* Handle any Pre-Shared Key (PSK) extension.
  * Must do this in ClientHello as it requires a hash of the truncated message.
  * Don't know size of binders until Pre-Shared Key extension has been parsed.
@@ -7647,6 +7772,9 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
 
     if (*usingPSK != 0) {
         word32 modes;
+    #ifdef HAVE_SUPPORTED_CURVES
+        int dheRequired;
+    #endif
 #ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
         int usingCertWithExternPsk = 0;
         TLSX* certExt = NULL;
@@ -7768,10 +7896,13 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
     #endif
 #endif
     #ifdef HAVE_SUPPORTED_CURVES
+        dheRequired = PskDheRequired(ssl, ssl->options.resuming);
         ext = TLSX_Find(ssl->extensions, TLSX_KEY_SHARE);
         /* Use (EC)DHE for forward-security if possible. */
         if (((modes & (1 << PSK_DHE_KE)) != 0 &&
-             !ssl->options.noPskDheKePolicy && ext != NULL)
+             !ssl->options.noPskDheKePolicy && ext != NULL &&
+             !wolfssl_local_PskKeOnlyFallback(ssl, ssl->extensions, modes,
+                                              ssl->options.resuming))
 #ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
              || usingCertWithExternPsk
 #endif
@@ -7787,8 +7918,7 @@ static int CheckPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 helloSz,
                 ssl->namedGroup = ssl->session->namedGroup;
             *usingPSK = 2; /* generate new ephemeral key */
         }
-        else if (ssl->options.onlyPskDheKe ||
-                 (ssl->options.failNoPSK && !ssl->options.resuming)) {
+        else if (dheRequired) {
             /* A mandatory external PSK (failNoPSK) must be combined with
              * (EC)DHE for forward secrecy, so reject a pure psk_ke
              * negotiation. Session-ticket resumption is exempt.
@@ -10964,6 +11094,7 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     sword32 length;
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
     byte*  certReqCtx = NULL;
+    byte   certReqCsr = 0;
 #endif
 #ifndef WOLFSSL_NO_SIGALG
     int    chainRet;
@@ -10989,7 +11120,9 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->certReqCtx != NULL) {
         certReqCtxLen = ssl->certReqCtx->len;
         certReqCtx = &ssl->certReqCtx->ctx;
+        certReqCsr = ssl->certReqCtx->csr;
     }
+    (void)certReqCsr;
 #endif
 
 #if defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_SETUP_CB)
@@ -11080,8 +11213,9 @@ static int SendTls13Certificate(WOLFSSL* ssl)
          * the client sends its own Certificate and staples for it. */
         withCsr = (ssl->options.side == WOLFSSL_SERVER_END)
         #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+            /* RFC 8446 4.4.2: only when the CertificateRequest asked. */
             || (ssl->options.side == WOLFSSL_CLIENT_END
-                && ssl->options.handShakeDone)
+                && ssl->options.handShakeDone && certReqCsr)
         #endif
             ;
     #endif
@@ -11376,7 +11510,11 @@ static int SendTls13Certificate(WOLFSSL* ssl)
     }
 
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->certReqCtx != NULL) {
+    /* A WANT_WRITE retry with fragOffset set still sizes the message from this
+     * context. At zero the message is built: the handshake flushes it without
+     * calling here again. */
+    if (ssl->options.side == WOLFSSL_CLIENT_END && ssl->certReqCtx != NULL &&
+            ssl->fragOffset == 0) {
         CertReqCtx* ctx = ssl->certReqCtx;
         ssl->certReqCtx = ssl->certReqCtx->next;
         XFREE(ctx, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -18143,13 +18281,9 @@ int wolfSSL_request_certificate(WOLFSSL* ssl)
         return NOT_READY_ERROR;
     if (!ssl->options.postHandshakeAuth)
         return POST_HAND_AUTH_ERROR;
-    if (ssl->certReqCtx != NULL) {
-        if (ssl->certReqCtx->len != 1)
-            return BAD_STATE_E;
-        /* We support sending up to 255 certificate requests */
-        if (ssl->certReqCtx->ctx == 255)
-            return BAD_STATE_E;
-    }
+    /* Contexts are one byte and never reused on the connection. */
+    if (ssl->certReqCtxSentCnt > 255)
+        return BAD_STATE_E;
 
     certReqCtx = (CertReqCtx*)XMALLOC(sizeof(CertReqCtx), ssl->heap,
                                                        DYNAMIC_TYPE_TMP_BUFFER);
@@ -18158,8 +18292,8 @@ int wolfSSL_request_certificate(WOLFSSL* ssl)
     XMEMSET(certReqCtx, 0, sizeof(CertReqCtx));
     certReqCtx->next = ssl->certReqCtx;
     certReqCtx->len = 1;
-    if (certReqCtx->next != NULL)
-        certReqCtx->ctx = certReqCtx->next->ctx + 1;
+    certReqCtx->ctx = (byte)ssl->certReqCtxSentCnt;
+    ssl->certReqCtxSentCnt++;
     ssl->certReqCtx = certReqCtx;
 
     ssl->msgsReceived.got_certificate = 0;

@@ -272,6 +272,7 @@ typedef struct PskInfo {
     byte cipherSuite0;
     byte cipherSuite;
     byte isValid:1;
+    byte isResumption:1;
 } PskInfo;
 #endif
 
@@ -707,6 +708,7 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                     pskInfo->cipherSuite0 = current->it->suite[0];
                     pskInfo->cipherSuite  = current->it->suite[1];
                     pskInfo->isValid      = 1;
+                    pskInfo->isResumption = 1;
                     goto cleanup;
                 }
             }
@@ -776,6 +778,7 @@ static int SendStatelessReplyDtls13(const WOLFSSL* ssl, WolfSSL_CH* ch)
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
     byte usePSK = 0;
     byte doKE = 0;
+    int pskKeOnly = 0;
 #endif
     CipherSuite cs;
     CipherSpecs specs;
@@ -913,8 +916,13 @@ static int SendStatelessReplyDtls13(const WOLFSSL* ssl, WolfSSL_CH* ch)
                                                client_hello, &modes);
             if (ret != 0)
                 goto dtls13_cleanup;
+        #ifdef HAVE_SUPPORTED_CURVES
+            /* Match CheckPreSharedKeys() so both passes pick the same mode. */
+            pskKeOnly = wolfssl_local_PskKeOnlyFallback(ssl, parsedExts, modes,
+                                                        pskInfo.isResumption);
+        #endif
             if ((modes & (1 << PSK_DHE_KE)) &&
-                    !ssl->options.noPskDheKePolicy) {
+                    !ssl->options.noPskDheKePolicy && !pskKeOnly) {
                 if (!haveKS)
                     ERROR_OUT(PSK_KEY_ERROR, dtls13_cleanup);
                 doKE = 1;
