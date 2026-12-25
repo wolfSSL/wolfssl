@@ -4584,6 +4584,8 @@ static int ProcessClientHello(const byte* input, int* sslBytes,
                 return WOLFSSL_FATAL_ERROR;
             }
             /* cache key share data till server_hello */
+            XFREE(session->cliKeyShare, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            session->cliKeyShare = NULL;
             session->cliKeyShareSz = ksLen;
             if (ksLen > 0) {
                 session->cliKeyShare = (byte*)XMALLOC(ksLen, NULL, DYNAMIC_TYPE_TMP_BUFFER);
