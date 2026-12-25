@@ -366,7 +366,6 @@ static int test_system_ca_search(WOLFSSL_CTX* ctx)
 }
 #endif
 
-#ifndef WC_STRICT_SIG
 static int test_cert_public_key(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
 {
     DecodedCert* cert = (DecodedCert*)XMALLOC(sizeof(*cert), ctx->heap,
@@ -380,6 +379,25 @@ static int test_cert_public_key(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         goto done;
 
     ProcessBufferCertSetHave(NULL, NULL, cert);
+    {
+        /* A server context drops ECC for an RSA certificate. */
+        byte side = ctx->method->side;
+        byte haveECC = ctx->haveECC;
+        byte haveStaticECC = ctx->haveStaticECC;
+        byte haveECDSAsig = ctx->haveECDSAsig;
+
+        ctx->method->side = WOLFSSL_SERVER_END;
+        ProcessBufferCertSetHave(ctx, NULL, cert);
+        ctx->method->side = side;
+        if (ctx->haveECC || ctx->haveECDSAsig || !ctx->haveRSA)
+            goto done;
+        if (haveECC)
+            ctx->haveECC = 1;
+        if (haveStaticECC)
+            ctx->haveStaticECC = 1;
+        if (haveECDSAsig)
+            ctx->haveECDSAsig = 1;
+    }
     ProcessBufferCertSetHave(ctx, NULL, cert);
     ProcessBufferCertSetHave(NULL, ssl, cert);
     if (ProcessBufferCertPublicKey(NULL, NULL, cert, 1) !=
@@ -395,7 +413,6 @@ done:
     XFREE(cert, ctx->heap, DYNAMIC_TYPE_DCERT);
     return failed;
 }
-#endif
 
 #ifndef NO_DH
 static int test_tmp_dh_helper(WOLFSSL_CTX* ctx)
@@ -439,9 +456,7 @@ int main(void)
 #if !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
         failed |= test_der_credentials(ctx, ssl);
 #endif
-#ifndef WC_STRICT_SIG
         failed |= test_cert_public_key(ctx, ssl);
-#endif
 #if defined(WOLFSSL_SYS_CA_CERTS) && !defined(USE_WINDOWS_API) && \
     !defined(__APPLE__) && !defined(NO_FILESYSTEM) && \
     !defined(NO_WOLFSSL_DIR) && defined(WOLFSSL_PEM_TO_DER)
