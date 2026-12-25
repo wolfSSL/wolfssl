@@ -58,20 +58,26 @@ WC_HSE_API void wc_HSE_TransportDeInit(void);
 WC_HSE_API unsigned int wc_HSE_IsInitialized(void);
 #endif /* (BUILDING_WOLFSSL || WC_HSE_PUBLIC) && !LIFECYCLE_DECLARED */
 
-/* Generic CryptoCB dispatcher for NXP S32K3 HSE (umbrella devId; REGISTER
- * rejects WOLFSSL_S32K3_DEVID_RNG_* child devIds with BAD_FUNC_ARG).
- * Returns 0, CRYPTOCB_UNAVAILABLE, or a negative wolfCrypt error code. */
+/* Generic CryptoCB dispatcher for NXP S32K3 HSE (umbrella devId; routes RNG,
+ * SEED, SHA-256 HASH/COPY/FREE, AES CBC/ECB/GCM CIPHER/SETKEY/FREE,
+ * AES-CMAC/FREE, and KeyStore IMPORT_PLAIN/DELETE/GET_INFO under
+ * WOLFSSL_S32K3_KEYSTORE using per-object id[WC_HSE_ID_MU]). Returns 0,
+ * CRYPTOCB_UNAVAILABLE, or error. */
 WOLFSSL_API int wc_S32_CryptoCb(int devIdArg, wc_CryptoInfo* infoArg,
                                 void* ctx);
 
-/* Register umbrella S32K3 HSE device + child RNG devIds (atomic rollback).
- * INVALID_DEVID selects WOLFSSL_S32_DEVID; child devIds return BAD_FUNC_ARG.
- * Returns 0, ALREADY_E, WC_HW_E, BUFFER_E, or BAD_FUNC_ARG. */
+/* Register umbrella S32K3 HSE device + enabled RNG/SHA child devIds (atomic
+ * rollback on any child registration failure). Returns 0, ALREADY_E, WC_HW_E,
+ * BUFFER_E, or BAD_FUNC_ARG. INVALID_DEVID selects WOLFSSL_S32_DEVID; any
+ * other devId != WOLFSSL_S32_DEVID returns BAD_FUNC_ARG. */
 WOLFSSL_API int wc_S32K3_CryptoCb_RegisterDevice(int devId);
 
-/* Unregister umbrella S32K3 HSE device + child RNG devIds and sweep completed
- * quarantined MU channels. INVALID_DEVID selects WOLFSSL_S32_DEVID; child
- * devIds are ignored as a no-op. */
+/* Unregister umbrella + enabled RNG/SHA child devIds and sweep quarantined
+ * channels. Finalize/free all live HSE contexts first: unregistration returns
+ * BUSY_E while contexts remain live (this void wrapper discards the status;
+ * call wc_CryptoCb_UnRegisterDeviceEx() to inspect BUSY_E, and note that
+ * wolfCrypt_Cleanup() propagates BUSY_E). INVALID_DEVID selects
+ * WOLFSSL_S32_DEVID; any other devId != WOLFSSL_S32_DEVID is a no-op. */
 WOLFSSL_API void wc_S32K3_CryptoCb_UnRegisterDevice(int devId);
 
 #ifndef WOLFSSL_S32K3_HSE_QUARANTINE_DECLARED
@@ -79,7 +85,7 @@ WOLFSSL_API void wc_S32K3_CryptoCb_UnRegisterDevice(int devId);
 /* Sweep all MU channels to reclaim completed timed-out requests; returns the
  * count of channels still quarantined (0 = all timed-out HSE DMA drained). */
 WOLFSSL_API unsigned int wc_HSE_ReclaimAbandoned(void);
-/* Check whether ptr (a heap hint or zero-copy output buffer) is still
+/* Check whether ptr (a heap hint or zero-copy caller buffer) is still
  * referenced by a quarantined timed-out slot. Call wc_HSE_ReclaimAbandoned()
  * first to drain completed slots. Returns 1 (quarantined), 0 (safe to free),
  * or BAD_FUNC_ARG if ptr == NULL. */
