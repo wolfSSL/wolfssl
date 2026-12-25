@@ -36377,6 +36377,19 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_bank_test(void)
     if (XMEMCMP(outbuf1, outbuf2, sizeof(outbuf1)) == 0)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
 
+    /* An instance that is not checked out must not be reinitialized. */
+    ret = wc_rng_bank_inst_reinit(bank,
+        (rng_inst == &bank->rngs[0]) ? &bank->rngs[1] : &bank->rngs[0],
+        10, WC_RNG_BANK_FLAG_CAN_WAIT);
+    if (ret != WC_NO_ERR_TRACE(OBJECT_NOT_LOCKED_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+
+    /* The checked-out instance can still be reinitialized. */
+    ret = wc_rng_bank_inst_reinit(bank, rng_inst, 10,
+                                  WC_RNG_BANK_FLAG_CAN_WAIT);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+
     ret = wc_rng_bank_checkin(bank, &rng_inst);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
