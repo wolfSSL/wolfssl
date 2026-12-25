@@ -476,7 +476,7 @@ int CheckOcspResponse(WOLFSSL_OCSP *ocsp, byte *response, int responseSz,
 
 end:
 #ifndef NO_CERTS
-    SslWaivedCAsSplit(waivedTail);
+    SslWaivedCAsSplit(ssl, waivedTail);
 #endif
     if (ret == 0 && validated == 1) {
         WOLFSSL_MSG("New OcspResponse validated");
