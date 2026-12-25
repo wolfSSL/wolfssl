@@ -262,7 +262,13 @@ enum wolfSSL_ErrorCodes {
 
     DTLS_MSG_SEQUENCE_E          = -526,   /* DTLS message_seq would wrap */
 
-    WOLFSSL_LAST_E               = -526
+    DTLS_MSG_STORE_DROPPED       = -527,   /* DTLS fragment not held, the
+                                            * connection goes on. Internal */
+    DTLS_RECORD_DROPPED          = -528,   /* DTLS record dropped or ignored,
+                                            * the connection goes on.
+                                            * Internal */
+
+    WOLFSSL_LAST_E               = -528
 
     /* codes -1000 to -1999 are reserved for wolfCrypt. */
 };

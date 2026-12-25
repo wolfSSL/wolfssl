@@ -12559,7 +12559,7 @@ static int DtlsMsgStoreFrag(WOLFSSL* ssl, word16 epoch, word32 seq,
 /* Store a fragment of message seq in the receive list. Returns 0 when it is
  * held, and DTLS_MSG_STORE_DROPPED when it is not and the connection goes
  * on: the caller does not acknowledge the fragment, so its sender resends it.
- * A negative error ends the connection: out of memory, or a peer whose
+ * Any other error ends the connection: out of memory, or a peer whose
  * records authenticate exceeding the list's budget or contradicting itself.
  * A fragment contradicts the message held with another type, another length
  * or other bytes where they overlap. From an authenticated record that is
@@ -14719,6 +14719,13 @@ int CheckAvailableSize(WOLFSSL *ssl, int size)
 #else
         word32 mtu = MAX_MTU;
 #endif
+#if defined(WOLFSSL_SCTP) && !defined(WOLFSSL_DTLS_MTU)
+        /* The default MTU of this build is the SCTP record size. A connection
+         * over UDP keeps the datagram bound, as its peer reads no more than
+         * that and loses the rest. */
+        if (IsDtlsNotSctpMode(ssl))
+            mtu = min(mtu, MAX_MTU);
+#endif
         if ((word32)size + ssl->buffers.outputBuffer.length > mtu) {
             int ret;
             WOLFSSL_MSG("CheckAvailableSize() flushing buffer "
@@ -15053,12 +15060,10 @@ int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type, word32 msgSz)
     if (ret != 0
 #ifdef WOLFSSL_DTLS
             && ssl->options.dtls && ssl->options.dtlsStateful
-#endif
-#ifdef WOLFSSL_DTLS13
             /* The caller discards the record */
-            && !Dtls13ShouldDropInvalidRecord(ssl)
+            && !DtlsShouldDropInvalidRecord(ssl)
 #endif
-            )
+       )
         SendAlert(ssl, alert_fatal, unexpected_message);
 
     WOLFSSL_LEAVE("EarlySanityCheckMsgReceived", ret);
@@ -25148,14 +25153,13 @@ static int Dtls13UpdateWindow(WOLFSSL* ssl)
     return 0;
 }
 
+/* The quick timeout waits for the record to be handled, so that a forged one
+ * does not set it. */
 int Dtls13UpdateWindowRecordRecvd(WOLFSSL* ssl)
 {
-    if (!w64IsZero(ssl->keys.curEpoch64)) {
-        int ret = Dtls13UpdateWindow(ssl);
-        if (ret != 0)
-            return ret;
-    }
-    return Dtls13RecordRecvd(ssl);
+    if (!w64IsZero(ssl->keys.curEpoch64))
+        return Dtls13UpdateWindow(ssl);
+    return 0;
 }
 #endif /* WOLFSSL_DTLS13 */
 
@@ -25211,6 +25215,20 @@ int DtlsMsgDrain(WOLFSSL* ssl)
     return ret;
 }
 
+/* The current record holds an invalid handshake header. Consumes the record
+ * and returns DTLS_RECORD_DROPPED when it is to be dropped, else returns
+ * err. */
+static int Dtls12InvalidRecord(WOLFSSL* ssl, int err, word32* inOutIdx,
+    word32 totalSz)
+{
+    if (DtlsShouldDropInvalidRecord(ssl)) {
+        WOLFSSL_MSG_EX("Dropping invalid plaintext record: %d", err);
+        *inOutIdx = totalSz;
+        return DTLS_RECORD_DROPPED;
+    }
+    WOLFSSL_ERROR(err);
+    return err;
+}
 
 static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                           word32 totalSz)
@@ -25224,37 +25242,37 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     WOLFSSL_ENTER("DoDtlsHandShakeMsg");
 
     /* parse header */
-    if (GetDtlsHandShakeHeader(ssl, input, inOutIdx, &type,
-                               &size, &fragOffset, &fragSz, totalSz) != 0) {
+    ret = GetDtlsHandShakeHeader(ssl, input, inOutIdx, &type,
+                                 &size, &fragOffset, &fragSz, totalSz);
+    if (ret == WC_NO_ERR_TRACE(VERSION_ERROR)) {
+        /* A record version mismatch stays fatal, as it is for every other
+         * record type in GetRecordHeader. */
         WOLFSSL_ERROR(PARSE_ERROR);
         return PARSE_ERROR;
     }
+    if (ret != 0)
+        return Dtls12InvalidRecord(ssl, PARSE_ERROR, inOutIdx, totalSz);
 
     ret = EarlySanityCheckMsgReceived(ssl, type, fragSz);
-    if (ret != 0) {
-        WOLFSSL_ERROR(ret);
-        return ret;
-    }
+    if (ret != 0)
+        return Dtls12InvalidRecord(ssl, ret, inOutIdx, totalSz);
 
     /* Cap the maximum size of a handshake message to something reasonable.
      * By default is the maximum size of a certificate message assuming
      * nine 2048-bit RSA certificates in the chain. */
     if (size > MAX_HANDSHAKE_SZ) {
         WOLFSSL_MSG("Handshake message too large");
-        return HANDSHAKE_SIZE_ERROR;
+        return Dtls12InvalidRecord(ssl, HANDSHAKE_SIZE_ERROR, inOutIdx,
+            totalSz);
     }
 
     /* check that we have complete fragment */
-    if (*inOutIdx + fragSz > totalSz) {
-        WOLFSSL_ERROR(INCOMPLETE_DATA);
-        return INCOMPLETE_DATA;
-    }
+    if (*inOutIdx + fragSz > totalSz)
+        return Dtls12InvalidRecord(ssl, INCOMPLETE_DATA, inOutIdx, totalSz);
 
     /* check that the fragment is contained in the message */
-    if (fragOffset + fragSz > size) {
-        WOLFSSL_ERROR(LENGTH_ERROR);
-        return LENGTH_ERROR;
-    }
+    if (fragOffset + fragSz > size)
+        return Dtls12InvalidRecord(ssl, LENGTH_ERROR, inOutIdx, totalSz);
 
     if (type == finished && ssl->keys.dtls_peer_handshake_number >=
                             ssl->keys.dtls_expected_peer_handshake_number &&
@@ -25276,7 +25294,7 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             type != client_hello) {
         WOLFSSL_MSG("Ignoring other messages before we verify a ClientHello");
         *inOutIdx = totalSz;
-        return 0;
+        return DTLS_RECORD_DROPPED;
     }
 #endif
 
@@ -25312,10 +25330,12 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                          ssl->keys.dtls_peer_handshake_number,
                          input + *inOutIdx, size, type,
                          fragOffset, fragSz, ssl->heap);
-            if (ret < 0)
+            /* A dropped fragment ends nothing */
+            if (ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED))
+                ret = 0;
+            if (ret != 0)
                 return ret;
             *inOutIdx += fragSz;
-            ret = 0;
             #ifndef WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT
             /* If we receive an out of order last flight msg then retransmit */
             if (type == server_hello_done || type == finished) {
@@ -25330,6 +25350,7 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                    state while processing a ClientHello to avoid DoS attacks */
                 WOLFSSL_MSG("Ignoring datagram with fragmented ClientHello");
                 *inOutIdx = totalSz;
+                ret = DTLS_RECORD_DROPPED;
             }
             else {
             #ifdef WOLFSSL_NO_TLS12
@@ -25370,17 +25391,19 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         if (type == client_hello) {
             WOLFSSL_MSG("Ignoring datagram with fragmented ClientHello");
             *inOutIdx = totalSz;
-            return 0;
+            return DTLS_RECORD_DROPPED;
         }
 
         ret = DtlsMsgStore(ssl, ssl->keys.curEpoch,
                      ssl->keys.dtls_peer_handshake_number,
                      input + *inOutIdx, size, type,
                      fragOffset, fragSz, ssl->heap);
-        if (ret < 0)
+        /* A dropped fragment ends nothing */
+        if (ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED))
+            ret = 0;
+        if (ret != 0)
             return ret;
         *inOutIdx += fragSz;
-        ret = 0;
         if (ssl->dtls_rx_msg_list != NULL)
             ret = DtlsMsgDrain(ssl);
     }
@@ -25402,7 +25425,10 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                          ssl->keys.dtls_peer_handshake_number,
                          input + idx, size, type,
                          fragOffset, fragSz, ssl->heap);
-            if (ret < 0)
+            /* A dropped fragment ends nothing */
+            if (ret == WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED))
+                ret = 0;
+            if (ret != 0)
                 return ret;
             ret = DtlsMsgDrain(ssl);
         }
@@ -29831,19 +29857,33 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     if (ssl->options.dtls) {
 #ifdef WOLFSSL_DTLS
                         if (!IsAtLeastTLSv1_3(ssl->version)) {
+                            word16 expected =
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            int fromPeer = IsEncryptionOn(ssl, 0);
+
                             ret = DoDtlsHandShakeMsg(ssl,
                                 ssl->buffers.inputBuffer.buffer,
                                 &ssl->buffers.inputBuffer.idx,
                                 ssl->curStartIdx + ssl->curSize);
+                            /* Anyone can forge a plaintext record, so it
+                             * counts as from the peer only when it moved the
+                             * handshake on, not when it was dropped, ignored,
+                             * held for later or seen before. */
+                            fromPeer = fromPeer || expected !=
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            /* A dropped record goes on as success */
+                            if (ret == WC_NO_ERR_TRACE(DTLS_RECORD_DROPPED))
+                                ret = 0;
                             if (ret == 0 ||
                                 ret == WC_NO_ERR_TRACE(WC_PENDING_E)
                             #ifdef WOLFSSL_NONBLOCK_OCSP
                                 || ret == WC_NO_ERR_TRACE(OCSP_WANT_READ)
                             #endif
                                 ) {
-                                /* Reset timeout as we have received a valid
-                                 * DTLS handshake message */
-                                ssl->dtls_timeout = ssl->dtls_timeout_init;
+                                /* Reset timeout as we have received a DTLS
+                                 * handshake message from the peer */
+                                if (fromPeer)
+                                    ssl->dtls_timeout = ssl->dtls_timeout_init;
                             }
                             else if (DtlsShouldDropHandshake(ssl, ret)) {
                                 DropAndRestartProcessReply(ssl);
@@ -29859,10 +29899,27 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 #endif
 #ifdef WOLFSSL_DTLS13
                         if (IsAtLeastTLSv1_3(ssl->version)) {
+                            byte stateful = ssl->options.dtlsStateful;
+                            word16 expected =
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            int fromPeer = IsEncryptionOn(ssl, 0);
+
                             ret = wolfssl_local_Dtls13HandshakeRecv(ssl,
                                 ssl->buffers.inputBuffer.buffer,
                                 &ssl->buffers.inputBuffer.idx,
                                 ssl->curStartIdx + ssl->curSize);
+                            /* Anyone can forge a plaintext record, so it
+                             * counts as from the peer only when it moved the
+                             * handshake on, not when it was dropped, ignored,
+                             * held for later or seen before. Only then does
+                             * it set the quick timeout. */
+                            fromPeer = fromPeer || expected !=
+                                ssl->keys.dtls_expected_peer_handshake_number;
+                            /* A dropped record goes on as success */
+                            if (ret == WC_NO_ERR_TRACE(DTLS_RECORD_DROPPED))
+                                ret = 0;
+                            if (stateful && fromPeer)
+                                (void)Dtls13RecordRecvd(ssl);
 #ifdef WOLFSSL_EARLY_DATA
                             if (ret == 0 &&
                                 ssl->options.side == WOLFSSL_SERVER_END &&
@@ -29887,9 +29944,10 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                 || ret == WC_NO_ERR_TRACE(OCSP_WANT_READ)
                             #endif
                                 ) {
-                                /* Reset timeout as we have received a valid
-                                 * DTLS handshake message */
-                                ssl->dtls_timeout = ssl->dtls_timeout_init;
+                                /* Reset timeout as we have received a DTLS
+                                 * handshake message from the peer */
+                                if (fromPeer)
+                                    ssl->dtls_timeout = ssl->dtls_timeout_init;
                             }
                             else if (DtlsShouldDropHandshake(ssl, ret)) {
                                 DropAndRestartProcessReply(ssl);
@@ -34889,6 +34947,12 @@ const char* wolfSSL_ERR_reason_error_string(unsigned long e)
 
     case DTLS_MSG_SEQUENCE_E:
         return "DTLS message_seq would wrap";
+
+    case DTLS_MSG_STORE_DROPPED:
+        return "DTLS handshake fragment dropped";
+
+    case DTLS_RECORD_DROPPED:
+        return "DTLS handshake record dropped";
 
     case RPK_UNTRUSTED_E:
         return "RFC 7250 Raw Public Key not trusted";

@@ -8486,9 +8486,8 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
 
     WOLFSSL_TEST_VIS size_t wolfssl_local_DtlsMsgListRetainedBytes(
             const DtlsMsg* head);
-    /* A store kept nothing and the connection goes on: the fragment must
-     * not be acknowledged. Positive: an error that ends it is not. */
-    #define DTLS_MSG_STORE_DROPPED 1
+    /* Returns DTLS_MSG_STORE_DROPPED when it kept nothing and the connection
+     * goes on. The fragment must not be acknowledged then. */
     WOLFSSL_TEST_VIS int DtlsMsgStore(WOLFSSL* ssl, word16 epoch, word32 seq,
                                     const byte* data, word32 dataSz, byte type,
                                     word32 fragOffset, word32 fragSz,
@@ -8881,6 +8880,7 @@ WOLFSSL_TEST_VIS int wolfSSL_DtlsUpdateWindow(word16 cur_hi, word32 cur_lo,
 WOLFSSL_LOCAL int DtlsUpdateWindow(WOLFSSL* ssl);
 WOLFSSL_LOCAL void DtlsResetState(WOLFSSL *ssl);
 WOLFSSL_LOCAL int DtlsIgnoreError(int err);
+WOLFSSL_LOCAL int DtlsShouldDropInvalidRecord(WOLFSSL *ssl);
 WOLFSSL_LOCAL void DtlsSetSeqNumForReply(WOLFSSL* ssl);
 WOLFSSL_LOCAL byte DtlsMinDowngrade(byte minDowngrade);
 #ifndef NO_WOLFSSL_SERVER
@@ -8947,7 +8947,6 @@ WOLFSSL_LOCAL int Dtls13HandshakeSend(WOLFSSL* ssl, byte* output,
     word16 output_size, word16 length, enum HandShakeType handshake_type,
     int hash_output);
 WOLFSSL_LOCAL int Dtls13RecordRecvd(WOLFSSL* ssl);
-WOLFSSL_LOCAL int Dtls13ShouldDropInvalidRecord(WOLFSSL* ssl);
 WOLFSSL_TEST_VIS int Dtls13CheckEpoch(WOLFSSL* ssl, enum HandShakeType type);
 WOLFSSL_TEST_VIS int wolfssl_local_Dtls13HandshakeRecv(WOLFSSL* ssl,
     byte* input, word32* inOutIdx, word32 totalSz);

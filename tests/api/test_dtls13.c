@@ -5757,9 +5757,9 @@ int test_dtls13_frag_store_fatal(void)
     /* Plaintext could come from anyone: nothing ends the connection. A bad
      * fragment and one with no room are dropped. */
     ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 32, no_shake, 0, 16,
-        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+        ssl_s->heap), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, big, bigSz, certificate, 0, bigSz,
-        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+        ssl_s->heap), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
     /* One that gives the message held another size replaces it */
     ExpectIntEQ(DtlsMsgStore(ssl_s, 0, 20, data, 32, certificate, 0, 16,
@@ -5778,7 +5778,7 @@ int test_dtls13_frag_store_fatal(void)
     ExpectIntEQ(ssl_s->dtls_rx_msg_list_sz, 0);
     /* A bad fragment is still dropped */
     ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, data, 32, no_shake, 0, 16,
-        ssl_s->heap), DTLS_MSG_STORE_DROPPED);
+        ssl_s->heap), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     /* No room: the peer exceeds the budget */
     ExpectIntEQ(DtlsMsgStore(ssl_s, epoch, 20, big, bigSz, certificate, 0,
         bigSz, ssl_s->heap), WC_NO_ERR_TRACE(DTLS_TOO_MANY_FRAGMENTS_E));
@@ -7902,7 +7902,7 @@ int test_dtls13_ch_pool_unit(void)
     peerBuf[0] = 3;
     ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 0, data,
         len + 1, 0, 1, NULL, &done, NULL, NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     peerBuf[0] = 1;
     ExpectNull(done);
     ExpectPtrEq(test_dtls13_pool_head(&pool), current);
@@ -8056,7 +8056,7 @@ int test_dtls13_ch_pool_unit(void)
     ExpectIntEQ(wolfssl_local_DtlsChPoolStore(&pool, NULL, &peer, 1, data,
         2 * DTLS_FRAG_POOL_SZ + 2, 2 * DTLS_FRAG_POOL_SZ, 1, NULL, &done, NULL,
         NULL),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectPtrEq(test_dtls13_pool_head(&pool), current);
     ExpectIntEQ(current != NULL ? (int)current->fragBucketListCount : -1,
         DTLS_FRAG_POOL_SZ);
@@ -8567,7 +8567,7 @@ int test_dtls13_ch_pool_adopt_fails(void)
                 &out), 0);
             ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
             ExpectIntEQ(test_dtls13_adopt_put(&pool, data, 4, outHeap, i,
-                &out), DTLS_MSG_STORE_DROPPED);
+                &out), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
             ExpectNull(out);
             ExpectIntEQ(test_dtls13_pool_count(&pool), 0);
             ExpectIntEQ(test_dtls13_pool_bytes(&pool), 0);
@@ -8974,7 +8974,7 @@ int test_dtls13_ch_pool_budget(void)
     bytes = test_dtls13_pool_bytes(&pool);
     i = test_dtls13_pool_count(&pool);
     ExpectIntEQ(test_dtls13_pool_put(&pool, z, data, bigSz + 1, 0, 1),
-        DTLS_MSG_STORE_DROPPED);
+        WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectTrue(test_dtls13_pool_bytes(&pool) == bytes);
     ExpectIntEQ(test_dtls13_pool_count(&pool), i);
     /* z holds one byte of the largest. The rest but its last byte evicts
@@ -9247,7 +9247,7 @@ int test_dtls13_ch_pool_bucket_cap(void)
 
     /* With room: refused, nothing changes */
     ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, gapSz,
-        2 * DTLS_FRAG_POOL_SZ, first), DTLS_MSG_STORE_DROPPED);
+        2 * DTLS_FRAG_POOL_SZ, first), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectIntEQ(test_dtls13_pool_count(&pool), 1);
     ExpectIntEQ(test_dtls13_pool_bytes(&pool), held);
     ExpectTrue(test_dtls13_pool_ok(&pool));
@@ -9267,7 +9267,7 @@ int test_dtls13_ch_pool_bucket_cap(void)
         ExpectIntEQ(test_dtls13_pool_put(&pool, id, data, msgSz, 0, first), 0);
     ExpectIntEQ(test_dtls13_pool_count(&pool), capacity + 1);
     ExpectIntEQ(test_dtls13_pool_put(&pool, p, data, gapSz,
-        2 * DTLS_FRAG_POOL_SZ, first), DTLS_MSG_STORE_DROPPED);
+        2 * DTLS_FRAG_POOL_SZ, first), WC_NO_ERR_TRACE(DTLS_MSG_STORE_DROPPED));
     ExpectNotNull(test_dtls13_held_for(&pool, r));
     ExpectIntEQ(test_dtls13_pool_count(&pool), capacity + 1);
     ExpectIntEQ(m != NULL ? (int)m->fragBucketListCount : -1,
