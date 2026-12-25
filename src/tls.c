@@ -761,6 +761,9 @@ int MakeTlsMasterSecret(WOLFSSL* ssl)
     }
 #endif /* WOLFSSL_SNIFFER && WOLFSSL_SNIFFER_KEYLOGFILE */
 
+    /* callbacks may keep the secret in hardware: leave no stale value here */
+    ForceZero(ssl->arrays->masterSecret, SECRET_LEN);
+
 #ifdef HAVE_EXTENDED_MASTER
     if (ssl->options.haveEMS) {
         word32 hashSz = HSHASH_SZ;

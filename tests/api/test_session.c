@@ -3380,6 +3380,65 @@ int test_wolfSSL_client_cache_is_setup(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_PK_CALLBACKS) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS)
+#define TEST_HW_MASTER_SECRET
+/* succeeds without giving wolfSSL the secret, like Renesas SCE/TSIP */
+static int test_hw_gen_master_cb(WOLFSSL* ssl, void* ctx)
+{
+    (void)ssl;
+    (void)ctx;
+    return 0;
+}
+#endif
+
+/* A TLS 1.2 session whose master secret stayed in hardware is not resumed */
+int test_wolfSSL_set_session_no_master_secret(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_HW_MASTER_SECRET
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+#ifdef HAVE_EXTENDED_MASTER
+    ExpectIntEQ(wolfSSL_DisableExtendedMasterSecret(ssl_c), WOLFSSL_SUCCESS);
+#endif
+    if (ctx_c != NULL)
+        wolfSSL_CTX_SetGenMasterSecretCb(ctx_c, test_hw_gen_master_cb);
+    if (ctx_s != NULL)
+        wolfSSL_CTX_SetGenMasterSecretCb(ctx_s, test_hw_gen_master_cb);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+#ifdef HAVE_EXTENDED_MASTER
+    ExpectIntEQ(wolfSSL_DisableExtendedMasterSecret(ssl_c), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_FAILURE);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), 0);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* wolfSSL_SESSION_get_max_early_data() on the handle wolfSSL_get_session()
  * hands a client: it reports the limit the named session carries. */
 int test_wolfSSL_client_cache_max_early_data(void)

@@ -57,6 +57,12 @@
  #define THREAD_STACK_SIZE (5 * 1024)
 #endif
 
+/* connect twice per cipher suite, offering the 1st session in the 2nd */
+/*#define RENESAS_DEMO_SESSION_RESUME*/
+#if defined(RENESAS_DEMO_SESSION_RESUME) && defined(TLS_MULTITHREAD_TEST)
+    #error RENESAS_DEMO_SESSION_RESUME cannot be used with TLS_MULTITHREAD_TEST
+#endif
+
 /* Use RSA certificates */
 #define USE_CERT_BUFFERS_2048
 /* Use ECC certificates */
@@ -93,6 +99,9 @@ int wolfSSL_TLS_client_do(void *pvParam);
 #endif
 void wolfSSL_TLS_cleanup();
 extern WOLFSSL_CTX *client_ctx;
+#ifdef RENESAS_DEMO_SESSION_RESUME
+extern WOLFSSL_SESSION *client_sess;
+#endif
 
 #ifdef TLS_MULTITHREAD_TEST
 extern xSemaphoreHandle exit_semaph;

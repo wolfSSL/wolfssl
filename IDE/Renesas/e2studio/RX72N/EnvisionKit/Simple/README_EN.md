@@ -240,6 +240,20 @@ Received: I hear you fa shizzle!
 When you want to run test project by TLS 1.3, it enables `#define WOLFSSL_TLS13` and then re-compile wolfssl and test project. It needs to add `-v 4` option to the server command above.
 
 
+### 7.4 Session resumption with the TLS client
+When it enables `RENESAS_DEMO_SESSION_RESUME` in `test/src/wolfssl_simple_demo.h` in addition to the settings of 7.3, the client connects twice for each cipher suite and offers the session of the first connection in the second one. When TSIP handles the TLS 1.2 handshake, the master secret stays in TSIP and the session cannot be resumed: `set_session` is 0 and the second connection does a full handshake.
+
+```
+cipher : ECDHE-RSA-AES128-SHA256
+Received: I hear you fa shizzle!
+
+set_session: 0
+Received: I hear you fa shizzle!
+
+Session reused: 0
+```
+
+
 ## 8. Running test application as Server
 
 ### 8.1 Run Server as TCP Server
