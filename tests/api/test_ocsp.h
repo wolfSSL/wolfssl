@@ -48,7 +48,7 @@ int test_ocsp_cert_unknown_crl_fallback_nonleaf(void);
 int test_ocsp_no_url_policy(void);
 int test_ocsp_checkall_staple_crl_missing(void);
 int test_ocsp_staple_crl_no_checkall(void);
-int test_ocsp_checkall_staple_crl_ca_above(void);
+int test_ocsp_checkall_crl_ca_above(void);
 int test_ocsp_no_url_crl_fallback(void);
 int test_ocsp_no_url_crl_fallback_nonleaf(void);
 int test_ocsp_no_url_crl_not_loaded(void);
