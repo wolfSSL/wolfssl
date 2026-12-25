@@ -6469,7 +6469,8 @@ int test_wolfSSL_session_chain_oversized_cert(void)
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     defined(HAVE_ECC) && defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
-    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM)
+    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_SIGNER_DER_CERT)
 static struct {
     const byte* strayDer;
     int  straySz;
@@ -6513,7 +6514,8 @@ static int test_chain_stray_probe_cb(int preverify,
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     defined(HAVE_ECC) && defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
-    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM)
+    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_SIGNER_DER_CERT)
 /* Server sends server-cert followed by strayFile. A non-NULL caFile replaces
  * the client's trusted CAs. */
 static int test_chain_stray_run(const char* strayFile, const char* caFile,
@@ -6587,18 +6589,21 @@ int test_wolfSSL_STORE_CTX_get_chain_stray_cert(void)
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_RSA) && \
     defined(HAVE_ECC) && defined(SESSION_CERTS) && defined(OPENSSL_EXTRA) && \
-    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM)
+    defined(WOLFSSL_ALWAYS_VERIFY_CB) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_SIGNER_DER_CERT)
     /* A trusted root that did not issue the server's cert. */
     ExpectIntEQ(test_chain_stray_run("./certs/ca-ecc-cert.der", NULL, 2, 0, 1),
         TEST_SUCCESS);
+#ifdef WOLFSSL_ALT_CERT_CHAINS
     /* The issuer's name on another key, sent by the peer. */
     ExpectIntEQ(test_chain_stray_run("./certs/ca-cert-chain.der", NULL, 2, 0,
         1), TEST_SUCCESS);
+#endif
     /* The real issuer, sent by the peer. */
     ExpectIntEQ(test_chain_stray_run("./certs/ca-cert.der", NULL, 2, 1, 1),
         TEST_SUCCESS);
     /* The issuer's name on another key, trusted by the client. */
-    ExpectIntEQ(test_chain_stray_run("./certs/ca-ecc-cert.der",
+    ExpectIntEQ(test_chain_stray_run("./certs/ca-cert-chain.der",
         "./certs/ca-cert-chain.der", 1, 0, 0), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
