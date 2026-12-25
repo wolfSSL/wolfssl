@@ -737,8 +737,8 @@ write_settings '#define SINGLE_THREADED
 #define WC_HSE_DISABLE_TIMEOUT_QUARANTINE'
 build_leg "no-timeout-quarantine-st-polling" ""
 
-# 26d. RNG-only with vendor AEAD/IMPORT_KEY/EXPORT_KEY/SGT_OPTION disabled,
-# plus zero-copy CMAC without HSE_SPT_SGT_OPTION
+# 26d. Minimal vendor HSE guards (AEAD/IMPORT_KEY/EXPORT_KEY/SGT_OPTION/
+# FAST_CMAC/EXTEND_KEY_CATALOG disabled), plus CMAC without SGT or FAST_CMAC
 mkdir -p "$CFG/no_opt_hse"
 cat > "$CFG/no_opt_hse/hse_platform.h" <<'EOF'
 #include_next "hse_platform.h"
@@ -746,6 +746,8 @@ cat > "$CFG/no_opt_hse/hse_platform.h" <<'EOF'
 #undef HSE_SPT_IMPORT_KEY
 #undef HSE_SPT_EXPORT_KEY
 #undef HSE_SPT_SGT_OPTION
+#undef HSE_SPT_FAST_CMAC
+#undef HSE_SPT_EXTEND_KEY_CATALOG
 EOF
 write_settings '#define SINGLE_THREADED
 #define WOLFSSL_S32K3_TRNG'
@@ -755,13 +757,16 @@ mkdir -p "$CFG/no_sgt_hse"
 cat > "$CFG/no_sgt_hse/hse_platform.h" <<'EOF'
 #include_next "hse_platform.h"
 #undef HSE_SPT_SGT_OPTION
+#undef HSE_SPT_FAST_CMAC
+#undef HSE_SPT_EXTEND_KEY_CATALOG
 EOF
 write_settings '#define SINGLE_THREADED
 #define WOLFSSL_CMAC
 #define WOLFSSL_S32K3_CMAC
+#define WC_HSE_PUBLIC
 #define WC_HSE_DMA_REACHABLE_BASE 0x20400000U
 #define WC_HSE_DMA_REACHABLE_END 0x20444000U'
-build_leg "cmac-zero-copy-no-sgt" "-I$CFG/no_sgt_hse"
+build_leg "cmac-zero-copy-no-sgt-no-fast-cmac" "-I$CFG/no_sgt_hse"
 
 # 27. Negative #error config guards
 echo "== leg: negative-config-guards =="

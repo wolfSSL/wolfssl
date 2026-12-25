@@ -555,11 +555,6 @@ static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info)
     uint8_t           hseKeyType;
     word32            attrs = info->keystore.op.importPlain.attrs;
     uint16_t          keyFlags = 0U;
-    uint16_t          usageMask = WC_HSE_KF_USAGE_ENCRYPT |
-                                  WC_HSE_KF_USAGE_DECRYPT |
-                                  WC_HSE_KF_USAGE_SIGN |
-                                  WC_HSE_KF_USAGE_VERIFY |
-                                  WC_HSE_KF_USAGE_EXCHANGE;
 
     if (wc_HSE_KeyParseRef(info->keystore.op.importPlain.keyRef,
                            info->keystore.op.importPlain.keyRefSz,
@@ -587,7 +582,7 @@ static WC_NO_INLINE int wc_HSE_KsRunImportPlainCb(const wc_CryptoInfo* info)
     if (info->keystore.op.importPlain.keyRefSz == (word32)WC_HSE_ID_MIN_LEN) {
         keyFlags = wc_HSE_IdGetFlags(info->keystore.op.importPlain.keyRef);
     }
-    if ((keyFlags & usageMask) == 0U) {
+    if ((keyFlags & (uint16_t)WC_HSE_KF_USAGE_MASK) == 0U) {
         keyFlags |= WC_HSE_KF_USAGE_ENCRYPT | WC_HSE_KF_USAGE_DECRYPT;
     }
     if ((attrs & WC_KEYSTORE_ATTR_EXPORTABLE) != 0U) {

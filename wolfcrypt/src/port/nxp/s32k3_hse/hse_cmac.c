@@ -179,10 +179,13 @@ uint32_t wc_HSE_Cmac_Run(const wc_HSE_Context_t* hseCtx, uint8_t muInstance,
               accessMode != WC_HSE_ACCESS_MODE_UPDATE);
     dma.dmaIn  = pInput;
     dma.dmaTag = pTag;
+#ifdef HSE_SPT_FAST_CMAC
     if (accessMode == WC_HSE_CMAC_ACCESS_FAST) {
         srvId = WC_HSE_SRV_ID_FAST_CMAC;
     }
-    else if (hasTag) {
+    else
+#endif
+    if (hasTag) {
         dma.tagPrefixSz = (uint8_t)sizeof(uint32_t);
         dma.dmaTagLen   = pTagLen;
     }
@@ -210,6 +213,7 @@ uint32_t wc_HSE_Cmac_Run(const wc_HSE_Context_t* hseCtx, uint8_t muInstance,
     if (inputLen > 0U) {
         inAddr = WC_HSE_HOST_ADDR(dma.dmaIn);
     }
+#ifdef HSE_SPT_FAST_CMAC
     if (accessMode == WC_HSE_CMAC_ACCESS_FAST) {
         srvDesc->hseSrv.fastCmacReq.keyHandle =
             wc_hse_context_get_keyhandle(hseCtx);
@@ -221,7 +225,9 @@ uint32_t wc_HSE_Cmac_Run(const wc_HSE_Context_t* hseCtx, uint8_t muInstance,
             (uint8_t)(dma.tagSz * WC_HSE_BITS_PER_BYTE);
         srvDesc->hseSrv.fastCmacReq.pTag = WC_HSE_HOST_ADDR(dma.dmaTag);
     }
-    else {
+    else
+#endif
+    {
         if (accessMode == WC_HSE_ACCESS_MODE_ONE_PASS) {
             streamId = WC_HSE_STREAM_ID_UNUSED;
         }
@@ -444,7 +450,7 @@ int wc_S32K3_CryptoCb_Cmac(wc_CryptoInfo* info)
     if (info->cmac.inSz != 0U || info->cmac.keySz != 0U) {
         return BAD_FUNC_ARG;
     }
-#ifdef WOLFSSL_HASH_KEEP
+#if defined(WOLFSSL_HASH_KEEP) && defined(HSE_SPT_FAST_CMAC)
     if (!WC_HSE_CMAC_IS_STREAMING(cmac) &&
         (cmac->used > 0U || cmac->bufferSz > 0U) &&
         cmac->used <= WC_HSE_FAST_CMAC_MAX_SIZE &&
@@ -525,12 +531,14 @@ static uint32_t wc_HSE_CheckCmacArgs(const wc_HSE_Context_t* hseCtx,
                 return WC_HSE_SRV_RSP_INVALID_PARAM;
             }
             break;
+#ifdef HSE_SPT_FAST_CMAC
         case WC_HSE_CMAC_ACCESS_FAST:
             if (hseCtx == NULL || inputLen > WC_HSE_FAST_CMAC_MAX_SIZE) {
                 return WC_HSE_SRV_RSP_INVALID_PARAM;
             }
             minTag = WC_CMAC_TAG_MIN_SZ;
             break;
+#endif
         default:
             return WC_HSE_SRV_RSP_INVALID_PARAM;
     }
@@ -627,6 +635,7 @@ static WC_INLINE uint32_t wc_HSE_CmacPostSend(
                             WC_HSE_CACHE_ALIGN_UP((uint32_t)dma->tagPrefixSz +
                                                   tagSz));
 #endif
+#ifdef HSE_SPT_FAST_CMAC
     if (dma->dmaTagLen != NULL) {
         lenOk = (*dma->dmaTagLen == tagSz);
         (void)srvDesc;
@@ -635,6 +644,10 @@ static WC_INLINE uint32_t wc_HSE_CmacPostSend(
         lenOk = (srvDesc->hseSrv.fastCmacReq.tagBitLength ==
                  (uint8_t)(tagSz * WC_HSE_BITS_PER_BYTE));
     }
+#else
+    lenOk = (dma->dmaTagLen != NULL && *dma->dmaTagLen == tagSz);
+    (void)srvDesc;
+#endif
 #if defined(WC_HSE_ZERO_COPY_ENABLED) && \
     defined(WC_HSE_DISABLE_CACHE_MANAGEMENT)
     if (!lenOk && WC_HSE_IS_NATIVE(dmaPath)) {
@@ -923,7 +936,7 @@ int wc_s32k3_cmac_final_impl(Cmac* cmac, byte* out, word32* outSz, int isFast)
     }
     runCtx = hseCtx;
     reqSz = *outSz;
-#ifdef WOLFSSL_HASH_KEEP
+#if defined(WOLFSSL_HASH_KEEP) && defined(HSE_SPT_FAST_CMAC)
     if (isFast) {
         mode   = WC_HSE_CMAC_ACCESS_FAST;
         tagLen = reqSz;

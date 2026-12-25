@@ -259,7 +259,7 @@ enum WcHashAllocHse {
         WC_HSE_API int wc_s32k3_cmac_stream_final(Cmac* cmac, byte* out,
                                                   word32* outSz);
 
-        #ifdef WOLFSSL_HASH_KEEP
+        #if defined(WOLFSSL_HASH_KEEP) && defined(HSE_SPT_FAST_CMAC)
         /* Fast CMAC final (*outSz in [WC_CMAC_TAG_MIN_SZ, 16]; returns
          * BAD_STATE_E if context already transitioned to streaming). */
         WC_HSE_API int wc_s32k3_cmac_fast_final(Cmac* cmac, byte* out,

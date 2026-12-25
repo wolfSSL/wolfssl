@@ -490,8 +490,12 @@ typedef enum {
     HSE_SRV_ID_DH_COMPUTE_SHARED_SECRET
 #define WC_HSE_SRV_ID_MAC                      HSE_SRV_ID_MAC
 
-#define WC_HSE_SRV_ID_FAST_CMAC                HSE_SRV_ID_FAST_CMAC
-#define WC_HSE_SRV_ID_EXTEND_KEY_CATALOG       HSE_SRV_ID_EXTEND_KEY_CATALOG
+#ifdef HSE_SPT_FAST_CMAC
+    #define WC_HSE_SRV_ID_FAST_CMAC            HSE_SRV_ID_FAST_CMAC
+#endif
+#ifdef HSE_SPT_EXTEND_KEY_CATALOG
+    #define WC_HSE_SRV_ID_EXTEND_KEY_CATALOG   HSE_SRV_ID_EXTEND_KEY_CATALOG
+#endif
 
 /* Optional overrides:
  *   WC_HSE_RNG_RETRY_SRV_USES_RNG(srvId) - customize RNG-retry service IDs
@@ -614,6 +618,7 @@ WC_HSE_API word16 wc_HSE_IdGetFlags(const byte* id);
 #define WC_HSE_KF_USAGE_VERIFY         HSE_KF_USAGE_VERIFY
 #define WC_HSE_KF_ACCESS_EXPORTABLE    HSE_KF_ACCESS_EXPORTABLE
 #define WC_HSE_KF_USAGE_EXCHANGE       HSE_KF_USAGE_EXCHANGE
+#define WC_HSE_KF_USAGE_MASK           HSE_KF_USAGE_MASK
 
 #define WC_HSE_KEY_HANDLE_CAT_SHIFT    16U
 #define WC_HSE_KEY_HANDLE_GRP_SHIFT    8U
@@ -696,7 +701,9 @@ typedef hseAeadSrv_t                     wc_hseAeadSrv_t;
 typedef hseImportKeySrv_t                wc_hseImportKeySrv_t;
 #endif
 typedef hseMacSrv_t                      wc_hseMacSrv_t;
+#ifdef HSE_SPT_FAST_CMAC
 typedef hseFastCMACSrv_t                 wc_hseFastCMACSrv_t;
+#endif
 #ifdef HSE_SPT_SGT_OPTION
 typedef hseScatterList_t                 wc_hseScatterList_t;
 #endif
@@ -1757,6 +1764,7 @@ WC_HSE_API uint32_t wc_HSE_Cmac_OnePass(wc_HSE_Context_t* hseCtx,
                                         const uint8_t *pInput,
                                         uint32_t inputLen, uint8_t *pTag,
                                         uint32_t *pTagLen, uint32_t keyLen);
+#ifdef HSE_SPT_FAST_CMAC
 /* Fast CMAC (keyLen reserved): inputLen <= WC_HSE_FAST_CMAC_MAX_SIZE, pTagLen
  * in/out ([WC_CMAC_TAG_MIN_SZ, 16]; NULL=16; <4 needs lowered HSE NVM attr).
  * Same return & timeout ownership rules as Finish. */
@@ -1769,6 +1777,7 @@ WC_HSE_API uint32_t wc_HSE_FastCmac(wc_HSE_Context_t* hseCtx,
                                     const uint8_t *pInput, uint32_t inputLen,
                                     uint8_t *pTag, uint32_t *pTagLen,
                                     uint32_t keyLen);
+#endif /* HSE_SPT_FAST_CMAC */
 /* Explicit bounce-buffer (_alloc) CMAC HAL variants (timeout-safe). */
 WC_HSE_API uint32_t wc_HSE_Cmac_Start_alloc_ex(wc_HSE_Context_t* hseCtx,
                                                uint8_t muInstance,
@@ -1809,6 +1818,7 @@ WC_HSE_API uint32_t wc_HSE_Cmac_OnePass_alloc(wc_HSE_Context_t* hseCtx,
                                               uint32_t inputLen, uint8_t *pTag,
                                               uint32_t *pTagLen,
                                               uint32_t keyLen);
+#ifdef HSE_SPT_FAST_CMAC
 WC_HSE_API uint32_t wc_HSE_FastCmac_alloc_ex(wc_HSE_Context_t* hseCtx,
                                              uint8_t muInstance,
                                              int8_t requestedCh,
@@ -1820,6 +1830,7 @@ WC_HSE_API uint32_t wc_HSE_FastCmac_alloc(wc_HSE_Context_t* hseCtx,
                                           const uint8_t *pInput,
                                           uint32_t inputLen, uint8_t *pTag,
                                           uint32_t *pTagLen, uint32_t keyLen);
+#endif /* HSE_SPT_FAST_CMAC */
 #ifdef WC_HSE_ZERO_COPY_ENABLED
 /* Explicit zero-copy (_native): DMA-reachable pInput (and pTag/pTagLen
  * under WC_HSE_DISABLE_CACHE_MANAGEMENT; cached builds bounce only tag/tagLen).
@@ -1864,6 +1875,7 @@ WC_HSE_API uint32_t wc_HSE_Cmac_OnePass_native(wc_HSE_Context_t* hseCtx,
                                                uint32_t inputLen, uint8_t *pTag,
                                                uint32_t *pTagLen,
                                                uint32_t keyLen);
+#ifdef HSE_SPT_FAST_CMAC
 WC_HSE_API uint32_t wc_HSE_FastCmac_native_ex(wc_HSE_Context_t* hseCtx,
                                               uint8_t muInstance,
                                               int8_t requestedCh,
@@ -1875,6 +1887,7 @@ WC_HSE_API uint32_t wc_HSE_FastCmac_native(wc_HSE_Context_t* hseCtx,
                                            const uint8_t *pInput,
                                            uint32_t inputLen, uint8_t *pTag,
                                            uint32_t *pTagLen, uint32_t keyLen);
+#endif /* HSE_SPT_FAST_CMAC */
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
 #endif /* WOLFSSL_S32K3_CMAC && (BUILDING_WOLFSSL || WC_HSE_PUBLIC) */
 

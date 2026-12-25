@@ -203,6 +203,7 @@ uint32_t wc_HSE_Cmac_OnePass_native(wc_HSE_Context_t* hseCtx,
 }
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
 
+#ifdef HSE_SPT_FAST_CMAC
 uint32_t wc_HSE_FastCmac(wc_HSE_Context_t* hseCtx, const uint8_t* pInput,
                          uint32_t inputLen, uint8_t* pTag, uint32_t* pTagLen,
                          uint32_t keyLen)
@@ -236,6 +237,7 @@ uint32_t wc_HSE_FastCmac_native(wc_HSE_Context_t* hseCtx, const uint8_t* pInput,
                                    pTag, pTagLen, WC_HSE_CMAC_MODE_NATIVE);
 }
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
+#endif /* HSE_SPT_FAST_CMAC */
 
 /* =============================================================================
  *  Explicit-Channel (_ex) Public HAL Wrappers
@@ -486,6 +488,7 @@ uint32_t wc_HSE_Cmac_OnePass_native_ex(wc_HSE_Context_t* hseCtx,
 }
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
 
+#ifdef HSE_SPT_FAST_CMAC
 uint32_t wc_HSE_FastCmac_ex(wc_HSE_Context_t* hseCtx, uint8_t muInstance,
                             int8_t requestedCh, const uint8_t* pInput,
                             uint32_t inputLen, uint8_t* pTag, uint32_t* pTagLen,
@@ -527,6 +530,7 @@ uint32_t wc_HSE_FastCmac_native_ex(wc_HSE_Context_t* hseCtx, uint8_t muInstance,
                            WC_HSE_CMAC_MODE_NATIVE, heap);
 }
 #endif /* WC_HSE_ZERO_COPY_ENABLED */
+#endif /* HSE_SPT_FAST_CMAC */
 #endif /* WC_HSE_PUBLIC */
 
 /* =============================================================================
@@ -548,12 +552,12 @@ int wc_s32k3_aes_free(Aes* aes)
 #endif /* !WOLFSSL_S32K3_AES */
 
 #ifdef WC_HSE_PUBLIC
-#ifdef WOLFSSL_HASH_KEEP
+#if defined(WOLFSSL_HASH_KEEP) && defined(HSE_SPT_FAST_CMAC)
 int wc_s32k3_cmac_fast_final(Cmac* cmac, byte* out, word32* outSz)
 {
     return wc_s32k3_cmac_final_impl(cmac, out, outSz, WC_HSE_CMAC_FINAL_FAST);
 }
-#endif /* WOLFSSL_HASH_KEEP */
+#endif /* WOLFSSL_HASH_KEEP && HSE_SPT_FAST_CMAC */
 
 int wc_s32k3_cmac_stream_final(Cmac* cmac, byte* out, word32* outSz)
 {
