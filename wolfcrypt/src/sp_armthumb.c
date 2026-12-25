@@ -100730,6 +100730,93 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_256_mont_add_8(sp_digit* r,
 #endif
         "str	r4, [%[r], #24]\n\t"
         "str	r5, [%[r], #28]\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r4\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r4\n\t"
+#else
+        "sbc	r4, r4\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r3, r3, r4\n\t"
+#else
+        "sub	r3, r3, r4\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "lsrs	r6, r3, #31\n\t"
+#else
+        "lsr	r6, r3, #31\n\t"
+#endif
+        "ldr	r4, [%[r]]\n\t"
+        "ldr	r5, [%[r], #4]\n\t"
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r4, r4, r3\n\t"
+#else
+        "sub	r4, r4, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r3\n\t"
+#else
+        "sbc	r5, r3\n\t"
+#endif
+        "str	r4, [%[r]]\n\t"
+        "str	r5, [%[r], #4]\n\t"
+        "ldr	r4, [%[r], #8]\n\t"
+        "ldr	r5, [%[r], #12]\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r3\n\t"
+#else
+        "sbc	r4, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r7\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r7\n\t"
+#else
+        "sbc	r5, r7\n\t"
+#endif
+        "str	r4, [%[r], #8]\n\t"
+        "str	r5, [%[r], #12]\n\t"
+        "ldr	r4, [%[r], #16]\n\t"
+        "ldr	r5, [%[r], #20]\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r7\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r7\n\t"
+#else
+        "sbc	r4, r7\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r7\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r7\n\t"
+#else
+        "sbc	r5, r7\n\t"
+#endif
+        "str	r4, [%[r], #16]\n\t"
+        "str	r5, [%[r], #20]\n\t"
+        "ldr	r4, [%[r], #24]\n\t"
+        "ldr	r5, [%[r], #28]\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r6\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r6\n\t"
+#else
+        "sbc	r4, r6\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r3\n\t"
+#else
+        "sbc	r5, r3\n\t"
+#endif
+        "str	r4, [%[r], #24]\n\t"
+        "str	r5, [%[r], #28]\n\t"
         : [r] "+l" (r), [a] "+l" (a), [b] "+l" (b)
         :
         : "memory", "cc", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10",
@@ -100894,6 +100981,93 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_256_mont_dbl_8(sp_digit* r,
         "str	r6, [%[r], #20]\n\t"
         "mov	r4, r10\n\t"
         "mov	r5, r11\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r2\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r2\n\t"
+#else
+        "sbc	r4, r2\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r3\n\t"
+#else
+        "sbc	r5, r3\n\t"
+#endif
+        "str	r4, [%[r], #24]\n\t"
+        "str	r5, [%[r], #28]\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r4\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r4\n\t"
+#else
+        "sbc	r4, r4\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r3, r3, r4\n\t"
+#else
+        "sub	r3, r3, r4\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "lsrs	r2, r3, #31\n\t"
+#else
+        "lsr	r2, r3, #31\n\t"
+#endif
+        "ldr	r4, [%[r]]\n\t"
+        "ldr	r5, [%[r], #4]\n\t"
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r4, r4, r3\n\t"
+#else
+        "sub	r4, r4, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r3\n\t"
+#else
+        "sbc	r5, r3\n\t"
+#endif
+        "str	r4, [%[r]]\n\t"
+        "str	r5, [%[r], #4]\n\t"
+        "ldr	r4, [%[r], #8]\n\t"
+        "ldr	r5, [%[r], #12]\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r3\n\t"
+#else
+        "sbc	r4, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r7\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r7\n\t"
+#else
+        "sbc	r5, r7\n\t"
+#endif
+        "str	r4, [%[r], #8]\n\t"
+        "str	r5, [%[r], #12]\n\t"
+        "ldr	r4, [%[r], #16]\n\t"
+        "ldr	r5, [%[r], #20]\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r4, r4, r7\n\t"
+#elif defined(__clang__)
+        "sbcs	r4, r7\n\t"
+#else
+        "sbc	r4, r7\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r5, r5, r7\n\t"
+#elif defined(__clang__)
+        "sbcs	r5, r7\n\t"
+#else
+        "sbc	r5, r7\n\t"
+#endif
+        "str	r4, [%[r], #16]\n\t"
+        "str	r5, [%[r], #20]\n\t"
+        "ldr	r4, [%[r], #24]\n\t"
+        "ldr	r5, [%[r], #28]\n\t"
 #ifdef WOLFSSL_KEIL
         "sbcs	r4, r4, r2\n\t"
 #elif defined(__clang__)
@@ -101084,6 +101258,89 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_256_mont_tpl_8(sp_digit* r,
         "sbc	r2, r3\n\t"
 #endif
         "mov	lr, r2\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r2\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r2\n\t"
+#else
+        "sbc	r2, r2\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r3, r3, r2\n\t"
+#else
+        "sub	r3, r3, r2\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "lsrs	r4, r3, #31\n\t"
+#else
+        "lsr	r4, r3, #31\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r6, r6, r3\n\t"
+#else
+        "sub	r6, r6, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r7, r7, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r7, r3\n\t"
+#else
+        "sbc	r7, r3\n\t"
+#endif
+        "mov	r2, r8\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r3\n\t"
+#else
+        "sbc	r2, r3\n\t"
+#endif
+        "mov	r8, r2\n\t"
+        "mov	r2, r9\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r5\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r5\n\t"
+#else
+        "sbc	r2, r5\n\t"
+#endif
+        "mov	r9, r2\n\t"
+        "mov	r2, r10\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r5\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r5\n\t"
+#else
+        "sbc	r2, r5\n\t"
+#endif
+        "mov	r10, r2\n\t"
+        "mov	r2, r11\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r5\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r5\n\t"
+#else
+        "sbc	r2, r5\n\t"
+#endif
+        "mov	r11, r2\n\t"
+        "mov	r2, r12\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r4\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r4\n\t"
+#else
+        "sbc	r2, r4\n\t"
+#endif
+        "mov	r12, r2\n\t"
+        "mov	r2, lr\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r3\n\t"
+#else
+        "sbc	r2, r3\n\t"
+#endif
+        "mov	lr, r2\n\t"
         "ldr	r2, [%[a]]\n\t"
         "ldr	r3, [%[a], #4]\n\t"
 #if defined(__clang__) || defined(WOLFSSL_KEIL)
@@ -101177,6 +101434,89 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_256_mont_tpl_8(sp_digit* r,
         "mvns	r3, r3\n\t"
 #else
         "mvn	r3, r3\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r6, r6, r3\n\t"
+#else
+        "sub	r6, r6, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "sbcs	r7, r7, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r7, r3\n\t"
+#else
+        "sbc	r7, r3\n\t"
+#endif
+        "mov	r2, r8\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r3\n\t"
+#else
+        "sbc	r2, r3\n\t"
+#endif
+        "mov	r8, r2\n\t"
+        "mov	r2, r9\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r5\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r5\n\t"
+#else
+        "sbc	r2, r5\n\t"
+#endif
+        "mov	r9, r2\n\t"
+        "mov	r2, r10\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r5\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r5\n\t"
+#else
+        "sbc	r2, r5\n\t"
+#endif
+        "mov	r10, r2\n\t"
+        "mov	r2, r11\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r5\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r5\n\t"
+#else
+        "sbc	r2, r5\n\t"
+#endif
+        "mov	r11, r2\n\t"
+        "mov	r2, r12\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r4\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r4\n\t"
+#else
+        "sbc	r2, r4\n\t"
+#endif
+        "mov	r12, r2\n\t"
+        "mov	r2, lr\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r3\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r3\n\t"
+#else
+        "sbc	r2, r3\n\t"
+#endif
+        "mov	lr, r2\n\t"
+#ifdef WOLFSSL_KEIL
+        "sbcs	r2, r2, r2\n\t"
+#elif defined(__clang__)
+        "sbcs	r2, r2\n\t"
+#else
+        "sbc	r2, r2\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "subs	r3, r3, r2\n\t"
+#else
+        "sub	r3, r3, r2\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "lsrs	r4, r3, #31\n\t"
+#else
+        "lsr	r4, r3, #31\n\t"
 #endif
 #if defined(__clang__) || defined(WOLFSSL_KEIL)
         "subs	r6, r6, r3\n\t"
@@ -101412,6 +101752,88 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_256_mont_sub_8(sp_digit* r,
         "str	r5, [%[r], #20]\n\t"
         "mov	r4, r10\n\t"
         "mov	r5, r11\n\t"
+#ifdef WOLFSSL_KEIL
+        "adcs	r4, r4, r7\n\t"
+#elif defined(__clang__)
+        "adcs	r4, r7\n\t"
+#else
+        "adc	r4, r7\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "adcs	r5, r5, r3\n\t"
+#elif defined(__clang__)
+        "adcs	r5, r3\n\t"
+#else
+        "adc	r5, r3\n\t"
+#endif
+        "str	r4, [%[r], #24]\n\t"
+        "str	r5, [%[r], #28]\n\t"
+#ifdef WOLFSSL_KEIL
+        "adcs	r3, r3, r6\n\t"
+#elif defined(__clang__)
+        "adcs	r3, r6\n\t"
+#else
+        "adc	r3, r6\n\t"
+#endif
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "lsrs	r7, r3, #31\n\t"
+#else
+        "lsr	r7, r3, #31\n\t"
+#endif
+        "ldr	r4, [%[r]]\n\t"
+        "ldr	r5, [%[r], #4]\n\t"
+#if defined(__clang__) || defined(WOLFSSL_KEIL)
+        "adds	r4, r4, r3\n\t"
+#else
+        "add	r4, r4, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "adcs	r5, r5, r3\n\t"
+#elif defined(__clang__)
+        "adcs	r5, r3\n\t"
+#else
+        "adc	r5, r3\n\t"
+#endif
+        "str	r4, [%[r]]\n\t"
+        "str	r5, [%[r], #4]\n\t"
+        "ldr	r4, [%[r], #8]\n\t"
+        "ldr	r5, [%[r], #12]\n\t"
+#ifdef WOLFSSL_KEIL
+        "adcs	r4, r4, r3\n\t"
+#elif defined(__clang__)
+        "adcs	r4, r3\n\t"
+#else
+        "adc	r4, r3\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "adcs	r5, r5, r6\n\t"
+#elif defined(__clang__)
+        "adcs	r5, r6\n\t"
+#else
+        "adc	r5, r6\n\t"
+#endif
+        "str	r4, [%[r], #8]\n\t"
+        "str	r5, [%[r], #12]\n\t"
+        "ldr	r4, [%[r], #16]\n\t"
+        "ldr	r5, [%[r], #20]\n\t"
+#ifdef WOLFSSL_KEIL
+        "adcs	r4, r4, r6\n\t"
+#elif defined(__clang__)
+        "adcs	r4, r6\n\t"
+#else
+        "adc	r4, r6\n\t"
+#endif
+#ifdef WOLFSSL_KEIL
+        "adcs	r5, r5, r6\n\t"
+#elif defined(__clang__)
+        "adcs	r5, r6\n\t"
+#else
+        "adc	r5, r6\n\t"
+#endif
+        "str	r4, [%[r], #16]\n\t"
+        "str	r5, [%[r], #20]\n\t"
+        "ldr	r4, [%[r], #24]\n\t"
+        "ldr	r5, [%[r], #28]\n\t"
 #ifdef WOLFSSL_KEIL
         "adcs	r4, r4, r7\n\t"
 #elif defined(__clang__)

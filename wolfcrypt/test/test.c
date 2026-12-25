@@ -59638,9 +59638,13 @@ done_free:
     !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5, 0))
 /* FIPS v2 and selftest ecc.c predate wc_ecc_make_pub_ex and wc_ecc_set_rng */
 #define WC_TEST_P256_EDGE
+#if defined(HAVE_ECC_DHE) && (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+#define WC_TEST_P256_EDGE_TPL
+#endif
 /* P-256 edge cases through the public API: d = n - 1 gives -G, out-of-range
  * r and s never verify, off-curve and zero points fail the key check,
- * compressed G and -G decode, and ECDH with d = 1 returns the peer's x. */
+ * compressed G and -G decode, ECDH with d = 1 returns the peer's x, and ECDH
+ * with d = 2 is correct when tripling carries twice. */
 static wc_test_ret_t ecc_p256_edge_test(WC_RNG* rng)
 {
     wc_test_ret_t ret = 0;
@@ -59675,6 +59679,44 @@ static wc_test_ret_t ecc_p256_edge_test(WC_RNG* rng)
     };
     static const byte zero[1] = { 0x00 };
     static const byte one[1] = { 0x01 };
+#ifdef WC_TEST_P256_EDGE_TPL
+    static const byte two[1] = { 0x02 };
+    /* Tripling in the first doubling of this point carries twice */
+    static const byte tplX[32] = {
+        0xc3, 0xcf, 0x55, 0x16, 0x01, 0x43, 0x7c, 0x6f,
+        0xad, 0x4f, 0x62, 0xc5, 0x53, 0x51, 0xc3, 0xcf,
+        0x5d, 0xbe, 0xba, 0x4a, 0x64, 0x40, 0x30, 0xe5,
+        0x55, 0x1d, 0x94, 0x31, 0x91, 0x25, 0x3a, 0x5d
+    };
+    static const byte tplY[32] = {
+        0x56, 0xdd, 0x82, 0x46, 0xf9, 0x56, 0xf9, 0x8e,
+        0x4d, 0xea, 0xee, 0x35, 0x6e, 0x57, 0x14, 0x21,
+        0xef, 0x9c, 0xa8, 0x5a, 0xc6, 0x91, 0x6f, 0xb2,
+        0x74, 0xfb, 0x58, 0x44, 0x77, 0xf9, 0xb3, 0x3b
+    };
+    /* x ordinate of [2](tplX, tplY) */
+    static const byte tplSecret[32] = {
+        0x7e, 0x0d, 0x26, 0x17, 0x61, 0x0f, 0x45, 0xdc,
+        0xe2, 0xe9, 0x81, 0xb1, 0x4b, 0x41, 0xe9, 0x53,
+        0x90, 0x07, 0xcb, 0x6d, 0x7f, 0x84, 0xc0, 0x74,
+        0xf7, 0x62, 0x84, 0x08, 0xcd, 0x64, 0x9a, 0x5b
+    };
+#endif
+#ifdef HAVE_ECC_DHE
+    /* Private key, peer point and shared x ordinate */
+    static const struct {
+        const byte* d;
+        const byte* x;
+        const byte* y;
+        const byte* secret;
+        word32 dSz;
+    } ecdh[] = {
+        { one, gx, negGy, gx, sizeof(one) },
+    #ifdef WC_TEST_P256_EDGE_TPL
+        { two, tplX, tplY, tplSecret, sizeof(two) },
+    #endif
+    };
+#endif
 #if defined(HAVE_ECC_VERIFY) && !defined(NO_ASN)
     /* r and s of a signature by d = n - 1 over a hash that is 0 modulo n */
     static const byte zeroHashR[32] = {
@@ -59809,40 +59851,41 @@ static wc_test_ret_t ecc_p256_edge_test(WC_RNG* rng)
     (void)one;
 
 #ifdef HAVE_ECC_DHE
-    /* d = 1 against -G: the shared x is G's x */
-    pt[0] = 0x04;
-    XMEMCPY(pt + 1, gx, 32);
-    XMEMCPY(pt + 33, negGy, 32);
-    ret = wc_ecc_import_x963_ex(pt, sizeof(pt), &key[1], ECC_SECP256R1);
-    if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
-    wc_ecc_free(&key[0]);
-    inited0 = 0;
-    ret = wc_ecc_init_ex(&key[0], HEAP_HINT, INVALID_DEVID);
-    if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
-    inited0 = 1;
-    ret = wc_ecc_import_private_key_ex(one, sizeof(one), NULL, 0, &key[0],
-        ECC_SECP256R1);
-    if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
-#if defined(ECC_TIMING_RESISTANT) && !defined(WC_NO_RNG)
-    ret = wc_ecc_set_rng(&key[0], rng);
-    if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
-#endif
-    outSz = 32;
-    ret = wc_ecc_shared_secret(&key[0], &key[1], out, &outSz);
-    if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
-    if ((outSz != 32) || (XMEMCMP(out, gx, 32) != 0))
-        ERROR_OUT(WC_TEST_RET_ENC_NC, done);
-    wc_ecc_free(&key[1]);
-    inited1 = 0;
-    ret = wc_ecc_init_ex(&key[1], HEAP_HINT, INVALID_DEVID);
-    if (ret != 0)
-        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
-    inited1 = 1;
+    for (i = 0; i < (int)(sizeof(ecdh) / sizeof(ecdh[0])); i++) {
+        pt[0] = 0x04;
+        XMEMCPY(pt + 1, ecdh[i].x, 32);
+        XMEMCPY(pt + 33, ecdh[i].y, 32);
+        wc_ecc_free(&key[1]);
+        inited1 = 0;
+        ret = wc_ecc_init_ex(&key[1], HEAP_HINT, INVALID_DEVID);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        inited1 = 1;
+        ret = wc_ecc_import_x963_ex(pt, sizeof(pt), &key[1], ECC_SECP256R1);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+        wc_ecc_free(&key[0]);
+        inited0 = 0;
+        ret = wc_ecc_init_ex(&key[0], HEAP_HINT, INVALID_DEVID);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+        inited0 = 1;
+        ret = wc_ecc_import_private_key_ex(ecdh[i].d, ecdh[i].dSz, NULL, 0,
+            &key[0], ECC_SECP256R1);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+    #if defined(ECC_TIMING_RESISTANT) && !defined(WC_NO_RNG)
+        ret = wc_ecc_set_rng(&key[0], rng);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), done);
+    #endif
+        outSz = 32;
+        ret = wc_ecc_shared_secret(&key[0], &key[1], out, &outSz);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+        if ((outSz != 32) || (XMEMCMP(out, ecdh[i].secret, 32) != 0))
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), done);
+    }
 #endif
 
     /* G with y off by one, and (0, 0), fail at import or at the key check */

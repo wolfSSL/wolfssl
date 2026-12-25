@@ -75870,6 +75870,7 @@ WC_OMIT_FRAME_POINTER static void sp_256_mont_tpl_8(sp_digit* r,
         "sbcs	r9, r9, #0\n\t"
         "sbcs	r10, r10, r12, lsr #31\n\t"
         "sbc	r11, r11, r12\n\t"
+        "mov	r12, #0\n\t"
         "ldm	%[a]!, {r2, r3}\n\t"
         "adds	r4, r4, r2\n\t"
         "adcs	r5, r5, r3\n\t"
