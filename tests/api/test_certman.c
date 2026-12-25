@@ -9219,8 +9219,9 @@ int test_wolfSSL_CrlLoadWaiver(void)
             crlSz = (long)XFREAD(crlBuf, 1, sizeof(crlBuf), crlFile);
             XFCLOSE(crlFile);
         }
-        ExpectIntGT((int)crlSz, 8);
-        if (crlSz > 8)
+        ExpectIntGT(crlSz, 8);
+        ExpectIntLT(crlSz, (long)sizeof(crlBuf));
+        if ((crlSz > 8) && (crlSz < (long)sizeof(crlBuf)))
             crlBuf[crlSz - 1] ^= 0xff;
         ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
             WOLFSSL_SUCCESS);
