@@ -7246,6 +7246,7 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
                 WOLFSSL_MSG("Using existing client ticket");
                 ssl->options.useTicket    = 1;
                 ssl->options.resuming     = 1;
+                ssl->options.resumeFromTicket = 1;
                 /* SERVER: ticket is peer auth. */
                 ssl->options.peerAuthGood = 1;
             } else if (ret == WOLFSSL_TICKET_RET_CREATE) {
@@ -7259,6 +7260,7 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
                     ssl->options.createTicket = 1;  /* will send ticket msg */
                     ssl->options.useTicket    = 1;
                     ssl->options.resuming     = 1;
+                    ssl->options.resumeFromTicket = 1;
                     /* SERVER: ticket is peer auth. */
                     ssl->options.peerAuthGood = 1;
                 }
