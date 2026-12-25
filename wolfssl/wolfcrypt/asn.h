@@ -2414,7 +2414,6 @@ struct DecodedCert {
 #ifdef WOLFSSL_MTC
 /* Merkle Tree CA relying party configuration - wolfssl/wolfcrypt/mtc.h */
 struct wc_MtcCa;
->>>>>>> 66fb10723f (MTC verification only support)
 #endif
 
 /* CA Signers */
