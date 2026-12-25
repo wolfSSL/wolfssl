@@ -4118,7 +4118,8 @@ int        wolfSSL_SetServerID(WOLFSSL* ssl, const unsigned char* id,
     \brief This function gets the session index of the WOLFSSL structure.
 
     \return int The function returns an int type representing the
-    sessionIndex within the WOLFSSL struct.
+    sessionIndex within the WOLFSSL struct, or -1 when the session of the
+    current connection has not been added to the session cache.
 
     \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
 

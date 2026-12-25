@@ -44830,13 +44830,10 @@ static int test_short_session_id_ssl_ready(WOLFSSL* ssl)
     ssl->session->version = ssl->version;
     /* Force a short session ID to be sent */
     ssl->session->sessionIDSz = 4;
-#ifndef NO_SESSION_CACHE_REF
-    /* Allow the client cache to be used */
-    ssl->session->idLen = 4;
-#endif
     ssl->session->isSetup = 1;
-    ExpectNotNull(sess = wolfSSL_get_session(ssl));
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl));
     ExpectIntEQ(wolfSSL_set_session(ssl, sess), WOLFSSL_SUCCESS);
+    wolfSSL_SESSION_free(sess);
     return EXPECT_RESULT();
 }
 

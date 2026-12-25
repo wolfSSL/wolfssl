@@ -2857,6 +2857,152 @@ int test_wolfSSL_session_cache_short_ticket_reuse(void)
 #endif /* SESSION_INDEX && HAVE_SESSION_TICKET && !NO_SESSION_CACHE &&
         * !NO_WOLFSSL_CLIENT && !NO_TLS */
 
+/* An evicted slot has an all-zero ID. A session with that ID must not take over
+ * the chain and ex_data left in it, and a short ID must not be cached. */
+int test_wolfSSL_session_cache_stale_id(void)
+{
+    EXPECT_DECLS;
+#if defined(SESSION_CERTS) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_SESSION* first = NULL;
+    WOLFSSL_SESSION* second = NULL;
+#ifdef HAVE_EX_DATA_CRYPTO
+    static byte marker;
+#endif
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_server_method()));
+    ExpectNotNull(first = wolfSSL_SESSION_new());
+    ExpectNotNull(second = wolfSSL_SESSION_new());
+    if (EXPECT_SUCCESS()) {
+        /* Both use the all-zero ID so that they hash to the same row. */
+        first->side = WOLFSSL_SERVER_END;
+        first->sessionIDSz = ID_LEN;
+        first->chain.count = 1;
+        first->chain.certs[0].length = 1;
+    #ifdef HAVE_EX_DATA_CRYPTO
+        first->ex_data.ex_data[MAX_EX_DATA - 1] = &marker;
+    #endif
+        second->side = WOLFSSL_SERVER_END;
+        second->sessionIDSz = ID_LEN;
+    }
+
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, first), WOLFSSL_SUCCESS);
+    wolfSSL_CTX_flush_sessions(ctx, (long)-1);
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, second), WOLFSSL_SUCCESS);
+    if (second != NULL) {
+        ExpectIntEQ(second->chain.count, 0);
+    #ifdef HAVE_EX_DATA_CRYPTO
+        ExpectNull(second->ex_data.ex_data[MAX_EX_DATA - 1]);
+    #endif
+        second->sessionIDSz = ID_LEN - 1;
+    }
+    ExpectIntEQ(wolfSSL_CTX_add_session(ctx, second), WOLFSSL_FAILURE);
+
+    wolfSSL_CTX_flush_sessions(ctx, (long)-1);
+    wolfSSL_SESSION_free(first);
+    wolfSSL_SESSION_free(second);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_CLIENT_CACHE) && !defined(MICRO_SESSION_CACHE)
+/* Handshake ssl_c, new when NULL, with a new server. */
+static int test_session_cache_ref_conn(WOLFSSL_CTX** ctx_c, WOLFSSL_CTX** ctx_s,
+    WOLFSSL** ssl_c, int reused)
+{
+    EXPECT_DECLS;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, ctx_c, ctx_s,
+        (*ssl_c == NULL) ? ssl_c : NULL, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_SetIOReadCtx(*ssl_c, &test_ctx);
+    wolfSSL_SetIOWriteCtx(*ssl_c, &test_ctx);
+#ifdef HAVE_SESSION_TICKET
+    ExpectIntEQ(wolfSSL_NoTicketTLSv12(ssl_s), WOLFSSL_SUCCESS);
+#endif
+#ifdef SESSION_INDEX
+    if (EXPECT_SUCCESS())
+        ExpectIntEQ(wolfSSL_GetSessionIndex(ssl_s), -1);
+#endif
+    /* Starting a connection drops the handle of the last one. */
+    ExpectIntNE(wolfSSL_connect(*ssl_c), WOLFSSL_SUCCESS);
+    if (EXPECT_SUCCESS())
+        ExpectNull((*ssl_c)->clientSession);
+    ExpectIntEQ(test_memio_do_handshake(*ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(*ssl_c), reused);
+#ifdef SESSION_INDEX
+    if (reused && EXPECT_SUCCESS()) {
+        /* A resumed session is not added to the cache. */
+        ExpectIntEQ(wolfSSL_GetSessionIndex(*ssl_c), -1);
+        ExpectIntEQ(wolfSSL_GetSessionIndex(ssl_s), -1);
+    }
+#endif
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A reused client must not keep the cache handle or index of an earlier
+ * session. */
+int test_wolfSSL_session_cache_ref_reset(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_CLIENT_CACHE) && !defined(MICRO_SESSION_CACHE)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl = NULL;
+    WOLFSSL* other = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+
+    ExpectIntEQ(test_session_cache_ref_conn(&ctx_c, &ctx_s, &other, 0),
+        TEST_SUCCESS);
+    ExpectNotNull(sess = wolfSSL_get1_session(other));
+    ExpectIntEQ(test_session_cache_ref_conn(&ctx_c, &ctx_s, &ssl, 0),
+        TEST_SUCCESS);
+    if (ssl != NULL)
+        ExpectNotNull(ssl->clientSession);
+
+    /* Replacing the session drops the handle, and resuming sets no index. */
+    ExpectIntEQ(wolfSSL_clear(ssl), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl, sess), WOLFSSL_SUCCESS);
+    if (ssl != NULL)
+        ExpectNull(ssl->clientSession);
+    ExpectIntEQ(test_session_cache_ref_conn(&ctx_c, &ctx_s, &ssl, 1),
+        TEST_SUCCESS);
+
+    /* A session that is not cached leaves neither. */
+    ExpectIntEQ(wolfSSL_clear(other), WOLFSSL_SUCCESS);
+    if (other != NULL) {
+        ExpectNotNull(other->clientSession);
+        other->options.sessionCacheOff = 1;
+    }
+    ExpectIntEQ(test_session_cache_ref_conn(&ctx_c, &ctx_s, &other, 0),
+        TEST_SUCCESS);
+    if (other != NULL) {
+        ExpectNull(other->clientSession);
+    #ifdef SESSION_INDEX
+        ExpectIntEQ(wolfSSL_GetSessionIndex(other), -1);
+    #endif
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(other);
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 9846 Appendix C.4: client applications should not offer tickets across
  * connections meant to be uncorrelated.  wolfSSL_SetServerID() is how an
  * application keeps such connections apart, so a shorter ID must not match a
