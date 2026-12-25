@@ -1518,6 +1518,11 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * needing it must use a store per thread. */
             ret = X509StoreAddCa(ctx->store, issuer, WOLFSSL_TEMP_CA);
             if (ret != WOLFSSL_SUCCESS) {
+                /* An allocation failure is not a bad candidate. Skipping
+                 * it turns the operational error into a missing issuer
+                 * that a callback can waive. */
+                if (ret == WC_NO_ERR_TRACE(MEMORY_E))
+                    goto exit;
                 /* Keep the current certificate and try the next issuer.
                  * A failed candidate must not hide a later issuer or a
                  * partial-chain anchor. */
