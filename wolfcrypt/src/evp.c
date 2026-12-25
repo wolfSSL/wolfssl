@@ -4380,6 +4380,50 @@ int wolfSSL_EVP_PKEY_missing_parameters(WOLFSSL_EVP_PKEY *pkey)
 }
 #endif
 
+#if defined(HAVE_ECC) && defined(WOLFSSL_CUSTOM_CURVES)
+static int evp_ecc_param_cmp(const char* a, const char* b)
+{
+    if (a == NULL)
+        return 1;
+    if (b == NULL)
+        return 1;
+
+    /* Leading zeros do not change the value. */
+    while (*a == '0')
+        a++;
+    while (*b == '0')
+        b++;
+
+    return XSTRCMP(a, b) != 0;
+}
+
+static int evp_ecc_curve_cmp(const ecc_key* a, const ecc_key* b)
+{
+    int diff;
+
+    if (a->idx != b->idx)
+        return 1;
+    /* Index identifies a built-in curve. */
+    if (a->idx != ECC_CUSTOM_IDX)
+        return 0;
+
+    diff  = (a->dp->size != b->dp->size);
+    /* Cofactor is optional. */
+    if (a->dp->cofactor != 0) {
+        if (b->dp->cofactor != 0)
+            diff |= (a->dp->cofactor != b->dp->cofactor);
+    }
+    diff |= evp_ecc_param_cmp(a->dp->prime, b->dp->prime);
+    diff |= evp_ecc_param_cmp(a->dp->Af, b->dp->Af);
+    diff |= evp_ecc_param_cmp(a->dp->Bf, b->dp->Bf);
+    diff |= evp_ecc_param_cmp(a->dp->order, b->dp->order);
+    diff |= evp_ecc_param_cmp(a->dp->Gx, b->dp->Gx);
+    diff |= evp_ecc_param_cmp(a->dp->Gy, b->dp->Gy);
+
+    return diff;
+}
+#endif /* HAVE_ECC && WOLFSSL_CUSTOM_CURVES */
+
 /* wolfSSL_EVP_PKEY_cmp
  * returns 0 on success, -1 on failure.
  *
@@ -4478,6 +4522,11 @@ int wolfSSL_EVP_PKEY_cmp(const WOLFSSL_EVP_PKEY *a, const WOLFSSL_EVP_PKEY *b)
         if (a->ecc->group->curve_idx != b->ecc->group->curve_idx) {
             return WS_RETURN_CODE(ret, WOLFSSL_FAILURE);
         }
+    #ifdef WOLFSSL_CUSTOM_CURVES
+        if (evp_ecc_curve_cmp(ecc_key_a, ecc_key_b) != 0) {
+            return WS_RETURN_CODE(ret, WOLFSSL_FAILURE);
+        }
+    #endif
 
         if (wc_ecc_cmp_point(&ecc_key_a->pubkey,
                              &ecc_key_b->pubkey) != 0) {
