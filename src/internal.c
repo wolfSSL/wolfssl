@@ -41712,6 +41712,7 @@ static int EcMakeKey(WOLFSSL* ssl)
 int SendClientKeyExchange(WOLFSSL* ssl)
 {
     int ret = 0;
+    byte clientState = ssl->options.clientState;
 #ifdef WOLFSSL_ASYNC_IO
     SckeArgs* args = NULL;
     WOLFSSL_ASSERT_SIZEOF_GE(ssl->async->args, *args);
@@ -41723,6 +41724,7 @@ int SendClientKeyExchange(WOLFSSL* ssl)
     WOLFSSL_ENTER("SendClientKeyExchange");
 
 #ifdef OPENSSL_EXTRA
+    /* Callbacks can ask for the name of the message being sent. */
     ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
     ssl->cbmode = WOLFSSL_CB_MODE_WRITE;
     if (ssl->CBIS != NULL)
@@ -42541,23 +42543,31 @@ int SendClientKeyExchange(WOLFSSL* ssl)
             }
             if (ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) {
                 int tmpRet = MakeMasterSecret(ssl);
+            #if defined(OPENSSL_EXTRA) && defined(HAVE_SECRET_CALLBACK)
+                if (tmpRet == 0 && ssl->keyLogCb != NULL) {
+                    int secretSz = SECRET_LEN;
+                    tmpRet = ssl->keyLogCb(ssl, ssl->arrays->masterSecret,
+                                           &secretSz, NULL);
+                    if (tmpRet != 0 || secretSz != SECRET_LEN)
+                        tmpRet = SESSION_SECRET_CB_E;
+                }
+            #endif /* OPENSSL_EXTRA && HAVE_SECRET_CALLBACK */
+                if (tmpRet == WC_NO_ERR_TRACE(WANT_WRITE) ||
+                        tmpRet == WC_NO_ERR_TRACE(WANT_READ) ||
+                        tmpRet == WC_NO_ERR_TRACE(MP_WOULDBLOCK) ||
+                        tmpRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                    /* The message is already built and cannot be resumed. */
+                    tmpRet = BAD_STATE_E;
+                }
                 if (tmpRet != 0) {
+                    /* buildingMsg stays set, so the state cannot advance. */
                     ret = tmpRet;   /* save WANT_WRITE unless more serious */
                 }
-                ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
-                ssl->options.buildingMsg = 0;
+                else {
+                    clientState = CLIENT_KEYEXCHANGE_COMPLETE;
+                    ssl->options.buildingMsg = 0;
+                }
             }
-        #if defined(OPENSSL_EXTRA) && defined(HAVE_SECRET_CALLBACK)
-            if (ssl->keyLogCb != NULL) {
-                int secretSz = SECRET_LEN;
-                ret = ssl->keyLogCb(ssl, ssl->arrays->masterSecret, &secretSz,
-                                                                        NULL);
-                /* Leave through exit_scke, or the only wipe on this path
-                 * is skipped. */
-                if (ret != 0 || secretSz != SECRET_LEN)
-                    ERROR_OUT(SESSION_SECRET_CB_E, exit_scke);
-            }
-        #endif /* OPENSSL_EXTRA && HAVE_SECRET_CALLBACK */
             break;
         }
         default:
@@ -42565,6 +42575,8 @@ int SendClientKeyExchange(WOLFSSL* ssl)
     } /* switch(ssl->options.asyncState) */
 
 exit_scke:
+
+    ssl->options.clientState = clientState;
 
     WOLFSSL_LEAVE("SendClientKeyExchange", ret);
     WOLFSSL_END(WC_FUNC_CLIENT_KEY_EXCHANGE_SEND);
