@@ -839,7 +839,8 @@ int EmbedReceiveFrom(WOLFSSL *ssl, char *buf, int sz, void *ctx)
              * small; in this case, addrlen will return a value greater than was
              * supplied to the call.
              */
-            peerSz = MIN(peerSz, inPeerSz);
+            if (peerSz > inPeerSz)
+                peerSz = inPeerSz;
         }
 
         recvd = TranslateIoReturnCode(recvd, sd, SOCKET_RECEIVING);

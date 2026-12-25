@@ -55,10 +55,10 @@
 
 #include <stdio.h>
 
-/* Needs DTLS and POSIX BSD sockets; build a stub main() elsewhere
- * (e.g. Windows/mingw, which lacks <sys/socket.h> et al.). */
+/* Needs DTLS, certificates and POSIX BSD sockets; build a stub main()
+ * elsewhere (e.g. Windows/mingw, which lacks <sys/socket.h> et al.). */
 #if defined(WOLFSSL_DTLS) && !defined(USE_WINDOWS_API) && \
-    !defined(WOLFSSL_NO_SOCK)
+    !defined(WOLFSSL_NO_SOCK) && !defined(NO_CERTS)
     #define DTLS_BENCH_ENABLED
 #endif
 
@@ -843,7 +843,7 @@ int main(int argc, char** argv)
 int main(void)
 {
     printf("dtls_bench not supported in this build "
-           "(requires DTLS and POSIX BSD sockets)\n");
+           "(requires DTLS, certificates and POSIX BSD sockets)\n");
     return 0;
 }
 

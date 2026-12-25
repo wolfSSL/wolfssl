@@ -376,6 +376,7 @@ static const byte test_tls13_feat_psk[] = {
 };
 static const char test_tls13_feat_psk_id[] = "feat_psk_client";
 
+#ifdef HAVE_SUPPORTED_CURVES
 static unsigned int test_tls13_feat_psk_client_cb(WOLFSSL* ssl,
     const char* hint, char* identity, unsigned int id_max_len,
     unsigned char* key, unsigned int key_max_len)
@@ -389,6 +390,7 @@ static unsigned int test_tls13_feat_psk_client_cb(WOLFSSL* ssl,
     XMEMCPY(key, test_tls13_feat_psk, sizeof(test_tls13_feat_psk));
     return (unsigned int)sizeof(test_tls13_feat_psk);
 }
+#endif /* HAVE_SUPPORTED_CURVES */
 
 static unsigned int test_tls13_feat_psk_server_cb(WOLFSSL* ssl,
     const char* id, unsigned char* key, unsigned int key_max_len)
