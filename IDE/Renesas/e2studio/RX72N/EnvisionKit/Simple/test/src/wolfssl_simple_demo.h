@@ -40,6 +40,9 @@
 /* #define SIMPLE_TLS_CLIENT */
 /* use TSIP Acceleration */
 /*#define SIMPLE_TLS_TSIP_CLIENT*/
+/* TLS client: connect twice per cipher suite, offering the 1st session in
+ * the 2nd */
+/*#define RENESAS_DEMO_SESSION_RESUME*/
 
 /* simplest tcp server */
 /*#define SIMPLE_TCP_SERVER*/

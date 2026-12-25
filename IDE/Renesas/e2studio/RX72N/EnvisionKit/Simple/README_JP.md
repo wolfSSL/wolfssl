@@ -262,6 +262,19 @@ Received: I hear you fa shizzle!
 
 TLS1.3で通信を行いたい場合、`#define WOLFSSL_TLS13`を有効化し、wolfSSL及びtestプロジェクトを再コンパイルします。また、サンプルサーバーの実行時に、`-v 4`オプションを追加します。
 
+### 7.4 TLS クライアントのセッション再開
+TSIPドライバを利用するTLSクライアントの設定に加えて、`test/src/wolfssl_simple_demo.h`の`#define RENESAS_DEMO_SESSION_RESUME`を有効にすると、クライアントは暗号スイートごとに2回接続し、2回目の接続で1回目のセッションを使って再開を試みます。TSIPがTLS 1.2のハンドシェークを処理した場合、マスターシークレットはTSIP内に保持されるため、セッションは再開できません。`set_session`は0になり、2回目の接続はフルハンドシェークになります。
+
+```
+cipher : ECDHE-RSA-AES128-SHA256
+Received: I hear you fa shizzle!
+
+set_session: 0
+Received: I hear you fa shizzle!
+
+Session reused: 0
+```
+
 ### 8. サーバーとしてのtestアプリケーションの実行
 
 ### 8.1 TCP サーバーとして実行
