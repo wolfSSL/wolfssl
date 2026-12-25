@@ -21063,6 +21063,8 @@ int wolfssl_local_MatchDnsConstraintWildcard(const char* name, int nameSz,
  * constraintSz: length of constraint
  *
  * return 1 if IP matches constraint, otherwise 0
+ * return ASN_PARSE_E if ip or constraint is missing, constraint is neither
+ * 8 nor 32 bytes, or ip is neither 4 nor 16 bytes
  */
 int wolfssl_local_MatchIpSubnet(const byte* ip, int ipSz,
     const byte* constraint, int constraintSz)
@@ -21070,11 +21072,20 @@ int wolfssl_local_MatchIpSubnet(const byte* ip, int ipSz,
     int i;
     int match = 1;
 
-    if (ip == NULL || constraint == NULL || ipSz <= 0 || constraintSz <= 0) {
-        return 0;
+    if (ip == NULL || constraint == NULL) {
+        return ASN_PARSE_E;
     }
 
-    /* Constraint should be 2x address length (IP + mask) */
+    /* RFC 5280 4.2.1.10: an IPv4 or IPv6 address and mask. */
+    if (constraintSz != 8 && constraintSz != 32) {
+        return ASN_PARSE_E;
+    }
+    /* RFC 5280 4.2.1.6: an IPv4 or IPv6 address. */
+    if (ipSz != 4 && ipSz != 16) {
+        return ASN_PARSE_E;
+    }
+
+    /* Constraint must be 2x address length (IP + mask) */
     if (constraintSz != ipSz * 2) {
         return 0;
     }
@@ -21152,9 +21163,16 @@ static int PermittedListOk(DNS_entry* name, Base_entry* dnsList, byte nameType)
             need = 1; /* restriction on permitted names is set for this type */
             if (nameType == ASN_IP_TYPE) {
                 /* IP address uses subnet matching (IP + mask) */
-                if (wolfssl_local_MatchIpSubnet((const byte*)name->name,
-                        name->len, (const byte*)current->name,
-                        current->nameSz)) {
+                int mRet = wolfssl_local_MatchIpSubnet(
+                        (const byte*)name->name, name->len,
+                        (const byte*)current->name, current->nameSz);
+                if (mRet < 0) {
+                    /* Keep looking, as for the other types below. */
+                    if (err == 0) {
+                        err = mRet;
+                    }
+                }
+                else if (mRet == 1) {
                     match = 1;
                     break;
                 }
@@ -21252,9 +21270,16 @@ static int IsInExcludedList(DNS_entry* name, Base_entry* dnsList, byte nameType)
         if (current->type == nameType) {
             if (nameType == ASN_IP_TYPE) {
                 /* IP address uses subnet matching (IP + mask) */
-                if (wolfssl_local_MatchIpSubnet((const byte*)name->name,
-                        name->len, (const byte*)current->name,
-                        current->nameSz)) {
+                int mRet = wolfssl_local_MatchIpSubnet(
+                        (const byte*)name->name, name->len,
+                        (const byte*)current->name, current->nameSz);
+                if (mRet < 0) {
+                    /* Keep looking, as for the other types below. */
+                    if (err == 0) {
+                        err = mRet;
+                    }
+                }
+                else if (mRet == 1) {
                     ret = 1;
                     break;
                 }
