@@ -291,6 +291,36 @@ sword16 wc_mlkem_opt_blocker(void) {
 
 /******************************************************************************/
 
+/* Forget the seed d the private key was generated from.
+ *
+ * @param  [in, out]  key  ML-KEM key object.
+ */
+static void mlkemkey_wipe_seed(MlKemKey* key)
+{
+#ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
+    ForceZero(key->d, sizeof(key->d));
+#endif
+    key->flags &= ~MLKEM_FLAG_SEED_SET;
+}
+
+/* Wipe the private key, z and the seed, and mark the private key as not set.
+ *
+ * @param  [in, out]  key  ML-KEM key object.
+ */
+void mlkemkey_wipe_priv(MlKemKey* key)
+{
+#ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
+    if (key->priv != NULL) {
+        ForceZero(key->priv, key->privAllocSz);
+    }
+#else
+    ForceZero(key->priv, sizeof(key->priv));
+#endif
+    ForceZero(key->z, sizeof(key->z));
+    mlkemkey_wipe_seed(key);
+    key->flags &= ~MLKEM_FLAG_PRIV_SET;
+}
+
 #ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
 /* Get the k value (number of polynomials in a vector) from the key type.
  *
@@ -744,6 +774,7 @@ int wc_MlKemKey_Free(MlKemKey* key)
         ForceZero(key->priv, sizeof(key->priv));
 #endif
         ForceZero(key->z, sizeof(key->z));
+        mlkemkey_wipe_seed(key);
 
         /* Clear flags as values are no longer set. */
         key->flags = 0;
@@ -996,6 +1027,9 @@ int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng)
 #ifndef WC_NO_RNG
     int ret = 0;
     unsigned char rand[WC_ML_KEM_MAKEKEY_RAND_SZ];
+#ifdef WOLF_CRYPTO_CB
+    int seedSet = 0;
+#endif
 #ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
     int idKey = 0;
     int idDevId = INVALID_DEVID;
@@ -1018,12 +1052,20 @@ int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng)
 #else
     if (ret == 0) {
 #endif
+        /* A device keeps the seed only if it sets one. */
+        seedSet = key->flags & MLKEM_FLAG_SEED_SET;
+        key->flags &= ~MLKEM_FLAG_SEED_SET;
         ret = wc_CryptoCb_MakePqcKemKey(rng, WC_PQC_KEM_TYPE_MLKEM, key->type,
             key);
         if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
             ret = BAD_STATE_E; /* async unsupported for KEM keygen */
-        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+        if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+            if ((ret != 0) || ((key->flags & MLKEM_FLAG_SEED_SET) == 0)) {
+                mlkemkey_wipe_seed(key);
+            }
             return ret;
+        }
+        key->flags |= seedSet;
         /* fall-through when unavailable */
         ret = 0;
     }
@@ -1247,6 +1289,7 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
             ForceZero(key->priv, (size_t)k * MLKEM_N * sizeof(sword16));
 #endif
             ForceZero(key->z, sizeof(key->z));
+            mlkemkey_wipe_seed(key);
         }
     }
 
@@ -1470,6 +1513,9 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
 #ifdef WOLFSSL_MLKEM_CACHE_A
         key->flags |= MLKEM_FLAG_A_SET;
 #endif
+        /* Keep d for exporting the seed d||z. */
+        XMEMCPY(key->d, rand, sizeof(key->d));
+        key->flags |= MLKEM_FLAG_SEED_SET;
     }
     else if ((key != NULL) && (k != 0)
 #ifdef WC_MLKEM_NONBLOCK
@@ -1479,14 +1525,7 @@ int wc_MlKemKey_MakeKeyWithRandom(MlKemKey* key, const unsigned char* rand,
         /* Keygen failed after s and z were written; k is 0 until the
          * argument checks passed (ISO/IEC 19790:2012 7.9.7). A non-blocking
          * yield is not a failure, so it must not wipe the partial key. */
-#ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
-        if (key->priv != NULL) {
-            ForceZero(key->priv, key->privAllocSz);
-        }
-#else
-        ForceZero(key->priv, sizeof(key->priv));
-#endif
-        ForceZero(key->z, sizeof(key->z));
+        mlkemkey_wipe_priv(key);
     }
 
     /* Zeroize the secret seed material in rho||sigma (sigma) before return. */
@@ -1628,6 +1667,42 @@ key-pair test required by ISO/IEC 19790:2012 sec 7.10.3.3"
 
     return ret;
 #endif /* WOLF_CRYPTO_CB_ONLY_MLKEM */
+}
+
+/**
+ * Export the seed d||z the ML-KEM private key was generated from.
+ *
+ * @param  [in]       key      ML-KEM key object.
+ * @param  [out]      seed     Buffer to hold the seed.
+ * @param  [in, out]  seedLen  On in, size of buffer in bytes.
+ *                             On out, WC_ML_KEM_MAKEKEY_RAND_SZ.
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when a parameter is NULL.
+ * @return  MISSING_KEY when the key holds no seed.
+ * @return  BUFFER_E when seedLen is less than WC_ML_KEM_MAKEKEY_RAND_SZ.
+ */
+int wc_MlKemKey_ExportSeed(MlKemKey* key, unsigned char* seed,
+    word32* seedLen)
+{
+    int ret = 0;
+
+    if ((key == NULL) || (seed == NULL) || (seedLen == NULL)) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if ((key->flags & MLKEM_FLAG_SEED_SET) == 0) {
+        ret = MISSING_KEY;
+    }
+    else if (*seedLen < WC_ML_KEM_MAKEKEY_RAND_SZ) {
+        *seedLen = WC_ML_KEM_MAKEKEY_RAND_SZ;
+        ret = BUFFER_E;
+    }
+    else {
+        XMEMCPY(seed, key->d, WC_ML_KEM_SYM_SZ);
+        XMEMCPY(seed + WC_ML_KEM_SYM_SZ, key->z, WC_ML_KEM_SYM_SZ);
+        *seedLen = WC_ML_KEM_MAKEKEY_RAND_SZ;
+    }
+
+    return ret;
 }
 #endif /* !WOLFSSL_MLKEM_NO_MAKE_KEY */
 
@@ -3410,6 +3485,7 @@ int wc_MlKemKey_DecodePrivateKey(MlKemKey* key, const unsigned char* in,
 #endif
             ForceZero(key->z, sizeof(key->z));
         }
+        mlkemkey_wipe_seed(key);
         key->flags &= ~(MLKEM_FLAG_BOTH_SET | MLKEM_FLAG_H_SET |
                         MLKEM_FLAG_A_SET);
     }
@@ -3569,18 +3645,12 @@ int wc_MlKemKey_DecodePublicKey(MlKemKey* key, const unsigned char* in,
         ret = MLKEM_HASH_H(&key->hash, in, len, h);
     }
     if (ret == 0) {
-        /* Wipe a private key that does not match the new public key. */
-        if (((key->flags & MLKEM_FLAG_PRIV_SET) != 0) &&
-                (XMEMCMP(h, key->h, WC_ML_KEM_SYM_SZ) != 0)) {
-        #ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
-            if (key->priv != NULL) {
-                ForceZero(key->priv, key->privAllocSz);
-            }
-        #else
-            ForceZero(key->priv, sizeof(key->priv));
-        #endif
-            ForceZero(key->z, WC_ML_KEM_SYM_SZ);
-            key->flags &= ~MLKEM_FLAG_PRIV_SET;
+        /* Wipe a private key or seed that does not match the new public key.
+         * key->h is kept over a re-init, so it only counts when set. */
+        if (((key->flags & (MLKEM_FLAG_PRIV_SET | MLKEM_FLAG_SEED_SET)) != 0) &&
+                (((key->flags & MLKEM_FLAG_H_SET) == 0) ||
+                 (XMEMCMP(h, key->h, WC_ML_KEM_SYM_SZ) != 0))) {
+            mlkemkey_wipe_priv(key);
         }
         /* Forget the old public key and its cached matrix before they are
          * replaced, so a failure from here on leaves no public key. */
@@ -4121,8 +4191,8 @@ int wc_MlKemKey_PublicKeyToDer(MlKemKey* key, byte* output, word32 len,
 
 /* Encode the ML-KEM private key as a DER PKCS#8 OneAsymmetricKey.
  *
- * The expanded decapsulation key is emitted. The seed and seed-with-expanded
- * alternatives of the ML-KEM private key are not produced.
+ * The expanded decapsulation key is emitted. wc_MlKemKey_PrivateKeyToDer_ex()
+ * emits the seed forms.
  *
  * Pass NULL for output to get the size of the encoding.
  *
@@ -4179,6 +4249,113 @@ int wc_MlKemKey_PrivateKeyToDer(MlKemKey* key, byte* output, word32 len)
     else if (ret == 0) {
         ret = sz;
     }
+
+    return ret;
+}
+
+/* Encode the ML-KEM private key as a DER PKCS#8 OneAsymmetricKey, in one of
+ * the privateKey forms of RFC 9935.
+ *
+ * Pass NULL for output to get the size of the encoding.
+ *
+ * @param  [in]   key     ML-KEM key object with a private key or its seed.
+ * @param  [out]  output  Buffer for the DER, or NULL to get the length.
+ * @param  [in]   len     Size of output buffer in bytes.
+ * @param  [in]   form    WC_ML_KEM_PRIVKEY_EXPANDED, WC_ML_KEM_PRIVKEY_SEED or
+ *                        WC_ML_KEM_PRIVKEY_BOTH.
+ * @return  Length of the encoding in bytes on success.
+ * @return  BAD_FUNC_ARG when key is NULL, the type has no OID or form is not
+ *          valid.
+ * @return  MISSING_KEY when a seed form is asked for and the key holds no
+ *          seed.
+ * @return  BAD_STATE_E when the key has no private key for the both form, or
+ *          for the expanded form when output is given.
+ * @return  BUFFER_E when output is too small.
+ * @return  NOT_COMPILED_IN for a seed form when WOLFSSL_MLKEM_NO_MAKE_KEY or
+ *          without WOLFSSL_ASN_TEMPLATE.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+int wc_MlKemKey_PrivateKeyToDer_ex(MlKemKey* key, byte* output, word32 len,
+    int form)
+{
+    int ret = 0;
+#ifndef WOLFSSL_MLKEM_NO_MAKE_KEY
+    int oidSum = 0;
+    word32 privLen = 0;
+    int sz = 0;
+    byte* priv = NULL;
+    byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
+#endif
+
+    if (key == NULL) {
+        ret = BAD_FUNC_ARG;
+    }
+    else if (form == WC_ML_KEM_PRIVKEY_EXPANDED) {
+        ret = wc_MlKemKey_PrivateKeyToDer(key, output, len);
+    }
+    else if ((form != WC_ML_KEM_PRIVKEY_SEED) &&
+             (form != WC_ML_KEM_PRIVKEY_BOTH)) {
+        ret = BAD_FUNC_ARG;
+    }
+#ifdef WOLFSSL_MLKEM_NO_MAKE_KEY
+    else {
+        ret = NOT_COMPILED_IN;
+    }
+#else
+    else if ((key->flags & MLKEM_FLAG_SEED_SET) == 0) {
+        ret = MISSING_KEY;
+    }
+    else if ((form == WC_ML_KEM_PRIVKEY_BOTH) &&
+             ((key->flags & MLKEM_FLAG_PRIV_SET) == 0)) {
+        ret = BAD_STATE_E;
+    }
+    else {
+        XMEMCPY(seed, key->d, WC_ML_KEM_SYM_SZ);
+        XMEMCPY(seed + WC_ML_KEM_SYM_SZ, key->z, WC_ML_KEM_SYM_SZ);
+    #ifdef WOLFSSL_CHECK_MEM_ZERO
+        wc_MemZero_Add("mlkem der seed", seed, sizeof(seed));
+    #endif
+        if (form == WC_ML_KEM_PRIVKEY_BOTH) {
+            /* privKey is only read when output is given. */
+            priv = (byte*)key;
+            ret = wc_MlKemKey_PrivateKeySize(key, &privLen);
+        }
+        if (ret == 0) {
+            ret = mlkem_type_to_oid_sum(key->type, &oidSum);
+        }
+        if (ret == 0) {
+            sz = SetAsymKeyDerSeed(seed, sizeof(seed), priv, privLen, NULL, 0,
+                oidSum);
+            if (sz < 0) {
+                ret = sz;
+            }
+            else if (output == NULL) {
+                ret = sz;
+            }
+            else if (len < (word32)sz) {
+                ret = BUFFER_E;
+            }
+            else {
+                if (priv != NULL) {
+                    /* The expanded key is last, so encode it in place. */
+                    priv = output + ((word32)sz - privLen);
+                    ret = wc_MlKemKey_EncodePrivateKey(key, priv, privLen);
+                }
+                if (ret == 0) {
+                    ret = SetAsymKeyDerSeed(seed, sizeof(seed), priv, privLen,
+                        output, len, oidSum);
+                }
+                if (ret < 0) {
+                    ForceZero(output, (word32)sz);
+                }
+            }
+        }
+        ForceZero(seed, sizeof(seed));
+    #ifdef WOLFSSL_CHECK_MEM_ZERO
+        wc_MemZero_Check(seed, sizeof(seed));
+    #endif
+    }
+#endif
 
     return ret;
 }
@@ -4407,14 +4584,7 @@ int wc_MlKemKey_PrivateKeyDecode(MlKemKey* key, const byte* input, word32 inSz,
          * failure must not leave a usable private key behind. Gated on the
          * expansion having run, not on seed != NULL: a wrong-length seed never
          * reaches it, and priv may still be NULL under DYNAMIC_KEYS. */
-    #ifdef WOLFSSL_MLKEM_DYNAMIC_KEYS
-        if (key->priv != NULL) {
-            ForceZero(key->priv, key->privAllocSz);
-        }
-    #else
-        ForceZero(key->priv, sizeof(key->priv));
-    #endif
-        ForceZero(key->z, WC_ML_KEM_SYM_SZ);
+        mlkemkey_wipe_priv(key);
         key->flags &= MLKEM_FLAG_TYPE_SET;
     }
     else if ((ret == 0) && (seed == NULL)) {

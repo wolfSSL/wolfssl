@@ -25,6 +25,7 @@
 #include <tests/api/api_decl.h>
 
 int test_SetAsymKeyDer(void);
+int test_SetAsymKeyDer_seed(void);
 int test_DecodeAsymKey_lenient_versions(void);
 int test_DecodeAsymKey_negative(void);
 int test_GetSetShortInt(void);
@@ -106,6 +107,7 @@ int test_dual_alg_partial_alt_exts(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
+    TEST_DECL_GROUP("asn", test_SetAsymKeyDer_seed),                \
     TEST_DECL_GROUP("asn", test_DecodeAsymKey_lenient_versions),    \
     TEST_DECL_GROUP("asn", test_DecodeAsymKey_negative),            \
     TEST_DECL_GROUP("asn", test_GetSetShortInt),                    \
