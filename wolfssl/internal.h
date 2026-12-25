@@ -6197,6 +6197,9 @@ struct Options {
     word16            groupMessages:1;    /* group handshake messages */
     word16            saveArrays:1;       /* save array Memory for user get keys
                                            or psk */
+#if defined(HAVE_KEYING_MATERIAL) && defined(WOLFSSL_TLS13)
+    word16            haveExporterSecret:1; /* exporterSecret was derived */
+#endif
     word16            weOwnRng:1;         /* will be true unless CTX owns */
     word16            dontFreeDigest:1;   /* when true, we used SetDigest */
     word16            haveEMS:1;          /* using extended master secret */

@@ -8475,6 +8475,149 @@ int test_tls13_ch2_different_cs(void)
     return EXPECT_RESULT();
 }
 
+int test_tls13_export_keep_arrays_late(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_KEYING_MATERIAL)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte ekm[32];
+    const char label[] = "EXPERIMENTAL test";
+#ifdef WOLFSSL_SESSION_EXPORT
+    byte* state = NULL;
+    unsigned int stateSz = 0;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_KeepHandshakeResources(ssl_c), 0);
+    ExpectIntEQ(wolfSSL_KeepHandshakeResources(ssl_s), 0);
+    /* Builds such as OpenVPN keep arrays by default. */
+    if (ssl_c != NULL)
+        ssl_c->options.saveArrays = 0;
+    wolfSSL_KeepArrays(ssl_s);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Too late, the exporter secret was not derived. */
+    wolfSSL_KeepArrays(ssl_c);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_s, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_SUCCESS);
+
+    /* Nor may a reused object export for the previous connection. */
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    if (ssl_s != NULL)
+        ssl_s->options.saveArrays = 0;
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    wolfSSL_KeepArrays(ssl_s);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_s, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+    /* The client's request was in time for this connection. */
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_SUCCESS);
+
+    /* New arrays do not bring the freed secret back. */
+    wolfSSL_FreeArrays(ssl_c);
+    wolfSSL_KeepArrays(ssl_c);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectNotNull(ssl_c->arrays);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+
+#ifdef WOLFSSL_SESSION_EXPORT
+    /* Nor does an imported connection use the secret of the last one. */
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_clear(ssl_s), WOLFSSL_SUCCESS);
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_tls_export(ssl_c, NULL, &stateSz),
+        WC_NO_ERR_TRACE(LENGTH_ONLY_E));
+    ExpectNotNull(state = (byte*)XMALLOC(stateSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntGT(wolfSSL_tls_export(ssl_c, state, &stateSz), 0);
+    ExpectIntGT(wolfSSL_tls_import(ssl_c, state, stateSz), 0);
+    ExpectIntEQ(wolfSSL_export_keying_material(ssl_c, ekm, sizeof(ekm),
+        label, XSTRLEN(label), NULL, 0, 0), WOLFSSL_FAILURE);
+    XFREE(state, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+int test_tls13_ch2_downgrade(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(BUILD_TLS_AES_256_GCM_SHA384) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC384)
+    /* TLS 1.3 ClientHello: TLS_AES_256_GCM_SHA384, secp384r1 in
+     * supported_groups and an empty key_share, so the server sends a
+     * HelloRetryRequest. */
+    unsigned char ch1[] = {
+        0x16, 0x03, 0x03, 0x00, 0x6e, 0x01, 0x00, 0x00, 0x6a, 0x03, 0x03, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x20, 0x03, 0x03, 0x03, 0x03,
+        0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
+        0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
+        0x03, 0x03, 0x03, 0x03, 0x00, 0x02, 0x13, 0x02, 0x01, 0x00, 0x00, 0x1f,
+        0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x18, 0x00, 0x0d, 0x00, 0x06,
+        0x00, 0x04, 0x04, 0x01, 0x08, 0x04, 0x00, 0x33, 0x00, 0x02, 0x00, 0x00,
+        0x00, 0x2b, 0x00, 0x03, 0x02, 0x03, 0x04
+    };
+    /* TLS 1.2 ClientHello with no extensions:
+     * TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384. */
+    unsigned char ch2[] = {
+        0x16, 0x03, 0x03, 0x00, 0x4d, 0x01, 0x00, 0x00, 0x49, 0x03, 0x03, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x20, 0x03, 0x03, 0x03, 0x03,
+        0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
+        0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
+        0x03, 0x03, 0x03, 0x03, 0x00, 0x02, 0xc0, 0x30, 0x01, 0x00
+    };
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s, NULL, &ssl_s,
+            NULL, wolfSSLv23_server_method), 0);
+
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (char*)ch1,
+            sizeof(ch1)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+
+    /* A HelloRetryRequest was sent, so the version can't drop to TLS 1.2. */
+    ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, (char*)ch2,
+            sizeof(ch2)), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(VERSION_ERROR));
+
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_SUPPORTED_CURVES) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
     defined(BUILD_TLS_AES_256_GCM_SHA384)

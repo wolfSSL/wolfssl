@@ -3759,8 +3759,8 @@ int wolfSSL_export_keying_material(WOLFSSL *ssl,
 
     if (ssl->options.saveArrays == 0 || ssl->arrays == NULL) {
         WOLFSSL_MSG("To export keying material wolfSSL needs to keep handshake "
-                    "data. Call wolfSSL_KeepArrays before attempting to "
-                    "export keyid material.");
+                    "data. Call wolfSSL_KeepArrays before the handshake to "
+                    "export keying material.");
         return WOLFSSL_FAILURE;
     }
 
@@ -3776,6 +3776,11 @@ int wolfSSL_export_keying_material(WOLFSSL *ssl,
 #ifdef WOLFSSL_TLS13
     if (IsAtLeastTLSv1_3(ssl->version)) {
         /* Path for TLS 1.3 */
+        if (!ssl->options.haveExporterSecret) {
+            WOLFSSL_MSG("wolfSSL_KeepArrays not called before the handshake");
+            return WOLFSSL_FAILURE;
+        }
+
         if (!use_context) {
             contextLen = 0;
             context = (byte*)""; /* Give valid pointer for 0 length memcpy */
@@ -6764,6 +6769,9 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->options.acceptState  = ACCEPT_BEGIN;
         ssl->options.handShakeState  = NULL_STATE;
         ssl->options.handShakeDone = 0;
+    #if defined(HAVE_KEYING_MATERIAL) && defined(WOLFSSL_TLS13)
+        ssl->options.haveExporterSecret = 0;
+    #endif
         ssl->recordSzOverhead = 0;
 #ifdef WOLFSSL_TLS13_STREAM_CERT_VERIFY
         /* Drop any half-sent streamed CertificateVerify. Left in place, the

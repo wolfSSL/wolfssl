@@ -97,6 +97,8 @@ int test_wolfSSL_alt_chain_forged_ca(void);
 int test_wolfSSL_small_cert_verify_sig_error(void);
 int test_wolfSSL_small_cert_verify_side_signer(void);
 int test_wolfSSL_session_chain_oversized_cert(void);
+int test_wolfSSL_STORE_CTX_get_chain_stray_cert(void);
+int test_wolfSSL_STORE_CTX_get_chain_self_issued(void);
 int test_wolfSSL_session_ticket_oversized_peer_cert(void);
 int test_wolfSSL_session_chain_tls13_pha(void);
 int test_wolfSSL_session_chain_resume_declined(void);
@@ -183,6 +185,10 @@ int test_wolfSSL_SESSION_get0_peer_full_chain(void);
             test_wolfSSL_small_cert_verify_side_signer),                       \
         TEST_DECL_GROUP("ssl_cert",                                            \
             test_wolfSSL_session_chain_oversized_cert),                        \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_STORE_CTX_get_chain_stray_cert),                      \
+        TEST_DECL_GROUP("ssl_cert",                                            \
+            test_wolfSSL_STORE_CTX_get_chain_self_issued),                    \
         TEST_DECL_GROUP("ssl_cert",                                            \
             test_wolfSSL_session_ticket_oversized_peer_cert),                  \
         TEST_DECL_GROUP("ssl_cert", test_wolfSSL_session_chain_tls13_pha),     \

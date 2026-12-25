@@ -1603,8 +1603,11 @@ int DeriveMasterSecret(WOLFSSL* ssl)
     if (ret != 0)
         return ret;
     /* Calculate exporter secret only when saving arrays */
-    if (ssl->options.saveArrays)
+    if (ssl->options.saveArrays) {
         ret = DeriveExporterSecret(ssl, ssl->arrays->exporterSecret);
+        if (ret == 0)
+            ssl->options.haveExporterSecret = 1;
+    }
 #endif
 
     return ret;
@@ -8466,6 +8469,11 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
         if (!ssl->options.downgrade) {
             WOLFSSL_MSG("Client trying to connect with lesser version than "
                         "TLS v1.3");
+            ERROR_OUT(VERSION_ERROR, exit_dch);
+        }
+
+        if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
+            WOLFSSL_MSG("Client trying to downgrade after HelloRetryRequest");
             ERROR_OUT(VERSION_ERROR, exit_dch);
         }
 
