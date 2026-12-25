@@ -78,6 +78,17 @@ extern const char* currentTestName;
     #define TEST_RECORD_ERR(err) (err)
 #endif
 
+/* Format of the certificate and key files wolfssl/test.h names - cliCertFile,
+ * svrKeyFile and the rest. That header points them at the PEM copies only
+ * when the build can convert PEM to DER, and at the DER copies otherwise, so
+ * a test that loads one of them has to ask for the format the build actually
+ * has rather than assuming PEM. */
+#ifdef WOLFSSL_PEM_TO_DER
+    #define TEST_CERT_FILETYPE WOLFSSL_FILETYPE_PEM
+#else
+    #define TEST_CERT_FILETYPE WOLFSSL_FILETYPE_ASN1
+#endif
+
 #ifdef HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES_BUILD
 #define TEST_MEMIO_BUF_SZ (64 * 1024)
 #define TEST_MEMIO_MAX_MSGS 32

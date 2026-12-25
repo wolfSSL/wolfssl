@@ -6379,6 +6379,24 @@ static void SetDigest(WOLFSSL* ssl, int hashAlgo)
 #endif /* !NO_WOLFSSL_SERVER || !NO_WOLFSSL_CLIENT */
 #endif /* !NO_CERTS */
 
+/* MAC length for a given set of cipher parameters.
+ *
+ * The record layer must size the MAC from the same specs it decides
+ * cipher_type from; across a renegotiation that changes suite those are the
+ * staged read/write specs, not ssl->specs. */
+word32 MacSizeSpecs(const WOLFSSL* ssl, const CipherSpecs* specs)
+{
+#ifdef HAVE_TRUNCATED_HMAC
+    word32 digestSz = ssl->truncated_hmac ? (word32)TRUNCATED_HMAC_SZ
+                                          : specs->hash_size;
+#else
+    word32 digestSz = specs->hash_size;
+    (void)ssl;
+#endif
+
+    return digestSz;
+}
+
 word32 MacSize(const WOLFSSL* ssl)
 {
 #ifdef HAVE_TRUNCATED_HMAC
@@ -9032,6 +9050,7 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     ssl->options.sendVerify     = ctx->sendVerify;
 
     ssl->options.partialWrite  = ctx->partialWrite;
+    ssl->options.autoRetry     = ctx->autoRetry;
     ssl->options.quietShutdown = ctx->quietShutdown;
     ssl->options.groupMessages = ctx->groupMessages;
 #ifdef HAVE_SIGNED_CERT_TIMESTAMP
@@ -10818,9 +10837,13 @@ void FreeSuites(WOLFSSL* ssl)
         wolfSSL_sk_SSL_CIPHER_free(ssl->clSuitesStack);
         ssl->clSuitesStack = NULL;
     }
+#endif
+    /* Not under OPENSSL_EXTRA: ProcessOldClientHello() and DoClientHello()
+     * allocate ssl->clSuites in every build, and DoClientHello() deliberately
+     * keeps it when the certificate setup callback asks to be called again -
+     * so this is the only place it is certain to be released. */
     XFREE(ssl->clSuites, ssl->heap, DYNAMIC_TYPE_SUITES);
     ssl->clSuites = NULL;
-#endif
     XFREE(ssl->suites, ssl->heap, DYNAMIC_TYPE_SUITES);
     ssl->suites = NULL;
     XFREE(ssl->suitesUser, ssl->heap, DYNAMIC_TYPE_SUITES);
@@ -11072,6 +11095,7 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     ssl->pendingMsg = NULL;
     /* Reset the rest of the defrag state for a possible object reuse. */
     ssl->pendingMsgSz = 0;
+    ssl->pendingHdrSz = 0;
     ssl->pendingMsgOffset = 0;
     ssl->pendingMsgType = 0;
     FreeKeyExchange(ssl);
@@ -11109,6 +11133,12 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     XFREE(ssl->certHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
     ssl->certHashSigAlgo = NULL;
     ssl->certHashSigAlgoSz = 0;
+#if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    XFREE(ssl->reqHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->reqHashSigAlgo = NULL;
+    ssl->reqHashSigAlgoSz = 0;
+#endif
 #ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
     XFREE(ssl->ourCertSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
     ssl->ourCertSigAlgo = NULL;
@@ -13074,8 +13104,27 @@ int VerifyForDtlsMsgPoolSend(WOLFSSL* ssl, byte type, word32 fragOffset)
                 return 1;
         }
         else {
-            if (type == hello_request || type == server_hello)
+            if (type == hello_request)
                 return 1;
+            if (type == server_hello) {
+                /* A ServerHello is proof the server received our ClientHello,
+                 * so resending that hello cannot help: the server is
+                 * retransmitting its own flight, not asking again for ours. The
+                 * pool still holds the hello here, and DtlsMsgPoolSend()
+                 * resends the stored record as first stamped, carrying a record
+                 * version lower than the one the server has since selected -
+                 * which a peer enforcing RFC 6347 4.1 drops the connection
+                 * over.
+                 *
+                 * Only that window is skipped. Once our own next flight has
+                 * replaced the hello in the pool, a retransmission is the right
+                 * answer again. */
+                if ((ssl->options.serverState >= SERVER_HELLO_COMPLETE) &&
+                        (ssl->dtls_tx_msg_list != NULL) &&
+                        (ssl->dtls_tx_msg_list->type == client_hello))
+                    return 0;
+                return 1;
+            }
         }
     }
     return 0;
@@ -13848,6 +13897,50 @@ static void AddRecordHeader(byte* output, word32 length, byte type,
     }
 #endif
 
+    /* The record layer version of the very first ClientHello is a compatibility
+     * field, not part of version negotiation - the version proposed is
+     * ClientHello.client_version. RFC 5246 E.1 has clients send the lowest
+     * version they might negotiate, capped at TLS 1.0, so a version-intolerant
+     * server does not drop the record. wolfSSL stamped its own maximum instead.
+     *
+     * TLS: the initial ClientHello only. RFC 8446 5.1 requires 0x0303 on
+     * everything after it, the hello resent for a HelloRetryRequest included,
+     * and handShakeDone keeps this off renegotiation.
+     *
+     * DTLS 1.2 gets the same with DTLS 1.0 as the floor; its minor numbers run
+     * backwards (DTLS 1.0 = 0xFF), so that is a less-than test. The window is
+     * wider because the hello resent after a HelloVerifyRequest also precedes
+     * any agreed version. DTLS 1.3 is left as it was. */
+    /* Not when WOLFSSL_ALTERNATIVE_DOWNGRADE already chose this value above:
+     * that option is an explicit instruction about what goes here, and the
+     * default floor must not overwrite it. */
+#ifdef WOLFSSL_ALTERNATIVE_DOWNGRADE
+    if ((!((ssl->options.side == WOLFSSL_CLIENT_END) &&
+            (ssl->options.connectState == CONNECT_BEGIN) &&
+            (!ssl->options.resuming))) &&
+            (ssl->options.side == WOLFSSL_CLIENT_END) &&
+            (!ssl->options.handShakeDone)) {
+#else
+    if ((ssl->options.side == WOLFSSL_CLIENT_END) &&
+            (!ssl->options.handShakeDone)) {
+#endif
+        if (!ssl->options.dtls) {
+            if ((ssl->options.connectState == CONNECT_BEGIN) &&
+                    (rl->pvMinor > TLSv1_MINOR))
+                rl->pvMinor = TLSv1_MINOR;
+        }
+        else if ((type == handshake) && (!IsAtLeastTLSv1_3(ssl->version)) &&
+                (ssl->options.serverState < SERVER_HELLO_COMPLETE)) {
+            /* Handshake records only. This window runs to the ServerHello,
+             * so it also covers an alert sent on rejecting what arrived, and
+             * that alert's version comes from SetAlertVersionToPeer(). The
+             * TLS arm needs no such test: its window closes when the
+             * ClientHello is sent. */
+            if (rl->pvMinor < DTLS_MINOR)
+                rl->pvMinor = DTLS_MINOR;
+        }
+    }
+
     if (!ssl->options.dtls) {
         c16toa((word16)length, rl->length);
     }
@@ -13948,6 +14041,23 @@ WC_MAYBE_UNUSED static void AddFragHeaders(byte* output, word32 fragSz,
 }
 #endif /* !WOLFSSL_NO_TLS12 || (WOLFSSL_DTLS && WOLFSSL_TLS13) */
 
+#ifdef WOLFSSL_DTLS
+/* Give back the DTLS message sequence number AddHeaders() just took.
+ *
+ * AddHeaders() bumps the number every time it runs and SendHandshakeMsg()
+ * compensates for exactly one bump per message. A message that could not be
+ * sent in one go is rebuilt from the top, so the second AddHeaders() would
+ * leave the number one too high and the peer would reject the remaining
+ * fragments as another message. Callers that rebuild call this straight after
+ * AddHeaders(), marked by buildingMsg; callers that keep their state and jump
+ * back to the send do not. */
+WC_MAYBE_UNUSED static WC_INLINE void DtlsUndoRebuildMsgSeq(WOLFSSL* ssl)
+{
+    if (ssl->options.dtls && ssl->options.buildingMsg)
+        ssl->keys.dtls_handshake_number--;
+}
+#endif /* WOLFSSL_DTLS */
+
 /**
  * Send the handshake message. This function handles fragmenting the message
  * so that it will fit into the desired MTU or the max fragment size.
@@ -13961,6 +14071,7 @@ WC_MAYBE_UNUSED static void AddFragHeaders(byte* output, word32 fragSz,
  * @param type    Type of message being sent
  * @return        0 on success and negative otherwise
  */
+
 WC_MAYBE_UNUSED static int SendHandshakeMsg(WOLFSSL* ssl, byte* input,
         word32 inputSz, enum HandShakeType type, const char* packetName)
 {
@@ -14168,8 +14279,8 @@ retry:
                 return WOLFSSL_FATAL_ERROR;
 
             case WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ):
-                if (retryLimit > 0 && ssl->ctx->autoRetry &&
-                        !ssl->options.handShakeDone && !ssl->options.dtls) {
+                if ((retryLimit > 0) && ssl->options.autoRetry &&
+                        (!ssl->options.handShakeDone) && (!ssl->options.dtls)) {
                     retryLimit--;
                     goto retry;
                 }
@@ -14386,8 +14497,9 @@ retry:
             switch (sent) {
 
                 case WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_WRITE):
-                    if (retryLimit > 0 && ssl->ctx->autoRetry &&
-                            !ssl->options.handShakeDone && !ssl->options.dtls) {
+                    if ((retryLimit > 0) && ssl->options.autoRetry &&
+                            (!ssl->options.handShakeDone) &&
+                            (!ssl->options.dtls)) {
                         retryLimit--;
                         goto retry;
                     }
@@ -14892,6 +15004,29 @@ static int MsgCheckBoundary(const WOLFSSL* ssl, byte type,
                         return OUT_OF_ORDER_E;
                     }
                     break;
+                case key_update:
+                    /* RFC 9846 5.1 requires messages immediately preceding a
+                     * key change to align with a record boundary, on pain of
+                     * unexpected_message. A KeyUpdate is a key change - 4.6.3
+                     * switches the traffic key straight after sending one - so
+                     * over TLS it must end its record, as Finished and
+                     * EndOfEarlyData do. It sat with the types carrying no
+                     * boundary requirement, so two KeyUpdates coalesced into
+                     * one record were both answered, the second under keys the
+                     * peer had retired. OUT_OF_ORDER_E maps to
+                     * unexpected_message. Covered by "two KeyUpdates in one
+                     * record" in test-tls13-keyupdate.py.
+                     *
+                     * Not for DTLS: RFC 9147 frames each message individually
+                     * and drives key changes off epochs, so the rule does not
+                     * carry over - applying it broke
+                     * test_dtls13_oversized_msg_length. */
+                    if ((!ssl->options.dtls) && (!isLastMsg(ssl, msgSz))) {
+                        WOLFSSL_MSG("KeyUpdate is not last in record");
+                        WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                        return OUT_OF_ORDER_E;
+                    }
+                    break;
                 case session_ticket:
                 case encrypted_extensions:
                 case certificate:
@@ -14900,7 +15035,6 @@ static int MsgCheckBoundary(const WOLFSSL* ssl, byte type,
                 case certificate_verify:
                 case client_key_exchange:
                 case certificate_status:
-                case key_update:
                 case change_cipher_hs:
                 case request_connection_id:
                 case new_connection_id:
@@ -15050,13 +15184,21 @@ int EarlySanityCheckMsgReceived(WOLFSSL* ssl, byte type, word32 msgSz)
     if (ret == 0)
         ret = MsgCheckBoundary(ssl, type, version_negotiated, msgSz);
 
+    /* RFC 5246 7.2.2 and RFC 8446 6.2: an inappropriate message is a fatal
+     * unexpected_message. The DTLS condition here is meant to hold the alert
+     * back until the cookie exchange has authenticated the peer's address
+     * (RFC 6347 4.2.1), so that a stateless server is not turned into a
+     * reflector. Written as "dtls && dtlsStateful" it also suppressed the
+     * alert on every non-DTLS connection whenever DTLS was compiled in, since
+     * options.dtls is 0 there: a TLS peer sending an unknown handshake type
+     * got no alert at all and saw only the close_notify from shutdown. */
     if (ret != 0
 #ifdef WOLFSSL_DTLS
-            && ssl->options.dtls && ssl->options.dtlsStateful
+            && ((!ssl->options.dtls) || ssl->options.dtlsStateful)
 #endif
 #ifdef WOLFSSL_DTLS13
             /* The caller discards the record */
-            && !Dtls13ShouldDropInvalidRecord(ssl)
+            && (!Dtls13ShouldDropInvalidRecord(ssl))
 #endif
             )
         SendAlert(ssl, alert_fatal, unexpected_message);
@@ -15440,22 +15582,60 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
         }
     }
 
-    /* record layer length check */
-#ifdef HAVE_MAX_FRAGMENT
-    if (*size > (ssl->max_fragment + MAX_MSG_EXTRA +
-            (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0))) {
-        WOLFSSL_MSG_EX("Record length %d exceeds max fragment size", *size);
-        WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
-        return LENGTH_ERROR;
-    }
-#else
-    if (*size > (MAX_RECORD_SIZE + MAX_MSG_EXTRA +
-            (ssl->options.usingCompression ? MAX_COMP_EXTRA : 0))) {
-        WOLFSSL_MSG_EX("Record length %d exceeds max record size", *size);
-        WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
-        return LENGTH_ERROR;
-    }
+    /* Record layer length check, run on the header before any decryption, so
+     * the bound must allow everything a legal record may carry above the
+     * plaintext. MAX_MSG_EXTRA covers the MAC, an IV and one block of padding,
+     * but RFC 5246 6.2.3.2 allows up to 255 bytes of padding plus the length
+     * byte, explicitly to frustrate length analysis. A peer padding a full-size
+     * record to the maximum therefore built something legal that this refused -
+     * about 16676 bytes against a bound of 2^14 + 102 - so MAX_PAD_SIZE is
+     * added. The total stays inside the 2^14 + 2048 ceiling 6.2.3 puts on a
+     * TLSCiphertext, which MAX_TLS_CIPHER_SZ names. */
+    /* Every one of those allowances belongs to a TLSCiphertext. A record
+     * arriving while the read side is still in the clear carries a
+     * TLSPlaintext, which RFC 9846 5.1 caps at 2^14 flat. Handing an
+     * unencrypted record the ciphertext slack let a peer send a ClientHello
+     * above 2^14 and have it accepted - test-tls13-record-layer-limits.py "too
+     * big ClientHello msg" - where 5.1 requires record_overflow, which
+     * LENGTH_ERROR already produces. */
+    {
+        word32 lenExtra = 0;
+
+        if (IsEncryptionOn(ssl, 0)) {
+            lenExtra = (word32)MAX_MSG_EXTRA + (word32)MAX_PAD_SIZE +
+                (word32)(ssl->options.usingCompression ? MAX_COMP_EXTRA : 0);
+        }
+#ifdef WOLFSSL_EARLY_DATA
+        else if ((rh->type == application_data) && ssl->options.tls1_3 &&
+                (!ssl->options.handShakeDone) &&
+                (ssl->options.side == WOLFSSL_SERVER_END) &&
+                (ssl->earlyData != no_early_data)) {
+            /* Local key state is the wrong question here. A server that
+             * answered a 0-RTT hello with a HelloRetryRequest holds no keys for
+             * the early data still arriving and skips those records unread,
+             * needing no decryption. They are TLSCiphertext all the same, so a
+             * full-size one has to pass the bound to be skipped rather than
+             * draw record_overflow. RFC 9846 5.2 sets the TLSCiphertext ceiling
+             * at 2^14 + 256, which MAX_TLS13_ENC_SZ names, so this allows
+             * exactly that and not the larger TLS 1.2 allowance above. */
+            lenExtra = (word32)(MAX_TLS13_ENC_SZ - MAX_RECORD_SIZE);
+        }
 #endif
+
+#ifdef HAVE_MAX_FRAGMENT
+        if ((word32)*size > (word32)ssl->max_fragment + lenExtra) {
+            WOLFSSL_MSG_EX("Record length %d exceeds max fragment size", *size);
+            WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+            return LENGTH_ERROR;
+        }
+#else
+        if ((word32)*size > (word32)MAX_RECORD_SIZE + lenExtra) {
+            WOLFSSL_MSG_EX("Record length %d exceeds max record size", *size);
+            WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+            return LENGTH_ERROR;
+        }
+#endif
+    }
 
     if (*size == 0 && rh->type != application_data) {
         WOLFSSL_MSG("0 length, non-app data record.");
@@ -15495,6 +15675,12 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
             }
 #endif
             WOLFSSL_MSG("Unknown Record Type");
+            /* The unexpected_message alert RFC 9846 5.1 requires is sent by
+             * the caller, in DoProcessReplyEx()'s switch on this return code.
+             * That is after DtlsShouldDrop(), which lists UNKNOWN_RECORD_TYPE,
+             * so DTLS still discards silently per RFC 9147 4.5.2 and a forged
+             * datagram cannot make us answer. Covered by test-no-heartbeat.py
+             * and test_tls_unknown_record_type_alert(). */
             WOLFSSL_ERROR_VERBOSE(UNKNOWN_RECORD_TYPE);
             return UNKNOWN_RECORD_TYPE;
     }
@@ -16352,7 +16538,33 @@ int CipherRequires(byte first, byte second, int requirement)
 #endif /* !NO_WOLFSSL_SERVER && !NO_WOLFSSL_CLIENT */
 #endif /* !NO_TLS */
 
+/* CheckCurveId() is wanted by this translation unit.
+ *
+ * It has two callers, each in a build the other need not be in: the TLS 1.2
+ * ECDHE key exchange, and the ECDSA leaf-curve check on a received
+ * certificate. A build with neither - a TLS 1.3 only PSK build, say - would
+ * carry it as an unused static function, which is -Wunused-function and so an
+ * error in the CI builds that use -Werror.
+ *
+ * The declaration and the definition both key off this, so the two can no
+ * longer drift apart.
+ */
+#if (defined(HAVE_ECC) || defined(HAVE_CURVE25519) || \
+     defined(HAVE_CURVE448)) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    (!defined(WOLFSSL_NO_TLS12) || \
+     (!defined(NO_CERTS) && defined(HAVE_ECC) && \
+      defined(HAVE_SUPPORTED_CURVES)))
+#define WOLFSSL_NEED_CHECK_CURVE_ID
+#endif
+
 #ifndef NO_CERTS
+/* Defined below, above the WOLFSSL_NO_TLS12 guard; needed by the
+ * peer-certificate curve check. */
+#ifdef WOLFSSL_NEED_CHECK_CURVE_ID
+    static int CheckCurveId(int tlsCurveId);
+#endif
+
 #if defined(WOLFSSL_IP_ALT_NAME) && !defined(WOLFSSL_USER_IO)
 static int MatchIPv6(const char* pattern, int patternLen,
                      const char* str, word32 strLen)
@@ -18770,7 +18982,17 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
                         if (args->certIdx == 0)
                             args->peerCertVerified = 1;
                     }
-                    else if (!ssl->options.verifyNone) {
+                    else {
+                        /* Not gated on verifyNone, so the reason is recorded
+                         * below and SSL_get_verify_result() can report it. The
+                         * per-certificate verify callback a few lines down is
+                         * unconditional for the same reason. ProcessPeerCerts()
+                         * waives the resulting VERIFY_CERT_ERROR when the peer
+                         * is not being verified - but only once the chain has
+                         * been walked, so a rejection recorded for an
+                         * intermediate is fatal before the waiver is reached;
+                         * that is why DoVerifyCallback() has to waive it as it
+                         * goes rather than rely on this one. */
                         verifyFail = 1;
                     }
                 }
@@ -18808,18 +19030,82 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
         }
 
         if (verifyFail) {
-            /* induce error if one not present. Another callback overriding
-             * the error does not undo the rejection. */
-            ret = (cert_err != 0) ? cert_err : VERIFY_CERT_ERROR;
-            WOLFSSL_ERROR_VERBOSE(ret);
         #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
-            /* A cert error is recorded by the caller. */
-            if (cert_err == 0 && ssl != NULL && ssl->peerVerifyRet == 0)
-                ssl->peerVerifyRet = WOLFSSL_X509_V_ERR_CERT_REJECTED;
+            /* Record why verification failed so the application can read it
+             * back with SSL_get_verify_result(). A cert error is recorded by
+             * the caller; this covers the case where the chain verified and a
+             * callback rejected it anyway (cert_err == 0), which otherwise
+             * read back as X509_V_OK. The callback may have put a reason of
+             * its own into the store - OpenSSL reports whatever it left there
+             * - so prefer that, and otherwise say the application rejected the
+             * chain, which is more use than a bare "rejected". */
+            if ((ssl != NULL) && (ssl->peerVerifyRet == 0)) {
+                unsigned long reason = 0;
+
+                if ((store != NULL) && (store->error != 0)) {
+                    /* Mapped, not raw: SSL_get_verify_result() is documented to
+                     * return an X509_V_ERR_* value, and a callback that left a
+                     * wolfSSL error code here would otherwise surface as a
+                     * large unsigned number. GetX509Error() passes through
+                     * anything already in X509_V_ERR_* form. */
+                #ifdef OPENSSL_EXTRA
+                    reason = (unsigned long)GetX509Error(store->error);
+                #else
+                    /* GetX509Error() is compiled only under OPENSSL_EXTRA, so
+                     * an --enable-opensslextra=x509small build has no mapping
+                     * to call and reports the store's value unchanged. */
+                    reason = (unsigned long)store->error;
+                #endif
+                }
+                /* 0 and 1 are wolfSSL's own failure/success codes rather than
+                 * X509_V_ERR_* values, and GetX509Error() maps both to 0, so a
+                 * store holding either carries no reason to report - as it does
+                 * when a per-certificate callback underneath X509_verify_cert()
+                 * is what rejected the chain. Fall back to saying the
+                 * certificate was rejected, which is what the rejection amounts
+                 * to once there is nothing more specific to pass on. */
+                if (reason == 0)
+                    reason = WOLFSSL_X509_V_ERR_CERT_REJECTED;
+                ssl->peerVerifyRet = reason;
+            }
         #endif
 
-            /* mark as verify error */
-            args->verifyErr = 1;
+            /* Recorded above either way; enforced only when this connection is
+             * verifying the peer. Under WOLFSSL_VERIFY_NONE the verdict is
+             * information rather than policy, so a callback can observe without
+             * enforcing and the reason is read back with
+             * SSL_get_verify_result(), as OpenSSL does.
+             *
+             * It has to stop here rather than be undone later: this runs once
+             * per certificate, and ProcessPeerCerts() folds args->verifyErr
+             * into a fatal error at the leaf, before the WOLFSSL_VERIFY_NONE
+             * exemption further down can clear it. Setting it for an
+             * intermediate therefore failed the whole handshake on any peer
+             * sending a chain.
+             *
+             * ret is left at the incoming cert_err, so a genuine certificate
+             * error still reaches the existing verifyNone handling; only the
+             * callback's own rejection is dropped here. */
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+            /* Only where the verdict can be read back. peerVerifyRet and
+             * wolfSSL_get_verify_result() are both compiled under this same
+             * condition, so without it there is no channel to observe on and
+             * waiving the rejection would silently complete a handshake the
+             * callback refused. Those builds keep enforcing it. */
+            if ((ssl != NULL) && ssl->options.verifyNone) {
+                WOLFSSL_MSG("Verify callback rejected the chain, not "
+                            "verifying peer - recorded, not enforced");
+            }
+            else
+        #endif
+            {
+                /* induce error if one not present. Another callback overriding
+                 * the error does not undo the rejection. */
+                ret = (cert_err != 0) ? cert_err : VERIFY_CERT_ERROR;
+                WOLFSSL_ERROR_VERBOSE(ret);
+                /* mark as verify error */
+                args->verifyErr = 1;
+            }
         }
         CleanupStoreCtxCallback(store, ssl, heap, x509Owned);
     }
@@ -20610,6 +20896,76 @@ static int ProcessPeerCertDecodeKey(WOLFSSL* ssl, ProcPeerCertArgs* args,
             else {
                 ssl->peerEccDsaKeyPresent = 1;
 
+/* !NO_TLS to match CheckCurveId()'s own guard: a -DNO_TLS build compiles
+ * this call but not the function, leaving it with no declaration. */
+#if defined(HAVE_SUPPORTED_CURVES) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_TLS)
+                /* RFC 4492 5.1 / RFC 8422 5.1: supported_groups states which
+                 * curves we accept for ECDH and for the ECDSA public keys in
+                 * the peer's certificates. Accepting a leaf on a curve we did
+                 * not advertise contradicts what we told the peer. Only
+                 * enforced when we sent the extension; without it there is
+                 * nothing to check against (RFC 4492 4).
+                 *
+                 * TLS 1.3 is excluded: RFC 8446 scopes supported_groups to key
+                 * exchange and governs certificate keys through
+                 * signature_algorithms, so applying it there rejects good
+                 * certificates. */
+                /* Not gated on verifyNone. supported_groups is part of what
+                 * this connection agreed to speak (RFC 4492 5.1), not part of
+                 * deciding whether to trust the chain, so a peer handing over a
+                 * key on a curve we never offered is out of contract whether or
+                 * not we verify. BoGo's CheckLeafCurve asserts exactly that: a
+                 * -p384-only client must reject a P-256 ECDSA leaf. */
+                if ((ssl->options.side == WOLFSSL_CLIENT_END) &&
+                        (!IsAtLeastTLSv1_3(ssl->version)) &&
+                        (ssl->peerEccDsaKey->dp != NULL)) {
+                    TLSX* curveExt = TLSX_Find(ssl->extensions,
+                                               TLSX_SUPPORTED_GROUPS);
+                    /* The list can be set on the context instead. ssl->ctx is
+                     * set for the life of the object, so no null check here -
+                     * the rest of this file dereferences it unguarded, and a
+                     * check would state an invariant that does not hold. */
+                    if (curveExt == NULL) {
+                        curveExt = TLSX_Find(ssl->ctx->extensions,
+                                             TLSX_SUPPORTED_GROUPS);
+                    }
+                    if (curveExt != NULL) {
+                        SupportedCurves* sc =
+                            (SupportedCurves*)curveExt->data;
+                        int curveOk = 0;
+                        word16 ci;
+                        for (ci = 0; sc != NULL && ci < sc->count; ci++) {
+                            if (CheckCurveId((int)sc->name[ci]) ==
+                                    (int)ssl->peerEccDsaKey->dp->oidSum) {
+                                curveOk = 1;
+                                break;
+                            }
+                        }
+                        if (!curveOk) {
+                            WOLFSSL_MSG("Peer certificate curve not "
+                                        "advertised");
+                            /* Alert here, and stop. exit_ppc: does no alerting
+                             * of its own - the DoCertFatalAlert() calls sit in
+                             * the verification flow this returns past - so
+                             * routing the rejection there alone fails the
+                             * handshake without telling the peer why.
+                             *
+                             * Returning 1 sends the caller straight to
+                             * exit_ppc, which keeps this to a single alert and
+                             * stops a verify callback from overturning a
+                             * decision already acted on. */
+                            SendAlert(ssl, alert_fatal, illegal_parameter);
+                            ret = ECC_CURVE_ERROR;
+                            args->fatal = 1;
+                            WOLFSSL_ERROR_VERBOSE(ret);
+                            *pRet = ret;
+                            return 1;   /* caller does goto exit_ppc */
+                        }
+                    }
+                }
+#endif
+
         #ifdef HAVE_PK_CALLBACKS
                 if (ssl->buffers.peerEccDsaKey.buffer)
                     XFREE(ssl->buffers.peerEccDsaKey.buffer,
@@ -21379,6 +21735,25 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     ERROR_OUT(BUFFER_ERROR, exit_ppc);
                 }
 
+                /* RFC 5246 7.4.2 and RFC 9846 4.4.2 declare the certificate
+                 * opaque <1..2^24-1>, so a zero-length entry is malformed. An
+                 * empty certificate_list is a different thing and stays legal -
+                 * listSz of 0 never enters this loop.
+                 *
+                 * Caught here rather than left to the ASN.1 parser, which runs
+                 * out of input at its first item and reports BUFFER_E - the one
+                 * spelling missing from SendFatalAlertOnly(), so the peer saw
+                 * handshake_failure. Only TLS 1.2 was affected;
+                 * TranslateErrorToAlert() does list BUFFER_E. Naming the alert
+                 * here keeps the answer independent of those two mappings: RFC
+                 * 5246 7.2.2 decode_error, a field outside its specified range.
+                 */
+                if (certSz == 0) {
+                    WOLFSSL_MSG("Zero length certificate in certificate_list");
+                    SendAlert(ssl, alert_fatal, decode_error);
+                    ERROR_OUT(BUFFER_ERROR, exit_ppc);
+                }
+
                 args->certs[args->totalCerts].length = certSz;
                 args->certs[args->totalCerts].buffer = input + args->idx;
 
@@ -21564,8 +21939,32 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                     ret = ProcessPeerCertParse(ssl, args, CERT_TYPE, NO_VERIFY,
                         &subjectHash, &alreadySigner);
-                    if (ret != 0)
+                    if (ret != 0) {
+                        /* This is the first thing to decode the peer
+                         * certificate, so invalid ASN.1 failed here and jumped
+                         * to exit_ppc, where SendFatalAlertOnly() maps
+                         * ASN_PARSE_E to decode_error. RFC 5246 7.2.2 has
+                         * decode_error for a field out of range or a message of
+                         * incorrect length, while "a certificate was corrupt"
+                         * is bad_certificate, and every TLS length here is
+                         * consistent.
+                         *
+                         * The later parse already does this - see the
+                         * ASN_PARSE_E/BUFFER_E arm below calling
+                         * DoCertFatalAlert() - so which alert the peer saw
+                         * depended on which parse ran first. Restricted to the
+                         * two codes meaning the certificate bytes are bad;
+                         * MEMORY_E and friends are ours. */
+                    #if defined(WOLFSSL_EXTRA_ALERTS) || \
+                        defined(OPENSSL_EXTRA) || \
+                        defined(OPENSSL_EXTRA_X509_SMALL)
+                        if ((ret == WC_NO_ERR_TRACE(ASN_PARSE_E)) ||
+                                (ret == WC_NO_ERR_TRACE(BUFFER_E))) {
+                            DoCertFatalAlert(ssl, ret);
+                        }
+                    #endif
                         goto exit_ppc;
+                    }
 
                 #ifdef OPENSSL_EXTRA
                     /* Determine untrusted depth */
@@ -22819,6 +23218,21 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 ret = DoVerifyCallback(SSL_CM(ssl), ssl, ret, args);
             #endif
             }
+            /* Same reasoning for a chain the application's own verify callback
+             * rejected. Under WOLFSSL_VERIFY_NONE the handshake carries on and
+             * the reason is left to be read back with SSL_get_verify_result(),
+             * as OpenSSL does, so an application can apply its own policy - or
+             * merely observe - without the stack enforcing for it. */
+        #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+            /* Gated for the reason given at the other waiver, in
+             * DoVerifyCallback(): a build with no wolfSSL_get_verify_result()
+             * cannot report what it stopped enforcing. */
+            if (ssl->options.verifyNone &&
+                    (ret == WC_NO_ERR_TRACE(VERIFY_CERT_ERROR))) {
+                WOLFSSL_MSG("Ignoring verify callback failure, not verifying");
+                ret = ssl->error = 0;
+            }
+        #endif
 
             if (CrlErrWaived(ssl, ret))
                 ret = ssl->error = 0;
@@ -23369,6 +23783,19 @@ int DoFinished(WOLFSSL* ssl, const byte* input, word32* inOutIdx, word32 size,
 #endif
             ssl->options.handShakeState = HANDSHAKE_DONE;
             ssl->options.handShakeDone  = 1;
+#ifdef OPENSSL_EXTRA
+            /* The handshake ends here for this peer: it completed by
+             * *receiving* the other side's Finished rather than by sending its
+             * own, and SendFinished() is the only other place that raises this.
+             * Between them both peers raise SSL_CB_HANDSHAKE_DONE, on a full
+             * handshake and a resumed one alike, as OpenSSL does. Raised after
+             * handShakeDone is set so a callback that asks
+             * SSL_is_init_finished() sees a finished connection. */
+            if (ssl->CBIS != NULL) {
+                ssl->cbmode = WOLFSSL_CB_MODE_READ;
+                ssl->CBIS(ssl, WOLFSSL_CB_HANDSHAKE_DONE, WOLFSSL_SUCCESS);
+            }
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
             ssl->options.resumed = ssl->options.resuming;
 #endif
@@ -23388,6 +23815,15 @@ int DoFinished(WOLFSSL* ssl, const byte* input, word32* inOutIdx, word32 size,
 #endif
             ssl->options.handShakeState = HANDSHAKE_DONE;
             ssl->options.handShakeDone  = 1;
+#ifdef OPENSSL_EXTRA
+            /* Same as the client side above: this peer finished by receiving
+             * the peer's Finished, so raise the end-of-handshake event that
+             * SendFinished() would otherwise have been the only source of. */
+            if (ssl->CBIS != NULL) {
+                ssl->cbmode = WOLFSSL_CB_MODE_READ;
+                ssl->CBIS(ssl, WOLFSSL_CB_HANDSHAKE_DONE, WOLFSSL_SUCCESS);
+            }
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
             ssl->options.resumed = ssl->options.resuming;
 #endif
@@ -24058,7 +24494,28 @@ static void FreeCachedHandshakeMessages(WOLFSSL* ssl, int ret)
 #if !defined(NO_WOLFSSL_SERVER) && \
     defined(HAVE_SECURE_RENEGOTIATION) && \
     defined(HAVE_SERVER_RENEGOTIATION_INFO)
-/* Reset the handshake state machine for a peer-initiated renegotiation. */
+/* Reset the per-handshake state before a peer-initiated renegotiation.
+ *
+ * Clears the handshake states, msgsReceived, the extension responses and the
+ * handshake hashes, along with the negotiated values that must not outlive the
+ * first ClientHello: encThenMac (RFC 7366), max_fragment (RFC 6066),
+ * createTicket (RFC 5077 3.1) and the status_request flags.
+ *
+ * Note: wolfSSL_Rehandshake(), the initiating side, clears a disjoint set -
+ * sendVerify, resuming and peerAuthGood - so the same event is reset two ways
+ * depending on who asked for it. ssl->truncated_hmac (RFC 6066 7) is a known
+ * gap: the encrypt and decrypt paths read it directly rather than through a
+ * per-ChangeCipherSpec snapshot, so clearing it here would change the MAC size
+ * of the epoch carrying the renegotiation itself. haveEMS and peerNoUncompPF
+ * are handled in TLSX_Parse() and DoClientHello(); peerAuthGood is left alone
+ * because a renegotiation re-authenticates through verifyPeer.
+ *
+ * @param [in, out] ssl  SSL/TLS object being renegotiated.
+ *
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when ssl is NULL.
+ * @return  MEMORY_E when a handshake hash cannot be allocated.
+ */
 static int ResetHandshakeStateForReneg(WOLFSSL* ssl)
 {
     WOLFSSL_MSG("Reset handshake state");
@@ -24072,6 +24529,70 @@ static int ResetHandshakeStateForReneg(WOLFSSL* ssl)
     FreeEphemeralKeys(ssl);
     /* Reset for the renegotiation_info presence check below. */
     ssl->secure_renegotiation->renegInfoSeen = 0;
+#if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_ENCRYPT_THEN_MAC) && \
+    !defined(WOLFSSL_AEAD_ONLY)
+    /* Encrypt-then-MAC is negotiated per handshake, from the extension in THIS
+     * ClientHello, so clear it before parsing one. The ServerHello path re-
+     * derives its response from this flag after TLSX_ClearResponses() has wiped
+     * the echo, and RFC 5246 7.4.1.4 forbids answering an extension the hello
+     * did not offer. The record format follows the same flag, so both sides
+     * have to agree on it. */
+    ssl->options.encThenMac = 0;
+#endif
+
+#ifdef HAVE_MAX_FRAGMENT
+    /* RFC 6066 4 makes a negotiated maximum fragment length apply "for the
+     * duration of the session, including session resumptions", but a
+     * renegotiation that does not resume runs a fresh negotiation, and a
+     * ClientHello omitting max_fragment_length is answered with a ServerHello
+     * omitting it too. Left set, ssl->max_fragment kept enforcing the old bound
+     * while advertising none, so a legal 2^14 record drew a fatal
+     * record_overflow.
+     *
+     * Reset only when the value came from extension negotiation, the TLSX being
+     * present on both sides in that case. WOLFSSL_ALLOW_MAX_FRAGMENT_ADJUST
+     * sets the field directly and adds no TLSX, which is the application's
+     * choice to keep. */
+    if ((TLSX_Find(ssl->extensions, TLSX_MAX_FRAGMENT_LENGTH) != NULL) ||
+            ((ssl->ctx != NULL) &&
+                (TLSX_Find(ssl->ctx->extensions, TLSX_MAX_FRAGMENT_LENGTH) !=
+                    NULL))) {
+        ssl->max_fragment = MAX_RECORD_SIZE;
+    }
+#endif
+
+#if defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
+    defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)
+    /* status_request / status_request_v2 are per handshake as well: every
+     * assignment is in an extension parse or certificate processing and the
+     * record layer never reads them, so clearing them cannot disturb the live
+     * old epoch. Cleared, SendCertificateStatus() staples only into a
+     * renegotiation that asked - RFC 6066 8 requires the ServerHello to carry
+     * status_request whenever a CertificateStatus follows - and on the client
+     * DoServerHelloDone() forces an OCSP lookup only for a staple it requested.
+     */
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+    ssl->status_request = 0;
+#endif
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+    ssl->status_request_v2 = 0;
+#endif
+#endif
+
+#ifdef HAVE_SESSION_TICKET
+    /* RFC 5077 3.1: the client advertises session_ticket, the server answers it
+     * in the ServerHello, and only then does the NewSessionTicket follow, so
+     * the ticket belongs to the handshake that asked for it.
+     * options.createTicket gates SendTicket(), so clearing it here keeps a
+     * renegotiation whose hello dropped the extension from being answered with
+     * a ticket. One that does ask sets it again in TLSX_SessionTicket_Parse(),
+     * under the same noTicketTls12 guard. */
+    ssl->options.createTicket = 0;
+#endif
+
+    /* The extension answers from the previous handshake must not carry over -
+     * see TLSX_ClearResponses(). */
+    TLSX_ClearResponses(ssl);
 
     return InitHandshakeHashes(ssl);
 }
@@ -24121,23 +24642,53 @@ int DoHandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     }
 #endif
 
-#if !defined(NO_WOLFSSL_SERVER) && \
-    defined(HAVE_SECURE_RENEGOTIATION) && \
-    defined(HAVE_SERVER_RENEGOTIATION_INFO)
-    if (ssl->options.handShakeDone && type == client_hello &&
-            ssl->secure_renegotiation &&
-            ssl->secure_renegotiation->enabled)
+#if !defined(NO_WOLFSSL_SERVER)
+    if ((ssl->options.side == WOLFSSL_SERVER_END) &&
+            ssl->options.handShakeDone && (type == client_hello))
     {
+        int renegAllowed = 0;
+#if defined(HAVE_SECURE_RENEGOTIATION) && \
+    defined(HAVE_SERVER_RENEGOTIATION_INFO)
         /* WOLFSSL_OP_NO_RENEGOTIATION: caller opted into rejecting
-         * peer-initiated renegotiation. RFC 5246 7.2.2: no_renegotiation is a
-         * warning-level alert, so refuse the renegotiation but keep the
-         * established connection rather than aborting it. Skip the ClientHello
-         * body and leave handshake state untouched, mirroring the client-side
-         * HelloRequest refusal in DoHelloRequest(). */
-        if (ssl->options.mask & WOLFSSL_OP_NO_RENEGOTIATION) {
-            WOLFSSL_MSG("Refusing renegotiation: WOLFSSL_OP_NO_RENEGOTIATION");
+         * peer-initiated renegotiation. */
+        renegAllowed = ssl->secure_renegotiation != NULL &&
+                       ssl->secure_renegotiation->enabled &&
+                       !(ssl->options.mask & WOLFSSL_OP_NO_RENEGOTIATION);
+#endif
+        /* RFC 5246 7.2.2: no_renegotiation is sent by the server in response to
+         * a ClientHello after initial handshaking. It is warning-level, so
+         * refuse the renegotiation but keep the connection: skip the hello body
+         * and leave handshake state untouched, mirroring DoHelloRequest(). Runs
+         * in every build, secure renegotiation compiled in or not. */
+        if (!renegAllowed) {
+            WOLFSSL_MSG("Refusing renegotiation: not enabled or forbidden");
+            /* Bounded. Answering with a warning keeps the connection up, which
+             * is what RFC 5246 7.2.2 asks for, but it also means a peer can
+             * keep sending ClientHellos and keep being answered indefinitely.
+             * Give up after the same number of refusals the alert flood limit
+             * allows. */
+            if (++ssl->options.renegRefuseCount >= WOLFSSL_ALERT_COUNT_MAX) {
+                WOLFSSL_MSG("Too many refused renegotiation attempts");
+                SendAlert(ssl, alert_fatal, unexpected_message);
+                WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                return OUT_OF_ORDER_E;
+            }
             *inOutIdx = expectedIdx;
-            return SendAlert(ssl, alert_warning, no_renegotiation);
+            ret = SendAlert(ssl, alert_warning, no_renegotiation);
+#ifdef WOLFSSL_DTLS
+            /* Step over this ClientHello exactly as the tail of this function
+             * does for a message it processed. Returning straight out skips
+             * that, and in DTLS the peer's retransmissions of the very same
+             * ClientHello are then each counted as a fresh renegotiation
+             * attempt: a handful of ordinary retransmits reaches
+             * WOLFSSL_ALERT_COUNT_MAX and tears down a healthy connection. */
+            if (ssl->options.dtls && (ret == 0) &&
+                    ssl->msgsReceived.got_client_hello) {
+                ssl->keys.dtls_expected_peer_handshake_number =
+                    ssl->keys.dtls_peer_handshake_number + 1;
+            }
+#endif
+            return ret;
         }
 #ifdef WOLFSSL_DTLS
         /* RFC 6347 Sec 4.1: the epoch must not wrap. Both directions are
@@ -24150,9 +24701,12 @@ int DoHandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             return SendAlert(ssl, alert_warning, no_renegotiation);
         }
 #endif
+#if defined(HAVE_SECURE_RENEGOTIATION) && \
+    defined(HAVE_SERVER_RENEGOTIATION_INFO)
         ret = ResetHandshakeStateForReneg(ssl);
         if (ret != 0)
             return ret;
+#endif
     }
 #endif
 
@@ -24200,15 +24754,10 @@ int DoHandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     }
 #endif
 
-#if !defined(HAVE_SECURE_RENEGOTIATION)
-    if (ssl->options.handShakeState == HANDSHAKE_DONE && type == client_hello &&
-            ssl->options.side == WOLFSSL_SERVER_END) {
-        WOLFSSL_MSG("Renegotiation request rejected");
-        SendAlert(ssl, alert_warning, no_renegotiation);
-        WOLFSSL_ERROR_VERBOSE(SECURE_RENEGOTIATION_E);
-        return SECURE_RENEGOTIATION_E;
-    }
-#endif
+    /* A server ClientHello after the handshake is dealt with above, in every
+     * build: that block refuses it with a no_renegotiation warning whether or
+     * not secure renegotiation is compiled in, so no !HAVE_SECURE_RENEGOTIATION
+     * rejection is needed here. */
 
     if (ssl->options.handShakeState == HANDSHAKE_DONE && type != hello_request){
         WOLFSSL_MSG("HandShake message after handshake complete");
@@ -24472,7 +25021,18 @@ int DoHandShakeMsgType(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 #endif /* WOLFSSL_HAVE_HS_SUSPEND */
 
 #ifdef WOLFSSL_DTLS
-    if (ret == 0) {
+    /* A cert setup callback that asked to be called again is not a failure to
+     * process the message: it was received, parsed and recorded, and only the
+     * application's decision is outstanding. The message is completed out of
+     * band rather than replayed, so the sequence moves on here as it would on
+     * success. Leaving it behind deadlocks the handshake - the rest of the
+     * peer's flight looks out of order and is buffered, including the message
+     * whose arrival resumes the deferral. */
+    if (ret == 0
+#ifdef WOLFSSL_CERT_SETUP_CB
+        || (ret == WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E))
+#endif
+        ) {
         if (type == client_hello) {
             /* Advance expected number only if cookie exchange complete */
             if (ssl->msgsReceived.got_client_hello)
@@ -24527,6 +25087,71 @@ static int DoHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     if (*inOutIdx > totalSz)
         return BUFFER_ERROR;
     inputLength = totalSz - *inOutIdx;
+
+    /* RFC 5246 6.2.1 lets a handshake message be fragmented across records at
+     * any point, including inside its four byte header. Reassembly can only
+     * start once the header is known, so collect a split header here first -
+     * GetHandshakeHeader() simply failed when fewer than four bytes were left,
+     * so a peer splitting there could not complete a handshake at all.
+     *
+     * Once complete, prime the pending-message buffer with it and fall through:
+     * pendingMsgSz is non-zero, so the existing reassembly path carries the
+     * body as for any other fragment. */
+    if ((ssl->pendingMsgSz == 0) &&
+            ((ssl->pendingHdrSz > 0) || (inputLength < HANDSHAKE_HEADER_SZ))) {
+        byte   type;
+        word32 size;
+        word32 take = (word32)HANDSHAKE_HEADER_SZ - ssl->pendingHdrSz;
+
+        /* An empty handshake fragment carries nothing and makes no progress, so
+         * a peer could send them indefinitely. Refuse it. */
+        if (inputLength == 0) {
+            WOLFSSL_MSG("Zero length handshake fragment");
+            WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+            return LENGTH_ERROR;
+        }
+
+        if (take > inputLength)
+            take = inputLength;
+        XMEMCPY(ssl->pendingHdr + ssl->pendingHdrSz, input + *inOutIdx, take);
+        ssl->pendingHdrSz += (byte)take;
+        *inOutIdx   += take;
+        inputLength -= take;
+
+        if (ssl->pendingHdrSz < HANDSHAKE_HEADER_SZ) {
+            /* Still short of a full header; wait for the next record. */
+            return 0;
+        }
+
+        type = ssl->pendingHdr[0];
+        c24to32(&ssl->pendingHdr[1], &size);
+
+        ret = EarlySanityCheckMsgReceived(ssl, type, min(inputLength, size));
+        if (ret != 0) {
+            ssl->pendingHdrSz = 0;
+            WOLFSSL_ERROR(ret);
+            return ret;
+        }
+
+        if (size > MAX_HANDSHAKE_SZ) {
+            WOLFSSL_MSG("Handshake message too large");
+            ssl->pendingHdrSz = 0;
+            WOLFSSL_ERROR_VERBOSE(HANDSHAKE_SIZE_ERROR);
+            return HANDSHAKE_SIZE_ERROR;
+        }
+
+        ssl->pendingMsg = (byte*)XMALLOC(size + HANDSHAKE_HEADER_SZ,
+                                         ssl->heap, DYNAMIC_TYPE_ARRAYS);
+        if (ssl->pendingMsg == NULL) {
+            ssl->pendingHdrSz = 0;
+            return MEMORY_E;
+        }
+        XMEMCPY(ssl->pendingMsg, ssl->pendingHdr, HANDSHAKE_HEADER_SZ);
+        ssl->pendingMsgType   = type;
+        ssl->pendingMsgSz     = size + HANDSHAKE_HEADER_SZ;
+        ssl->pendingMsgOffset = HANDSHAKE_HEADER_SZ;
+        ssl->pendingHdrSz     = 0;
+    }
 
     /* If there is a pending fragmented handshake message,
      * pending message size will be non-zero. */
@@ -24658,6 +25283,13 @@ int SendFatalAlertOnly(WOLFSSL *ssl, int error)
 #ifdef WOLFSSL_CHAIN_VERIFY_CB
     case WC_NO_ERR_TRACE(CHAIN_VERIFY_WANT_E):
 #endif
+#ifdef WOLFSSL_CERT_SETUP_CB
+    /* A cert setup callback asked to be called again. Like the want-read and
+     * want-write cases above this is a request to be re-entered, not a failure:
+     * alerting here tore the connection down before the application ever got
+     * the chance to retry. */
+    case WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E):
+#endif
         return 0;
 
     /* peer already disconnected and ssl is possibly in bad state
@@ -24668,6 +25300,10 @@ int SendFatalAlertOnly(WOLFSSL *ssl, int error)
     case WC_NO_ERR_TRACE(BUFFER_ERROR):
     case WC_NO_ERR_TRACE(ASN_PARSE_E):
     case WC_NO_ERR_TRACE(COMPRESSION_ERROR):
+    /* A hello repeating an extension type is a malformed message, so
+     * decode_error rather than the generic handshake_failure. TLS 1.3 keeps
+     * illegal_parameter for this in TranslateErrorToAlert(), per RFC 8446. */
+    case WC_NO_ERR_TRACE(DUPLICATE_TLS_EXT_E):
         why = decode_error;
         break;
     case WC_NO_ERR_TRACE(VERIFY_FINISHED_ERROR):
@@ -24677,6 +25313,10 @@ int SendFatalAlertOnly(WOLFSSL *ssl, int error)
     case WC_NO_ERR_TRACE(DUPLICATE_MSG_E):
     case WC_NO_ERR_TRACE(NO_CHANGE_CIPHER_E):
     case WC_NO_ERR_TRACE(OUT_OF_ORDER_E):
+    /* Kept in step with TranslateErrorToAlert(): a handshake message that is
+     * unknown, or valid but not allowed at this point, is RFC 5246 7.2.2's
+     * unexpected_message, not handshake_failure. */
+    case WC_NO_ERR_TRACE(SANITY_MSG_E):
         why = unexpected_message;
         break;
     case WC_NO_ERR_TRACE(ECC_OUT_OF_RANGE_E):
@@ -25212,6 +25852,19 @@ int DtlsMsgDrain(WOLFSSL* ssl)
 }
 
 
+#ifdef WOLFSSL_DTLS_CH_FRAG
+/* Whether a fragmented ClientHello should be reassembled rather than dropped.
+ * Only when the application has asked for it, and only when the hello is small
+ * enough that the reassembly state an unvalidated peer can pin stays
+ * bounded. */
+static int DtlsAcceptChFrag(const WOLFSSL* ssl, word32 size)
+{
+    return (ssl->options.side == WOLFSSL_SERVER_END) &&
+        ssl->options.dtlsChFrag &&
+        (size <= WOLFSSL_DTLS_CH_FRAG_MAX);
+}
+#endif /* WOLFSSL_DTLS_CH_FRAG */
+
 static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                           word32 totalSz)
 {
@@ -25325,11 +25978,84 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         }
         else {
             if (fragSz < size) {
-                /* a fragmented ClientHello, very probably forged or
-                   erroneous. Even if the packet is valid, we don't want to save
-                   state while processing a ClientHello to avoid DoS attacks */
-                WOLFSSL_MSG("Ignoring datagram with fragmented ClientHello");
-                *inOutIdx = totalSz;
+#ifdef WOLFSSL_DTLS_CH_FRAG
+                if (DtlsAcceptChFrag(ssl, size)) {
+                    /* DTLS_POOL_SZ is named for the TX pool; it is reused here
+                     * only as a count of list entries. Ending the handshake on
+                     * it is safe because unvalidated input cannot reach the
+                     * bound: before the cookie exchange a fragment is stored
+                     * only for a handshake number within
+                     * DTLS_CH_PRECOOKIE_SEQ_MAX of the first, so spoofed
+                     * plaintext hellos occupy at most two entries, and all
+                     * fragments of one hello merge into a single entry. Past
+                     * the cookie the peer has proved it can receive at its
+                     * address. DtlsMsgStore() applies the byte budget. */
+                    if (ssl->dtls_rx_msg_list_sz >= DTLS_POOL_SZ) {
+                        WOLFSSL_MSG("Reached rx msg limit error");
+                        return DTLS_TOO_MANY_FRAGMENTS_E;
+                    }
+                    /* A ClientHello is processed whatever its handshake number,
+                     * because the server keeps no state across the cookie
+                     * exchange. Reassembly still needs a number to collect
+                     * fragments under, so use the one it arrived with.
+                     *
+                     * Only before a ClientHello has been accepted. That window
+                     * is the unvalidated one by definition, so !dtlsStateful is
+                     * no protection in itself; what makes it safe is that there
+                     * is nothing to desynchronise yet - DoHandShakeMsgType()
+                     * likewise advances the counter only once got_client_hello
+                     * is set. DTLS 1.3 can require dtlsStateful because its
+                     * cookie travels in a HelloRetryRequest; DTLS 1.2 cannot,
+                     * since a HelloVerifyRequest needs the whole hello. */
+                    /* Before the cookie exchange the only legitimate values are
+                     * the first ClientHello and the one resent after a
+                     * HelloVerifyRequest, so anything beyond that is refused
+                     * rather than adopted. The bound stops a spoofed datagram
+                     * bearing message_seq 0xFFFF from pinning the counter,
+                     * which would leave every genuine hello discarded below as
+                     * already seen - a lockout driven by wholly unvalidated
+                     * input. RFC 6347 4.1.2.7: discard silently, do not alert.
+                     */
+                    if ((!ssl->options.dtlsStateful) &&
+                            (ssl->keys.dtls_peer_handshake_number >
+                                DTLS_CH_PRECOOKIE_SEQ_MAX)) {
+                        WOLFSSL_MSG("Fragmented ClientHello: implausible seq");
+                        *inOutIdx = totalSz;
+                        return 0;
+                    }
+                    if ((!ssl->options.dtlsStateful) &&
+                            (!ssl->msgsReceived.got_client_hello)) {
+                        ssl->keys.dtls_expected_peer_handshake_number =
+                            ssl->keys.dtls_peer_handshake_number;
+                    }
+                    /* A negative result ends the connection - out of memory,
+                     * or a peer whose authenticated records exceed the list's
+                     * budget or contradict themselves - so it must not be
+                     * discarded here any more than at the call site above. */
+                    ret = DtlsMsgStore(ssl, ssl->keys.curEpoch,
+                                 ssl->keys.dtls_peer_handshake_number,
+                                 input + *inOutIdx, size, type,
+                                 fragOffset, fragSz, ssl->heap);
+                    if (ret < 0)
+                        return ret;
+                    *inOutIdx += fragSz;
+                    ret = 0;
+                    /* Non-empty is enough; see the note at the other
+                     * call site. */
+                    if (ssl->dtls_rx_msg_list != NULL)
+                        ret = DtlsMsgDrain(ssl);
+                }
+                else
+#endif
+                {
+                    /* a fragmented ClientHello, very probably forged or
+                       erroneous. Even if the packet is valid, we don't want to
+                       save state while processing a ClientHello to avoid DoS
+                       attacks */
+                    WOLFSSL_MSG("Ignoring datagram with fragmented "
+                                "ClientHello");
+                    *inOutIdx = totalSz;
+                }
             }
             else {
             #ifdef WOLFSSL_NO_TLS12
@@ -25350,6 +26076,61 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 ssl->keys.dtls_expected_peer_handshake_number &&
                 ssl->options.handShakeState == HANDSHAKE_DONE) ||
             ignoreFinished) {
+#ifdef WOLFSSL_DTLS_CH_FRAG
+        /* Except a ClientHello arriving before the cookie exchange. Nothing
+         * has been accepted yet, so a lower message_seq is not a replay - it
+         * is the genuine client, and the higher number we are holding came
+         * from whoever spoke first on this 4-tuple. Take the lower one and
+         * drop what was buffered under the higher. */
+        if (DtlsAcceptChFrag(ssl, size) && (!ssl->options.dtlsStateful) &&
+                (!ssl->msgsReceived.got_client_hello) &&
+                (type == client_hello) &&
+                (ssl->keys.dtls_peer_handshake_number <
+                    ssl->keys.dtls_expected_peer_handshake_number)) {
+            WOLFSSL_MSG("Pre-cookie ClientHello with lower seq, resetting");
+            ssl->keys.dtls_expected_peer_handshake_number =
+                ssl->keys.dtls_peer_handshake_number;
+            /* Every counter the list carries has to go back with it, the
+             * byte budget DtlsMsgRxAdmit() enforces included - this path runs
+             * before the cookie exchange, so an unvalidated source reaches
+             * it. */
+            DtlsMsgRxListFree(ssl);
+
+            if ((fragOffset == 0) && (fragSz == size)) {
+                /* Whole, and in one piece. Process it here rather than waiting
+                 * for a retransmit: expected has just been lowered to match, so
+                 * this hello is in order, and a first hello is answered
+                 * statelessly - the same work the in-order branch below does,
+                 * which is what makes it safe on unvalidated input.
+                 *
+                 * Dropping it cost the client a full retransmission timeout,
+                 * and one spoofed datagram bought that delay indefinitely. */
+            #ifdef WOLFSSL_NO_TLS12
+                ret = DoTls13HandShakeMsgType(ssl, input, inOutIdx, type, size,
+                        totalSz);
+            #else
+                ret = DoHandShakeMsgType(ssl, input, inOutIdx, type, size,
+                        totalSz);
+            #endif
+                if (ret == 0)
+                    DtlsTxMsgListClean(ssl);
+            }
+            else {
+                /* A fragment, so there is nothing to process yet. Consume the
+                 * datagram, as the implausible-seq branch above does. Without
+                 * this the branch returned 0 with *inOutIdx still at the
+                 * ClientHello body, so DoProcessReplyEx() re-ran the message
+                 * loop and read client_version and random bytes as a type and a
+                 * 24-bit length, killing the handshake on a spurious error. The
+                 * client then retransmits and, expected having been lowered, is
+                 * accepted. */
+                *inOutIdx = totalSz;
+                ret = 0;
+            }
+        }
+        else
+#endif
+        {
         /* Already saw this message and processed it. It can be ignored. */
         WOLFSSL_MSG("Already saw this message and processed it");
         *inOutIdx += fragSz;
@@ -25360,6 +26141,7 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             ret = DtlsMsgPoolSend(ssl, 0);
         }
         #endif
+        }
     }
     else if (fragSz < size) {
         /* Since this branch is in order, but fragmented, dtls_rx_msg_list will
@@ -25367,7 +26149,11 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
          * if it is completed. */
         WOLFSSL_MSG("Branch is in order, but fragmented");
 
-        if (type == client_hello) {
+        if (type == client_hello
+#ifdef WOLFSSL_DTLS_CH_FRAG
+                && (!DtlsAcceptChFrag(ssl, size))
+#endif
+                ) {
             WOLFSSL_MSG("Ignoring datagram with fragmented ClientHello");
             *inOutIdx = totalSz;
             return 0;
@@ -25381,6 +26167,11 @@ static int DoDtlsHandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
             return ret;
         *inOutIdx += fragSz;
         ret = 0;
+        /* Non-empty is enough: DtlsMsgDrain() starts with DtlsMsgListPurge(),
+         * which drops messages the handshake has already moved past, and one
+         * of those is present precisely when it is not ready - so gating on
+         * ready would skip the purge in the case it exists for. It is a no-op
+         * when nothing is stale and nothing is ready. */
         if (ssl->dtls_rx_msg_list != NULL)
             ret = DtlsMsgDrain(ssl);
     }
@@ -25456,7 +26247,7 @@ static int Poly1305TagOld(WOLFSSL* ssl, byte* additional, int additionalSz,
         const byte* out, byte* cipher, word16 sz, byte* tag)
 {
     int ret       = 0;
-    int msglen    = (sz - ssl->specs.aead_mac_size);
+    int msglen    = (sz - WOLFSSL_SPECS_W(ssl)->aead_mac_size);
     word32 keySz  = 32;
     byte padding[8]; /* used to temporarily store lengths */
 
@@ -25522,7 +26313,7 @@ int ChachaAEADEncrypt(WOLFSSL* ssl, byte* out, const byte* input,
                               word16 sz, byte type)
 {
     int ret       = 0;
-    word32 msgLen = (sz - ssl->specs.aead_mac_size);
+    word32 msgLen = (sz - WOLFSSL_SPECS_W(ssl)->aead_mac_size);
     byte tag[POLY1305_AUTH_SZ];
     byte add[AEAD_AUTH_DATA_SZ];
     int  addSz = 0;
@@ -25725,10 +26516,10 @@ int ChachaAEADDecrypt(WOLFSSL* ssl, byte* plain, const byte* input,
     Keys* keys = &ssl->keys;
     byte* seq = NULL;
 
-    if (sz < ssl->specs.aead_mac_size) {
+    if (sz < WOLFSSL_SPECS_R(ssl)->aead_mac_size) {
         return BAD_FUNC_ARG;
     }
-    msgLen = (sz - ssl->specs.aead_mac_size);
+    msgLen = (sz - WOLFSSL_SPECS_R(ssl)->aead_mac_size);
 
     #ifdef CHACHA_AEAD_TEST
        int i;
@@ -25844,10 +26635,16 @@ int ChachaAEADDecrypt(WOLFSSL* ssl, byte* plain, const byte* input,
 
         /* check tag sent along with packet */
         if (ConstantCompare(input + msgLen, tag,
-                                            ssl->specs.aead_mac_size) != 0) {
+                WOLFSSL_SPECS_R(ssl)->aead_mac_size) != 0) {
             WOLFSSL_MSG("MAC did not match");
-            if (!ssl->options.dtls)
-                SendAlert(ssl, alert_fatal, bad_record_mac);
+            /* The caller alerts: DoProcessReplyEx() sends a fatal
+             * bad_record_mac for every cipher whose decrypt fails, and skips
+             * it for DTLS, where a bad record is dropped rather than
+             * answered. Alerting here as well made ChaCha20-Poly1305 the only
+             * suite to send the alert twice for one bad record, and the
+             * second one arrives after the peer has been told the connection
+             * is dead. It would also make ssl_sniffer's passive decrypt of a
+             * ChaCha record transmit. */
             WOLFSSL_ERROR_VERBOSE(VERIFY_MAC_ERROR);
             return VERIFY_MAC_ERROR;
         }
@@ -25868,8 +26665,8 @@ int ChachaAEADDecrypt(WOLFSSL* ssl, byte* plain, const byte* input,
         if (ret != 0) {
             if (ret == WC_NO_ERR_TRACE(MAC_CMP_FAILED_E)) {
                 WOLFSSL_MSG("MAC did not match");
-                if (!ssl->options.dtls)
-                    SendAlert(ssl, alert_fatal, bad_record_mac);
+                /* Alerting is the caller's job; see the comment on the
+                 * matching check above. */
                 WOLFSSL_ERROR_VERBOSE(VERIFY_MAC_ERROR);
                 return VERIFY_MAC_ERROR;
             }
@@ -26043,7 +26840,7 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
         return BAD_FUNC_ARG;
     }
 
-    switch (ssl->specs.bulk_cipher_algorithm) {
+    switch (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm) {
     #ifdef BUILD_ARC4
         case wolfssl_rc4:
             wc_Arc4Process(ssl->encrypt.arc4, out, input, sz);
@@ -26105,7 +26902,8 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
         #endif
 
         #if defined(BUILD_AESGCM) && defined(HAVE_AESCCM)
-            aes_auth_fn = (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm)
+            aes_auth_fn = (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                wolfssl_aes_gcm)
                             ? AES_GCM_ENCRYPT : AES_CCM_ENCRYPT;
         #elif defined(BUILD_AESGCM)
             aes_auth_fn = AES_GCM_ENCRYPT;
@@ -26116,7 +26914,8 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
             additionalSz = writeAeadAuthData(ssl,
                     /* Length of the plain text minus the explicit
                      * IV length minus the authentication tag size. */
-                    sz - (word16)(AESGCM_EXP_IV_SZ) - ssl->specs.aead_mac_size,
+                    sz - (word16)(AESGCM_EXP_IV_SZ) -
+                        WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                     type, ssl->encrypt.additional, 0, NULL, CUR_ORDER);
             if (additionalSz < 0) {
                 ret = additionalSz;
@@ -26136,10 +26935,11 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
             if (ssl->ctx && ssl->ctx->PerformTlsRecordProcessingCb) {
                 ret = ssl->ctx->PerformTlsRecordProcessingCb(ssl, 1,
                          out + AESGCM_EXP_IV_SZ, plain,
-                         sz - AESGCM_EXP_IV_SZ - ssl->specs.aead_mac_size,
+                         sz - AESGCM_EXP_IV_SZ -
+                             WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                          ssl->encrypt.nonce, AESGCM_NONCE_SZ,
-                         out + sz - ssl->specs.aead_mac_size,
-                         ssl->specs.aead_mac_size,
+                         out + sz - WOLFSSL_SPECS_W(ssl)->aead_mac_size,
+                         WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                          ssl->encrypt.additional, (word32)(additionalSz));
             }
 
@@ -26148,10 +26948,11 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
             {
                 ret = aes_auth_fn(ssl->encrypt.aes,
                     out + AESGCM_EXP_IV_SZ, plain,
-                    sz - (word16)(AESGCM_EXP_IV_SZ) - ssl->specs.aead_mac_size,
+                    sz - (word16)(AESGCM_EXP_IV_SZ) -
+                        WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                     ssl->encrypt.nonce, AESGCM_NONCE_SZ,
-                    out + sz - ssl->specs.aead_mac_size,
-                    ssl->specs.aead_mac_size,
+                    out + sz - WOLFSSL_SPECS_W(ssl)->aead_mac_size,
+                    WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                     ssl->encrypt.additional, (word32)(additionalSz));
             }
 
@@ -26179,7 +26980,8 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
             additionalSz = ret = writeAeadAuthData(ssl,
                     /* Length of the plain text minus the explicit
                      * IV length minus the authentication tag size. */
-                    sz - AESGCM_EXP_IV_SZ - ssl->specs.aead_mac_size, type,
+                    sz - AESGCM_EXP_IV_SZ -
+                        WOLFSSL_SPECS_W(ssl)->aead_mac_size, type,
                     ssl->encrypt.additional, 0, NULL, CUR_ORDER);
             if (ret < 0)
                 break;
@@ -26197,11 +26999,11 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
             }
             ret = wc_AriaEncrypt(ssl->encrypt.aria, outBuf,
                     (byte*) input + AESGCM_EXP_IV_SZ,
-                    sz - AESGCM_EXP_IV_SZ - ssl->specs.aead_mac_size,
+                    sz - AESGCM_EXP_IV_SZ - WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                     ssl->encrypt.nonce, AESGCM_NONCE_SZ,
                     ssl->encrypt.additional, additionalSz,
-                    out + sz - ssl->specs.aead_mac_size,
-                    ssl->specs.aead_mac_size
+                    out + sz - WOLFSSL_SPECS_W(ssl)->aead_mac_size,
+                    WOLFSSL_SPECS_W(ssl)->aead_mac_size
                     );
             if (ret != 0) {
                 XFREE(outBuf, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -26263,7 +27065,8 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
         #endif
 
         #if defined(WOLFSSL_SM4_GCM) && defined(WOLFSSL_SM4_CCM)
-            sm4_auth_fn = (ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_gcm)
+            sm4_auth_fn = (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                wolfssl_sm4_gcm)
                             ? SM4_GCM_ENCRYPT_FUNC : SM4_CCM_ENCRYPT_FUNC;
         #elif defined(WOLFSSL_SM4_GCM)
             sm4_auth_fn = SM4_GCM_ENCRYPT_FUNC;
@@ -26289,7 +27092,7 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
 
             /* Store the length of the plain text minus the explicit
              * IV length minus the authentication tag size. */
-            c16toa(sz - GCM_EXP_IV_SZ - ssl->specs.aead_mac_size,
+            c16toa(sz - GCM_EXP_IV_SZ - WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                                 ssl->encrypt.additional + AEAD_LEN_OFFSET);
             XMEMCPY(ssl->encrypt.nonce,
                                 ssl->keys.aead_enc_imp_IV, GCM_IMP_IV_SZ);
@@ -26297,10 +27100,10 @@ static WC_INLINE int EncryptDo(WOLFSSL* ssl, byte* out, const byte* input,
                                 ssl->keys.aead_exp_IV, GCM_EXP_IV_SZ);
             ret = sm4_auth_fn(ssl->encrypt.sm4,
                     out + GCM_EXP_IV_SZ, input + GCM_EXP_IV_SZ,
-                    sz - GCM_EXP_IV_SZ - ssl->specs.aead_mac_size,
+                    sz - GCM_EXP_IV_SZ - WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                     ssl->encrypt.nonce, GCM_NONCE_SZ,
-                    out + sz - ssl->specs.aead_mac_size,
-                    ssl->specs.aead_mac_size,
+                    out + sz - WOLFSSL_SPECS_W(ssl)->aead_mac_size,
+                    WOLFSSL_SPECS_W(ssl)->aead_mac_size,
                     ssl->encrypt.additional, AEAD_AUTH_DATA_SZ);
 
         #ifdef WOLFSSL_ASYNC_CRYPT
@@ -26365,8 +27168,9 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
             }
 
         #ifdef WOLFSSL_CIPHER_TEXT_CHECK
-            if (ssl->specs.bulk_cipher_algorithm != wolfssl_cipher_null &&
-                    sz >= sizeof(ssl->encrypt.sanityCheck)) {
+            if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm !=
+                        wolfssl_cipher_null) &&
+                    (sz >= sizeof(ssl->encrypt.sanityCheck))) {
                 XMEMCPY(ssl->encrypt.sanityCheck, input,
                     sizeof(ssl->encrypt.sanityCheck));
             }
@@ -26380,9 +27184,12 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
         #if defined(BUILD_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA)
             /* make sure AES GCM/CCM memory is allocated */
             /* free for these happens in FreeCiphers */
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_aria_gcm) {
+            if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_ccm) ||
+                    (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_gcm) ||
+                    (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aria_gcm)) {
                 /* make sure auth iv and auth are allocated */
                 if (ssl->encrypt.additional == NULL)
                     ssl->encrypt.additional = (byte*)XMALLOC(AEAD_AUTH_DATA_SZ,
@@ -26407,8 +27214,10 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
         #if defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
             /* make sure SM4 GCM/CCM memory is allocated */
             /* free for these happens in FreeCiphers */
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_gcm) {
+            if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_ccm) ||
+                    (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_gcm)) {
                 /* make sure auth iv and auth are allocated */
                 if (ssl->encrypt.additional == NULL)
                     ssl->encrypt.additional = (byte*)XMALLOC(AEAD_AUTH_DATA_SZ,
@@ -26467,10 +27276,11 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
         case CIPHER_STATE_END:
         {
         #ifdef WOLFSSL_CIPHER_TEXT_CHECK
-            if (ssl->specs.bulk_cipher_algorithm != wolfssl_cipher_null &&
-                    sz >= sizeof(ssl->encrypt.sanityCheck) &&
-                XMEMCMP(out, ssl->encrypt.sanityCheck,
-                    sizeof(ssl->encrypt.sanityCheck)) == 0) {
+            if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm !=
+                        wolfssl_cipher_null) &&
+                    (sz >= sizeof(ssl->encrypt.sanityCheck)) &&
+                    (XMEMCMP(out, ssl->encrypt.sanityCheck,
+                        sizeof(ssl->encrypt.sanityCheck)) == 0)) {
 
                 WOLFSSL_MSG("Encrypt sanity check failed! Glitch?");
                 WOLFSSL_ERROR_VERBOSE(ENCRYPT_ERROR);
@@ -26481,8 +27291,10 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
         #endif
 
         #if defined(BUILD_AESGCM) || defined(HAVE_AESCCM)
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm)
+            if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_ccm) ||
+                    (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_gcm))
             {
                 /* finalize authentication cipher */
 #if !defined(NO_PUBLIC_GCM_SET_IV) && \
@@ -26495,7 +27307,7 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
             }
         #endif /* BUILD_AESGCM || HAVE_AESCCM */
         #ifdef HAVE_ARIA
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_aria_gcm)
+            if (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm == wolfssl_aria_gcm)
             {
                 /* finalize authentication cipher -- wc_AriaEncrypt is
                  * stateless, so the explicit IV must always advance */
@@ -26505,8 +27317,10 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
             }
         #endif /* HAVE_ARIA */
         #if defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_gcm)
+            if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_ccm) ||
+                    (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_gcm))
             {
                 /* finalize authentication cipher */
                 AeadIncrementExpIV(ssl);
@@ -26515,7 +27329,8 @@ static WC_INLINE int Encrypt(WOLFSSL* ssl, byte* out, const byte* input,
             }
         #endif /* WOLFSSL_SM4_GCM || WOLFSSL_SM4_CCM */
         #ifdef WOLFSSL_CHECK_MEM_ZERO
-            if ((ssl->specs.bulk_cipher_algorithm != wolfssl_cipher_null) &&
+            if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm !=
+                    wolfssl_cipher_null) &&
                     (out != input) && (ret == 0)) {
                 wc_MemZero_Add("TLS Encrypt plaintext", input, sz);
             }
@@ -26543,7 +27358,7 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
     (void)input;
     (void)sz;
 
-    switch (ssl->specs.bulk_cipher_algorithm)
+    switch (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm)
     {
     #ifdef BUILD_ARC4
         case wolfssl_rc4:
@@ -26604,7 +27419,8 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
         #endif
 
         #if defined(BUILD_AESGCM) && defined(HAVE_AESCCM)
-            aes_auth_fn = (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm)
+            aes_auth_fn = (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                wolfssl_aes_gcm)
                             ? wc_AesGcmDecrypt : wc_AesCcmDecrypt;
         #elif defined(BUILD_AESGCM)
             aes_auth_fn = wc_AesGcmDecrypt;
@@ -26613,7 +27429,8 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
         #endif
 
             additionalSz = writeAeadAuthData(ssl,
-                    sz - AESGCM_EXP_IV_SZ - ssl->specs.aead_mac_size, no_type,
+                    sz - AESGCM_EXP_IV_SZ -
+                        WOLFSSL_SPECS_R(ssl)->aead_mac_size, no_type,
                     ssl->decrypt.additional, 1, NULL, PEER_ORDER);
             if (additionalSz < 0) {
                 ret = additionalSz;
@@ -26637,10 +27454,12 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
                 ret = ssl->ctx->PerformTlsRecordProcessingCb(ssl, 0,
                         plain + AESGCM_EXP_IV_SZ,
                         input + AESGCM_EXP_IV_SZ,
-                        sz - (word16)(AESGCM_EXP_IV_SZ) - ssl->specs.aead_mac_size,
+                        sz - (word16)(AESGCM_EXP_IV_SZ) -
+                            WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                         ssl->decrypt.nonce, AESGCM_NONCE_SZ,
-                        (byte *)(input + sz - ssl->specs.aead_mac_size),
-                        ssl->specs.aead_mac_size,
+                        (byte *)(input +
+                            sz - WOLFSSL_SPECS_R(ssl)->aead_mac_size),
+                        WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                         ssl->decrypt.additional, (word32)(additionalSz));
             }
 
@@ -26650,10 +27469,11 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
                 if ((ret = aes_auth_fn(ssl->decrypt.aes,
                     plain + AESGCM_EXP_IV_SZ,
                     input + AESGCM_EXP_IV_SZ,
-                    sz - (word16)(AESGCM_EXP_IV_SZ) - ssl->specs.aead_mac_size,
+                    sz - (word16)(AESGCM_EXP_IV_SZ) -
+                        WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                     ssl->decrypt.nonce, AESGCM_NONCE_SZ,
-                    input + sz - ssl->specs.aead_mac_size,
-                    ssl->specs.aead_mac_size,
+                    input + sz - WOLFSSL_SPECS_R(ssl)->aead_mac_size,
+                    WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                     ssl->decrypt.additional, (word32)(additionalSz))) < 0) {
                 #ifdef WOLFSSL_ASYNC_CRYPT
                     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
@@ -26674,7 +27494,8 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
             int additionalSz;
 
             additionalSz = ret = writeAeadAuthData(ssl,
-                    sz - AESGCM_EXP_IV_SZ - ssl->specs.aead_mac_size, no_type,
+                    sz - AESGCM_EXP_IV_SZ -
+                        WOLFSSL_SPECS_R(ssl)->aead_mac_size, no_type,
                     ssl->decrypt.additional, 1, NULL, PEER_ORDER);
             if (ret < 0)
                 break;
@@ -26699,11 +27520,13 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
             }
             ret = wc_AriaDecrypt(ssl->decrypt.aria, outBuf,
                                 (byte *)input + AESGCM_EXP_IV_SZ,
-                                sz - AESGCM_EXP_IV_SZ - ssl->specs.aead_mac_size,
+                                sz - AESGCM_EXP_IV_SZ -
+                                    WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                                 ssl->decrypt.nonce, AESGCM_NONCE_SZ,
                                 ssl->decrypt.additional, additionalSz,
-                                (byte *)input + sz - ssl->specs.aead_mac_size,
-                                ssl->specs.aead_mac_size
+                                (byte *)input +
+                                    sz - WOLFSSL_SPECS_R(ssl)->aead_mac_size,
+                                WOLFSSL_SPECS_R(ssl)->aead_mac_size
                                 );
             if (ret != 0) {
                 XFREE(outBuf, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -26711,7 +27534,8 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
             }
             XMEMCPY(plain + AESGCM_EXP_IV_SZ,
                     outBuf,
-                    sz - AESGCM_EXP_IV_SZ - ssl->specs.aead_mac_size);
+                    sz - AESGCM_EXP_IV_SZ -
+                        WOLFSSL_SPECS_R(ssl)->aead_mac_size);
             XFREE(outBuf, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
             break;
         }
@@ -26763,7 +27587,8 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
         #endif
 
         #if defined(WOLFSSL_SM4_GCM) && defined(WOLFSSL_SM4_CCM)
-            sm4_auth_fn = (ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_gcm)
+            sm4_auth_fn = (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                wolfssl_sm4_gcm)
                             ? SM4_GCM_DECRYPT_FUNC : SM4_CCM_DECRYPT_FUNC;
         #elif defined(WOLFSSL_SM4_GCM)
             sm4_auth_fn = SM4_GCM_DECRYPT_FUNC;
@@ -26780,7 +27605,7 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
             ssl->decrypt.additional[AEAD_VMAJ_OFFSET] = ssl->curRL.pvMajor;
             ssl->decrypt.additional[AEAD_VMIN_OFFSET] = ssl->curRL.pvMinor;
 
-            c16toa(sz - GCM_EXP_IV_SZ - ssl->specs.aead_mac_size,
+            c16toa(sz - GCM_EXP_IV_SZ - WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                                     ssl->decrypt.additional + AEAD_LEN_OFFSET);
 
         #if defined(WOLFSSL_DTLS) && defined(HAVE_SECURE_RENEGOTIATION)
@@ -26796,10 +27621,11 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
             if ((ret = sm4_auth_fn(ssl->decrypt.sm4,
                         plain + GCM_EXP_IV_SZ,
                         input + GCM_EXP_IV_SZ,
-                        sz - GCM_EXP_IV_SZ - ssl->specs.aead_mac_size,
+                        sz - GCM_EXP_IV_SZ -
+                            WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                         ssl->decrypt.nonce, GCM_NONCE_SZ,
-                        input + sz - ssl->specs.aead_mac_size,
-                        ssl->specs.aead_mac_size,
+                        input + sz - WOLFSSL_SPECS_R(ssl)->aead_mac_size,
+                        WOLFSSL_SPECS_R(ssl)->aead_mac_size,
                         ssl->decrypt.additional, AEAD_AUTH_DATA_SZ)) < 0) {
             #ifdef WOLFSSL_ASYNC_CRYPT
                 if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
@@ -26827,7 +27653,7 @@ static WC_INLINE int DecryptDo(WOLFSSL* ssl, byte* plain, const byte* input,
     }
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
-    if ((ssl->specs.bulk_cipher_algorithm != wolfssl_cipher_null) &&
+    if ((WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm != wolfssl_cipher_null) &&
             (ret == 0)) {
         wc_MemZero_Add("Decrypted data", plain, sz);
     }
@@ -26875,9 +27701,12 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
         #if defined(BUILD_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA)
             /* make sure AES GCM/CCM memory is allocated */
             /* free for these happens in FreeCiphers */
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_aria_gcm) {
+            if ((WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_ccm) ||
+                    (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_gcm) ||
+                    (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aria_gcm)) {
                 /* make sure auth iv and auth are allocated */
                 if (ssl->decrypt.additional == NULL)
                     ssl->decrypt.additional = (byte*)XMALLOC(AEAD_AUTH_DATA_SZ,
@@ -26902,8 +27731,10 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
         #if defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
             /* make sure SM4 GCM/CCM memory is allocated */
             /* free for these happens in FreeCiphers */
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_gcm) {
+            if ((WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_ccm) ||
+                    (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_gcm)) {
                 /* make sure auth iv and auth are allocated */
                 if (ssl->decrypt.additional == NULL)
                     ssl->decrypt.additional = (byte*)XMALLOC(AEAD_AUTH_DATA_SZ,
@@ -26984,8 +27815,10 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
         {
         #if defined(BUILD_AESGCM) || defined(HAVE_AESCCM) || defined(HAVE_ARIA)
             /* make sure AES GCM/CCM nonce is cleared */
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_aes_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_aes_gcm) {
+            if ((WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_ccm) ||
+                    (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_aes_gcm)) {
                 if (ssl->decrypt.nonce)
                     ForceZero(ssl->decrypt.nonce, AESGCM_NONCE_SZ);
 
@@ -26997,8 +27830,10 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
         #endif /* BUILD_AESGCM || HAVE_AESCCM || HAVE_ARIA */
         #if defined(WOLFSSL_SM4_GCM) || defined(WOLFSSL_SM4_CCM)
             /* make sure SM4 GCM/CCM nonce is cleared */
-            if (ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_ccm ||
-                ssl->specs.bulk_cipher_algorithm == wolfssl_sm4_gcm) {
+            if ((WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_ccm) ||
+                    (WOLFSSL_SPECS_R(ssl)->bulk_cipher_algorithm ==
+                        wolfssl_sm4_gcm)) {
                 if (ssl->decrypt.nonce)
                     ForceZero(ssl->decrypt.nonce, GCM_NONCE_SZ);
 
@@ -27025,30 +27860,42 @@ static int DecryptTls(WOLFSSL* ssl, byte* plain, const byte* input, word16 sz)
 
 /* Check conditions for a cipher to have an explicit IV.
  *
- * ssl  The SSL/TLS object.
- * returns 1 if the cipher in use has an explicit IV and 0 otherwise.
+ * @param [in] ssl    SSL/TLS object.
+ * @param [in] specs  Cipher specifications of the direction being sized.
+ *
+ * @return  1 when the cipher in use has an explicit IV.
+ * @return  0 when it does not.
  */
-static WC_INLINE int CipherHasExpIV(WOLFSSL *ssl)
+static WC_INLINE int CipherHasExpIV(WOLFSSL *ssl, CipherSpecs* specs)
 {
 #ifdef WOLFSSL_TLS13
     if (ssl->options.tls1_3)
         return 0;
+#else
+    /* Only TLS 1.3 is decided by the object rather than the specs. */
+    (void)ssl;
 #endif
-    return (ssl->specs.cipher_type == aead) &&
-            (ssl->specs.bulk_cipher_algorithm != wolfssl_chacha);
+    /* Takes the direction's specs rather than ssl->specs. Both callers are on
+     * the read path and size every other term from WOLFSSL_SPECS_R(); during a
+     * renegotiation ssl->specs has already moved to the suite being negotiated,
+     * so reading it here could drop the explicit IV from the AEAD minimum
+     * length while the direction is still keyed for a suite that has one. */
+    return (specs->cipher_type == aead) &&
+            (specs->bulk_cipher_algorithm != wolfssl_chacha);
 }
 
 /* check cipher text size for sanity */
 static int SanityCheckCipherText(WOLFSSL* ssl, word32 encryptSz)
 {
-    word32 minLength = MacSize(ssl);
+    word32 minLength = MacSizeSpecs(ssl, WOLFSSL_SPECS_R(ssl));
 
 #ifndef WOLFSSL_AEAD_ONLY
-    if (ssl->specs.cipher_type == block) {
+    if (WOLFSSL_SPECS_R(ssl)->cipher_type == block) {
 #ifdef HAVE_ENCRYPT_THEN_MAC
         if (ssl->options.startedETMRead) {
-            if (encryptSz < minLength ||
-                (encryptSz - MacSize(ssl)) % ssl->specs.block_size) {
+            if ((encryptSz < minLength) ||
+                    ((encryptSz - MacSizeSpecs(ssl, WOLFSSL_SPECS_R(ssl))) %
+                        WOLFSSL_SPECS_R(ssl)->block_size)) {
                 WOLFSSL_MSG("Block ciphertext not block size");
                 WOLFSSL_ERROR_VERBOSE(SANITY_CIPHER_E);
                 return SANITY_CIPHER_E;
@@ -27056,7 +27903,7 @@ static int SanityCheckCipherText(WOLFSSL* ssl, word32 encryptSz)
         }
         else
 #endif
-        if (encryptSz % ssl->specs.block_size) {
+        if (encryptSz % WOLFSSL_SPECS_R(ssl)->block_size) {
             WOLFSSL_MSG("Block ciphertext not block size");
             WOLFSSL_ERROR_VERBOSE(SANITY_CIPHER_E);
             return SANITY_CIPHER_E;
@@ -27064,17 +27911,17 @@ static int SanityCheckCipherText(WOLFSSL* ssl, word32 encryptSz)
 
         minLength++;  /* pad byte */
 
-        if (ssl->specs.block_size > minLength)
-            minLength = ssl->specs.block_size;
+        if (WOLFSSL_SPECS_R(ssl)->block_size > minLength)
+            minLength = WOLFSSL_SPECS_R(ssl)->block_size;
 
         if (ssl->options.tls1_1)
-            minLength += ssl->specs.block_size;  /* explicit IV */
+            minLength += WOLFSSL_SPECS_R(ssl)->block_size;  /* explicit IV */
     }
     else
 #endif
-    if (ssl->specs.cipher_type == aead) {
-        minLength = ssl->specs.aead_mac_size;    /* authTag size */
-        if (CipherHasExpIV(ssl))
+    if (WOLFSSL_SPECS_R(ssl)->cipher_type == aead) {
+        minLength = WOLFSSL_SPECS_R(ssl)->aead_mac_size;    /* authTag size */
+        if (CipherHasExpIV(ssl, WOLFSSL_SPECS_R(ssl)))
             minLength += AESGCM_EXP_IV_SZ;       /* explicit IV  */
     }
 
@@ -27257,7 +28104,8 @@ static WC_INLINE void DoRounds(int type, int rounds, const byte* data, int sz)
 static WC_INLINE void CompressRounds(WOLFSSL* ssl, int rounds, const byte* dummy)
 {
     if (rounds)
-        DoRounds(ssl->specs.mac_algorithm, rounds, dummy, COMPRESS_LOWER);
+        DoRounds(WOLFSSL_SPECS_R(ssl)->mac_algorithm, rounds, dummy,
+            COMPRESS_LOWER);
 }
 
 
@@ -27385,6 +28233,11 @@ static byte MaskPadding(const byte* data, int sz, int macSz)
     byte paddingSz = data[sz - 1];
     byte good = ctMaskGT(paddingSz, sz - 1 - macSz);
 
+    /* The loop below starts at i = 1 and reads data[sz - 1 - i], so i = 1..N
+     * covers all N padding bytes of a padding_length of N; data[sz - 1] is the
+     * length byte, which equals itself. TLS_MAX_PAD_SZ (255) is the largest
+     * padding_length a byte can hold, so this cap already examines every
+     * padding byte there can be. */
     if (checkSz > TLS_MAX_PAD_SZ)
         checkSz = TLS_MAX_PAD_SZ;
 
@@ -27491,7 +28344,7 @@ int TimingPadVerify(WOLFSSL* ssl, const byte* input, int padLen, int macSz,
     padLen &= ctMaskIntGTE(pLen - macSz - 1, padLen);
     ret = ssl->hmac(ssl, verify, input, (word32)(pLen - macSz - padLen - 1),
                                         padLen, content, 1, PEER_ORDER);
-    good |= MaskMac(input, pLen, ssl->specs.hash_size, verify);
+    good |= MaskMac(input, pLen, WOLFSSL_SPECS_R(ssl)->hash_size, verify);
 
     /* Non-zero on failure. */
     good = (byte)~(word32)good;
@@ -27523,9 +28376,18 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     word32 decompSz = 0;
 #endif
 #ifdef WOLFSSL_EARLY_DATA
+    /* Only a record that could actually BE early data. ssl->earlyData stays at
+     * no_early_data unless the ClientHello carried the extension or this side
+     * was configured to expect some, which is what separates early data from
+     * application data sent too soon.
+     *
+     * Anything else reaches the "App data before a handshake completed" case
+     * below, which is the correct answer: RFC 9846 5.1 forbids interleaving and
+     * 6.2 has unexpected_message for premature Application Data. */
     int    isEarlyData = ssl->options.tls1_3 &&
                          ssl->options.handShakeDone == 0 &&
-                         ssl->options.side == WOLFSSL_SERVER_END;
+                         ssl->options.side == WOLFSSL_SERVER_END &&
+                         ssl->earlyData != no_early_data;
     int    acceptEarlyData = ssl->earlyData != no_early_data &&
                          ssl->options.clientState == CLIENT_HELLO_COMPLETE;
 #endif
@@ -27694,8 +28556,31 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
 #endif
 #ifdef HAVE_SECURE_RENEGOTIATION
     if (IsSCR(ssl)) {
-        /* If we are in a secure renegotiation then APP DATA is treated
-         * differently */
+        /* Application data during a renegotiation is legal while the peer still
+         * uses the previous handshake's keys, but not once it has sent its
+         * ChangeCipherSpec: RFC 5246 7.1 has the sender immediately follow that
+         * with Finished, and 7.4.9 makes Finished the first message protected
+         * with the new algorithms, so data accepted between the two would be
+         * taken under unverified keys.
+         *
+         * msgsReceived.got_change_cipher is precisely that gap - cleared when
+         * the renegotiation starts, set when the peer's ChangeCipherSpec
+         * arrives. clientState alone will not do: a server never sets
+         * CLIENT_CHANGECIPHERSPEC_COMPLETE. The first handshake is covered
+         * further up; handShakeDone stays 1 through a renegotiation, hence
+         * IsSCR() here. */
+        if ((ssl->options.side == WOLFSSL_SERVER_END) &&
+                ssl->msgsReceived.got_change_cipher &&
+                (ssl->options.clientState != CLIENT_FINISHED_COMPLETE)) {
+            WOLFSSL_MSG("App data between peer's ChangeCipherSpec and "
+                        "Finished");
+            if (sniff == NO_SNIFF) {
+                SendAlert(ssl, alert_fatal, unexpected_message);
+            }
+            WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+            return OUT_OF_ORDER_E;
+        }
+        /* Otherwise the record belongs to the application. */
         return APP_DATA_READY;
     }
 #endif
@@ -28016,6 +28901,7 @@ static int DoAlert(WOLFSSL* ssl, byte* input, word32* inOutIdx, int* type)
 {
     byte level;
     byte code;
+    int  countAlert = 1;
     word32 dataSz = (word32)ssl->curSize;
 #ifdef WOLFSSL_TLS13_IGNORE_PT_ALERT_ON_ENC
     int ignorePtAlert;
@@ -28085,7 +28971,35 @@ static int DoAlert(WOLFSSL* ssl, byte* input, word32* inOutIdx, int* type)
         }
     }
 
-    if (++ssl->options.alertCount >= WOLFSSL_ALERT_COUNT_MAX) {
+    /* Whether this alert counts towards the flood limit.
+     *
+     * A close_notify that is acted on ends the connection, so there is nothing
+     * left to protect against - and counting it tears down a peer that sends
+     * the warnings it is allowed and then closes cleanly, which is what BoGo's
+     * SendWarningAlerts-Pass does.
+     *
+     * One the stack refuses to act on is the opposite: it costs work and
+     * changes nothing, so repeating it is the flood this counter exists to
+     * stop. test_tls13_plaintext_alert pins that. Without the ignore behaviour
+     * compiled in such an alert is rejected further down, so the exemption is
+     * plain. */
+    if (code == close_notify) {
+#ifdef WOLFSSL_TLS13_IGNORE_PT_ALERT_ON_ENC
+        countAlert = ignorePtAlert;
+#else
+        countAlert = 0;
+#endif
+    }
+
+    /* Two bounds. alertCount is the consecutive run, reset by any record that
+     * shows progress, which is what stops a flood without punishing a long
+     * connection that sees the occasional warning. alertCountTotal is never
+     * reset, so a peer cannot sit just under the run limit forever by
+     * interleaving one useful record between bursts. */
+    if (countAlert &&
+            ((++ ssl->options.alertCount >= WOLFSSL_ALERT_COUNT_MAX) ||
+                (++ ssl->options.alertCountTotal >=
+                    (word16)(WOLFSSL_ALERT_COUNT_MAX * 10)))) {
         WOLFSSL_MSG("Alert count exceeded");
 #ifdef WOLFSSL_EXTRA_ALERTS
         if (level != alert_warning || code != close_notify)
@@ -28293,9 +29207,9 @@ static WC_INLINE int VerifyMacEnc(WOLFSSL* ssl, const byte* input, word32 msgSz,
     int    ret;
 #ifdef HAVE_TRUNCATED_HMAC
     word32 digestSz = ssl->truncated_hmac ? (byte)TRUNCATED_HMAC_SZ
-                                          : ssl->specs.hash_size;
+                                          : WOLFSSL_SPECS_R(ssl)->hash_size;
 #else
-    word32 digestSz = ssl->specs.hash_size;
+    word32 digestSz = WOLFSSL_SPECS_R(ssl)->hash_size;
 #endif
     byte   verify[WC_MAX_DIGEST_SIZE];
 
@@ -28325,12 +29239,28 @@ static WC_INLINE int VerifyMac(WOLFSSL* ssl, const byte* input, word32 msgSz,
     int    ret;
     word32 pad     = 0;
     word32 padByte = 0;
-    word32 digestSz = MacSize(ssl);
+    word32 digestSz = MacSizeSpecs(ssl, WOLFSSL_SPECS_R(ssl));
     byte   verify[WC_MAX_DIGEST_SIZE];
 
     XMEMSET(verify, 0, WC_MAX_DIGEST_SIZE);
 
-    if (ssl->specs.cipher_type == block) {
+    /* Every branch below subtracts the MAC length from msgSz. A record too
+     * short to hold one would wrap that to a huge word32 and hand it to the
+     * HMAC as a length - a several-gigabyte read off the end of the input
+     * buffer. SanityCheckCipherText() normally rejects such a record first,
+     * but this must not depend on it. */
+    /* Only where the MAC is carried inside the record. For an AEAD suite
+     * hash_size is the PRF hash (32 for an AES-GCM-SHA256 suite, say), not a
+     * record MAC - the tag is aead_mac_size and is handled by the AEAD
+     * decrypt - so testing against it here would reject perfectly good short
+     * records. */
+    if ((WOLFSSL_SPECS_R(ssl)->cipher_type != aead) && (msgSz < digestSz)) {
+        WOLFSSL_MSG("Record too short to contain a MAC");
+        WOLFSSL_ERROR_VERBOSE(VERIFY_MAC_ERROR);
+        return VERIFY_MAC_ERROR;
+    }
+
+    if (WOLFSSL_SPECS_R(ssl)->cipher_type == block) {
         pad = input[msgSz - 1];
         padByte = 1;
 
@@ -28401,7 +29331,7 @@ static WC_INLINE int VerifyMac(WOLFSSL* ssl, const byte* input, word32 msgSz,
             }
         }
     }
-    else if (ssl->specs.cipher_type == stream) {
+    else if (WOLFSSL_SPECS_R(ssl)->cipher_type == stream) {
         ret = ssl->hmac(ssl, verify, input, msgSz - digestSz, -1, content, 1,
                         PEER_ORDER);
         if (ConstantCompare(verify, input + msgSz - digestSz, (int)digestSz) != 0) {
@@ -28415,8 +29345,8 @@ static WC_INLINE int VerifyMac(WOLFSSL* ssl, const byte* input, word32 msgSz,
     }
 #endif /* !WOLFSSL_NO_TLS12 && !WOLFSSL_AEAD_ONLY */
 
-    if (ssl->specs.cipher_type == aead) {
-        *padSz = ssl->specs.aead_mac_size;
+    if (WOLFSSL_SPECS_R(ssl)->cipher_type == aead) {
+        *padSz = WOLFSSL_SPECS_R(ssl)->aead_mac_size;
     }
 #if !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_AEAD_ONLY)
     else {
@@ -28536,10 +29466,10 @@ static int removeMsgInnerPadding(WOLFSSL* ssl)
 {
     word32 i = ssl->buffers.inputBuffer.idx +
         ssl->curSize;
-    if (ssl->specs.cipher_type == aead)
-        i -= ssl->specs.aead_mac_size;
+    if (WOLFSSL_SPECS_R(ssl)->cipher_type == aead)
+        i -= WOLFSSL_SPECS_R(ssl)->aead_mac_size;
     else
-        i -= ssl->keys.padSz + MacSize(ssl);
+        i -= ssl->keys.padSz + MacSizeSpecs(ssl, WOLFSSL_SPECS_R(ssl));
 
     /* check that the end of the logical length doesn't extend
      * past the real buffer */
@@ -28703,7 +29633,8 @@ static int DoDecrypt(WOLFSSL *ssl)
         if (ssl->options.startedETMRead) {
             ret = ssl->ctx->VerifyDecryptCb(ssl,
                             in->buffer + in->idx, in->buffer + in->idx,
-                            ssl->curSize - MacSize(ssl),
+                            ssl->curSize -
+                                MacSizeSpecs(ssl, WOLFSSL_SPECS_R(ssl)),
                             ssl->curRL.type, 1, &ssl->keys.padSz,
                             ssl->DecryptVerifyCtx);
         }
@@ -28723,7 +29654,7 @@ static int DoDecrypt(WOLFSSL *ssl)
 #ifndef WOLFSSL_NO_TLS12
 #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
         if (ssl->options.startedETMRead) {
-            word32 digestSz = MacSize(ssl);
+            word32 digestSz = MacSizeSpecs(ssl, WOLFSSL_SPECS_R(ssl));
             ret = DecryptTls(ssl,
                             in->buffer + in->idx,
                             in->buffer + in->idx,
@@ -28842,6 +29773,22 @@ static int CheckResumptionConsistency(WOLFSSL* ssl)
         WOLFSSL_ERROR_VERBOSE(EXT_MASTER_SECRET_NEEDED_E);
         return EXT_MASTER_SECRET_NEEDED_E;
     }
+    /* Protocol version must match the session being resumed. An abbreviated
+     * handshake reuses the session's master secret without a fresh key
+     * exchange, so letting the server name a different version lets an active
+     * attacker move a TLS 1.2 session down to TLS 1.0 or SSL 3.0 and inherit
+     * its secret. OpenSSL rejects this as OLD_SESSION_VERSION_NOT_RETURNED;
+     * the TLS 1.3 path already has the equivalent check. Sessions with no
+     * recorded version (major == 0) are skipped, matching the suite check. */
+    if ((ssl->session->version.major != 0) &&
+            ((ssl->session->version.major != ssl->version.major) ||
+                (ssl->session->version.minor != ssl->version.minor))) {
+        WOLFSSL_MSG("Resumed session version does not match "
+                    "ServerHello version");
+        SendAlert(ssl, alert_fatal, illegal_parameter);
+        WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
+        return VERSION_ERROR;
+    }
 #ifndef NO_RESUME_SUITE_CHECK
     /* Suite must match (RFC 5246 7.4.1.3), tickets included. Skip when no suite
      * was retained (both zero = TLS_NULL_WITH_NULL_NULL, e.g. EAP-FAST PAC). */
@@ -28918,22 +29865,41 @@ static int DoChangeCipherSpecTls12(WOLFSSL* ssl)
 {
     int ret;
 
+    /* A malformed ChangeCipherSpec - RFC 5246 7.1 makes it "a single byte of
+     * value 1" - is named here rather than left to the caller. LENGTH_ERROR has
+     * no entry in TranslateErrorToAlert(), so these three cases fell back to
+     * handshake_failure, while DoChangeCipherSpecTls13() answers
+     * unexpected_message for exactly the same malformations. Saying the same
+     * thing in both paths is the point; SendFatalAlertOnly() in the caller
+     * stays quiet once a fatal alert has gone out, so this does not double
+     * up. */
     if (ssl->buffers.inputBuffer.idx >=
             ssl->buffers.inputBuffer.length ||
             ssl->curSize < 1) {
         WOLFSSL_MSG("ChangeCipher msg too short");
+        /* Not in DTLS. The record may be an injected datagram from anyone
+         * who can reach this 4-tuple, and answering it with a fatal alert
+         * would let one spoofed packet tear down a healthy session - the
+         * duplicate and out-of-order handling just below tolerates bad DTLS
+         * ChangeCipherSpec records for the same reason. */
+        if (!ssl->options.dtls)
+            SendAlert(ssl, alert_fatal, unexpected_message);
         WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
         return LENGTH_ERROR;
     }
     if (ssl->buffers.inputBuffer.buffer[
             ssl->buffers.inputBuffer.idx] != 1) {
         WOLFSSL_MSG("ChangeCipher msg wrong value");
+        if (!ssl->options.dtls)  /* see above */
+            SendAlert(ssl, alert_fatal, unexpected_message);
         WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
         return LENGTH_ERROR;
     }
 
     if (ssl->curSize != 1) {
         WOLFSSL_MSG("Malicious or corrupted ChangeCipher msg");
+        if (!ssl->options.dtls)  /* see above */
+            SendAlert(ssl, alert_fatal, unexpected_message);
         WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
         return LENGTH_ERROR;
     }
@@ -29098,6 +30064,33 @@ static int DoProcessAlertRecord(WOLFSSL* ssl)
     if (type == decrypt_error)
         return FATAL_ERROR;
 
+#ifdef WOLFSSL_ALLOW_SSLV3
+    /* SSL 3.0 has no empty Certificate message: a client with none to offer
+     * answers a CertificateRequest with a no_certificate warning alert, which
+     * TLS 1.0 replaced with an empty Certificate. The server has to take the
+     * alert as the answer to its request - left unhandled it is ignored, the
+     * server waits for a Certificate that never comes, and the
+     * ClientKeyExchange is rejected as out of order.
+     *
+     * The policy matches the empty Certificate in DoCertificate(): refusing an
+     * anonymous client is what mutual authentication means, and short of that
+     * the handshake continues with no peer certificate. */
+    if ((type == no_certificate) && (ssl->options.side == WOLFSSL_SERVER_END) &&
+            (ssl->version.major == SSLv3_MAJOR) &&
+            (ssl->version.minor == SSLv3_MINOR) && ssl->options.verifyPeer &&
+            (!ssl->options.resuming)) {
+        if (ssl->options.mutualAuth) {
+            WOLFSSL_MSG("SSLv3 client declined to send a certificate");
+            SendAlert(ssl, alert_fatal, handshake_failure);
+            WOLFSSL_ERROR_VERBOSE(NO_PEER_CERT);
+            return FATAL_ERROR;
+        }
+        WOLFSSL_MSG("SSLv3 client sent no_certificate, continuing");
+        ssl->msgsReceived.got_certificate = 1;
+        return 0;
+    }
+#endif
+
     /* RFC 9846 Section 6.2: In TLS 1.3, all error alerts MUST
      * be treated as fatal regardless of the AlertLevel byte.
      * Only close_notify (handled above) and user_canceled
@@ -29166,15 +30159,31 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
         atomicUser = 1;
 #endif
 
-    if (ssl->error != 0 &&
-        ssl->error != WC_NO_ERR_TRACE(WANT_READ) &&
-        ssl->error != WC_NO_ERR_TRACE(WANT_WRITE)
-        && ssl->error != WC_NO_ERR_TRACE(APP_DATA_READY)
+    if ((ssl->error != 0) &&
+        (ssl->error != WC_NO_ERR_TRACE(WANT_READ)) &&
+        (ssl->error != WC_NO_ERR_TRACE(WANT_WRITE))
+        /* APP_DATA_READY must stay exempt unconditionally. It says data is
+         * buffered, not that anything failed, and wolfSSL_shutdown() reports
+         * it when it finds pending data (see ssl_api_rw.c), so a build with
+         * neither HAVE_SECURE_RENEGOTIATION nor WOLFSSL_DTLS13 would wedge the
+         * recovery ssl.h documents: the first read returns the buffered bytes
+         * without clearing the error, and the next one lands here. */
+        && (ssl->error != WC_NO_ERR_TRACE(APP_DATA_READY))
     #ifdef WOLFSSL_HAVE_HS_SUSPEND
-        && !IsHsSuspendErr(ssl->error)
+        && (!IsHsSuspendErr(ssl->error))
     #endif
-        && (allowSocketErr != 1 ||
-            ssl->error != WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+    #ifdef WOLFSSL_CERT_SETUP_CB
+        /* A cert setup callback that asked to be called again is the same kind
+         * of condition as WC_PENDING_E and OCSP_WANT_READ above: the
+         * application is expected to come back in, not to give up. Refusing
+         * the retry here left the client wedged, because the callback is
+         * consulted while the CertificateRequest is being processed - inside
+         * ProcessReply - so the connect state machine could never get past
+         * CLIENT_HELLO_SENT to the point where the deferral is resumed. */
+        && (ssl->error != WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E))
+    #endif
+        && ((allowSocketErr != 1) ||
+            (ssl->error != WC_NO_ERR_TRACE(SOCKET_ERROR_E)))
     ) {
         WOLFSSL_MSG("ProcessReply retry in error state, not allowed");
         return ssl->error;
@@ -29304,15 +30313,23 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 #ifdef OLD_HELLO_ALLOWED
 
             /* see if sending SSLv2 client hello */
-            if ( ssl->options.side == WOLFSSL_SERVER_END &&
-                 ssl->options.clientState == NULL_STATE &&
-                 !ssl->options.handShakeDone &&
-                 ssl->buffers.inputBuffer.buffer[ssl->buffers.inputBuffer.idx]
-                         != handshake &&
+            if ((ssl->options.side == WOLFSSL_SERVER_END) &&
+                 /* TLS only. DTLS has no SSLv2 record format - it postdates
+                  * SSLv2 by a decade - so nothing arriving on a DTLS server is
+                  * ever an old-style hello. Treating one as such would fail the
+                  * OLD_HELLO_ID check below and report PARSE_ERROR, where DTLS
+                  * is supposed to drop a record it cannot make sense of and
+                  * carry on (RFC 6347 4.1.2.7). */
+                 (!ssl->options.dtls) &&
+                 (ssl->options.clientState == NULL_STATE) &&
+                 (!ssl->options.handShakeDone) &&
+                 (ssl->buffers.inputBuffer.buffer[
+                         ssl->buffers.inputBuffer.idx] != handshake) &&
                  /* change_cipher_spec here is an error but we want to handle
                   * it correctly later */
-                 ssl->buffers.inputBuffer.buffer[ssl->buffers.inputBuffer.idx]
-                         != change_cipher_spec) {
+                 (ssl->buffers.inputBuffer.buffer[
+                         ssl->buffers.inputBuffer.idx] !=
+                     change_cipher_spec)) {
                 byte b0, b1;
 
                 ssl->options.processReply = runProcessOldClientHello;
@@ -29370,6 +30387,22 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                         ssl->buffers.inputBuffer.length -
                                         ssl->buffers.inputBuffer.idx,
                                         ssl->curSize);
+#ifdef WOLFSSL_CERT_SETUP_CB
+            /* A cert setup callback that asked to be called again is not a
+             * failure to process the hello: it was received and parsed, and
+             * only the application's choice of certificate is outstanding.
+             * CompleteClientHello() finishes it out of band on the next
+             * wolfSSL_accept(), so the record is done with either way. Leaving
+             * processReply at runProcessOldClientHello made the next call
+             * re-enter this state and try to parse the hello again out of a
+             * buffer already consumed, which surfaced as BUFFER_ERROR while
+             * reading the client's next flight. Same reasoning as the modern
+             * ClientHello path below. */
+            if (ret == WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E)) {
+                ssl->options.processReply = doProcessInit;
+                return ret;
+            }
+#endif
             if (ret < 0)
                 return ret;
 
@@ -29483,8 +30516,9 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 #ifdef WOLFSSL_TLS13
                 if (IsAtLeastTLSv1_3(ssl->version)) {
                     tooLong  = ssl->curSize > MAX_TLS13_ENC_SZ;
-                    if (ssl->specs.aead_mac_size < ssl->curSize) {
-                        tooLong |= ssl->curSize - ssl->specs.aead_mac_size >
+                    if (WOLFSSL_SPECS_R(ssl)->aead_mac_size < ssl->curSize) {
+                        tooLong |= ssl->curSize -
+                            WOLFSSL_SPECS_R(ssl)->aead_mac_size >
                                                              MAX_TLS13_PLAIN_SZ;
                     }
                 }
@@ -29557,13 +30591,14 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     /* handle success */
                 #ifndef WOLFSSL_AEAD_ONLY
                     if (ssl->options.tls1_1 &&
-                            ssl->specs.cipher_type == block) {
-                        ssl->buffers.inputBuffer.idx += ssl->specs.block_size;
-                        ssl->curSize -= ssl->specs.block_size;
+                            (WOLFSSL_SPECS_R(ssl)->cipher_type == block)) {
+                        ssl->buffers.inputBuffer.idx +=
+                            WOLFSSL_SPECS_R(ssl)->block_size;
+                        ssl->curSize -= WOLFSSL_SPECS_R(ssl)->block_size;
                     }
                 #endif
                     /* go past TLSv1.1 IV */
-                    if (CipherHasExpIV(ssl)) {
+                    if (CipherHasExpIV(ssl, WOLFSSL_SPECS_R(ssl))) {
                         ssl->buffers.inputBuffer.idx += AESGCM_EXP_IV_SZ;
                         ssl->curSize -= AESGCM_EXP_IV_SZ;
                     }
@@ -29687,9 +30722,9 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     /* With atomicUser the callback should have already included
                      * the mac in the padding size. The ETM callback doesn't do
                      * this for some reason. */
-                    if (ssl->specs.cipher_type != aead
+                    if (WOLFSSL_SPECS_R(ssl)->cipher_type != aead
 #ifdef ATOMIC_USER
-                             && (!atomicUser
+                             && ((!atomicUser)
 #ifdef HAVE_ENCRYPT_THEN_MAC
                                  || ssl->options.startedETMRead
 #endif /* HAVE_ENCRYPT_THEN_MAC */
@@ -29698,7 +30733,8 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                        )
                     {
                         /* consider MAC as padding */
-                        ssl->keys.padSz += MacSize(ssl);
+                        ssl->keys.padSz +=
+                            MacSizeSpecs(ssl, WOLFSSL_SPECS_R(ssl));
                     }
                 }
 
@@ -29823,6 +30859,48 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
             }
 
             WOLFSSL_MSG("received record layer msg");
+
+            /* A handshake header split across records may only be completed by
+             * the next handshake record. Anything else between - a
+             * ChangeCipherSpec above all - would splice the held bytes onto a
+             * message from the other side of a key change, letting an injected
+             * plaintext fragment set the type and length of an authenticated
+             * one. RFC 8446 5.1 forbids a message spanning a key change. */
+            /* The same applies once the header is complete and the body is
+             * being reassembled (pendingMsgSz): RFC 9846 5.1 is explicit that
+             * "if a handshake message is split over two or more records, there
+             * MUST NOT be any other records between them". Only the header half
+             * was checked, so application data slipped between fragments and
+             * was delivered. Covered by the fragmented-keyupdate probes in
+             * test-tls13-keyupdate.py.
+             *
+             * Application data between body fragments is refused for TLS 1.3
+             * only. RFC 5246 carries no equivalent prohibition and application
+             * data during a handshake is normal for a TLS 1.2 renegotiation.
+             *
+             * Two things are refused at every version. A held partial header
+             * is one: completing it from a record of another type is the
+             * splicing risk described above. A ChangeCipherSpec arriving
+             * while any part of a message is still outstanding is the other -
+             * that is the key change itself, so letting it through is what
+             * would leave a message spanning one, whatever the version. RFC
+             * 5246 does not spell this out, but a message reassembled across
+             * a key change has no single epoch it belongs to.
+             *
+             * The refusal also has to be announced - OUT_OF_ORDER_E alone left
+             * the peer with nothing but a close_notify where a fatal
+             * unexpected_message was required. */
+            if ((ssl->curRL.type != handshake) &&
+                    ((ssl->pendingHdrSz != 0) ||
+                     ((ssl->pendingMsgSz != 0) &&
+                      ((ssl->curRL.type == change_cipher_spec) ||
+                       IsAtLeastTLSv1_3(ssl->version))))) {
+                WOLFSSL_MSG("Record of another type between handshake "
+                            "message fragments");
+                SendAlert(ssl, alert_fatal, unexpected_message);
+                WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
+                return OUT_OF_ORDER_E;
+            }
 
             switch (ssl->curRL.type) {
                 case handshake :
@@ -29970,8 +31048,36 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                         }
     #endif
     #ifdef WOLFSSL_EARLY_DATA
-                        if (ret != 0)
+                        if (ret != 0) {
+    #ifdef WOLFSSL_CERT_SETUP_CB
+                            /* A TLS 1.3-capable server handed a pre-1.3
+                             * ClientHello runs DoClientHello() from inside
+                             * DoTls13ClientHello(), so a deferring certificate
+                             * setup callback surfaces here too. The message was
+                             * consumed in full and wolfSSL_accept() runs its
+                             * tail out of band, so close the record out as the
+                             * TLS 1.2 path below does. That path is unreachable
+                             * from here: this early return skips it, which left
+                             * processReply at runProcessingOneMessage so the
+                             * next ProcessReply() resumed into a consumed
+                             * buffer and failed with BUFFER_ERROR. */
+                            if (ret == WC_NO_ERR_TRACE(
+                                    WOLFSSL_ERROR_WANT_X509_LOOKUP_E)) {
+                                if ((ssl->buffers.inputBuffer.idx -
+                                        ssl->curStartIdx) < ssl->curSize) {
+                                    ssl->options.processReply =
+                                        runProcessingOneMessage;
+                                }
+                                else {
+                                    if (IsEncryptionOn(ssl, 0))
+                                        ssl->buffers.inputBuffer.idx +=
+                                            ssl->keys.padSz;
+                                    ssl->options.processReply = doProcessInit;
+                                }
+                            }
+    #endif
                             return ret;
+                        }
                         if (ssl->options.side == WOLFSSL_SERVER_END &&
                                 ssl->earlyData > early_data_ext &&
                                 ssl->options.handShakeState == HANDSHAKE_DONE) {
@@ -30002,19 +31108,84 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                             && (!ssl->options.dtls || !IsHsSuspendErr(ret))
 #endif
                     ) {
+#ifdef WOLFSSL_CERT_SETUP_CB
+                        if (ret == WC_NO_ERR_TRACE(
+                                WOLFSSL_ERROR_WANT_X509_LOOKUP_E)) {
+                            /* The handshake message itself was consumed in
+                             * full; only the tail of DoClientHello() or
+                             * DoCertificateRequest() is outstanding, and
+                             * wolfSSL_accept()/wolfSSL_connect() re-runs that
+                             * itself.
+                             *
+                             * Where to resume depends on what is left of the
+                             * record, tested as the normal path below does. A
+                             * ClientHello is a record to itself, but a TLS 1.2
+                             * server flight may coalesce CertificateRequest
+                             * with ServerHelloDone, and starting a fresh record
+                             * there would read its handshake header as a record
+                             * header. */
+                            if ((ssl->buffers.inputBuffer.idx -
+                                    ssl->curStartIdx) < ssl->curSize) {
+                                ssl->options.processReply =
+                                    runProcessingOneMessage;
+                            }
+                            else {
+                                if (IsEncryptionOn(ssl, 0))
+                                    ssl->buffers.inputBuffer.idx +=
+                                        ssl->keys.padSz;
+                                ssl->options.processReply = doProcessInit;
+                            }
+                        }
+#endif
                         WOLFSSL_ERROR(ret);
                         return ret;
                     }
+                    /* Progress by the peer, so the consecutive-alert run ends
+                     * here too - see change_cipher_spec below. */
+                    ssl->options.alertCount = 0;
                     break;
 
                 case change_cipher_spec:
                     ret = DoProcessChangeCipherSpec(ssl);
-                    if (ret != 0)
+                    if (ret != 0) {
+                        /* Same idiom as the handshake case above. A
+                         * ChangeCipherSpec arriving out of order - before the
+                         * ClientKeyExchange, or a second one - is RFC 5246
+                         * 7.2.2's unexpected_message, but this case returned
+                         * the error bare, so the peer was told nothing and saw
+                         * only the close_notify from shutdown.
+                         * SendFatalAlertOnly() maps the error and stays quiet
+                         * if a fatal alert already went out. */
+                        /* Not in DTLS, for the reason
+                         * DoChangeCipherSpecTls12() gives where it skips its
+                         * own alert: the record may be an injected datagram,
+                         * and answering it tells the real peer to tear the
+                         * session down. Alerting here undid that exemption -
+                         * the only difference was handshake_failure in place
+                         * of unexpected_message, LENGTH_ERROR having no entry
+                         * of its own in SendFatalAlertOnly(). */
+                        if (!ssl->options.dtls) {
+                            if (SendFatalAlertOnly(ssl, ret) ==
+                                    WC_NO_ERR_TRACE(SOCKET_ERROR_E))
+                                ret = SOCKET_ERROR_E;
+                        }
                         return ret;
+                    }
+                    /* ssl->options.alertCount defends against a peer flooding
+                     * warning alerts to keep a connection alive doing nothing,
+                     * so what matters is how many arrive in a row. Any record
+                     * that is not an alert means progress, so the run ends
+                     * here. The lifetime budget in alertCountTotal is separate
+                     * and is not reset. */
+                    ssl->options.alertCount = 0;
                     break;
 
                 case application_data:
                     ret = DoProcessAppDataRecord(ssl);
+                    /* See change_cipher_spec above: the alert counter guards
+                     * against a flood, so it counts consecutive alerts only. */
+                    if ((ret == 0) || (ret == WC_NO_ERR_TRACE(APP_DATA_READY)))
+                        ssl->options.alertCount = 0;
                 #if defined(WOLFSSL_DTLS13) || \
                     defined(HAVE_SECURE_RENEGOTIATION)
                     /* APP_DATA_READY is not really an error. We will return
@@ -30340,8 +31511,12 @@ static int SSL_hmac(WOLFSSL* ssl, byte* digest, const byte* in, word32 sz,
                     int padLen, int content, int verify, int epochOrder)
 {
     byte   result[WC_MAX_DIGEST_SIZE];
-    word32 digestSz = ssl->specs.hash_size;            /* actual sizes */
-    word32 padSz    = ssl->specs.pad_size;
+    /* Per-record: the direction's own parameters, not the suite being
+     * negotiated - see TLS_hmac(). */
+    word32 digestSz = (verify ? WOLFSSL_SPECS_R(ssl) : WOLFSSL_SPECS_W(ssl))
+                          ->hash_size;                 /* actual sizes */
+    word32 padSz    = (verify ? WOLFSSL_SPECS_R(ssl) : WOLFSSL_SPECS_W(ssl))
+                          ->pad_size;
     int    ret      = 0;
 
     wc_Md5 md5;
@@ -30373,7 +31548,8 @@ static int SSL_hmac(WOLFSSL* ssl, byte* digest, const byte* in, word32 sz,
     c16toa((word16)sz, &conLen[ENUM_LEN]);
     WriteSEQ(ssl, epochOrder, seq);
 
-    if (ssl->specs.mac_algorithm == md5_mac) {
+    if ((verify ? WOLFSSL_SPECS_R(ssl) :
+            WOLFSSL_SPECS_W(ssl))->mac_algorithm == md5_mac) {
         ret =  wc_InitMd5_ex(&md5, ssl->heap, ssl->devId);
         if (ret != 0)
             return ret;
@@ -30427,7 +31603,8 @@ static int SSL_hmac(WOLFSSL* ssl, byte* digest, const byte* in, word32 sz,
 
         wc_Md5Free(&md5);
     }
-    else if (ssl->specs.mac_algorithm == sha_mac) {
+    else if ((verify ? WOLFSSL_SPECS_R(ssl) :
+        WOLFSSL_SPECS_W(ssl))->mac_algorithm == sha_mac) {
         ret =  wc_InitSha_ex(&sha, ssl->heap, ssl->devId);
         if (ret != 0)
             return ret;
@@ -30675,11 +31852,11 @@ static int BuildMsgZeroCopyOk(WOLFSSL* ssl, int type)
 {
     if (type != application_data)
         return 0;
-    if (ssl->specs.cipher_type != aead)
+    if (WOLFSSL_SPECS_W(ssl)->cipher_type != aead)
         return 0;
-    if (ssl->specs.bulk_cipher_algorithm != wolfssl_aes_gcm &&
-            ssl->specs.bulk_cipher_algorithm != wolfssl_aes_ccm &&
-            ssl->specs.bulk_cipher_algorithm != wolfssl_chacha)
+    if ((WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm != wolfssl_aes_gcm) &&
+            (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm != wolfssl_aes_ccm) &&
+            (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm != wolfssl_chacha))
         return 0;
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CID)
     if (ssl->options.dtls && DtlsGetCidTxSize(ssl) > 0)
@@ -30866,7 +32043,7 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
         FALL_THROUGH;
         case BUILD_MSG_SIZE:
         {
-            args->digestSz = ssl->specs.hash_size;
+            args->digestSz = WOLFSSL_SPECS_W(ssl)->hash_size;
         #ifdef HAVE_TRUNCATED_HMAC
             if (ssl->truncated_hmac)
                 args->digestSz = min(TRUNCATED_HMAC_SZ, args->digestSz);
@@ -30890,8 +32067,8 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
         #endif
 
         #ifndef WOLFSSL_AEAD_ONLY
-            if (ssl->specs.cipher_type == block) {
-                word32 blockSz = ssl->specs.block_size;
+            if (WOLFSSL_SPECS_W(ssl)->cipher_type == block) {
+                word32 blockSz = WOLFSSL_SPECS_W(ssl)->block_size;
 
                 if (blockSz == 0) {
                     WOLFSSL_MSG("Invalid block size with block cipher type");
@@ -30923,11 +32100,13 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
         #endif /* WOLFSSL_AEAD_ONLY */
 
         #ifdef HAVE_AEAD
-            if (ssl->specs.cipher_type == aead) {
-                if (ssl->specs.bulk_cipher_algorithm != wolfssl_chacha)
+            if (WOLFSSL_SPECS_W(ssl)->cipher_type == aead) {
+                if (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm !=
+                        wolfssl_chacha)
                     args->ivSz = AESGCM_EXP_IV_SZ;
 
-                args->sz += (args->ivSz + ssl->specs.aead_mac_size - args->digestSz);
+                args->sz += (args->ivSz +
+                    WOLFSSL_SPECS_W(ssl)->aead_mac_size - args->digestSz);
             }
         #endif
 
@@ -30971,8 +32150,8 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
                  * The exception is an ATOMIC_USER MacEncryptCb, which sends
                  * the bytes as-is; the sequence number is a valid explicit
                  * nonce per the above RFCs. */
-                if (ssl->specs.cipher_type == aead &&
-                    args->ivSz == AESGCM_EXP_IV_SZ) {
+                if ((WOLFSSL_SPECS_W(ssl)->cipher_type == aead) &&
+                        (args->ivSz == AESGCM_EXP_IV_SZ)) {
                     PeekSEQ(ssl, epochOrder, args->iv);
                 }
                 else
@@ -30988,8 +32167,9 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
     ((defined(HAVE_FIPS) || defined(HAVE_SELFTEST)) && \
     (!defined(HAVE_FIPS_VERSION) || (HAVE_FIPS_VERSION < 2)) && \
     defined(HAVE_AEAD))
-            if (ssl->specs.cipher_type == aead) {
-                if (ssl->specs.bulk_cipher_algorithm != wolfssl_chacha)
+            if (WOLFSSL_SPECS_W(ssl)->cipher_type == aead) {
+                if (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm !=
+                        wolfssl_chacha)
                     XMEMCPY(args->iv, ssl->keys.aead_exp_IV, AESGCM_EXP_IV_SZ);
             }
 #endif
@@ -31044,7 +32224,7 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
                     goto exit_buildmsg;
             }
         #ifndef WOLFSSL_AEAD_ONLY
-            if (ssl->specs.cipher_type == block) {
+            if (WOLFSSL_SPECS_W(ssl)->cipher_type == block) {
                 word32 tmpIdx;
                 word32 i;
 
@@ -31099,14 +32279,14 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
     #endif
 
         #ifndef WOLFSSL_AEAD_ONLY
-            if (ssl->specs.cipher_type != aead
+            if (WOLFSSL_SPECS_W(ssl)->cipher_type != aead
             #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
-                                               && !ssl->options.startedETMWrite
+                                            && (!ssl->options.startedETMWrite)
             #endif
                 ) {
             #ifdef HAVE_TRUNCATED_HMAC
                 if (ssl->truncated_hmac &&
-                                        ssl->specs.hash_size > args->digestSz) {
+                        (WOLFSSL_SPECS_W(ssl)->hash_size > args->digestSz)) {
                     WC_DECLARE_VAR(hmac, byte, WC_MAX_DIGEST_SIZE, 0);
 
                     WC_ALLOC_VAR_EX(hmac, byte, WC_MAX_DIGEST_SIZE, ssl->heap,
@@ -31248,7 +32428,7 @@ int wolfssl_local_BuildMessage(WOLFSSL* ssl, byte* output, int outSz,
 
             #ifdef HAVE_TRUNCATED_HMAC
                 if (ssl->truncated_hmac &&
-                                        ssl->specs.hash_size > args->digestSz) {
+                        (WOLFSSL_SPECS_W(ssl)->hash_size > args->digestSz)) {
                     WC_DECLARE_VAR(hmac, byte, WC_MAX_DIGEST_SIZE, 0);
 
                     WC_ALLOC_VAR_EX(hmac, byte, WC_MAX_DIGEST_SIZE, ssl->heap,
@@ -31815,16 +32995,17 @@ int cipherExtraData(WOLFSSL* ssl)
      * there is the authentication tag (aead_mac_size). For block
      * ciphers we have the hash_size MAC on the message, and one
      * block size for possible padding. */
-    if (ssl->specs.cipher_type == aead) {
-        cipherExtra = ssl->specs.aead_mac_size;
+    if (WOLFSSL_SPECS_W(ssl)->cipher_type == aead) {
+        cipherExtra = WOLFSSL_SPECS_W(ssl)->aead_mac_size;
         /* CHACHA does not have an explicit IV. */
-        if (ssl->specs.bulk_cipher_algorithm != wolfssl_chacha) {
+        if (WOLFSSL_SPECS_W(ssl)->bulk_cipher_algorithm != wolfssl_chacha) {
             cipherExtra += AESGCM_EXP_IV_SZ;
         }
     }
     else {
-        cipherExtra = ssl->specs.iv_size + ssl->specs.block_size +
-            ssl->specs.hash_size;
+        cipherExtra = WOLFSSL_SPECS_W(ssl)->iv_size +
+            WOLFSSL_SPECS_W(ssl)->block_size +
+            WOLFSSL_SPECS_W(ssl)->hash_size;
     }
     /* Add space needed for the CID */
 #if defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CID)
@@ -32330,6 +33511,24 @@ WC_MAYBE_UNUSED static int HashSigAlgoCoverage(const byte* hashSigAlgo,
  * advertised certificate_types has no matching signature algorithm in the
  * configured list. The result is written to the caller's buffer; no SSL
  * state is modified. */
+/* Is this signature scheme defined only for TLS 1.3?
+ *
+ * RFC 8734 Section 3 defines ecdsa_brainpoolP256r1tls13_sha256 (0x081A),
+ * ecdsa_brainpoolP384r1tls13_sha384 (0x081B) and
+ * ecdsa_brainpoolP512r1tls13_sha512 (0x081C) for TLS 1.3. Brainpool curves in
+ * TLS 1.2 and earlier are RFC 7027's, negotiated as an ordinary ecdsa scheme
+ * with the curve carried in supported_groups, so these three code points have
+ * no meaning in a TLS 1.2 handshake.
+ */
+static int SigAlgoIsTls13Only(const byte* algo)
+{
+    if (algo[0] != NEW_SA_MAJOR)
+        return 0;
+    return (algo[1] == ECDSA_BRAINPOOLP256R1TLS13_SHA256_MINOR) ||
+        (algo[1] == ECDSA_BRAINPOOLP384R1TLS13_SHA384_MINOR) ||
+        (algo[1] == ECDSA_BRAINPOOLP512R1TLS13_SHA512_MINOR);
+}
+
 WC_MAYBE_UNUSED static void GetServerCertReqHashSigAlgo(const WOLFSSL* ssl,
         byte* hashSigAlgo, word16* hashSigAlgoSz)
 {
@@ -32357,6 +33556,41 @@ WC_MAYBE_UNUSED static void GetServerCertReqHashSigAlgo(const WOLFSSL* ssl,
         InitSuitesHashSigAlgo(hashSigAlgo, need | have, 1, 0,
                 ssl->buffers.keySz, &localSz);
         *hashSigAlgoSz = localSz;
+        return;
+    }
+
+    /* suites->hashSigAlgo was built by InitSuites() from the configured maximum
+     * version, which is where the TLS 1.3 only schemes come from. By the time a
+     * CertificateRequest is sent the version is negotiated, and on a downgraded
+     * connection copying that list verbatim advertised ecdsa_brainpoolP*tls13_*
+     * in a TLS 1.2 handshake. Drop them here rather than rebuilding: this
+     * function also decides which CertificateVerify we accept, so filtering in
+     * one place keeps what we ask for and what we allow in step. */
+    if (!IsAtLeastTLSv1_3(ssl->version)) {
+        word16 k;
+        word16 outSz = 0;
+
+        for (k = 0; (word16)(k + 1) < suites->hashSigAlgoSz;
+                k = (word16)(k + HELLO_EXT_SIGALGO_SZ)) {
+            if (SigAlgoIsTls13Only(&suites->hashSigAlgo[k]))
+                continue;
+            XMEMCPY(&hashSigAlgo[outSz], &suites->hashSigAlgo[k],
+                    HELLO_EXT_SIGALGO_SZ);
+            outSz = (word16)(outSz + HELLO_EXT_SIGALGO_SZ);
+        }
+        /* supported_signature_algorithms is a <2..2^16-2> vector, so it has
+         * to carry at least one entry. If the configured list held nothing
+         * but TLS 1.3 only schemes, build a TLS 1.2 list instead of sending
+         * an empty one - the same thing the coverage branch above does. */
+        if (outSz == 0) {
+            localSz = 0;
+            InitSuitesHashSigAlgo(hashSigAlgo, SIG_ALL, 1, 0,
+                    ssl->buffers.keySz, &localSz);
+            *hashSigAlgoSz = localSz;
+            return;
+        }
+
+        *hashSigAlgoSz = outSz;
         return;
     }
 
@@ -32571,6 +33805,15 @@ static int BuildCertificateStatus(WOLFSSL* ssl, byte type, buffer* status,
         return MEMORY_E;
 
     AddHeaders(output, length, certificate_status, ssl);
+
+#ifdef WOLFSSL_DTLS
+    /* Same shape as SendClientHello()/SendTicket(): a WANT_WRITE from
+     * SendHandshakeMsg() below re-enters this function from the top, and the
+     * AddHeaders() above bumps dtls_handshake_number again. Undo the extra
+     * bump so the remaining fragments keep the message_seq they started
+     * with. */
+    DtlsUndoRebuildMsgSeq(ssl);
+#endif
 
     output[idx++] = type;
 
@@ -33237,7 +34480,12 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 
     if (error == WC_NO_ERR_TRACE(WANT_WRITE)
     #ifdef WOLFSSL_ASYNC_CRYPT
-        || error == WC_NO_ERR_TRACE(WC_PENDING_E)
+        || (error == WC_NO_ERR_TRACE(WC_PENDING_E))
+    #endif
+    #ifdef WOLFSSL_CERT_SETUP_CB
+        /* See ReceiveData(): a deferred cert setup callback is retryable, and
+         * wolfSSL_write() can be driving an implicit handshake too. */
+        || (error == WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E))
     #endif
     ) {
         error = 0;
@@ -33697,12 +34945,13 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         encrypt->cryptLen = outputSz - encrypt->offset;
     #ifdef HAVE_TRUNCATED_HMAC
         if (ssl->truncated_hmac) {
-            encrypt->cryptLen -= min(TRUNCATED_HMAC_SZ, ssl->specs.hash_size);
+            encrypt->cryptLen -= min(TRUNCATED_HMAC_SZ,
+                WOLFSSL_SPECS_W(ssl)->hash_size);
         }
         else
     #endif
         {
-            encrypt->cryptLen -= ssl->specs.hash_size;
+            encrypt->cryptLen -= WOLFSSL_SPECS_W(ssl)->hash_size;
         }
 
 #if !defined(NO_PUBLIC_GCM_SET_IV) && \
@@ -33717,7 +34966,8 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
         XMEMCPY(encrypt->additional + AEAD_TYPE_OFFSET, encrypt->buffer.buffer,
             3);
         c16toa(sendSz - encrypt->offset - AESGCM_EXP_IV_SZ -
-            ssl->specs.aead_mac_size, encrypt->additional + AEAD_LEN_OFFSET);
+            WOLFSSL_SPECS_W(ssl)->aead_mac_size, encrypt->additional +
+                AEAD_LEN_OFFSET);
 
     #ifdef WOLFSSL_DTLS
         if (ssl->options.dtls)
@@ -33785,6 +35035,18 @@ int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek)
         ssl->error = 0;
     }
 
+#ifdef WOLFSSL_CERT_SETUP_CB
+    /* A cert setup callback that asked to be called again is a retryable
+     * condition, not an error state: the application is expected to make the
+     * certificate available and call back in. Clearing the stored error lets
+     * the next call resume the handshake, which matters when it is being driven
+     * implicitly from wolfSSL_read() rather than from wolfSSL_accept(). */
+    if (error == WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E)) {
+        error = 0;
+        ssl->error = 0;
+    }
+#endif
+
 #ifdef WOLFSSL_DTLS
     if (ssl->options.dtls) {
         /* In DTLS mode, we forgive some errors and allow the session
@@ -33799,12 +35061,19 @@ int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek)
     }
 #endif /* WOLFSSL_DTLS */
 
-    if (error != 0 && error != WC_NO_ERR_TRACE(WANT_WRITE)
+    if ((error != 0) && (error != WC_NO_ERR_TRACE(WANT_WRITE))
 #ifdef WOLFSSL_HAVE_HS_SUSPEND
             /* a suspended handshake message is resumed by reading again */
-            && !IsHsSuspendErr(error)
+            && (!IsHsSuspendErr(error))
 #endif
-            && error != WC_NO_ERR_TRACE(APP_DATA_READY)
+            /* APP_DATA_READY is not a failure - it says application data is
+             * buffered and waiting, which is exactly the state a read should
+             * proceed in. It must stay exempt unconditionally:
+             * wolfSSL_shutdown() reports it when it finds pending data, and
+             * ssl.h tells that caller to "call wolfSSL_read until it returns
+             * <= 0", so a build with neither HAVE_SECURE_RENEGOTIATION nor
+             * WOLFSSL_DTLS13 would fail that documented recovery. */
+            && (error != WC_NO_ERR_TRACE(APP_DATA_READY))
     ) {
         WOLFSSL_MSG("User calling wolfSSL_read in error state, not allowed");
         return error;
@@ -34676,6 +35945,9 @@ const char* wolfSSL_ERR_reason_error_string(unsigned long e)
     case EXT_MASTER_SECRET_NEEDED_E:
         return "Extended Master Secret required but not negotiated with peer";
 
+    case ENCRYPT_THEN_MAC_NEEDED_E:
+        return "Renegotiation may not drop Encrypt-Then-MAC once negotiated";
+
     case DTLS_POOL_SZ_E:
         return "Maximum DTLS pool size exceeded";
 
@@ -34693,6 +35965,9 @@ const char* wolfSSL_ERR_reason_error_string(unsigned long e)
 
     case BAD_KEY_SHARE_DATA:
         return "The Key Share data contains a group which is invalid";
+
+    case GROUP_MISMATCH_E:
+        return "No named group in common with the peer";
 
     case MISSING_HANDSHAKE_DATA:
         return "The handshake message is missing required data";
@@ -35922,10 +37197,42 @@ int GetCipherSuiteFromName(const char* name, byte* cipherSuite0,
  * NO_ERROR_STRINGS. The TLS 1.3 integrity-only suites (RFC 9150) are
  * NULL-encryption too but carry no "NULL" token in their names, so they are
  * matched by suite id below. */
-static int CipherSuiteExcluded(byte first, byte second, int anon, int enull)
+#define WOLFSSL_EXCL_ANON   0x01
+#define WOLFSSL_EXCL_ENULL  0x02
+#define WOLFSSL_EXCL_MD5    0x04
+#define WOLFSSL_EXCL_3DES   0x08
+#define WOLFSSL_EXCL_RC4    0x10
+#define WOLFSSL_EXCL_AES128 0x20
+#define WOLFSSL_EXCL_SHA1   0x40
+
+/* Suffix match, for the MAC token which only ever appears at the end of a
+ * suite name ("..._SHA" / "...-SHA"). A substring test would also hit
+ * "_SHA256". */
+static int SuiteNameEndsWith(const char* name, const char* suffix)
+{
+    size_t nLen = XSTRLEN(name);
+    size_t sLen = XSTRLEN(suffix);
+
+    return (nLen >= sLen) && (XSTRNCMP(name + nLen - sLen, suffix, sLen) == 0);
+}
+
+static int CipherSuiteExcluded(byte first, byte second, word16 excl)
 {
     int i;
     const int sz = wolfssl_local_GetCipherNamesSize();
+    const int anon  = (excl & WOLFSSL_EXCL_ANON)  != 0;
+    const int enull = (excl & WOLFSSL_EXCL_ENULL) != 0;
+    const int md5   = (excl & WOLFSSL_EXCL_MD5)   != 0;
+    const int des3  = (excl & WOLFSSL_EXCL_3DES)  != 0;
+    const int rc4   = (excl & WOLFSSL_EXCL_RC4)   != 0;
+    const int aes128 = (excl & WOLFSSL_EXCL_AES128) != 0;
+    const int sha1   = (excl & WOLFSSL_EXCL_SHA1)   != 0;
+
+    /* TLS 1.3 suites are selected through a separate list (OpenSSL splits them
+     * into SSL_CTX_set_ciphersuites()), so a bulk-algorithm exclusion written
+     * for the TLS 1.2 list must not silently delete TLS_AES_128_GCM_SHA256. */
+    if (first == TLS13_BYTE)
+        return 0;
 
 #ifdef HAVE_NULL_CIPHER
     /* TLS 1.3 integrity-only suites perform no encryption; wolfSSL keys them
@@ -35956,6 +37263,25 @@ static int CipherSuiteExcluded(byte first, byte second, int anon, int enull)
                     (XSTRSTR(cipher_names[i].name_iana, "_NULL") != NULL)) {
                 return 1;
             }
+            /* Bulk cipher and MAC exclusions. The IANA name spells both out,
+             * e.g. TLS_RSA_WITH_3DES_EDE_CBC_SHA, TLS_RSA_WITH_RC4_128_MD5. */
+            if (md5 && (XSTRSTR(cipher_names[i].name_iana, "_MD5") != NULL)) {
+                return 1;
+            }
+            if (des3 && (XSTRSTR(cipher_names[i].name_iana, "_3DES_") !=
+                    NULL)) {
+                return 1;
+            }
+            if (rc4 && (XSTRSTR(cipher_names[i].name_iana, "_RC4_") != NULL)) {
+                return 1;
+            }
+            if (aes128 &&
+                    (XSTRSTR(cipher_names[i].name_iana, "_AES_128_") != NULL)) {
+                return 1;
+            }
+            if (sha1 && SuiteNameEndsWith(cipher_names[i].name_iana, "_SHA")) {
+                return 1;
+            }
         }
     #endif
         if (cipher_names[i].name != NULL) {
@@ -35964,6 +37290,24 @@ static int CipherSuiteExcluded(byte first, byte second, int anon, int enull)
                 return 1;
             }
             if (enull && (XSTRSTR(cipher_names[i].name, "NULL") != NULL)) {
+                return 1;
+            }
+            /* OpenSSL short names: RC4-MD5, DES-CBC3-SHA, ECDHE-RSA-RC4-SHA.
+             * This is the only name available under NO_ERROR_STRINGS. */
+            if (md5 && (XSTRSTR(cipher_names[i].name, "MD5") != NULL)) {
+                return 1;
+            }
+            if (des3 && ((XSTRSTR(cipher_names[i].name, "DES-CBC3") != NULL) ||
+                         (XSTRSTR(cipher_names[i].name, "3DES") != NULL))) {
+                return 1;
+            }
+            if (rc4 && (XSTRSTR(cipher_names[i].name, "RC4") != NULL)) {
+                return 1;
+            }
+            if (aes128 && (XSTRSTR(cipher_names[i].name, "AES128") != NULL)) {
+                return 1;
+            }
+            if (sha1 && SuiteNameEndsWith(cipher_names[i].name, "-SHA")) {
                 return 1;
             }
         }
@@ -35979,13 +37323,13 @@ static int CipherSuiteExcluded(byte first, byte second, int anon, int enull)
  * anonymous or NULL-cipher suite would survive (anonymous = no peer
  * authentication; NULL = no confidentiality). Compacts in place; *idx is a
  * byte count of 2-byte suite pairs. */
-static void RemoveExcludedSuites(byte* suites, int* idx, int anon, int enull)
+static void RemoveExcludedSuites(byte* suites, int* idx, word16 excl)
 {
     int i;
     int out = 0;
 
     for (i = 0; (i + 1) < *idx; i += 2) {
-        if (CipherSuiteExcluded(suites[i], suites[i + 1], anon, enull)) {
+        if (CipherSuiteExcluded(suites[i], suites[i + 1], excl)) {
             continue;
         }
         if (out != i) {
@@ -36008,7 +37352,7 @@ int SuitesHaveAnon(const Suites* suites)
         return 0;
     for (i = 0; (i + 1) < suites->suiteSz; i += 2) {
         if (CipherSuiteExcluded(suites->suites[i], suites->suites[i + 1],
-                                1, 0)) {
+                                WOLFSSL_EXCL_ANON)) {
             return 1;
         }
     }
@@ -36051,6 +37395,7 @@ static int ParseCipherList(Suites* suites,
     word16    haveRC4          = 1; /* allowed by default if compiled in */
     int       excludeAnon      = 0; /* "!aNULL"/DEFAULT seen (applied at end) */
     int       excludeNull      = 0; /* "!eNULL"/"!NULL"/DEFAULT seen */
+    word16    excludeMask      = 0; /* WOLFSSL_EXCL_* for every "!" seen */
 #endif
     int       tls1_3        = 0;
     const int suiteSz       = wolfssl_local_GetCipherNamesSize();
@@ -36173,6 +37518,7 @@ static int ParseCipherList(Suites* suites,
                 haveSig &= ~SIG_ANON;
                 excludeAnon = 1;
                 excludeNull = 1;
+                excludeMask |= WOLFSSL_EXCL_ANON | WOLFSSL_EXCL_ENULL;
             }
             haveRSA = 1;
             haveDH = 1;
@@ -36221,8 +37567,10 @@ static int ParseCipherList(Suites* suites,
             /* Track exclusion (sticky) so an explicit ADH suite is dropped at
              * the end regardless of where "!aNULL" sits in the list; a later
              * allowing "aNULL" does not undo it (OpenSSL "!" is permanent). */
-            if (!allowing)
+            if (!allowing) {
                 excludeAnon = 1;
+                excludeMask |= WOLFSSL_EXCL_ANON;
+            }
             if (allowing) {
                 /* Allow RSA by default. */
                 if (!haveECC)
@@ -36240,8 +37588,10 @@ static int ParseCipherList(Suites* suites,
             /* Track exclusion (sticky) so an explicit NULL-cipher suite is
              * dropped at the end regardless of "!eNULL"/"!NULL" position; a
              * later allowing "eNULL" does not undo it. */
-            if (!allowing)
+            if (!allowing) {
                 excludeNull = 1;
+                excludeMask |= WOLFSSL_EXCL_ENULL;
+            }
             if (allowing) {
                 /* Allow RSA by default. */
                 if (!haveECC)
@@ -36308,28 +37658,81 @@ static int ParseCipherList(Suites* suites,
             continue;
         }
 
+        /* Algorithm names, as OpenSSL uses them in "!RC4" and friends.
+         *
+         * Only the exclusion form is honoured in a default build. "!RC4" is how
+         * an application says it does not want RC4, and ignoring it left the
+         * suite on offer while set_cipher_list() still reported success. The
+         * allowing form is deliberately not handled: a bare "RC4" token is
+         * looked up as a suite name below and matches nothing, and turning it
+         * into "generate the defaults for this algorithm" would widen a list
+         * rather than narrow it. A WOLFSSL_SYS_CRYPTO_POLICY build keeps both
+         * directions.
+         *
+         * Each sets a WOLFSSL_EXCL_* bit as well as any InitSuites() mask, so
+         * RemoveExcludedSuites() strips matching suites from an explicitly
+         * named list too. "RC4-SHA:!RC4" therefore yields an empty list and
+         * fails closed, as OpenSSL's permanent "!" does. */
+        if (
+        #if !defined(WOLFSSL_SYS_CRYPTO_POLICY)
+            (!allowing) &&
+        #endif
+            ((XSTRCMP(name, "AES128") == 0) ||
+             (XSTRCMP(name, "SHA1") == 0) || (XSTRCMP(name, "SHA") == 0) ||
+             (XSTRCMP(name, "RC4") == 0) || (XSTRCMP(name, "MD5") == 0) ||
+             (XSTRCMP(name, "3DES") == 0))) {
+            if (XSTRCMP(name, "AES128") == 0) {
+                haveAES128 = allowing;
+                if (!allowing)
+                    excludeMask |= WOLFSSL_EXCL_AES128;
+            }
+            /* "SHA" and "SHA1" are the same token to OpenSSL, so "!SHA" has
+             * to exclude the SHA-1 suites as "!SHA1" does. Matching only the
+             * latter left "DEFAULT:!SHA" falling through to the suite-name
+             * lookup, where it matched nothing and was dropped while the call
+             * still reported success. */
+            else if ((XSTRCMP(name, "SHA1") == 0) ||
+                     (XSTRCMP(name, "SHA") == 0)) {
+                haveSHA1 = allowing;
+                if (!allowing)
+                    excludeMask |= WOLFSSL_EXCL_SHA1;
+            }
+            else if (XSTRCMP(name, "MD5") == 0) {
+                /* No InitSuites() mask bit for the MAC, so this is carried
+                 * entirely by the exclusion filter below. */
+                if (!allowing)
+                    excludeMask |= WOLFSSL_EXCL_MD5;
+            }
+            else if (XSTRCMP(name, "3DES") == 0) {
+                if (!allowing)
+                    excludeMask |= WOLFSSL_EXCL_3DES;
+            }
+            else {
+                haveRC4 = allowing;
+                if (!allowing)
+                    excludeMask |= WOLFSSL_EXCL_RC4;
+            }
         #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
-        if (XSTRCMP(name, "AES128") == 0) {
-            haveAES128 = allowing;
+            /* Kept for that build: there, "!RC4" on its own is a policy
+             * statement meaning "the defaults, without RC4". In a default
+             * build it stays what it is today - a list with nothing in it,
+             * which fails closed. */
             callInitSuites = 1;
+            /* That build treats "!alg" alone as "the defaults, without alg",
+             * which is a list. */
             ret = 1;
+        #endif
+            /* Otherwise ret is deliberately left alone, so the call reports
+             * failure: an exclusion on its own selects nothing, exactly as
+             * "!aNULL" does, and OpenSSL reports failure for such a list too.
+             * It does still reach the fail-closed write below - the
+             * excludeMask test takes it there even though ret is 0 - and that
+             * write is what makes the exclusion hold. Returning with the
+             * suites uncommitted instead would leave the previous list
+             * described by suiteSz for InitSuites() to regenerate from, so
+             * "!MD5" would report failure while still offering MD5. */
             continue;
         }
-
-        if (XSTRCMP(name, "SHA1") == 0) {
-            haveSHA1 = allowing;
-            callInitSuites = 1;
-            ret = 1;
-            continue;
-        }
-
-        if (XSTRCMP(name, "RC4") == 0) {
-            haveRC4 = allowing;
-            callInitSuites = 1;
-            ret = 1;
-            continue;
-        }
-        #endif /* WOLFSSL_SYS_CRYPTO_POLICY */
 
         if (XSTRCMP(name, "LOW") == 0 || XSTRCMP(name, "MEDIUM") == 0) {
             /* No way to limit or allow low bit sizes */
@@ -36495,26 +37898,47 @@ static int ParseCipherList(Suites* suites,
      * explicitly. The excludeAnon/excludeNull flags are set-only / sticky: like
      * OpenSSL's permanent "!", once "!aNULL"/"!eNULL" has excluded a category a
      * later allowing keyword does not re-enable it - fail closed. */
-    if (excludeAnon) {
+    if (excludeAnon)
         haveSig &= ~SIG_ANON;
-        RemoveExcludedSuites(suites->suites, &idx, 1, 0);
-    }
-    if (excludeNull) {
+    if (excludeNull)
         haveNull = 0;
-        RemoveExcludedSuites(suites->suites, &idx, 0, 1);
+    if (excludeMask != 0) {
+        /* Strip anything the user named explicitly that a "!" also excluded.
+         * "RC4-SHA:!RC4" offers nothing, as OpenSSL does. */
+        RemoveExcludedSuites(suites->suites, &idx, excludeMask);
     }
     /* If the user named suites but every one was excluded, fail like OpenSSL
      * (empty list) rather than silently returning an unusable suite set.
      * callInitSuites means defaults were also requested, so an empty explicit
-     * part is fine there. */
-    if (ret && !callInitSuites && idx == 0) {
+     * part is fine there.
+     *
+     * A list of nothing but exclusions ("!MD5") lands here with ret still 0,
+     * because no token added a suite. It has to commit the empty state all the
+     * same: the list is not a request for "everything except MD5", and leaving
+     * the suites uncommitted means whoever next finds setSuites clear - an
+     * InitSSL_Suites() at wolfSSL_new(), or FilterSuitesForVersion() by way of
+     * ResetSuitesForVersion() - regenerates the defaults, so the excluded
+     * algorithm comes back on offer with only the return value to say the call
+     * failed. A list that parsed to nothing for any OTHER reason (a plain
+     * unrecognised name) keeps the older behaviour of leaving the previous
+     * configuration alone, hence the excludeMask test rather than just ret. */
+    if ((ret || (excludeMask != 0)) && (!callInitSuites) && (idx == 0)) {
         /* Commit a fully-consistent empty state: suiteSz 0 with setSuites set
          * makes InitSuites() leave it empty (it early-outs on setSuites), so
-         * this fails closed - no suites offered, no default regeneration. */
+         * this fails closed - no suites offered, no default regeneration.
+         *
+         * It has to write, not just report failure and return. The parse above
+         * fills suites->suites[] as it goes and only commits suiteSz at the
+         * end, so returning early would leave the array holding the suites it
+         * had parsed while suiteSz still described the previous list - which
+         * is how an excluded anonymous suite stayed on offer in the report
+         * test_wolfSSL_set_cipher_list_exclusions() was written for. Losing
+         * the caller's previous configuration on a failed call is the lesser
+         * problem, and the return value says it failed. */
+        WOLFSSL_MSG("Cipher list empty after !aNULL/!eNULL exclusions");
         suites->suiteSz       = 0;
         suites->hashSigAlgoSz = 0;
         suites->setSuites     = 1;
-        WOLFSSL_MSG("Cipher list empty after !aNULL/!eNULL exclusions");
         return 0;
     }
 #endif
@@ -36544,6 +37968,25 @@ static int ParseCipherList(Suites* suites,
                 suites->suiteSz = WOLFSSL_MAX_SUITE_SZ;
             else
                 suites->suiteSz += (word16)idx;
+
+            /* InitSuites() has just regenerated the defaults, so the "!"
+             * exclusions have to be applied again - to the whole list this
+             * time. Its mask arguments cover some of these (haveNull, haveRC4)
+             * but there is no bit for a MAC or for 3DES, so "DEFAULT:!MD5"
+             * would otherwise put the MD5 suites straight back. */
+            if (excludeMask != 0) {
+                int fullSz = (int)suites->suiteSz;
+
+                RemoveExcludedSuites(suites->suites, &fullSz, excludeMask);
+                suites->suiteSz = (word16)fullSz;
+                if (suites->suiteSz == 0) {
+                    /* Everything was excluded. Fail closed, as above. */
+                    suites->hashSigAlgoSz = 0;
+                    suites->setSuites     = 1;
+                    WOLFSSL_MSG("Cipher list empty after exclusions");
+                    return 0;
+                }
+            }
         }
         else
     #endif
@@ -38854,7 +40297,7 @@ static void MakePSKPreMasterSecret(Arrays* arrays, byte use_psk_key)
       !defined(WOLFSSL_NO_TLS12)) || \
      (!defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)))
 /* Is this one of the cipher suites that can only be negotiated at TLS 1.3? */
-static int IsTls13CipherSuite(byte first, byte second)
+int IsTls13CipherSuite(byte first, byte second)
 {
     (void)second;
 
@@ -38972,6 +40415,165 @@ static int IsTls13CipherSuite(byte first, byte second)
     }
 #endif
 
+/* Is this cipher_suites entry a signal rather than a suite being offered?
+ *
+ * RFC 5746 3.4 has a client put TLS_EMPTY_RENEGOTIATION_INFO_SCSV in
+ * cipher_suites to signal with, and InitSuites() and ParseCipherList() both
+ * add it there for a client in a HAVE_RENEGOTIATION_INDICATION build. The
+ * peer may not select it, so a list holding nothing else offers nothing.
+ *
+ * @param [in] first   First byte of the entry.
+ * @param [in] second  Second byte of the entry.
+ *
+ * @return  1 when the entry only signals.
+ * @return  0 when it is a cipher suite.
+ */
+static int IsSignallingSuite(byte first, byte second)
+{
+    return (first == CIPHER_BYTE) &&
+           (second == TLS_EMPTY_RENEGOTIATION_INFO_SCSV);
+}
+
+/* Is this cipher_suites entry a suite that only TLS 1.3 can negotiate?
+ *
+ * IsTls13CipherSuite() is only compiled into a build that has TLS 1.3, so this
+ * answers for the builds that do not: with no TLS 1.3 there is no suite that
+ * needs it, and nothing has to be held back from the version filtering below.
+ *
+ * @param [in] first   First byte of the entry.
+ * @param [in] second  Second byte of the entry.
+ *
+ * @return  1 when the entry is a cipher suite only TLS 1.3 can negotiate.
+ * @return  0 when it is not, or the build has no TLS 1.3.
+ */
+static int IsTls13OnlySuite(byte first, byte second)
+{
+#ifdef WOLFSSL_TLS13
+    return IsTls13CipherSuite(first, second);
+#else
+    (void)first;
+    (void)second;
+    return 0;
+#endif
+}
+
+/* Drop suites that are not defined for the version this connection will
+ * offer. Keeps the caller's selection and ordering; only removes entries the
+ * negotiated/offered version cannot carry. See the call site in
+ * SendClientHello(). */
+static int FilterSuitesByVersion(WOLFSSL* ssl)
+{
+    Suites* valid;
+    word16  in;
+    word16  out;
+    word16  outUsable = 0;
+    word16  haveECDSAsig = 0;
+    word16  haveStaticECC = 0;
+
+    /* Only a user-set list needs this: anything else was already derived by
+     * InitSuites() for ssl->version. The list may still live on the CTX, which
+     * is shared between connections, so take a copy for this connection rather
+     * than filtering it in place. */
+    if (ssl->suites == NULL) {
+        /* No user-set list to narrow. */
+        if ((ssl->ctx == NULL) || (ssl->ctx->suites == NULL) ||
+                (!ssl->ctx->suites->setSuites)) {
+            return 0;
+        }
+        if (AllocateSuites(ssl) != 0)
+            return MEMORY_E;
+        if (ssl->suites == NULL)
+            return MEMORY_E;
+        XMEMCPY(ssl->suites, ssl->ctx->suites, sizeof(Suites));
+    }
+    else if (!ssl->suites->setSuites) {
+        return 0;
+    }
+
+    if (ssl->suites->suiteSz == 0)
+        return 0;
+
+#ifdef HAVE_ECC
+    haveECDSAsig  = ssl->options.haveECDSAsig;
+    haveStaticECC = ssl->options.haveStaticECC;
+#endif
+
+    valid = (Suites*)XMALLOC(sizeof(Suites), ssl->heap,
+                             DYNAMIC_TYPE_TMP_BUFFER);
+    if (valid == NULL) {
+        /* Not skippable: going on would put suites this version cannot carry
+         * into the hello, which is the defect this filter exists to stop. */
+        return MEMORY_E;
+    }
+
+    XMEMSET(valid, 0, sizeof(Suites));
+    /* Every suite this version can carry. The "have" inputs are opened up so
+     * the reference set is limited by version alone -- the user's list is what
+     * narrows it by algorithm. Mirrors wolfSSL_set_options(). */
+    InitSuites(valid, ssl->version, 0, 1, 1, 1, haveECDSAsig, 1, 1,
+               haveStaticECC, 1, 1, 1, 1, 1, ssl->options.side);
+
+    /* Count what survives before moving anything. The compaction below writes
+     * over the bytes it reads past, so the list cannot be restored once it has
+     * started, and the empty-result fallback needs it as the user set it. */
+    for (in = 0; in < ssl->suites->suiteSz; in += SUITE_LEN) {
+        if (IsSignallingSuite(ssl->suites->suites[in],
+                              ssl->suites->suites[in + 1])) {
+            continue;
+        }
+        if ((!IsTls13OnlySuite(ssl->suites->suites[in],
+                               ssl->suites->suites[in + 1])) &&
+                (FindSuite(valid, ssl->suites->suites[in],
+                           ssl->suites->suites[in + 1]) >= 0)) {
+            outUsable += SUITE_LEN;
+        }
+    }
+    /* Never narrow the list to nothing: a ClientHello with an empty cipher
+     * list is malformed and the peer cannot report why it failed. If the user
+     * picked only suites this version cannot carry, send what they asked for
+     * and let the peer answer with handshake_failure.
+     *
+     * "Nothing" counts the suites that can go on the wire, not the list
+     * length. The TLS 1.3 suites kept below are left out of the hello, so a
+     * result holding only those would still produce an empty list there, and
+     * SUITES_ERROR rather than a handshake the peer can refuse. A signalling
+     * suite does go on the wire but offers nothing, so it does not count
+     * either - see IsSignallingSuite(). */
+    if (outUsable == 0) {
+        XFREE(valid, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        return 0;
+    }
+
+    for (in = 0, out = 0; in < ssl->suites->suiteSz; in += SUITE_LEN) {
+        /* TLS 1.3 suites stay in the list even when this connection will offer
+         * less than 1.3. SendClientHello()'s suiteSz loop already leaves them
+         * off the wire, and dropping them from ssl->suites too changes what the
+         * client recognises coming back: a ServerHello naming one would be
+         * refused as never offered (MATCH_SUITE_ERROR) instead of reaching
+         * SetCipherSpecs(), which rejects it as UNSUPPORTED_SUITE before any
+         * key is derived - the check test_tls12_server_hello_tls13_suite()
+         * pins, and the one that matters, since the TLS 1.2 key block of
+         * TLS_SHA384_SHA384 overruns MAX_PRF_DIG.
+         *
+         * This function exists for the TLS 1.2-only suites being advertised in
+         * an SSL 3.0 or TLS 1.1 hello, which is a different problem. */
+        if (IsSignallingSuite(ssl->suites->suites[in],
+                    ssl->suites->suites[in + 1]) ||
+                IsTls13OnlySuite(ssl->suites->suites[in],
+                    ssl->suites->suites[in + 1]) ||
+                (FindSuite(valid, ssl->suites->suites[in],
+                    ssl->suites->suites[in + 1]) >= 0)) {
+            ssl->suites->suites[out]     = ssl->suites->suites[in];
+            ssl->suites->suites[out + 1] = ssl->suites->suites[in + 1];
+            out += SUITE_LEN;
+        }
+    }
+    ssl->suites->suiteSz = out;
+
+    XFREE(valid, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    return 0;
+}
+
     /* handle generation of client_hello (1) */
     int SendClientHello(WOLFSSL* ssl)
     {
@@ -38985,6 +40587,12 @@ static int IsTls13CipherSuite(byte first, byte second)
         word16             suiteSz;
 #ifdef WOLFSSL_TLS13
         word16             i;
+#endif
+#ifdef WOLFSSL_DTLS
+        /* DTLS builds into a scratch buffer so the message can be fragmented
+         * on the way out; see the send below. */
+        byte              *dtlsBuf = NULL;
+        word32             headerSz = 0;
 #endif
 
         if (ssl == NULL) {
@@ -39019,8 +40627,26 @@ static int IsTls13CipherSuite(byte first, byte second)
         WOLFSSL_START(WC_FUNC_CLIENT_HELLO_SEND);
         WOLFSSL_ENTER("SendClientHello");
 
-        suites = WOLFSSL_SUITES(ssl);
+        /* InitSuites() leaves a user-set list untouched ("trust user
+         * settings"), so a list chosen through wolfSSL_CTX_set_cipher_list()
+         * carries whatever the application put in it, whatever version is
+         * finally offered. That left TLS 1.2-only suites advertised in a
+         * ClientHello announcing SSL 3.0 or TLS 1.1, which RFC 5246 does not
+         * allow and strict peers reject.
+         *
+         * Narrow the list to what this version can carry, keeping the user's
+         * selection and order. Done here because the offered version is final:
+         * FilterSuitesForVersion() in src/ssl.c runs whenever the version
+         * changes and restores from suitesUser, but it cannot be the last word
+         * while anything after it may still move the version.
+         *
+         * ssl->suites is the connection's own copy; the CTX list is left
+         * alone. */
+        ret = FilterSuitesByVersion(ssl);
+        if (ret != 0)
+            return ret;
 
+        suites = WOLFSSL_SUITES(ssl);
         if (suites == NULL) {
             WOLFSSL_MSG("Bad suites pointer in SendClientHello");
             return SUITES_ERROR;
@@ -39054,36 +40680,48 @@ static int IsTls13CipherSuite(byte first, byte second)
 
 #ifdef HAVE_SESSION_TICKET
         if (ssl->options.resuming && ssl->session->ticketLen > 0) {
-            SessionTicket* ticket;
+            /* Add the extension only when the message is being started. A
+             * hello that could not be sent in one go is built again to resume
+             * sending it, and TLSX_Push() prepends the extension and drops the
+             * older duplicate - so re-adding it here would move it to the head
+             * of the list and the rebuilt hello would carry its extensions in
+             * a different order than the fragments already on the wire. The
+             * peer reassembles those into a message it cannot parse. */
+            if (!ssl->options.buildingMsg) {
+                SessionTicket* ticket;
 
 #if !defined(WOLFSSL_NO_TICKET_EXPIRE) && !defined(NO_ASN_TIME)
-            /* A ClientHello sent again, e.g. after a HelloVerifyRequest. */
-            if (SessionTicketExpired(ssl)) {
-                WOLFSSL_MSG("Stored session ticket expired; full handshake");
-                ssl->options.resuming = 0;
-                /* The stale ticket stays on the session object, which may be
-                 * shared with the application; the replacement ticket from
-                 * the full handshake overwrites it in SetTicket(). */
-                /* Send an empty SessionTicket extension (NULL ticket) so the
-                 * client still requests a new ticket from the server without
-                 * sending the stale one. */
-                ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
-                    NULL, ssl->heap);
-                if (ret != WOLFSSL_SUCCESS)
-                    return ret;
-            }
-            else
+                /* A ClientHello sent again, e.g. after a HelloVerifyRequest. */
+                if (SessionTicketExpired(ssl)) {
+                    WOLFSSL_MSG("Stored session ticket expired; full "
+                                "handshake");
+                    ssl->options.resuming = 0;
+                    /* The stale ticket stays on the session object, which may
+                     * be shared with the application; the replacement ticket
+                     * from the full handshake overwrites it in SetTicket(). */
+                    /* Send an empty SessionTicket extension (NULL ticket) so
+                     * the client still requests a new ticket from the server
+                     * without sending the stale one. */
+                    ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
+                        NULL, ssl->heap);
+                    if (ret != WOLFSSL_SUCCESS)
+                        return ret;
+                }
+                else
 #endif
-            {
-                ticket = wolfssl_local_TLSX_SessionTicket_Create(0,
-                    ssl->session->ticket, ssl->session->ticketLen, ssl->heap);
-                if (ticket == NULL) return MEMORY_E;
+                {
+                    ticket = wolfssl_local_TLSX_SessionTicket_Create(0,
+                        ssl->session->ticket, ssl->session->ticketLen,
+                        ssl->heap);
+                    if (ticket == NULL) return MEMORY_E;
 
-                ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
-                                                          ticket, ssl->heap);
-                if (ret != WOLFSSL_SUCCESS) {
-                    wolfssl_local_TLSX_SessionTicket_Free(ticket, ssl->heap);
-                    return ret;
+                    ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
+                        ticket, ssl->heap);
+                    if (ret != WOLFSSL_SUCCESS) {
+                        wolfssl_local_TLSX_SessionTicket_Free(ticket,
+                            ssl->heap);
+                        return ret;
+                    }
                 }
             }
             idSz = 0;
@@ -39135,29 +40773,92 @@ static int IsTls13CipherSuite(byte first, byte second)
         if (IsEncryptionOn(ssl, 1))
             sendSz += MAX_MSG_EXTRA;
 
-        /* Set this in case CheckAvailableSize returns a WANT_WRITE so that state
-         * is not advanced yet */
-        ssl->options.buildingMsg = 1;
+#ifdef WOLFSSL_DTLS
+        if (ssl->options.dtls) {
+            /* A DTLS ClientHello has to be fragmented to the path MTU like any
+             * other handshake message: RFC 6347 4.2.3 allows it and a small MTU
+             * leaves no choice.
+             *
+             * The message is built into a scratch buffer and handed to
+             * SendHandshakeMsg(), which sizes fragments with
+             * wolfssl_local_GetMaxPlaintextSize() and handles the per-fragment
+             * headers and the retransmit pool. Building straight into the
+             * output buffer, as the TLS path below does, meant asking
+             * CheckAvailableSize() for the whole message, which for DTLS fails
+             * with DTLS_SIZE_ERROR once it exceeds the MTU. */
+            headerSz = idx;
+            dtlsBuf = (byte*)XMALLOC(sendSz, ssl->heap,
+                                     DYNAMIC_TYPE_TMP_BUFFER);
+            if (dtlsBuf == NULL)
+                return MEMORY_E;
+            XMEMSET(dtlsBuf, 0, (size_t)sendSz);
+            output = dtlsBuf;
+        }
+        else
+#endif
+        {
+            /* Set this in case CheckAvailableSize returns a WANT_WRITE so that
+             * state is not advanced yet */
+            ssl->options.buildingMsg = 1;
 
-        /* check for available size */
-        if ((ret = CheckAvailableSize(ssl, sendSz)) != 0)
-            return ret;
+            /* check for available size */
+            if ((ret = CheckAvailableSize(ssl, sendSz)) != 0)
+                return ret;
 
-        /* get output buffer */
-        output = GetOutputBuffer(ssl);
+            /* get output buffer */
+            output = GetOutputBuffer(ssl);
+        }
 
         AddHeaders(output, length, client_hello, ssl);
 
-        /* client hello, first version */
-        output[idx++] = ssl->version.major;
-        output[idx++] = ssl->version.minor;
-        ssl->chVersion = ssl->version;  /* store in case changed */
+#ifdef WOLFSSL_DTLS
+        DtlsUndoRebuildMsgSeq(ssl);
+#endif
+
+        /* client hello, first version.
+         *
+         * ClientHello.client_version is the version the client wishes to speak
+         * (RFC 5246 7.4.1.2), not the one negotiated, so a renegotiation hello
+         * repeats what the first offered. wolfSSL sent ssl->version, which by
+         * then holds the negotiated version: a connection downgraded once could
+         * never offer higher again, and a peer checking the two hellos agree
+         * rejected the renegotiation. OpenSSL repeats the original offer.
+         *
+         * chVersion still holds the first offer - nothing else writes it
+         * between the two hellos - and using it for both keeps client_version
+         * consistent with the version in the RSA premaster secret, checked for
+         * rollback (RFC 5246 7.4.7.1). The peer stays on the negotiated version
+         * regardless. */
+        if (ssl->options.handShakeDone && (ssl->chVersion.major != 0)) {
+            output[idx++] = ssl->chVersion.major;
+            output[idx++] = ssl->chVersion.minor;
+        }
+        else {
+            output[idx++] = ssl->version.major;
+            output[idx++] = ssl->version.minor;
+            ssl->chVersion = ssl->version;  /* store in case changed */
+        }
 
         /* then random */
-        if (ssl->options.connectState == CONNECT_BEGIN) {
+        if (ssl->options.connectState == CONNECT_BEGIN
+#ifdef WOLFSSL_DTLS
+                /* A DTLS hello that was only partly sent is built again from
+                 * the top, and a fresh random would make the bytes disagree
+                 * with the fragments already on the wire - the peer sees a
+                 * retransmission that does not match. Keep the one that was
+                 * used the first time. */
+                && (!(ssl->options.dtls && ssl->options.buildingMsg))
+#endif
+                ) {
             ret = wc_RNG_GenerateBlock(ssl->rng, output + idx, RAN_LEN);
-            if (ret != 0)
+            if (ret != 0) {
+#ifdef WOLFSSL_DTLS
+                /* DTLS built into a scratch buffer above; free it before
+                 * leaving or it is lost. */
+                XFREE(dtlsBuf, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
                 return ret;
+            }
 
             /* store random */
             XMEMCPY(ssl->arrays->clientRandom, output + idx, RAN_LEN);
@@ -39235,8 +40936,12 @@ static int IsTls13CipherSuite(byte first, byte second)
         extSz = 0;
         ret = wolfssl_local_TLSX_WriteRequest(ssl, output + idx, client_hello,
             &extSz);
-        if (ret != 0)
+        if (ret != 0) {
+#ifdef WOLFSSL_DTLS
+            XFREE(dtlsBuf, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
             return ret;
+        }
         idx += extSz;
 
         (void)idx; /* suppress analyzer warning, keep idx current */
@@ -39274,10 +40979,25 @@ static int IsTls13CipherSuite(byte first, byte second)
         }
 #endif /* HAVE_TLS_EXTENSIONS */
 
-        ret = BuildMsgOrHashOutput(ssl, output, &sendSz, idx, client_hello,
+#ifdef WOLFSSL_DTLS
+        if (ssl->options.dtls) {
+            /* Fragments, hashes, pools and sends. */
+            ret = SendHandshakeMsg(ssl, output, idx - headerSz, client_hello,
                                    "ClientHello");
-        if (ret != 0)
-            return ret;
+            XFREE(dtlsBuf, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            dtlsBuf = NULL;
+            output = NULL;
+            if (ret != 0)
+                return ret;
+        }
+        else
+#endif
+        {
+            ret = BuildMsgOrHashOutput(ssl, output, &sendSz, idx, client_hello,
+                                       "ClientHello");
+            if (ret != 0)
+                return ret;
+        }
 
         ssl->options.clientState = CLIENT_HELLO_COMPLETE;
 #ifdef OPENSSL_EXTRA
@@ -39286,6 +41006,9 @@ static int IsTls13CipherSuite(byte first, byte second)
             ssl->CBIS(ssl, WOLFSSL_CB_CONNECT_LOOP, WOLFSSL_SUCCESS);
 #endif
 
+        /* SendHandshakeMsg() flushes each fragment itself unless
+         * groupMessages is set, in which case the buffer is still pending;
+         * flushing an already empty buffer is a no-op either way. */
         ret = SendBuffered(ssl);
 
         WOLFSSL_LEAVE("SendClientHello", ret);
@@ -39392,6 +41115,44 @@ static int IsTls13CipherSuite(byte first, byte second)
         return ret;
     }
 
+/* Point the record layer at the version the peer proposed before bailing out of
+ * CheckVersion(), so the alert it sends can be read.
+ *
+ * CheckVersion() sends a fatal protocol_version alert on these paths and the
+ * record header takes its version from ssl->version, which by then may name a
+ * version the peer never offered - either what we were going to propose, or
+ * something a downgrade walk stepped us down to. A peer may discard a record
+ * announcing a version it never proposed, so the alert would be dropped and a
+ * version mismatch would be indistinguishable from a dropped connection. The
+ * server side already has this property; see
+ * test_tls_version_mask_alert_record().
+ *
+ * Clamped: this runs on a version we have already refused, and the value comes
+ * from the peer. Letting it reach the 1.3 range would route the alert through
+ * the wrong record layer - DTLS 1.3 uses unified headers and a different
+ * epoch/record construction - so a peer could pick which code path emits our
+ * alert. Only pre-1.3 versions are adopted; anything else leaves ours alone.
+ *
+ * @param [in, out] ssl  SSL/TLS object.
+ * @param [in]      pv   Protocol version the peer proposed.
+ */
+static void SetAlertVersionToPeer(WOLFSSL* ssl, ProtocolVersion pv)
+{
+    if (ssl->options.dtls) {
+        /* DTLS minors run backwards: DTLS 1.2 is 0xFD, DTLS 1.3 is 0xFC, so
+         * "1.3 or newer" is a smaller value. */
+        if ((pv.major != DTLS_MAJOR) || (pv.minor < DTLSv1_2_MINOR))
+            return;
+    }
+    else {
+        if ((pv.major != SSLv3_MAJOR) || (pv.minor >= TLSv1_3_MINOR))
+            return;
+    }
+
+    ssl->version.major = pv.major;
+    ssl->version.minor = pv.minor;
+}
+
     /* Check the version in the received message is valid and set protocol
      * version to use.
      *
@@ -39434,6 +41195,7 @@ static int IsTls13CipherSuite(byte first, byte second)
 
         if (higherVersion) {
             WOLFSSL_MSG("Server using higher version, fatal error");
+            SetAlertVersionToPeer(ssl, pv);
             WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
             return VERSION_ERROR;
         }
@@ -39443,12 +41205,14 @@ static int IsTls13CipherSuite(byte first, byte second)
             /* Check for downgrade attack. */
             if (!ssl->options.downgrade) {
                 WOLFSSL_MSG("\tno downgrade allowed, fatal error");
+                SetAlertVersionToPeer(ssl, pv);
                 WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
                 return VERSION_ERROR;
             }
             if ((!ssl->options.dtls && pv.minor < ssl->options.minDowngrade) ||
                 (ssl->options.dtls && pv.minor > ssl->options.minDowngrade)) {
                 WOLFSSL_MSG("\tversion below minimum allowed, fatal error");
+                SetAlertVersionToPeer(ssl, pv);
                 WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
                 return VERSION_ERROR;
             }
@@ -39540,12 +41304,63 @@ static int IsTls13CipherSuite(byte first, byte second)
                 (ssl->options.mask & WOLFSSL_OP_NO_SSLv3) ==
                 WOLFSSL_OP_NO_SSLv3) {
                 WOLFSSL_MSG("\tError, option set to not allow SSLv3");
+                SetAlertVersionToPeer(ssl, pv);
                 WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
                 return VERSION_ERROR;
             }
 
             if (ssl->version.minor < ssl->options.minDowngrade) {
                 WOLFSSL_MSG("\tversion below minimum allowed, fatal error");
+                SetAlertVersionToPeer(ssl, pv);
+                WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
+                return VERSION_ERROR;
+            }
+        }
+        /* Same walk for DTLS, so WOLFSSL_OP_NO_TLSv1_2 and friends apply to a
+         * DTLS connection. DTLS 1.0 is defined on TLS 1.1 and DTLS 1.2 on TLS
+         * 1.2, and the minor numbers run backwards, so "below the minimum" is a
+         * greater-than test. OpenSSL puts SSL_OP_NO_DTLSv1 on the same bit as
+         * SSL_OP_NO_TLSv1 and SSL_OP_NO_DTLSv1_2 on the same bit as
+         * SSL_OP_NO_TLSv1_2 (both SSL_OP_BIT(26) and SSL_OP_BIT(27) in
+         * openssl/ssl.h), so those are the two bits an OpenSSL application
+         * sets and the two tested here.
+         *
+         * Note that wolfssl/ssl.h aliases SSL_OP_NO_DTLSv1 to
+         * WOLFSSL_OP_NO_TLSv1_1 instead, and DtlsMaskAllowedMinor() gates
+         * DTLS 1.0 on that bit, so the version a client offers and the version
+         * it will accept are read off different bits. Reconciling the two is a
+         * change to a documented option mapping, not to this check. */
+        else if (ssl->options.dtls && ssl->options.downgrade &&
+                (ssl->options.mask > 0)) {
+
+            /* This is the client checking what the *server* already selected,
+             * so a disabled version is a rejection, not something to rewrite:
+             * lowering ssl->version here would leave the client believing it
+             * was on DTLS 1.0 while the server had committed to DTLS 1.2, and
+             * the handshake would die at the Finished MAC rather than send the
+             * protocol_version alert RFC 6347 requires. The mask constrains
+             * what we offer; DoClientHello() applies it there. */
+            if ((ssl->version.minor == DTLSv1_2_MINOR) &&
+                    ((ssl->options.mask & WOLFSSL_OP_NO_TLSv1_2) ==
+                        WOLFSSL_OP_NO_TLSv1_2)) {
+                WOLFSSL_MSG("\tError, option set to not allow DTLSv1.2");
+                SetAlertVersionToPeer(ssl, pv);
+                WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
+                return VERSION_ERROR;
+            }
+
+            if ((ssl->version.minor == DTLS_MINOR) &&
+                    ((ssl->options.mask & WOLFSSL_OP_NO_TLSv1) ==
+                        WOLFSSL_OP_NO_TLSv1)) {
+                WOLFSSL_MSG("\tError, option set to not allow DTLSv1.0");
+                SetAlertVersionToPeer(ssl, pv);
+                WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
+                return VERSION_ERROR;
+            }
+
+            if (ssl->version.minor > ssl->options.minDowngrade) {
+                WOLFSSL_MSG("\tversion below minimum allowed, fatal error");
+                SetAlertVersionToPeer(ssl, pv);
                 WOLFSSL_ERROR_VERBOSE(VERSION_ERROR);
                 return VERSION_ERROR;
             }
@@ -39877,6 +41692,43 @@ static int IsTls13CipherSuite(byte first, byte second)
         return ret;
     }
 
+/* A cipher suite may only be used with the protocol versions it is defined
+ * for. AEAD suites (RFC 5288 / RFC 5289 / RFC 7905) and the SHA-256 / SHA-384
+ * HMAC suites (RFC 5246 A.5) are TLS 1.2 and later only; wolfSSL only offers
+ * them when tls1_2 is set in InitSuites(). A server that answers with one of
+ * them under an earlier version is naming a suite whose record protection and
+ * PRF are not defined for that version, so refuse it. Client side only: the
+ * server picks its own suite and has already constrained it by version. */
+static int CheckSuiteVersion(WOLFSSL* ssl)
+{
+    if (ssl->options.side != WOLFSSL_CLIENT_END)
+        return 0;
+    if (IsAtLeastTLSv1_2(ssl))
+        return 0;
+
+    /* Each category is skipped when the build has deliberately opted into
+     * offering it below TLS 1.2. InitSuites() gates those suites on "tls"
+     * rather than "tls1_2" under these macros, so refusing them here would
+     * abort on a suite this same build advertised. */
+    if (
+#ifndef WOLFSSL_OLDTLS_AEAD_CIPHERSUITES
+            (ssl->specs.cipher_type == aead) ||
+#endif
+#ifndef WOLFSSL_OLDTLS_SHA2_CIPHERSUITES
+            (ssl->specs.mac_algorithm == sha256_mac) ||
+            (ssl->specs.mac_algorithm == sha384_mac) ||
+#endif
+            0) {
+        WOLFSSL_MSG("ServerHello suite is not defined for the negotiated "
+                    "protocol version");
+        SendAlert(ssl, alert_fatal, illegal_parameter);
+        WOLFSSL_ERROR_VERBOSE(MATCH_SUITE_ERROR);
+        return MATCH_SUITE_ERROR;
+    }
+
+    return 0;
+}
+
     int CompleteServerHello(WOLFSSL* ssl)
     {
         int ret;
@@ -39934,6 +41786,9 @@ static int IsTls13CipherSuite(byte first, byte second)
                  * (CheckResumptionConsistency), not here: a ticket the server
                  * declines (RFC 5077 3.4) must fall back to a full handshake. */
                 if (SetCipherSpecs(ssl) == 0) {
+                    ret = CheckSuiteVersion(ssl);
+                    if (ret != 0)
+                        return ret;
                     if (!HaveUniqueSessionObj(ssl)) {
                         WOLFSSL_MSG("Unable to have unique session object");
                         WOLFSSL_ERROR_VERBOSE(MEMORY_ERROR);
@@ -39976,7 +41831,10 @@ static int IsTls13CipherSuite(byte first, byte second)
         ret = ResetSessionForFullHandshake(ssl);
         if (ret != 0)
             return ret;
-        return SetCipherSpecs(ssl);
+        ret = SetCipherSpecs(ssl);
+        if (ret != 0)
+            return ret;
+        return CheckSuiteVersion(ssl);
     }
 
 #endif /* !WOLFSSL_NO_TLS12 */
@@ -40003,6 +41861,99 @@ static int IsTls13CipherSuite(byte first, byte second)
         return 1;  /* success */
     }
 
+/* Maps a TLS named-curve id to a curve OID sum. Kept above the
+ * WOLFSSL_NO_TLS12 guard below: it is a plain lookup with no TLS 1.2
+ * dependency, and ProcessPeerCertDecodeKey() calls it from the
+ * certificate path, which a TLS 1.3-only build still compiles. */
+#ifdef WOLFSSL_NEED_CHECK_CURVE_ID
+
+    static int CheckCurveId(int tlsCurveId)
+    {
+        int ret = WC_NO_ERR_TRACE(ECC_CURVE_ERROR);
+
+        switch (tlsCurveId) {
+    #if (defined(HAVE_ECC160) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 160
+        #ifndef NO_ECC_SECP
+            case WOLFSSL_ECC_SECP160R1: return ECC_SECP160R1_OID;
+        #endif /* !NO_ECC_SECP */
+        #ifdef HAVE_ECC_SECPR2
+            case WOLFSSL_ECC_SECP160R2: return ECC_SECP160R2_OID;
+        #endif /* HAVE_ECC_SECPR2 */
+        #ifdef HAVE_ECC_KOBLITZ
+            case WOLFSSL_ECC_SECP160K1: return ECC_SECP160K1_OID;
+        #endif /* HAVE_ECC_KOBLITZ */
+    #endif
+    #if (defined(HAVE_ECC192) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 192
+        #ifndef NO_ECC_SECP
+            case WOLFSSL_ECC_SECP192R1: return ECC_SECP192R1_OID;
+        #endif /* !NO_ECC_SECP */
+        #ifdef HAVE_ECC_KOBLITZ
+            case WOLFSSL_ECC_SECP192K1: return ECC_SECP192K1_OID;
+        #endif /* HAVE_ECC_KOBLITZ */
+    #endif
+    #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 224
+        #ifndef NO_ECC_SECP
+            case WOLFSSL_ECC_SECP224R1: return ECC_SECP224R1_OID;
+        #endif /* !NO_ECC_SECP */
+        #ifdef HAVE_ECC_KOBLITZ
+            case WOLFSSL_ECC_SECP224K1: return ECC_SECP224K1_OID;
+        #endif /* HAVE_ECC_KOBLITZ */
+    #endif
+        #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256
+            case WOLFSSL_ECC_X25519: return ECC_X25519_OID;
+        #endif
+    #if (!defined(NO_ECC256)  || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 256
+        #ifndef NO_ECC_SECP
+            case WOLFSSL_ECC_SECP256R1: return ECC_SECP256R1_OID;
+        #endif /* !NO_ECC_SECP */
+        #ifdef HAVE_ECC_KOBLITZ
+            case WOLFSSL_ECC_SECP256K1: return ECC_SECP256K1_OID;
+        #endif /* HAVE_ECC_KOBLITZ */
+        #ifdef HAVE_ECC_BRAINPOOL
+            case WOLFSSL_ECC_BRAINPOOLP256R1: return ECC_BRAINPOOLP256R1_OID;
+        #endif /* HAVE_ECC_BRAINPOOL */
+        #ifdef WOLFSSL_SM2
+            case WOLFSSL_ECC_SM2P256V1: return ECC_SM2P256V1_OID;
+        #endif /* WOLFSSL_SM2 */
+    #endif
+        #if defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448
+            case WOLFSSL_ECC_X448: return ECC_X448_OID;
+        #endif
+    #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 384
+        #ifndef NO_ECC_SECP
+            case WOLFSSL_ECC_SECP384R1: return ECC_SECP384R1_OID;
+        #endif /* !NO_ECC_SECP */
+        #ifdef HAVE_ECC_BRAINPOOL
+            case WOLFSSL_ECC_BRAINPOOLP384R1: return ECC_BRAINPOOLP384R1_OID;
+        #endif /* HAVE_ECC_BRAINPOOL */
+    #endif
+    #if (defined(HAVE_ECC512) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 512
+        #ifdef HAVE_ECC_BRAINPOOL
+            case WOLFSSL_ECC_BRAINPOOLP512R1: return ECC_BRAINPOOLP512R1_OID;
+        #endif /* HAVE_ECC_BRAINPOOL */
+    #endif
+    #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 521
+        #ifndef NO_ECC_SECP
+            case WOLFSSL_ECC_SECP521R1: return ECC_SECP521R1_OID;
+        #endif /* !NO_ECC_SECP */
+    #endif
+            default:
+                ret = WC_NO_ERR_TRACE(ECC_CURVE_ERROR);
+                break;
+        }
+
+        return ret;
+    }
+
+#endif /* WOLFSSL_NEED_CHECK_CURVE_ID */
+
 #ifndef WOLFSSL_NO_TLS12
 
 #ifndef NO_CERTS
@@ -40012,15 +41963,9 @@ static int IsTls13CipherSuite(byte first, byte second)
     {
         word16 len;
         word32 begin = *inOutIdx;
-    #if defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL) || \
-        defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY) || \
-        defined(WOLFSSL_CERT_SETUP_CB)
+        /* Unconditional: the CompleteCertificateRequest() call at the end of
+         * this function uses it in every build. */
         int ret;
-    #endif
-    #ifdef OPENSSL_EXTRA
-        WOLFSSL_X509* x509 = NULL;
-        WOLFSSL_EVP_PKEY* pkey = NULL;
-    #endif
 
         WOLFSSL_START(WC_FUNC_CERTIFICATE_REQUEST_DO);
         WOLFSSL_ENTER("DoCertificateRequest");
@@ -40187,144 +42132,130 @@ static int IsTls13CipherSuite(byte first, byte second)
         }
     #endif
 
-    #ifdef WOLFSSL_CERT_SETUP_CB
-    #ifdef OPENSSL_EXTRA
-        /* call client cert callback if no cert has been loaded */
-        if ((ssl->ctx->CBClientCert != NULL) &&
-            (!ssl->buffers.certificate || !ssl->buffers.certificate->buffer)) {
-
-            ret = ssl->ctx->CBClientCert(ssl, &x509, &pkey);
-            if (ret == 1) {
-                if ((wolfSSL_use_certificate(ssl, x509) != WOLFSSL_SUCCESS) ||
-                    (wolfSSL_use_PrivateKey(ssl, pkey) != WOLFSSL_SUCCESS)) {
-                    WOLFSSL_ERROR_VERBOSE(CLIENT_CERT_CB_ERROR);
-                    return CLIENT_CERT_CB_ERROR;
-                }
-                wolfSSL_X509_free(x509);
-                x509 = NULL;
-                wolfSSL_EVP_PKEY_free(pkey);
-
-            }
-            else if (ret < 0) {
-                return WOLFSSL_ERROR_WANT_X509_LOOKUP;
-            }
-        }
-    #endif
-        if ((ret = CertSetupCbWrapper(ssl)) != 0)
+        ret = CompleteCertificateRequest(ssl);
+        if (ret != 0)
             return ret;
-    #endif
-
-        /* don't send client cert or cert verify if user hasn't provided
-           cert and private key */
-        if (ssl->buffers.certificate && ssl->buffers.certificate->buffer) {
-        #ifdef HAVE_PK_CALLBACKS
-            if (wolfSSL_CTX_IsPrivatePkSet(ssl->ctx)) {
-                WOLFSSL_MSG("Using PK for client private key");
-                ssl->options.sendVerify = SEND_CERT;
-            }
-        #endif
-            if (ssl->buffers.key && ssl->buffers.key->buffer) {
-                ssl->options.sendVerify = SEND_CERT;
-            }
-        }
-    #ifdef OPENSSL_EXTRA
-        else
-    #else
-        else if (IsTLS(ssl) || ssl->options.dtls)
-    #endif
-        {
-            ssl->options.sendVerify = SEND_BLANK_CERT;
-        }
 
         WOLFSSL_LEAVE("DoCertificateRequest", 0);
         WOLFSSL_END(WC_FUNC_CERTIFICATE_REQUEST_DO);
 
         return 0;
     }
+
+/* Everything in DoCertificateRequest() from the certificate callbacks onwards:
+ * the OpenSSL-compat client cert callback and then the cert setup callback.
+ *
+ * Either may ask to be called again once the application has a certificate -
+ * the first by returning a negative value, the second through
+ * WOLFSSL_ERROR_WANT_X509_LOOKUP_E - and what follows depends on what the
+ * callback provides, so none of it can run until the callback is satisfied.
+ *
+ * The CertificateRequest is marked received while being parsed, so the connect
+ * state machine will not replay it; wolfSSL_connect() calls this again
+ * instead, driven by ssl->options.certReqCbPending. Without that a client that
+ * deferred never got a second chance and sendVerify was left unset.
+ *
+ * @param [in, out] ssl  SSL/TLS object.
+ *
+ * @return  0 on success.
+ * @return  WOLFSSL_ERROR_WANT_X509_LOOKUP_E when a callback defers again.
+ * @return  CLIENT_CERT_CB_ERROR when the client cert callback fails.
+ * @return  Other negative values on failure.
+ */
+int CompleteCertificateRequest(WOLFSSL* ssl)
+{
+    int ret = 0;
+#if defined(WOLFSSL_CERT_SETUP_CB) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_CERTS)
+    WOLFSSL_X509* x509 = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+#endif
+
+/* Not gated on WOLFSSL_NO_CLIENT_AUTH. That option stops the SERVER asking for
+ * a client certificate; it does not stop a client being asked by someone else,
+ * and the callback is how the application inspects the CertificateRequest -
+ * its certificate_authorities among other things. Gating it here stopped the
+ * callback being run at all in such a build, which is not what the TLS 1.3
+ * call sites in tls13.c do: both use WOLFSSL_CERT_SETUP_CB alone. */
+#if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS)
+#ifdef OPENSSL_EXTRA
+    /* Call the client cert callback if no cert has been loaded. It sits here
+     * rather than in DoCertificateRequest() so a callback that deferred gets
+     * asked again: the retry block in wolfSSL_connect() re-enters this
+     * function, and the CertificateRequest is marked received as it is parsed
+     * so nothing replays the message.
+     *
+     * No ECH guard like the one in SendTls13Certificate(): when ECH was
+     * rejected DoCertificateRequest() returns before reaching here, and the
+     * only thing setting the deferral flag is the callback below. */
+    if ((ssl->ctx->CBClientCert != NULL) &&
+            ((!ssl->buffers.certificate) ||
+                (!ssl->buffers.certificate->buffer))) {
+        /* ret is overwritten by CertSetupCbWrapper() below on every path that
+         * falls through, so the callback's own value never escapes. */
+        ret = ssl->ctx->CBClientCert(ssl, &x509, &pkey);
+        if (ret == 1) {
+            if ((wolfSSL_use_certificate(ssl, x509) != WOLFSSL_SUCCESS) ||
+                (wolfSSL_use_PrivateKey(ssl, pkey) != WOLFSSL_SUCCESS)) {
+                /* Freed here too: the callback hands these over for the
+                 * caller to release, which the success path below does. */
+                wolfSSL_X509_free(x509);
+                wolfSSL_EVP_PKEY_free(pkey);
+                WOLFSSL_ERROR_VERBOSE(CLIENT_CERT_CB_ERROR);
+                return CLIENT_CERT_CB_ERROR;
+            }
+            wolfSSL_X509_free(x509);
+            x509 = NULL;
+            wolfSSL_EVP_PKEY_free(pkey);
+            pkey = NULL;
+        }
+        else if (ret < 0) {
+            /* Negative internal code: callers detect errors with < 0, so the
+             * positive wolfSSL_get_error() value would be read as success.
+             * Same reasoning as CertSetupCbWrapper(). */
+            ssl->options.certReqCbPending = 1;
+            return WOLFSSL_ERROR_WANT_X509_LOOKUP_E;
+        }
+    }
+#endif /* OPENSSL_EXTRA */
+    ret = CertSetupCbWrapper(ssl);
+    if (ret == WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E)) {
+        /* Come back through here on the next wolfSSL_connect(). */
+        ssl->options.certReqCbPending = 1;
+        return ret;
+    }
+    ssl->options.certReqCbPending = 0;
+    if (ret != 0)
+        return ret;
+#endif
+
+    /* don't send client cert or cert verify if user hasn't provided
+       cert and private key */
+    if (ssl->buffers.certificate && ssl->buffers.certificate->buffer) {
+    #ifdef HAVE_PK_CALLBACKS
+        if (wolfSSL_CTX_IsPrivatePkSet(ssl->ctx)) {
+            WOLFSSL_MSG("Using PK for client private key");
+            ssl->options.sendVerify = SEND_CERT;
+        }
+    #endif
+        if (ssl->buffers.key && ssl->buffers.key->buffer) {
+            ssl->options.sendVerify = SEND_CERT;
+        }
+    }
+#ifdef OPENSSL_EXTRA
+    else
+#else
+    else if (IsTLS(ssl) || ssl->options.dtls)
+#endif
+    {
+        ssl->options.sendVerify = SEND_BLANK_CERT;
+    }
+
+    return ret;
+}
 #endif /* !NO_CERTS */
 
 
-#if defined(HAVE_ECC) || defined(HAVE_CURVE25519) || defined(HAVE_CURVE448)
-
-    static int CheckCurveId(int tlsCurveId)
-    {
-        int ret = WC_NO_ERR_TRACE(ECC_CURVE_ERROR);
-
-        switch (tlsCurveId) {
-    #if (defined(HAVE_ECC160) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 160
-        #ifndef NO_ECC_SECP
-            case WOLFSSL_ECC_SECP160R1: return ECC_SECP160R1_OID;
-        #endif /* !NO_ECC_SECP */
-        #ifdef HAVE_ECC_SECPR2
-            case WOLFSSL_ECC_SECP160R2: return ECC_SECP160R2_OID;
-        #endif /* HAVE_ECC_SECPR2 */
-        #ifdef HAVE_ECC_KOBLITZ
-            case WOLFSSL_ECC_SECP160K1: return ECC_SECP160K1_OID;
-        #endif /* HAVE_ECC_KOBLITZ */
-    #endif
-    #if (defined(HAVE_ECC192) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 192
-        #ifndef NO_ECC_SECP
-            case WOLFSSL_ECC_SECP192R1: return ECC_SECP192R1_OID;
-        #endif /* !NO_ECC_SECP */
-        #ifdef HAVE_ECC_KOBLITZ
-            case WOLFSSL_ECC_SECP192K1: return ECC_SECP192K1_OID;
-        #endif /* HAVE_ECC_KOBLITZ */
-    #endif
-    #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 224
-        #ifndef NO_ECC_SECP
-            case WOLFSSL_ECC_SECP224R1: return ECC_SECP224R1_OID;
-        #endif /* !NO_ECC_SECP */
-        #ifdef HAVE_ECC_KOBLITZ
-            case WOLFSSL_ECC_SECP224K1: return ECC_SECP224K1_OID;
-        #endif /* HAVE_ECC_KOBLITZ */
-    #endif
-        #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256
-            case WOLFSSL_ECC_X25519: return ECC_X25519_OID;
-        #endif
-    #if (!defined(NO_ECC256)  || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
-        #ifndef NO_ECC_SECP
-            case WOLFSSL_ECC_SECP256R1: return ECC_SECP256R1_OID;
-        #endif /* !NO_ECC_SECP */
-        #ifdef HAVE_ECC_KOBLITZ
-            case WOLFSSL_ECC_SECP256K1: return ECC_SECP256K1_OID;
-        #endif /* HAVE_ECC_KOBLITZ */
-        #ifdef HAVE_ECC_BRAINPOOL
-            case WOLFSSL_ECC_BRAINPOOLP256R1: return ECC_BRAINPOOLP256R1_OID;
-        #endif /* HAVE_ECC_BRAINPOOL */
-        #ifdef WOLFSSL_SM2
-            case WOLFSSL_ECC_SM2P256V1: return ECC_SM2P256V1_OID;
-        #endif /* WOLFSSL_SM2 */
-    #endif
-        #if defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448
-            case WOLFSSL_ECC_X448: return ECC_X448_OID;
-        #endif
-    #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 384
-        #ifndef NO_ECC_SECP
-            case WOLFSSL_ECC_SECP384R1: return ECC_SECP384R1_OID;
-        #endif /* !NO_ECC_SECP */
-        #ifdef HAVE_ECC_BRAINPOOL
-            case WOLFSSL_ECC_BRAINPOOLP384R1: return ECC_BRAINPOOLP384R1_OID;
-        #endif /* HAVE_ECC_BRAINPOOL */
-    #endif
-    #if (defined(HAVE_ECC512) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 512
-        #ifdef HAVE_ECC_BRAINPOOL
-            case WOLFSSL_ECC_BRAINPOOLP512R1: return ECC_BRAINPOOLP512R1_OID;
-        #endif /* HAVE_ECC_BRAINPOOL */
-    #endif
-    #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 521
-        #ifndef NO_ECC_SECP
-            case WOLFSSL_ECC_SECP521R1: return ECC_SECP521R1_OID;
-        #endif /* !NO_ECC_SECP */
-    #endif
-            default:
-                ret = WC_NO_ERR_TRACE(ECC_CURVE_ERROR);
-                break;
-        }
-
-        return ret;
-    }
-
-#endif /* HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448 */
 
 /* Persistable DoServerKeyExchange arguments */
 typedef struct DskeArgs {
@@ -40650,6 +42581,19 @@ static int GetEcDiffieHellmanKea(WOLFSSL *ssl,
     if ((curveOid = CheckCurveId(b)) < 0) {
         return ECC_CURVE_ERROR;
     }
+#ifdef HAVE_SUPPORTED_CURVES
+    /* RFC 4492 5.4 / RFC 8422 5.4: the server must pick a curve the client
+     * offered. CheckCurveId() only says wolfSSL can do the curve, not that we
+     * asked for it, so check the offer too and hold the server to the client's
+     * configured preferences. The leading zero eaten above means the group
+     * number is just b. */
+    if (!TLSX_SupportedCurve_WasAdvertised(ssl, (word16)b)) {
+        WOLFSSL_MSG("ServerKeyExchange curve was not advertised by client");
+        SendAlert(ssl, alert_fatal, illegal_parameter);
+        WOLFSSL_ERROR_VERBOSE(ECC_CURVE_ERROR);
+        return ECC_CURVE_ERROR;
+    }
+#endif
     ssl->ecdhCurveOID = (word32) curveOid;
 #if defined(WOLFSSL_TLS13) || defined(HAVE_FFDHE)
     ssl->namedGroup = 0;
@@ -42416,7 +44360,17 @@ int SendClientKeyExchange(WOLFSSL* ssl)
             word32 tlsSz = 0;
             word32 idx = 0;
 
-            if (ssl->options.tls || ssl->specs.kea == diffie_hellman_kea) {
+            /* The two byte length that TLS 1.0 added to the ClientKeyExchange
+             * is skipped for SSL 3.0, which sends the RSA encrypted premaster
+             * secret bare. That exception belongs to the premaster secret
+             * only: a key exchange whose payload is declared as an opaque
+             * <..2^16-1> vector carries its own length at every version.
+             * diffie_hellman_kea (dh_Yc) was already excepted; psk_kea is the
+             * same case (psk_identity, RFC 4279 2). Without it an SSL 3.0 PSK
+             * ClientKeyExchange went out with no length at all -- which
+             * wolfSSL's own server rejects, since it always reads one. */
+            if (ssl->options.tls || (ssl->specs.kea == diffie_hellman_kea) ||
+                    (ssl->specs.kea == psk_kea)) {
                 tlsSz = 2;
             }
 
@@ -43489,7 +45443,8 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
     /* returns the WOLFSSL_* version of the curve from the OID sum */
     word16 GetCurveByOID(int oidSum) {
         switch(oidSum) {
-    #if (defined(HAVE_ECC160) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 160
+    #if (defined(HAVE_ECC160) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 160
         #ifndef NO_ECC_SECP
             case ECC_SECP160R1_OID:
                 return WOLFSSL_ECC_SECP160R1;
@@ -43503,7 +45458,8 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                 return WOLFSSL_ECC_SECP160K1;
         #endif /* HAVE_ECC_KOBLITZ */
     #endif
-    #if (defined(HAVE_ECC192) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 192
+    #if (defined(HAVE_ECC192) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 192
         #ifndef NO_ECC_SECP
             case ECC_SECP192R1_OID:
                 return WOLFSSL_ECC_SECP192R1;
@@ -43513,7 +45469,8 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                 return WOLFSSL_ECC_SECP192K1;
         #endif /* HAVE_ECC_KOBLITZ */
     #endif
-    #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 224
+    #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 224
         #ifndef NO_ECC_SECP
             case ECC_SECP224R1_OID:
                 return WOLFSSL_ECC_SECP224R1;
@@ -43523,7 +45480,8 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                 return WOLFSSL_ECC_SECP224K1;
         #endif /* HAVE_ECC_KOBLITZ */
     #endif
-    #if (!defined(NO_ECC256)  || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    #if (!defined(NO_ECC256)  || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 256
         #ifndef NO_ECC_SECP
             case ECC_SECP256R1_OID:
                 return WOLFSSL_ECC_SECP256R1;
@@ -43541,7 +45499,8 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                 return WOLFSSL_ECC_SM2P256V1;
         #endif /* WOLFSSL_SM2 */
     #endif
-    #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 384
+    #if (defined(HAVE_ECC384) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 384
         #ifndef NO_ECC_SECP
             case ECC_SECP384R1_OID:
                 return WOLFSSL_ECC_SECP384R1;
@@ -43551,13 +45510,15 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                 return WOLFSSL_ECC_BRAINPOOLP384R1;
         #endif /* HAVE_ECC_BRAINPOOL */
     #endif
-    #if (defined(HAVE_ECC512) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 512
+    #if (defined(HAVE_ECC512) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 512
         #ifdef HAVE_ECC_BRAINPOOL
             case ECC_BRAINPOOLP512R1_OID:
                 return WOLFSSL_ECC_BRAINPOOLP512R1;
         #endif /* HAVE_ECC_BRAINPOOL */
     #endif
-    #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 521
+    #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) &&                 \
+        ECC_MIN_KEY_SZ <= 521
         #ifndef NO_ECC_SECP
             case ECC_SECP521R1_OID:
                 return WOLFSSL_ECC_SECP521R1;
@@ -43645,6 +45606,153 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
         }
     }
 
+#ifdef WOLFSSL_DRAIN_BEFORE_CLOSE
+
+/* Whether a drain can be done here without ever waiting on the peer.
+ *
+ * It needs a read that returns rather than blocks when nothing has arrived,
+ * and only the built-in socket receive callback offers one: EmbedReceive()
+ * passes ssl->rflags straight to recv(), so MSG_DONTWAIT reaches the syscall.
+ * An application's own callback may block inside itself with no way to ask it
+ * not to, and a platform without MSG_DONTWAIT has nothing to set.
+ *
+ * This is what the byte budget alone does not cover: on a blocking socket a
+ * peer that stops sending while holding the connection open, or trickles a
+ * byte at a time, pins the thread until it closes or 64KB have gone by - a
+ * slow-loris hold on every failed handshake, the opposite of the point.
+ * Builds without that case close as they did before the feature existed.
+ */
+#if defined(USE_WOLFSSL_IO) && !defined(WOLFSSL_DTLS_ONLY) && \
+    defined(MSG_DONTWAIT)
+    #define WOLFSSL_CAN_DRAIN_BEFORE_CLOSE
+#endif
+
+#endif /* WOLFSSL_DRAIN_BEFORE_CLOSE */
+
+#ifdef WOLFSSL_CAN_DRAIN_BEFORE_CLOSE
+
+#ifndef WOLFSSL_DRAIN_BEFORE_CLOSE_MAX
+    /* Bytes we are willing to read and throw away. Bounded on purpose: the
+     * data is attacker-controlled and we have already decided we will not use
+     * it. */
+    #define WOLFSSL_DRAIN_BEFORE_CLOSE_MAX 65536
+#endif
+
+    /* Read and discard what the peer is still sending, so it can reach its own
+     * read() and see the alert just sent.
+     *
+     * Closing immediately means a peer still writing gets ECONNRESET and never
+     * reads the alert. Below roughly 30KB the remainder fits in the socket
+     * buffers and the alert is read anyway, which is why this only shows up on
+     * large messages.
+     *
+     * Off by default: draining continues to read data already judged abusive,
+     * trading a little DoS surface for a better diagnostic. Three things bound
+     * it - WOLFSSL_DRAIN_BEFORE_CLOSE_MAX, the stop-on-first-unready-read
+     * below, and MSG_DONTWAIT on the reads, which is what makes the second
+     * true. Nothing here waits for data that has not arrived.
+     *
+     * @param [in, out] ssl  SSL/TLS object.
+     */
+    static void DrainBeforeClose(WOLFSSL* ssl)
+    {
+        byte   scratch[128];
+        word32 drained = 0;
+        int    savedFlags;
+
+        if ((ssl == NULL) || (ssl->CBIORecv == NULL))
+            return;
+    #ifdef WOLFSSL_DTLS
+        /* Datagram transports do not have a stream to drain, and reading more
+         * from an unverified peer is exactly what the cookie exchange
+         * avoids. */
+        if (ssl->options.dtls)
+            return;
+    #endif
+        /* Only this callback is known to carry the flags below to the syscall;
+         * any other may block inside itself. */
+        if (ssl->CBIORecv != EmbedReceive)
+            return;
+
+        savedFlags = ssl->rflags;
+        ssl->rflags |= MSG_DONTWAIT;
+
+        while (drained < WOLFSSL_DRAIN_BEFORE_CLOSE_MAX) {
+            int got = ssl->CBIORecv(ssl, (char*)scratch, (int)sizeof(scratch),
+                                    ssl->IOCB_ReadCtx);
+            /* Anything other than a full-speed read - would-block, EOF, error -
+             * means stop. This is what keeps the loop from waiting on a peer
+             * that has nothing more to send: with MSG_DONTWAIT a socket with
+             * nothing buffered reports EAGAIN here instead of waiting for the
+             * next segment, on a blocking socket as well as a non-blocking
+             * one. */
+            if (got <= 0)
+                break;
+            drained += (word32)got;
+        }
+
+        ssl->rflags = savedFlags;
+
+        WOLFSSL_MSG("Drained input before close");
+        (void)drained;
+    }
+
+#endif /* WOLFSSL_CAN_DRAIN_BEFORE_CLOSE */
+
+    /* Tell the peer why a handshake entry point is giving up.
+     *
+     * TranslateErrorToAlert() is consulted from DoTls13HandShakeMsgType() and
+     * from DoServerHello()/DoClientHello(), so an error raised while a handler
+     * runs gets an alert. One raised elsewhere on the accept path - a key
+     * share, a secret, picking a certificate - does not, and reads on the wire
+     * as the connection simply going away. This is the last point where the
+     * error is still known.
+     *
+     * Silent when there is nothing useful to say: WANT_READ, WANT_WRITE and
+     * WC_PENDING_E mean call again rather than failure, errors with no alert of
+     * their own map to invalid_alert, a fatal alert already sent wins because
+     * that handler chose a more specific one, and a DTLS peer that has not
+     * passed the cookie exchange is told nothing.
+     *
+     * @param [in, out] ssl  SSL/TLS object. May be NULL.
+     */
+    void SendAlertForHandshakeError(WOLFSSL* ssl)
+    {
+        int alertType;
+
+        if (ssl == NULL)
+            return;
+        if ((ssl->error == WC_NO_ERR_TRACE(WANT_READ)) ||
+                (ssl->error == WC_NO_ERR_TRACE(WANT_WRITE)))
+            return;
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        if (ssl->error == WC_NO_ERR_TRACE(WC_PENDING_E))
+            return;
+    #endif
+        if (ssl->alert_history.last_tx.level == alert_fatal)
+            return;
+    #ifdef WOLFSSL_DTLS
+        /* Until the cookie exchange completes the peer's address is just what
+         * the datagram claimed, so an alert sent now is aimed at whoever the
+         * source address really belongs to - the amplification the cookie
+         * exists to prevent. Stay silent until the handshake is stateful. The
+         * stateless path in DoClientHello() sends its own alerts where it has
+         * decided that is safe. */
+        if (ssl->options.dtls && (!ssl->options.dtlsStateful))
+            return;
+    #endif
+
+        alertType = TranslateErrorToAlert(ssl->error);
+        if (alertType != invalid_alert) {
+            SendAlert(ssl, alert_fatal, alertType);
+        #ifdef WOLFSSL_CAN_DRAIN_BEFORE_CLOSE
+            /* Only worth draining when there is an alert for the peer to
+             * read. */
+            DrainBeforeClose(ssl);
+        #endif
+        }
+    }
+
     int TranslateErrorToAlert(int err)
     {
         switch (err) {
@@ -43672,6 +45780,14 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                 return decrypt_error;
             case WC_NO_ERR_TRACE(INCOMPLETE_DATA):
                 return missing_extension;
+            /* RFC 9846 Section 4.2.1, formerly RFC 8446 4.1.1: "If there is
+             * no overlap between the received "supported_groups" and the
+             * groups supported by the server, then the server MUST abort the
+             * handshake with a "handshake_failure" or an
+             * "insufficient_security" alert." illegal_parameter, which
+             * BAD_KEY_SHARE_DATA gives, is for a peer that sent something
+             * wrong - not for one we simply cannot agree with. */
+            case WC_NO_ERR_TRACE(GROUP_MISMATCH_E):
             case WC_NO_ERR_TRACE(MATCH_SUITE_ERROR):
             case WC_NO_ERR_TRACE(KEY_SHARE_ERROR):
             case WC_NO_ERR_TRACE(MISSING_HANDSHAKE_DATA):
@@ -43683,7 +45799,24 @@ const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                 return bad_certificate_status_response;
             case WC_NO_ERR_TRACE(OUT_OF_ORDER_E):
             case WC_NO_ERR_TRACE(DUPLICATE_MSG_E):
+            /* Sanity check on message order/type: a handshake message that is
+             * unknown, or valid but not allowed at this point, is exactly what
+             * RFC 5246 7.2.2 calls unexpected_message. */
+            case WC_NO_ERR_TRACE(SANITY_MSG_E):
+            /* RFC 9846 5.1 names unexpected_message for an unrecognised record
+             * type too. GetRecordHeader() sends it at the site because the read
+             * path never reaches this function, but a handshake-path caller
+             * should get the same answer. */
+            case WC_NO_ERR_TRACE(UNKNOWN_RECORD_TYPE):
                 return unexpected_message;
+            /* A handshake message larger than this build will buffer
+             * (MAX_HANDSHAKE_SZ). The message itself is legal - RFC 9846 caps
+             * one at 2^24-1 - so this is our own limit rather than a peer
+             * error, which is what 6.2 describes internal_error as. Reproducer:
+             * test-tls13-unrecognised-groups.py, whose hellos carry up to 246
+             * unknown groups with a 256-byte key share each. */
+            case WC_NO_ERR_TRACE(HANDSHAKE_SIZE_ERROR):
+                return internal_error;
             default:
                 return RevocationAlert(err);
         }
@@ -43770,8 +45903,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef HAVE_SESSION_TICKET
         /* we may be echoing an ID as part of session tickets */
         if (ssl->options.useTicket) {
-            /* echo session id sz can be 0,32 or bogus len in between */
-            sessIdSz = ssl->arrays->sessionIDSz;
+            /* echo session id sz can be 0,32 or bogus len in between.
+             * A client that asked for a ticket and offered a session ID we
+             * could not resume gets an empty one, as RFC 5077 5.4 asks for
+             * when a ticket is going to be issued. */
+            sessIdSz = ssl->options.resuming ? ssl->arrays->sessionIDSz : 0;
             if (sessIdSz > ID_LEN) {
                 WOLFSSL_MSG("Bad bogus session id len");
                 return BUFFER_ERROR;
@@ -44322,7 +46458,42 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     }
 #endif
 
-    /* handle generation of server_key_exchange (12) */
+    /* Same condition as the two call sites in SendServerKeyExchange(): DH plus
+     * at least one key exchange that uses it. Without the second half this is
+     * compiled - and unused, which is -Werror=unused-function - in a build with
+     * DH but no PSK, RSA or anon. */
+    #if !defined(NO_DH) && !defined(NO_WOLFSSL_SERVER) && \
+        (!defined(NO_PSK) || !defined(NO_RSA) || \
+         (defined(HAVE_ANON) && !defined(WOLFSSL_NO_TLS12)))
+/* Left-pad the server's DH public value to the length of the prime.
+ *
+ * wc_DhGenerateKeyPair() writes the minimal big-endian encoding, so a value
+ * starting with a zero byte goes out shorter than p. That is legal - RFC 5246
+ * 7.4.3 makes dh_Ys an opaque vector - but peers expecting it to match the
+ * prime exist, and TLS 1.3 requires the padding outright (RFC 8446 4.2.8.1).
+ * Leading zeros do not change the integer.
+ *
+ * The buffer is already allocated at the prime length by both callers, and
+ * ssl->options.dhKeySz holds that length. Done before the message is built, so
+ * the signature covers the padded bytes that go on the wire. */
+static void DhPubKeyPad(WOLFSSL* ssl)
+{
+    word32 padSz;
+    word32 curSz = (word32)ssl->buffers.serverDH_Pub.length;
+    word32 primeSz = (word32)ssl->options.dhKeySz;
+
+    if ((primeSz == 0) || (curSz >= primeSz))
+        return;
+
+    padSz = primeSz - curSz;
+    XMEMMOVE(ssl->buffers.serverDH_Pub.buffer + padSz,
+             ssl->buffers.serverDH_Pub.buffer, curSz);
+    XMEMSET(ssl->buffers.serverDH_Pub.buffer, 0, padSz);
+    ssl->buffers.serverDH_Pub.length = primeSz;
+}
+#endif /* !NO_DH && !NO_WOLFSSL_SERVER */
+
+/* handle generation of server_key_exchange (12) */
     int SendServerKeyExchange(WOLFSSL* ssl)
     {
         int ret = 0;
@@ -44517,6 +46688,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                             (word32*)&ssl->buffers.serverDH_Priv.length,
                             ssl->buffers.serverDH_Pub.buffer,
                             (word32*)&ssl->buffers.serverDH_Pub.length);
+                        if (ret == 0)
+                            DhPubKeyPad(ssl);
                     #ifdef WOLFSSL_CHECK_MEM_ZERO
                         wc_MemZero_Add("DH private key buffer",
                             ssl->buffers.serverDH_Priv.buffer,
@@ -44610,6 +46783,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                             (word32*)&ssl->buffers.serverDH_Priv.length,
                             ssl->buffers.serverDH_Pub.buffer,
                             (word32*)&ssl->buffers.serverDH_Pub.length);
+                        if (ret == 0)
+                            DhPubKeyPad(ssl);
                     #ifdef WOLFSSL_CHECK_MEM_ZERO
                         wc_MemZero_Add("DH private key buffer",
                             ssl->buffers.serverDH_Priv.buffer,
@@ -45536,6 +47711,63 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
 #endif /* WOLFSSL_TLS13 */
 
+#ifdef WOLFSSL_ALLOW_SSLV3
+        /* RFC 4492 1: the ECC cipher suites are defined for TLS 1.0 and later.
+         * RFC 7905 does the same for the ChaCha20-Poly1305 suites, which are
+         * all ECDHE or DHE based. They have no definition under SSL 3.0, so a
+         * server must not select one there even though the client listed it.
+         * The ECC (0xC0xx) and ChaCha (0xCCxx) suite spaces cover both. */
+        if ((ssl->options.side == WOLFSSL_SERVER_END) && (!ssl->options.dtls) &&
+                (ssl->version.major == SSLv3_MAJOR) &&
+                (ssl->version.minor == SSLv3_MINOR) &&
+                ((first == ECC_BYTE) || (first == CHACHA_BYTE))) {
+            WOLFSSL_MSG("ECC/ChaCha cipher suite not valid for SSLv3");
+            return 0;
+        }
+#endif /* WOLFSSL_ALLOW_SSLV3 */
+
+#ifndef NO_OLD_TLS
+        /* The suites with a SHA-256 or SHA-384 MAC, and the AEAD suites, were
+         * introduced by TLS 1.2 (RFC 5246 A.5) and have no definition below it,
+         * so a server must not select one there even though the client listed
+         * it. wolfSSL would pick one for an SSL 3.0 handshake and only notice
+         * in SetCipherSpecs(), by which point the ServerHello had committed to
+         * it, so the handshake died with UNSUPPORTED_SUITE instead of selecting
+         * a suite that works.
+         *
+         * This is the server-side mirror of the checks a client already makes:
+         * FilterSuitesByVersion() on the list it offers and CheckSuiteVersion()
+         * on the suite the server picked. */
+        if ((ssl->options.side == WOLFSSL_SERVER_END) &&
+                (!IsAtLeastTLSv1_2(ssl))) {
+            CipherSpecs verSpecs;
+
+            if (GetCipherSpec(WOLFSSL_SERVER_END, first, second, &verSpecs,
+                        NULL) != 0) {
+                WOLFSSL_MSG("Cipher suite has no specs");
+                return 0;
+            }
+            /* WOLFSSL_OLDTLS_AEAD_CIPHERSUITES and
+             * WOLFSSL_OLDTLS_SHA2_CIPHERSUITES are the documented opt-ins for
+             * offering these below TLS 1.2 - InitSuites() already honours them
+             * by generating the suites - so this check has to honour them too,
+             * or it rejects at selection time exactly what the build was told
+             * to allow. */
+            if (
+        #ifndef WOLFSSL_OLDTLS_AEAD_CIPHERSUITES
+                    (verSpecs.cipher_type == aead) ||
+        #endif
+        #ifndef WOLFSSL_OLDTLS_SHA2_CIPHERSUITES
+                    (verSpecs.mac_algorithm == sha256_mac) ||
+                    (verSpecs.mac_algorithm == sha384_mac) ||
+        #endif
+                    0) {
+                WOLFSSL_MSG("Cipher suite is not defined below TLS 1.2");
+                return 0;
+            }
+        }
+#endif /* !NO_OLD_TLS */
+
         if (CipherRequires(first, second, REQUIRES_RSA)) {
             WOLFSSL_MSG("Requires RSA");
             if (ssl->options.haveRSA == 0) {
@@ -45776,6 +48008,15 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
         WOLFSSL_ENTER("MatchSuite");
 
+        /* Checked before it is read, the same way suites is below. The peer's
+         * list is owned by the caller and is released at several points in the
+         * handshake, so a caller that runs after one of those frees - the
+         * certificate setup callback resuming through CompleteClientHello() is
+         * the path that reached here with NULL - would otherwise dereference
+         * it straight away rather than getting an error back. */
+        if (peerSuites == NULL)
+            return SUITES_ERROR;
+
         /* & 0x1 equivalent % 2 */
         if (peerSuites->suiteSz == 0 || peerSuites->suiteSz & 0x1)
             return BUFFER_ERROR;
@@ -45826,6 +48067,23 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (ret != 0)
             return ret;
 
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_FORCE_SCR_SAME_SUITE)
+        /* A renegotiation keeps the suite already in use. The client enforces
+         * that in SendClientHello() and DoServerHello(); the server never did,
+         * so a peer offering a different suite got one selected here and
+         * SetCipherSpecs() then overwrote ssl->specs while the old suite was
+         * still protecting records in flight. ssl->keys are staged for exactly
+         * this reason, but ssl->specs has no such staging. Refuse the change
+         * instead, which is the policy this build already states. */
+        if (IsSCR(ssl) &&
+                ((ssl->options.cipherSuite0 != cs.cipherSuite0) ||
+                    (ssl->options.cipherSuite != cs.cipherSuite))) {
+            WOLFSSL_MSG("Peer changed cipher suite during scr");
+            WOLFSSL_ERROR_VERBOSE(MATCH_SUITE_ERROR);
+            return MATCH_SUITE_ERROR;
+        }
+#endif /* HAVE_SECURE_RENEGOTIATION && !NO_FORCE_SCR_SAME_SUITE */
+
         ssl->options.cipherSuite0 = cs.cipherSuite0;
         ssl->options.cipherSuite  = cs.cipherSuite;
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_CURVE25519) || \
@@ -45875,6 +48133,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         ProtocolVersion pv;
         Suites          clSuites;
         int ret = -1;
+
+        /* Only the suite bytes and counts are filled in below, but the whole
+         * struct is copied onto the heap for CompleteClientHello(), so the
+         * remaining fields would otherwise carry stack contents. */
+        XMEMSET(&clSuites, 0, sizeof(clSuites));
 
         WOLFSSL_MSG("Got old format client hello");
 #ifdef WOLFSSL_CALLBACKS
@@ -46013,6 +48276,33 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
         clSuites.suiteSz = j;
 
+#ifdef HAVE_SERVER_RENEGOTIATION_INFO
+        /* RFC 5746 4.5: a server accepting SSLv2 backward-compatible
+         * ClientHellos must look for TLS_EMPTY_RENEGOTIATION_INFO_SCSV in the
+         * V2CipherSpec list too and answer it as it would in a modern hello -
+         * the SCSV is the only way to signal secure renegotiation in a format
+         * that cannot carry extensions. The list has been flattened to 2-byte
+         * suites above, so the same FindSuite() lookup works.
+         *
+         * No check for the SCSV on a renegotiation (RFC 5746 3.5) is needed: an
+         * SSLv2-format hello can only be the first on a connection. */
+        if (FindSuite(&clSuites, 0, TLS_EMPTY_RENEGOTIATION_INFO_SCSV) >= 0) {
+            TLSX* extension;
+
+            ret = TLSX_AddEmptyRenegotiationInfo(&ssl->extensions, ssl->heap);
+            if (ret != WOLFSSL_SUCCESS)
+                return SECURE_RENEGOTIATION_E;
+            ret = 0;
+
+            extension = TLSX_Find(ssl->extensions, TLSX_RENEGOTIATION_INFO);
+            if (extension != NULL) {
+                ssl->secure_renegotiation =
+                                          (SecureRenegotiation*)extension->data;
+                ssl->secure_renegotiation->enabled = 1;
+            }
+        }
+#endif
+
         /* session id */
         if (sessionSz) {
             XMEMCPY(ssl->arrays->sessionID, input + idx, sessionSz);
@@ -46032,7 +48322,14 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ssl->options.usingCompression = 0;  /* turn off */
 
         ssl->options.clientState = CLIENT_HELLO_COMPLETE;
+        /* cbmode and WOLFSSL_CB_MODE_WRITE are both OPENSSL_EXTRA-only - the
+         * member is declared under it in internal.h and the enum value lives in
+         * the compatibility half of ssl.h - so this has to be guarded the same
+         * way every other assignment to it is, or --enable-old-hello without
+         * the compatibility layer does not compile. */
+#ifdef OPENSSL_EXTRA
         ssl->cbmode = WOLFSSL_CB_MODE_WRITE;
+#endif
         *inOutIdx = idx;
 
         ssl->options.haveSessionId = 1;
@@ -46040,7 +48337,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (ssl->options.resuming) {  /* let's try */
             WOLFSSL_SESSION* session;
         #ifdef HAVE_SESSION_TICKET
-            if (ssl->options.useTicket == 1) {
+            /* ticketResumed, not useTicket: a client that merely asked for a
+             * ticket has nothing in ssl->session, and must be looked up in the
+             * session cache by the ID it offered. */
+            if (ssl->options.ticketResumed == 1) {
                 session = ssl->session;
             }
             else
@@ -46063,6 +48363,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             else if (VerifyTicketBinding(ssl) != 0) {
                 WOLFSSL_MSG("Resumed session binding mismatch, full handshake");
                 ssl->options.resuming = 0;
+                /* A declined ticket must not satisfy client auth, as the
+                 * client-auth decline above is careful to do. */
+                ssl->options.peerAuthGood = 0;
             }
         #endif
             else {
@@ -46094,12 +48397,111 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             }
         }
 
-        ret = MatchSuite(ssl, &clSuites);
-        if (ret != 0)return ret;
-        return SanityCheckMsgReceived(ssl, client_hello);
+        ret = SanityCheckMsgReceived(ssl, client_hello);
+        if (ret != 0)
+            return ret;
+
+        /* Finish the same way a modern ClientHello does, rather than calling
+         * MatchSuite() straight out.
+         *
+         * The certificate setup callback has to run before the suites are
+         * matched: an application choosing its certificate there has supplied
+         * none yet, so haveRSA and its siblings are clear and
+         * VerifyServerSuite() turns down every suite needing the certificate,
+         * failing with MATCH_SUITE_ERROR although both ends share one.
+         * CompleteClientHello() also carries the deferral, which
+         * wolfSSL_accept() resumes at ACCEPT_FIRST_REPLY_DONE.
+         *
+         * The message is recorded as received first, so that still happens on
+         * the pass where the callback defers and returns early. */
+        XFREE(ssl->clSuites, ssl->heap, DYNAMIC_TYPE_SUITES);
+        ssl->clSuites = (Suites*)XMALLOC(sizeof(Suites), ssl->heap,
+                                         DYNAMIC_TYPE_SUITES);
+        if (ssl->clSuites == NULL)
+            return MEMORY_E;
+        XMEMCPY(ssl->clSuites, &clSuites, sizeof(Suites));
+
+        return CompleteClientHello(ssl);
     }
 
 #endif /* OLD_HELLO_ALLOWED */
+
+    /* handle processing of client_hello (1) */
+/* Everything in DoClientHello() from the cert setup callback onwards.
+ *
+ * The callback may return WOLFSSL_ERROR_WANT_X509_LOOKUP_E to ask to be called
+ * again once the application has a certificate. Suite selection has to happen
+ * after that - the callback exists so the certificate can influence it - as do
+ * the checks keying off the chosen suite, so all of it lives here and is
+ * re-run when the handshake resumes.
+ *
+ * DoClientHello() marks the hello complete early, so the accept state machine
+ * will not replay the message; wolfSSL_accept() calls this again instead,
+ * driven by ssl->options.certSetupCbPending.
+ *
+ * @param [in, out] ssl  SSL/TLS object.
+ *
+ * @return  0 on success.
+ * @return  WOLFSSL_ERROR_WANT_X509_LOOKUP_E when the callback defers again.
+ * @return  Other negative values on failure.
+ */
+int CompleteClientHello(WOLFSSL* ssl)
+{
+    int ret = 0;
+
+#ifdef WOLFSSL_CERT_SETUP_CB
+    /* Give user last chance to provide a cert for cipher selection */
+    if (ssl->ctx->certSetupCb != NULL)
+        ret = CertSetupCbWrapper(ssl);
+
+    if (ret == WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E)) {
+        /* Come back through here on the next wolfSSL_accept(). */
+        ssl->options.certSetupCbPending = 1;
+        return ret;
+    }
+    ssl->options.certSetupCbPending = 0;
+#endif
+
+    if (ret == 0)
+        ret = MatchSuite(ssl, ssl->clSuites);
+
+#if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_SUPPORTED_CURVES)
+    /* RFC 8422 Section 5.1.2: abort only when an ECC suite was actually
+     * negotiated and the client's ec_point_formats omitted the uncompressed
+     * (0) format (peerNoUncompPF, set in TLSX_PointFormat_Parse). Checked
+     * after MatchSuite so it keys off the chosen suite, not advertised
+     * groups. */
+    if ((ret == 0) && ssl->options.peerNoUncompPF &&
+            ((ssl->specs.kea == ecc_diffie_hellman_kea) ||
+                (ssl->specs.kea ==
+                    ecc_static_diffie_hellman_kea) || (ssl->specs.kea ==
+                        ecdhe_psk_kea))) {
+        WOLFSSL_MSG("Client ec_point_formats extension missing "
+                    "uncompressed format for negotiated ECC suite");
+        SendAlert(ssl, alert_fatal, illegal_parameter);
+        ret = INVALID_PARAMETER;
+        WOLFSSL_ERROR_VERBOSE(ret);
+        return ret;
+    }
+#endif
+
+#if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_ENCRYPT_THEN_MAC) && \
+    !defined(WOLFSSL_AEAD_ONLY)
+    if ((ret == 0) && ssl->options.encThenMac &&
+            (ssl->specs.cipher_type == block)) {
+        ret = TLSX_EncryptThenMac_Respond(ssl);
+    }
+    else
+        ssl->options.encThenMac = 0;
+#endif
+
+#ifdef WOLFSSL_DTLS
+    if ((ret == 0) && ssl->options.dtls)
+        DtlsMsgPoolReset(ssl);
+#endif
+
+    return ret;
+}
 
 #ifndef WOLFSSL_NO_TLS12
 
@@ -46196,7 +48598,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif /* HAVE_SECRET_CALLBACK */
 
     #ifdef HAVE_SESSION_TICKET
-        if (ssl->options.useTicket == 1) {
+        /* See the note in DoClientHello: only a decrypted ticket puts the
+         * session in ssl->session. */
+        if (ssl->options.ticketResumed == 1) {
             session = ssl->session;
         }
         else
@@ -46217,10 +48621,36 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ssl->options.peerAuthGood = 0;
             return ret;
         }
+
+        /* A session may only be resumed at the version it was established with.
+         * An abbreviated handshake reuses that master secret without a fresh
+         * key exchange, so resuming at a different version hands the old secret
+         * to a connection running under record protection it never negotiated.
+         * RFC 5246 7.4.1.3 ties the session to its version; the client half is
+         * CheckResumptionConsistency().
+         *
+         * A mismatch is not an error: fall back to a full handshake. Sessions
+         * with no recorded version (major == 0) are skipped, matching the
+         * client side. Placed ahead of the EMS and suite checks so a version
+         * mismatch is decided on its own terms. */
+        if ((session->version.major != 0) &&
+                ((session->version.major != ssl->version.major) ||
+                 (session->version.minor != ssl->version.minor))) {
+            WOLFSSL_MSG("Session version does not match, full handshake");
+            ssl->options.resuming = 0;
+            /* Accepting a ticket sets peerAuthGood; it must not carry into the
+             * full handshake this falls back to, as the client-auth decline
+             * above is careful to do. */
+            ssl->options.peerAuthGood = 0;
+            return ret;
+        }
 #if defined(HAVE_SNI) || defined(HAVE_ALPN)
         if (VerifyTicketBinding(ssl) != 0) {
             WOLFSSL_MSG("Resumed session binding mismatch, full handshake");
             ssl->options.resuming = 0;
+            /* A declined ticket must not satisfy client auth, the same as
+             * every other decline here. */
+            ssl->options.peerAuthGood = 0;
             return ret;
         }
 #endif
@@ -46439,6 +48869,12 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (!IsSCR(ssl)) {
             ssl->options.useTicket = 0;
             ssl->options.createTicket = 0;
+            /* Set beside useTicket in TLSX_SessionTicket_Parse(), so it has to
+             * be cleared beside it too. Left set, a reused server object reads
+             * the previous connection's ticket resumption as this one's and
+             * takes ssl->session instead of looking the offered ID up in the
+             * cache. */
+            ssl->options.ticketResumed = 0;
         }
 #endif
 
@@ -46450,6 +48886,35 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         XMEMCPY(&pv, input + i, OPAQUE16_LEN);
         ssl->chVersion = pv;   /* store */
         i += OPAQUE16_LEN;
+
+        /* The major number has to name the right protocol family before the
+         * minor number means anything: the downgrade logic below compares only
+         * minor numbers, and a ClientHello.client_version of 0x0200 (major 2)
+         * would be read as SSL 3.0 there because its minor happens to be
+         * SSLv3_MINOR. RFC 5246 7.2.2: a version that cannot be negotiated gets
+         * a fatal protocol_version alert. */
+        if ((!ssl->options.dtls) && (pv.major > SSLv3_MAJOR)) {
+            /* A client naming a version newer than anything this server knows
+             * is answered with the server's highest, not refused: RFC 5246 E.1
+             * has the server "reply according to the highest version it
+             * supports". Only a lower major - SSLv2 and older, rejected below -
+             * has no version in common. Clamped to the same value as the TLS
+             * 1.3 legacy clamp just below. DTLS is left strict: its major is
+             * 0xFE for every version, so any other major names no DTLS version
+             * at all. */
+            pv.major = SSLv3_MAJOR;
+            pv.minor = TLSv1_2_MINOR;
+        }
+        else if (((!ssl->options.dtls) && (pv.major != SSLv3_MAJOR)) ||
+                (ssl->options.dtls && (pv.major != DTLS_MAJOR))) {
+            WOLFSSL_MSG("Client trying to connect with unsupported version");
+            ret = VERSION_ERROR;
+            if (SendAlert(ssl, alert_fatal, wolfssl_alert_protocol_version)
+                    == WC_NO_ERR_TRACE(SOCKET_ERROR_E)) {
+                ret = SOCKET_ERROR_E;
+            }
+            goto out;
+        }
 
         /* Legacy protocol version cannot negotiate TLS 1.3 or higher. */
         if (pv.major == SSLv3_MAJOR && pv.minor >= TLSv1_3_MINOR)
@@ -46685,6 +49150,69 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                            TRUE, TRUE, TRUE, TRUE, ssl->options.side);
             }
         }
+        /* Same walk for DTLS, so WOLFSSL_OP_NO_TLSv1_2 and friends apply to a
+         * DTLS server. DTLS minor numbers run backwards (DTLS 1.0 = 255, DTLS
+         * 1.2 = 253), so stepping down means increasing the minor and "below
+         * the minimum" is a greater-than test. OpenSSL puts SSL_OP_NO_DTLSv1 on
+         * the same bit as SSL_OP_NO_TLSv1 and SSL_OP_NO_DTLSv1_2 on the same
+         * bit as SSL_OP_NO_TLSv1_2, so those are the two bits tested here; see
+         * the longer note on the client-side walk above. */
+        else if (ssl->options.dtls && ssl->options.downgrade &&
+                (ssl->options.mask > 0)) {
+            int dtlsReset = 0;
+
+            if ((ssl->version.minor == DTLSv1_2_MINOR) &&
+                    ((ssl->options.mask & WOLFSSL_OP_NO_TLSv1_2) ==
+                        WOLFSSL_OP_NO_TLSv1_2)) {
+                WOLFSSL_MSG("\tOption set to not allow DTLSv1.2, Downgrading");
+                ssl->version.minor = DTLS_MINOR;
+                dtlsReset = 1;
+            }
+
+            if (((ssl->version.minor == DTLS_MINOR) &&
+                        ((ssl->options.mask & WOLFSSL_OP_NO_TLSv1) ==
+                            WOLFSSL_OP_NO_TLSv1)) ||
+                    (ssl->version.minor > ssl->options.minDowngrade)) {
+                WOLFSSL_MSG("\tno DTLS version left to negotiate, fatal error");
+                ret = VERSION_ERROR;
+                /* alert with a version the client will accept */
+                ssl->version.minor = preMaskMinor;
+                if (SendAlert(ssl, alert_fatal,
+                        wolfssl_alert_protocol_version)
+                        == WC_NO_ERR_TRACE(SOCKET_ERROR_E)) {
+                    ret = SOCKET_ERROR_E;
+                }
+                goto out;
+            }
+
+            if (dtlsReset) {
+                /* As the TLS branch above: the suite list was built for the
+                 * version this connection started on, so regenerate it now the
+                 * version has stepped down. */
+                word16 haveRSA = 0;
+                word16 havePSK = 0;
+                int    keySz   = 0;
+
+            #ifndef NO_RSA
+                haveRSA = 1;
+            #endif
+            #ifndef NO_PSK
+                havePSK = ssl->options.havePSK;
+            #endif
+            #ifndef NO_CERTS
+                keySz = ssl->buffers.keySz;
+            #endif
+
+                ret = AllocateSuites(ssl);
+                if (ret != 0)
+                    goto out;
+                InitSuites(ssl->suites, ssl->version, keySz, haveRSA, havePSK,
+                           ssl->options.haveDH, ssl->options.haveECDSAsig,
+                           ssl->options.haveECC, TRUE,
+                           ssl->options.haveStaticECC, ssl->options.useAnon,
+                           TRUE, TRUE, TRUE, TRUE, ssl->options.side);
+            }
+        }
 
         /* random */
         XMEMCPY(ssl->arrays->clientRandom, input + i, RAN_LEN);
@@ -46809,12 +49337,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             }
 #endif
             /* check for TLS_EMPTY_RENEGOTIATION_INFO_SCSV suite */
-            ret = TLSX_AddEmptyRenegotiationInfo(&ssl->extensions, ssl->heap);
-            if (ret != WOLFSSL_SUCCESS) {
+            if (TLSX_AddEmptyRenegotiationInfo(&ssl->extensions, ssl->heap) !=
+                    WOLFSSL_SUCCESS) {
                 ret = SECURE_RENEGOTIATION_E;
                 goto out;
-            } else {
-                ret = 0;
             }
 
             extension = TLSX_Find(ssl->extensions, TLSX_RENEGOTIATION_INFO);
@@ -46976,8 +49502,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                  * Section 3) but proceed with a full handshake; leave
                  * useTicket set so the server still issues a fresh
                  * ticket to the client. */
-                if (ssl->options.useTicket &&
-                        VerifyTicketBinding(ssl) != 0) {
+                if (ssl->options.ticketResumed &&
+                        (VerifyTicketBinding(ssl) != 0)) {
                     WOLFSSL_MSG("Ticket binding mismatch, "
                                 "declining resumption and falling back "
                                 "to full handshake");
@@ -47137,52 +49663,21 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     #endif
 #endif
 
-#ifdef WOLFSSL_CERT_SETUP_CB
-        /* Give user last chance to provide a cert for cipher selection */
-        if (ret == 0 && ssl->ctx->certSetupCb != NULL)
-            ret = CertSetupCbWrapper(ssl);
-#endif
-        if (ret == 0)
-            ret = MatchSuite(ssl, ssl->clSuites);
-
-#if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_SUPPORTED_CURVES)
-        /* RFC 8422 Section 5.1.2: abort only when an ECC suite was actually
-         * negotiated and the client's ec_point_formats omitted the uncompressed
-         * (0) format (peerNoUncompPF, set in TLSX_PointFormat_Parse). Checked
-         * after MatchSuite so it keys off the chosen suite, not advertised
-         * groups. */
-        if (ret == 0 && ssl->options.peerNoUncompPF &&
-                (ssl->specs.kea == ecc_diffie_hellman_kea ||
-                 ssl->specs.kea == ecc_static_diffie_hellman_kea ||
-                 ssl->specs.kea == ecdhe_psk_kea)) {
-            WOLFSSL_MSG("Client ec_point_formats extension missing "
-                        "uncompressed format for negotiated ECC suite");
-            SendAlert(ssl, alert_fatal, illegal_parameter);
-            ret = INVALID_PARAMETER;
-            WOLFSSL_ERROR_VERBOSE(ret);
+        ret = CompleteClientHello(ssl);
+        if (ret != 0)
             goto out;
-        }
-#endif
-
-#if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_ENCRYPT_THEN_MAC) && \
-    !defined(WOLFSSL_AEAD_ONLY)
-        if (ret == 0 && ssl->options.encThenMac &&
-                                              ssl->specs.cipher_type == block) {
-            ret = TLSX_EncryptThenMac_Respond(ssl);
-        }
-        else
-            ssl->options.encThenMac = 0;
-#endif
-
-#ifdef WOLFSSL_DTLS
-        if (ret == 0 && ssl->options.dtls)
-            DtlsMsgPoolReset(ssl);
-#endif
 
     out:
 #if !defined(OPENSSL_EXTRA)
-        XFREE(ssl->clSuites, ssl->heap, DYNAMIC_TYPE_SUITES);
-        ssl->clSuites = NULL;
+        /* Not when the certificate setup callback asked to be called again:
+         * CompleteClientHello() re-runs on the next wolfSSL_accept() and passes
+         * ssl->clSuites to MatchSuite(), so freeing here would hand it a NULL.
+         * The OPENSSL_EXTRA build keeps them for the life of the object
+         * anyway; this only defers the free to that same point. */
+        if (ret != WC_NO_ERR_TRACE(WOLFSSL_ERROR_WANT_X509_LOOKUP_E)) {
+            XFREE(ssl->clSuites, ssl->heap, DYNAMIC_TYPE_SUITES);
+            ssl->clSuites = NULL;
+        }
 #endif
         WOLFSSL_LEAVE("DoClientHello", ret);
         WOLFSSL_END(WC_FUNC_CLIENT_HELLO_DO);
@@ -47673,10 +50168,30 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
     #endif /* WOLFSSL_ASYNC_CRYPT */
     #ifdef WOLFSSL_EXTRA_ALERTS
+                /* RFC 5246 7.2.2 / RFC 8446 6.2, per failure:
+                 *  - BUFFER_ERROR: a length or field that does not decode.
+                 *  - SIG_VERIFY_E and VERIFY_CERT_ERROR: one failure under two
+                 *    names - the RSA paths report the latter - and 7.2.2 calls
+                 *    both decrypt_error, "unable to correctly verify a
+                 *    signature".
+                 *  - INVALID_PARAMETER: a signature algorithm inconsistent with
+                 *    something else - not offered in the CertificateRequest, or
+                 *    not matching the peer certificate's key type. That is
+                 *    illegal_parameter; RFC 8446 4.4.3 requires it to have been
+                 *    offered.
+                 *  - MEMORY_E is our failure, not the peer's: internal_error.
+                 * NO_PEER_KEY stays on bad_certificate, where the certificate
+                 * really is the problem.
+                 */
         if (ret == WC_NO_ERR_TRACE(BUFFER_ERROR))
             SendAlert(ssl, alert_fatal, decode_error);
-        else if (ret == WC_NO_ERR_TRACE(SIG_VERIFY_E))
+        else if ((ret == WC_NO_ERR_TRACE(SIG_VERIFY_E)) ||
+                (ret == WC_NO_ERR_TRACE(VERIFY_CERT_ERROR)))
             SendAlert(ssl, alert_fatal, decrypt_error);
+        else if (ret == WC_NO_ERR_TRACE(INVALID_PARAMETER))
+            SendAlert(ssl, alert_fatal, illegal_parameter);
+        else if (ret == WC_NO_ERR_TRACE(MEMORY_E))
+            SendAlert(ssl, alert_fatal, internal_error);
         else if (ret != 0)
             SendAlert(ssl, alert_fatal, bad_certificate);
     #endif
@@ -47822,14 +50337,25 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ret = WOLFSSL_FATAL_ERROR;
         }
 #endif /* HAVE_SNI */
-#ifdef HAVE_ALPN
+#if defined(HAVE_ALPN) && defined(WOLFSSL_TLS12_ALPN_BINDS_SESSION)
+        /* Off by default, and deliberately so. RFC 7301 3.1 says ALPN "does not
+         * establish properties of the session, only of the connection", so
+         * refusing to resume on an ALPN change costs a full handshake for no
+         * protocol reason. The one place a match is required is accepting early
+         * data - RFC 9846 4.3.10 - which is TLS 1.3 only and handled in
+         * DoPreSharedKeys(); every caller here is a TLS 1.2 or earlier path
+         * with no 0-RTT.
+         *
+         * Define WOLFSSL_TLS12_ALPN_BINDS_SESSION for the old behaviour, as
+         * defence in depth against cross-protocol confusion. The SNI check
+         * above stays on unconditionally: RFC 6066 3 makes that a MUST. */
         if (ret == 0 && (TicketAlpnHash(ssl, curHash) != 0 ||
                 XMEMCMP(curHash, ssl->session->alpnHash,
                         TICKET_BINDING_HASH_SZ) != 0)) {
             WOLFSSL_MSG("Resumed session ALPN mismatch");
             ret = WOLFSSL_FATAL_ERROR;
         }
-#endif /* HAVE_ALPN */
+#endif /* HAVE_ALPN && WOLFSSL_TLS12_ALPN_BINDS_SESSION */
 #ifdef SESSION_CERTS
         /* Drop the declined session's peer before the full handshake. */
         if (ret != 0)
@@ -48186,12 +50712,12 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
         XMEMSET(zeros, 0, sizeof(zeros));
 
-        /* name */
-        if (XMEMCMP(et->key_name, zeros, WOLFSSL_TICKET_NAME_SZ) == 0) {
-            WOLFSSL_MSG("User ticket encrypt didn't set name");
-            ret = BAD_TICKET_ENCRYPT;
-            goto error;
-        }
+        /* The key name is not checked against zeros. It is an application
+         * chosen identifier saying which key encrypted the ticket, and all
+         * zeros is a perfectly ordinary choice for it - an application with a
+         * single ticket key has no reason to pick anything else. A callback
+         * that really does nothing is still caught, by the hash check above:
+         * the ticket contents have to have changed. */
 
         /* iv */
         if (XMEMCMP(et->iv, zeros, WOLFSSL_TICKET_IV_SZ) == 0) {
@@ -48314,7 +50840,6 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
          * comparisons are inverted relative to TLS. */
         byte greaterVersion;
         byte lesserVersion;
-        byte belowMinDowngrade;
 
         if (ssl->options.dtls) {
             greaterVersion = ssl->version.minor > it->pv.minor;
@@ -48336,22 +50861,18 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 return VERSION_ERROR;
             }
 
-            if (!ssl->options.downgrade) {
-                WOLFSSL_MSG("Ticket has lesser version");
-                return VERSION_ERROR;
-            }
-
-            WOLFSSL_MSG("Downgrading protocol due to ticket");
-
-            if (ssl->options.dtls)
-                belowMinDowngrade = it->pv.minor > ssl->options.minDowngrade;
-            else
-                belowMinDowngrade = it->pv.minor < ssl->options.minDowngrade;
-
-            if (belowMinDowngrade) {
-                WOLFSSL_MSG("Ticket has lesser version than allowed");
-                return VERSION_ERROR;
-            }
+            /* The ticket names an older version than the one negotiated with
+             * this ClientHello. Downgrading the connection to the ticket's
+             * version to resume lets a replayed stale ticket drag a fresh
+             * connection down to an older protocol and hand it the old master
+             * secret - the downgrade the client side refuses in
+             * CheckResumptionConsistency().
+             *
+             * Decline the ticket instead. RFC 5077 3.4 allows a server that
+             * will not accept one to fall back to a full handshake, which runs
+             * at the version actually negotiated. */
+            WOLFSSL_MSG("Ticket has lesser version, declining resumption");
+            return VERSION_ERROR;
         }
     #ifdef WOLFSSL_TLS13
         /* Check resumption master secret. */
@@ -49059,6 +51580,9 @@ cleanup:
 
         /* get output buffer */
         AddHeaders(output, length, session_ticket, ssl);
+#ifdef WOLFSSL_DTLS
+        DtlsUndoRebuildMsgSeq(ssl);
+#endif
 
         /* hint */
         c32toa(ssl->ctx->ticketHint, output + idx);
@@ -51250,10 +53774,11 @@ int wolfssl_local_GetRecordSize(WOLFSSL *ssl, int payloadSz, int isEncrypted)
         byte savedBuildMsgState = ssl->options.buildMsgState;
         byte savedBuildArgsSet = ssl->options.buildArgsSet;
 #endif
-        if (ssl->specs.cipher_type == aead && ssl->recordSzOverhead != 0
+        if ((WOLFSSL_SPECS_W(ssl)->cipher_type == aead) &&
+                (ssl->recordSzOverhead != 0)
 #ifdef WOLFSSL_DTLS13
-                && (!isDtls13 || payloadSz + (int)ssl->recordSzOverhead
-                                    >= Dtls13MinimumRecordLength(ssl))
+                && ((!isDtls13) || ((payloadSz + (int)ssl->recordSzOverhead)
+                                    >= Dtls13MinimumRecordLength(ssl)))
 #endif
                 ) {
             return payloadSz + (int)ssl->recordSzOverhead;
@@ -51280,9 +53805,11 @@ int wolfssl_local_GetRecordSize(WOLFSSL *ssl, int payloadSz, int isEncrypted)
                 recordSz += DTLS_RECORD_EXTRA;
             }
         }
-        else if (ssl->specs.cipher_type == aead && recordSz > payloadSz
+        else if ((WOLFSSL_SPECS_W(ssl)->cipher_type == aead) &&
+            (recordSz > payloadSz)
 #ifdef WOLFSSL_DTLS13
-                && (!isDtls13 || recordSz > Dtls13MinimumRecordLength(ssl))
+                && ((!isDtls13) ||
+                    (recordSz > Dtls13MinimumRecordLength(ssl)))
 #endif
                 ) {
             /* Populate cache only on success; never from the fallback. */
@@ -51342,7 +53869,7 @@ int wolfssl_local_GetMaxPlaintextSize(WOLFSSL *ssl)
         /* For block ciphers, reducing maxFrag may change padding alignment,
          * causing the record to still exceed MTU. Iterate to find exact fit.
          * Converges in at most 2 iterations due to bounded padding variance. */
-        if (ssl->specs.cipher_type == block) {
+        if (WOLFSSL_SPECS_W(ssl)->cipher_type == block) {
             int iter;
             for (iter = 0; iter < 2; iter++) {
                 recordSz = wolfssl_local_GetRecordSize(ssl, maxFrag,

@@ -7066,6 +7066,14 @@ static int test_wolfSSL_set_minmax_proto_version(void)
     ExpectIntEQ(wolfSSL_set_min_proto_version(ssl, 0), SSL_SUCCESS);
     ExpectIntEQ(wolfSSL_set_max_proto_version(NULL, 0), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
     ExpectIntEQ(wolfSSL_set_max_proto_version(ssl, 0), SSL_SUCCESS);
+    /* "0" means no maximum, so it must not leave TLS 1.3 switched off. The
+     * search walks protoVerTbl backwards and therefore tries DTLS1_2_VERSION
+     * first; without the family check in Set_SSL_max_proto_version() that case
+     * latched WOLFSSL_OP_NO_TLSv1_3 on this TLS object and the loop stopped
+     * there, silently dropping the connection to TLS 1.2. The old assertion
+     * above passes either way - the return value is SSL_SUCCESS regardless -
+     * so the bit has to be checked directly. */
+    ExpectIntEQ(wolfSSL_get_options(ssl) & WOLFSSL_OP_NO_TLSv1_3, 0);
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
@@ -44900,9 +44908,14 @@ static int test_short_session_id(void)
 #endif
 
 
+/* Resumes by session ID before renegotiating, so it needs the session cache as
+ * well as secure renegotiation. A TLS 1.3 only build defines NO_SESSION_CACHE
+ * (1.3 resumes by ticket), which leaves wolfSSL_get1_session() and
+ * wolfSSL_set_session() undefined. */
 #if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) &&   \
     defined(HAVE_IO_TESTS_DEPENDENCIES) && \
-    defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12)
+    defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_SESSION_CACHE)
 
 static WOLFSSL_SESSION* test_wolfSSL_SCR_after_resumption_session = NULL;
 
@@ -47381,9 +47394,23 @@ static int test_wolfSSL_shutdown_pending_data_uaf(void)
      * fix it detects the pending application data and returns without growing
      * the input buffer (so it does not reach ProcessReply() and WANT_READ). */
     ExpectIntEQ(wolfSSL_shutdown(ssl_c), WOLFSSL_SHUTDOWN_NOT_DONE);
+    /* ... and says why, so a caller looping on WOLFSSL_SHUTDOWN_NOT_DONE can
+     * tell "read the pending data first" from "the peer has not answered yet"
+     * - only the first is under its control. */
+    /* Only where WOLFSSL_SHUTDOWN_NOT_DONE is 0. Without
+     * WOLFSSL_ERROR_CODE_OPENSSL it is 2, and wolfSSL_get_error() answers
+     * WOLFSSL_ERROR_NONE for any positive return before it ever looks at
+     * ssl->error - which is correct, so there is nothing to assert there. */
+#ifdef WOLFSSL_ERROR_CODE_OPENSSL
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_SHUTDOWN_NOT_DONE),
+            APP_DATA_READY);
+#endif
 
     /* Draining the buffered application data must not read freed memory; it
-     * returns the remaining bytes from the still-valid input buffer A. */
+     * returns the remaining bytes from the still-valid input buffer A. This is
+     * also the recovery ssl.h points the caller at, so it pins the
+     * APP_DATA_READY exemption in ReceiveData() - without that, latching the
+     * error above would make wolfSSL_read() refuse and the data unreachable. */
     ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, (int)sizeof(readBuf)),
             (int)sizeof(appData) - 1);
 
@@ -50540,6 +50567,11 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_scr_different_cert),
     TEST_DECL(test_scr_resumed_different_cert),
     TEST_DECL(test_scr_no_renegotiation_option),
+    TEST_DECL_GROUP("tls", test_scr_refuse_count_bound),
+    TEST_DECL_GROUP("tls", test_client_no_cache_without_id_or_ticket),
+    TEST_DECL_GROUP("tls", test_scr_server_refuses_suite_change),
+    TEST_DECL_GROUP("tls", test_scr_etm_renegotiation_downgrade),
+    TEST_DECL_GROUP("tls", test_scr_client_version_repeated),
     TEST_DECL(test_helloRequest_no_renegotiation_option),
     TEST_DECL(test_helloRequest_advertise_only_refused),
     TEST_DECL(test_tls13_hrr_cipher_suite_mismatch),

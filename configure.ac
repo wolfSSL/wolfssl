@@ -3041,6 +3041,35 @@ then
   AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DTLS_MTU"
 fi
 
+# DTLS retransmit on the timer only
+AC_ARG_ENABLE([dtls-resend-only-timeout],
+    [AS_HELP_STRING([--enable-dtls-resend-only-timeout],[Retransmit a DTLS flight only when the retransmission timer fires, rather than also on out-of-order or repeated messages from the peer (default: disabled)])],
+    [ ENABLED_DTLS_RESEND_ONLY_TIMEOUT=$enableval ],
+    [ ENABLED_DTLS_RESEND_ONLY_TIMEOUT=no ]
+    )
+# The --enable-dtls prerequisite and the flag itself are applied in the late
+# DTLS consistency block, after every path that can turn DTLS on (SCTP, SRTP,
+# multicast and strongSwan all enable it indirectly).
+
+# DTLS reassembly fragment pool size
+AC_ARG_WITH([dtls-frag-pool-sz],
+    [AS_HELP_STRING([--with-dtls-frag-pool-sz=number],[Number of disjoint fragment ranges a single DTLS handshake message may be reassembled from, 1 to 255 (default: 10)])],
+    [WITH_DTLS_FRAG_POOL_SZ=$withval],
+    [WITH_DTLS_FRAG_POOL_SZ=""])
+
+if test -n "$WITH_DTLS_FRAG_POOL_SZ"; then
+   case "$WITH_DTLS_FRAG_POOL_SZ" in
+     ''|*[[!0-9]]*)
+       AC_MSG_ERROR([--with-dtls-frag-pool-sz argument must be a number]) ;;
+   esac
+   # The count it is compared against is a byte, so 255 is the largest value
+   # that can still stop reassembly rather than wrap.
+   if test "$WITH_DTLS_FRAG_POOL_SZ" -lt 1 -o "$WITH_DTLS_FRAG_POOL_SZ" -gt 255; then
+       AC_MSG_ERROR([--with-dtls-frag-pool-sz argument must be between 1 and 255 inclusive])
+   fi
+   # The --enable-dtls prerequisite and the flag are applied later, see above.
+fi
+
 # KeyLog file export
 AC_ARG_ENABLE([keylog-export],
               [AS_HELP_STRING([--enable-keylog-export],[Enable insecure export of TLS secrets to an NSS keylog file (default: disabled)])],
@@ -3177,6 +3206,41 @@ then
         ENABLED_TLS13_MIDDLEBOX_COMPAT="no"
     else
         AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_TLS13_MIDDLEBOX_COMPAT"
+    fi
+fi
+
+
+# TLS v1.3 second ClientHello must repeat the first one unchanged
+AC_ARG_ENABLE([tls13-strict-second-client-hello],
+    [AS_HELP_STRING([--enable-tls13-strict-second-client-hello],[Refuse a ClientHello sent after a HelloRetryRequest that differs from the first one by anything RFC 9846 section 4.2.2 does not permit. That section states the requirement as a client MUST and gives the server no matching check, so this is hardening rather than conformance. Note that this refuses any client whose second ClientHello reorders its extensions, which RFC 9846 4.2.2 does not permit but is not otherwise checked for (default: disabled)])],
+    [ ENABLED_TLS13_STRICT_SECOND_CH=$enableval ],
+    [ ENABLED_TLS13_STRICT_SECOND_CH=no ]
+    )
+if test "$ENABLED_TLS13_STRICT_SECOND_CH" = "yes"
+then
+    if test "x$ENABLED_TLS13" = "xno"
+    then
+        AC_MSG_NOTICE([TLS 1.3 is disabled - disabling strict second ClientHello])
+        ENABLED_TLS13_STRICT_SECOND_CH="no"
+    else
+        AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO"
+    fi
+fi
+
+# TLS v1.3 key share completed before the ServerHello is written
+AC_ARG_ENABLE([tls13-key-share-before-server-hello],
+    [AS_HELP_STRING([--enable-tls13-key-share-before-server-hello],[Finish the TLS v1.3 key exchange before sending the ServerHello, so a bad client key share is refused with an alert and no ServerHello (default: disabled)])],
+    [ ENABLED_TLS13_KS_BEFORE_SH=$enableval ],
+    [ ENABLED_TLS13_KS_BEFORE_SH=no ]
+    )
+if test "$ENABLED_TLS13_KS_BEFORE_SH" = "yes"
+then
+    if test "x$ENABLED_TLS13" = "xno"
+    then
+        AC_MSG_NOTICE([TLS 1.3 is disabled - disabling key share before ServerHello])
+        ENABLED_TLS13_KS_BEFORE_SH="no"
+    else
+        AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO"
     fi
 fi
 
@@ -7142,6 +7206,28 @@ AC_ARG_ENABLE([oldtls],
     [ ENABLED_OLD_TLS=no ]
     )
 
+# Allow SHA-1 signature hashes and cipher suites in TLS 1.2
+AC_ARG_ENABLE([tls-sha1],
+    [AS_HELP_STRING([--enable-tls-sha1],[Allow SHA-1 signature hashes and cipher suites in TLS 1.2. RFC 9155 deprecates these; without this they are offered only for TLS 1.0/1.1 (default: disabled)])],
+    [ ENABLED_TLS_SHA1=$enableval ],
+    [ ENABLED_TLS_SHA1=no ]
+    )
+if test "$ENABLED_TLS_SHA1" = "yes"
+then
+  AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_ALLOW_TLS_SHA1"
+fi
+
+# Accept a ClientHello sent in the SSLv2 record format
+AC_ARG_ENABLE([old-hello],
+    [AS_HELP_STRING([--enable-old-hello],[Accept a ClientHello in the SSLv2 record format, which then negotiates a TLS version - RFC 5246 appendix E.2. This is not SSLv2 itself, which wolfSSL does not implement and RFC 6176 prohibits (default: disabled)])],
+    [ ENABLED_OLD_HELLO=$enableval ],
+    [ ENABLED_OLD_HELLO=no ]
+    )
+if test "$ENABLED_OLD_HELLO" = "yes"
+then
+  AM_CFLAGS="$AM_CFLAGS -DOLD_HELLO_ALLOWED"
+fi
+
 
 if test "$ENABLED_CRYPTONLY" = "yes" || test "x$ENABLED_HARDEN_TLS" != "xno" || \
     test "$ENABLED_LEANPSK" = "yes" || test "$ENABLED_LEANTLS" = "yes"
@@ -7716,18 +7802,17 @@ then
   AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DTLS_CID"
 fi
 
-# DTLS 1.3 ClientHello fragmentation handling
+# DTLS ClientHello fragmentation handling
 AC_ARG_ENABLE([dtls-frag-ch],
-    [AS_HELP_STRING([--enable-dtls-frag-ch],[Compile DTLS 1.3 ClientHello fragmentation handling: server-side reassembly and the client key-share policy. Forced on with ML-KEM. (default: disabled)])],
+    [AS_HELP_STRING([--enable-dtls-frag-ch],[Compile DTLS ClientHello fragmentation handling: server-side reassembly and the client key-share policy. Applies to DTLS 1.2 as well as DTLS 1.3. Forced on when ML-KEM and DTLS 1.3 are both enabled. (default: disabled)])],
     [ ENABLED_DTLS_CH_FRAG=$enableval ],
     [ ENABLED_DTLS_CH_FRAG=no ]
     )
 if test "x$ENABLED_DTLS_CH_FRAG" = "xyes"
 then
-  if test "x$ENABLED_DTLS13" != "xyes"
-  then
-    AC_MSG_ERROR([You need to enable DTLSv1.3 to use DTLS ClientHello fragmenting])
-  fi
+  # DTLS 1.2 reassembles a fragmented ClientHello as well now, so this only
+  # needs DTLS. The prerequisite is applied with the other DTLS options, after
+  # everything that can enable DTLS indirectly.
   AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DTLS_CH_FRAG"
 fi
 
@@ -10302,6 +10387,20 @@ then
     AM_CFLAGS="$AM_CFLAGS -DHAVE_TLS_EXTENSIONS -DHAVE_ALPN"
 fi
 
+# TLS v1.2 ALPN bound into the session
+# Must come after the ALPN option above: it tests ENABLED_ALPN.
+AC_ARG_ENABLE([tls12-alpn-binds-session],
+    [AS_HELP_STRING([--enable-tls12-alpn-binds-session],[Refuse to resume a TLS v1.2 session when the ALPN list changes. RFC 7301 section 3.1 makes ALPN a property of the connection rather than the session, so this is off by default; enable it to keep wolfSSL's older behaviour as defence in depth against cross-protocol confusion (default: disabled)])],
+    [ ENABLED_TLS12_ALPN_BINDS_SESSION=$enableval ],
+    [ ENABLED_TLS12_ALPN_BINDS_SESSION=no ]
+    )
+# The ALPN prerequisite is checked in the consistency block further down, after
+# every path that can turn ALPN on. Testing ENABLED_ALPN here saw only the
+# direct --enable-alpn: the application recipes (nginx, haproxy, lighty,
+# chrony, jni, openvpn, curl) set it hundreds of lines later, so
+# "--enable-nginx --enable-tls12-alpn-binds-session" reported ALPN as disabled
+# and dropped an explicitly requested option, then enabled HAVE_ALPN anyway.
+
 # Maximum Fragment Length
 if test "x$ENABLED_MAX_FRAGMENT" = "xyes"
 then
@@ -11796,6 +11895,21 @@ then
     else
         AM_CFLAGS="$AM_CFLAGS -DNO_MD4"
     fi
+fi
+
+
+# ALPN-bound-session consistency block, after every path that can turn ALPN on
+# - the direct option and the application recipes alike. An explicitly
+# requested hardening option that cannot be honoured is an error rather than a
+# notice: dropping it silently leaves a build that looks hardened and is not,
+# and the only evidence was one notice in the middle of a long log.
+if test "$ENABLED_TLS12_ALPN_BINDS_SESSION" = "yes"
+then
+    if test "x$ENABLED_ALPN" = "xno"
+    then
+        AC_MSG_ERROR([--enable-tls12-alpn-binds-session requires ALPN; add --enable-alpn])
+    fi
+    AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_TLS12_ALPN_BINDS_SESSION"
 fi
 
 
@@ -13694,6 +13808,14 @@ AC_ARG_ENABLE([chain-verify-cb],
     [ ENABLED_CHAIN_VERIFY_CB=no ]
     )
 
+# Drain readable application data before closing after a fatal alert, so the
+# peer gets a chance to read the alert instead of seeing a connection reset.
+AC_ARG_ENABLE([drain-before-close],
+    [AS_HELP_STRING([--enable-drain-before-close],[Enable draining pending input before closing on a fatal alert; takes effect only with the built-in socket I/O on platforms with MSG_DONTWAIT, since the drain must never wait (default: disabled)])],
+    [ ENABLED_DRAIN_BEFORE_CLOSE=$enableval ],
+    [ ENABLED_DRAIN_BEFORE_CLOSE=no ]
+    )
+
 # check if should run the trusted peer certs test
 # (for now checking both C_FLAGS and C_EXTRA_FLAGS)
 AS_CASE(["$CFLAGS $CPPFLAGS"],[*'WOLFSSL_TRUST_PEER_CERT'*],[ENABLED_TRUSTED_PEER_CERT=yes])
@@ -14271,6 +14393,8 @@ AS_IF([test "x$ENABLED_CERT_SETUP_CB" = "xyes"],
 
 AS_IF([test "x$ENABLED_CHAIN_VERIFY_CB" = "xyes"],
       [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_CHAIN_VERIFY_CB"])
+AS_IF([test "x$ENABLED_DRAIN_BEFORE_CLOSE" = "xyes"],
+      [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DRAIN_BEFORE_CLOSE"])
 
 AS_IF([test "x$ENABLED_ALTNAMES" = "xyes"],
       [AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_ALT_NAMES"])
@@ -14679,6 +14803,22 @@ then
         AC_MSG_ERROR([cannot disable tlsv12 while DTLS is enabled without dtls13: DTLS 1.2 uses the TLS 1.2 handshake. Add --enable-dtls13, or drop what enables DTLS (sctp, srtp, mcast and strongswan turn it on too).])
     fi
 fi
+
+# DTLS tuning options, applied here so they see the ENABLED_DTLS above rather
+# than whatever it happened to be at the point they were parsed.
+AS_IF([test "x$ENABLED_DTLS_RESEND_ONLY_TIMEOUT" = "xyes"],
+      [AS_IF([test "x$ENABLED_DTLS" = "xno"],
+             [AC_MSG_ERROR([--enable-dtls-resend-only-timeout requires --enable-dtls])])
+       AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DTLS_RESEND_ONLY_TIMEOUT"])
+
+AS_IF([test -n "$WITH_DTLS_FRAG_POOL_SZ"],
+      [AS_IF([test "x$ENABLED_DTLS" = "xno"],
+             [AC_MSG_ERROR([--with-dtls-frag-pool-sz requires --enable-dtls])])
+       AM_CFLAGS="$AM_CFLAGS -DWOLFSSL_DTLS_FRAG_POOL_SZ=$WITH_DTLS_FRAG_POOL_SZ"])
+
+AS_IF([test "x$ENABLED_DTLS_CH_FRAG" = "xyes"],
+      [AS_IF([test "x$ENABLED_DTLS" = "xno"],
+             [AC_MSG_ERROR([--enable-dtls-frag-ch requires --enable-dtls])])])
 
 # Multicast requires the null cipher
 AS_IF([test "x$ENABLED_NULL_CIPHER" = "xno" && \
@@ -16055,7 +16195,9 @@ echo "   * Mosquitto                   $ENABLED_MOSQUITTO"
 echo "   * ERROR_STRINGS:              $ENABLED_ERROR_STRINGS"
 echo "   * DTLS:                       $ENABLED_DTLS"
 echo "   * DTLS v1.3:                  $ENABLED_DTLS13"
-echo "   * DTLS v1.3 ClientHello frag: $ENABLED_DTLS_CH_FRAG"
+echo "   * DTLS ClientHello frag:      $ENABLED_DTLS_CH_FRAG"
+echo "   * DTLS resend on timeout only: $ENABLED_DTLS_RESEND_ONLY_TIMEOUT"
+echo "   * DTLS frag pool size:        ${WITH_DTLS_FRAG_POOL_SZ:-default}"
 echo "   * SCTP:                       $ENABLED_SCTP"
 echo "   * SRTP:                       $ENABLED_SRTP"
 echo "   * Indefinite Length:          $ENABLED_BER_INDEF"

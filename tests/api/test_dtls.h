@@ -144,6 +144,7 @@ int test_wolfSSL_mcast_read(void);
 int test_wolfSSL_dtls_got_timeout(void);
 int test_wolfSSL_DTLS_SetCookieSecret(void);
 int test_wolfSSL_set_secret(void);
+int test_dtls_ccs_malformed_no_alert(void);
 int test_wolfSSL_mcast_ccs_peer_entry(void);
 
 /* DTLS tests moved out of tests/api.c. */
@@ -170,6 +171,23 @@ int test_dtls12_scr_client_epoch_wrap(void);
 int test_dtls12_cid_record_type_swap(void);
 int test_dtls12_cid_not_negotiated(void);
 int test_dtls_sctp_app_data_size(void);
+int test_dtls_client_hello_record_version(void);
+int test_dtls_version_options(void);
+int test_dtls_version_options_refuse(void);
+int test_dtls_max_proto_version(void);
+int test_dtls_hello_verify_request_version(void);
+int test_dtls_cert_cb_deferred_handshake(void);
+int test_dtls_client_cert_cb_deferred(void);
+int test_dtls_client_hello_fragmented(void);
+int test_dtls_server_ch_frag(void);
+int test_dtls_ch_frag_api_no_dtls13(void);
+int test_dtls_ch_frag_lower_seq(void);
+int test_dtls_ch_frag_lower_seq_complete(void);
+int test_dtls_ch_frag_precookie_seq_bound(void);
+int test_dtls_ch_frag_slot_hijack(void);
+int test_dtls_rx_list_stale_purge(void);
+int test_dtls_client_hello_rebuilt_send(void);
+int test_dtls_msg_seq_rebuilt_send(void);
 int test_dtls12_missing_finished(void);
 int test_dtls12_cookie_secret_secondary(void);
 int test_dtls12_cookie_secret_secondary_null_primary(void);
@@ -224,6 +242,7 @@ int test_dtls_ctx_cookie_secret_neither_end(void);
 int test_dtls_ctx_cookie_secret_no_rng(void);
 int test_dtls_ctx_cookie_secret_none(void);
 int test_dtls12_reuse_after_clear(void);
+int test_dtls1_suite_version_mismatch(void);
 int test_wolfSSL_dtls_export(void);
 int test_wolfSSL_dtls_import_dh_key_sz(void);
 int test_wolfSSL_dtls_export_peers(void);
@@ -403,6 +422,23 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_dtls12_scr_client_epoch_wrap),            \
         TEST_DECL_GROUP("dtls", test_dtls12_cid_record_type_swap),             \
         TEST_DECL_GROUP("dtls", test_dtls12_cid_not_negotiated),               \
+        TEST_DECL_GROUP("dtls", test_dtls_client_hello_record_version),        \
+        TEST_DECL_GROUP("dtls", test_dtls_version_options),                    \
+        TEST_DECL_GROUP("dtls", test_dtls_version_options_refuse),           \
+        TEST_DECL_GROUP("dtls", test_dtls_max_proto_version),                  \
+        TEST_DECL_GROUP("dtls", test_dtls_hello_verify_request_version),      \
+        TEST_DECL_GROUP("dtls", test_dtls_cert_cb_deferred_handshake),        \
+        TEST_DECL_GROUP("dtls", test_dtls_client_cert_cb_deferred),           \
+        TEST_DECL_GROUP("dtls", test_dtls_client_hello_fragmented),          \
+        TEST_DECL_GROUP("dtls", test_dtls_server_ch_frag),                   \
+        TEST_DECL_GROUP("dtls", test_dtls_ch_frag_api_no_dtls13),            \
+        TEST_DECL_GROUP("dtls", test_dtls_ch_frag_lower_seq),                \
+    TEST_DECL_GROUP("dtls", test_dtls_ch_frag_lower_seq_complete),            \
+        TEST_DECL_GROUP("dtls", test_dtls_ch_frag_precookie_seq_bound),      \
+        TEST_DECL_GROUP("dtls", test_dtls_ch_frag_slot_hijack),              \
+        TEST_DECL_GROUP("dtls", test_dtls_rx_list_stale_purge),              \
+        TEST_DECL_GROUP("dtls", test_dtls_client_hello_rebuilt_send),        \
+        TEST_DECL_GROUP("dtls", test_dtls_msg_seq_rebuilt_send),             \
         TEST_DECL_GROUP("dtls", test_dtls12_missing_finished),                 \
         TEST_DECL_GROUP("dtls", test_dtls12_export_import_etm),                \
         TEST_DECL_GROUP("dtls", test_dtls12_export_import_v6),                 \
@@ -480,6 +516,7 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_wolfSSL_dtls_got_timeout),                \
         TEST_DECL_GROUP("dtls", test_wolfSSL_DTLS_SetCookieSecret),            \
         TEST_DECL_GROUP("dtls", test_wolfSSL_set_secret),                      \
+        TEST_DECL_GROUP("dtls", test_dtls_ccs_malformed_no_alert),            \
         TEST_DECL_GROUP("dtls", test_wolfSSL_mcast_ccs_peer_entry),            \
         TEST_DECL_GROUP("dtls", test_dtls12_cookie_secret_secondary),          \
         TEST_DECL_GROUP("dtls",                                                \
@@ -537,5 +574,6 @@ int test_dtls_cs_uses_ctx(const WOLFSSL* s, int type, const byte* p,
         TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_neither_end),      \
         TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_no_rng),           \
         TEST_DECL_GROUP("dtls", test_dtls_ctx_cookie_secret_none),           \
-        TEST_DECL_GROUP("dtls", test_dtls12_reuse_after_clear)
+        TEST_DECL_GROUP("dtls", test_dtls12_reuse_after_clear),                \
+        TEST_DECL_GROUP("dtls", test_dtls1_suite_version_mismatch)
 #endif /* TESTS_API_DTLS_H */

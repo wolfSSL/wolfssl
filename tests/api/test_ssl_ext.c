@@ -1809,6 +1809,222 @@ static int test_ssl_ext_ticket_renew_cb(WOLFSSL* ssl, unsigned char* name,
 }
 #endif
 
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(OPENSSL_EXTRA) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_256) && !defined(NO_SHA256) && !defined(NO_HMAC) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+/* Ticket key callback that names its key with all zeros. */
+static int test_ssl_ext_ticket_zero_name_cb(WOLFSSL* ssl, unsigned char* name,
+    unsigned char* iv, WOLFSSL_EVP_CIPHER_CTX* ectx, WOLFSSL_HMAC_CTX* hctx,
+    int enc)
+{
+    static const unsigned char key[32] = {
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f
+    };
+    static const unsigned char hmacKey[32] = {
+        0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
+        0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
+        0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+        0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f
+    };
+
+    (void)ssl;
+
+    if (enc) {
+        /* The whole point: an application with one ticket key has no reason
+         * to name it anything but zero. */
+        XMEMSET(name, 0, WOLFSSL_TICKET_NAME_SZ);
+        XMEMSET(iv, 'I', WOLFSSL_TICKET_IV_SZ);
+    }
+
+    if (HMAC_Init_ex(hctx, hmacKey, (int)sizeof(hmacKey), EVP_sha256(),
+            NULL) != 1) {
+        return 0;
+    }
+    if (enc) {
+        if (EVP_EncryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, key, iv) != 1)
+            return 0;
+    }
+    else if (EVP_DecryptInit_ex(ectx, EVP_aes_256_cbc(), NULL, key, iv) != 1) {
+        return 0;
+    }
+    return TEST_SSL_EXT_TICKET_CB_OK;
+}
+#endif
+
+/* SSL_get0_next_proto_negotiated() must write both of its outputs.
+ *
+ * wolfSSL does not implement NPN, so nothing is ever negotiated, but the
+ * accessor is still part of the OpenSSL compatibility surface and callers pass
+ * uninitialized locals to it - OpenSSL always writes NULL and 0 when there is
+ * no protocol, so the documented pattern is to call it and then check the
+ * length. The stub wrote neither, handing the caller a garbage length and a
+ * garbage pointer to read through.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_get0_next_proto_negotiated_unset(void)
+{
+    EXPECT_DECLS;
+/* wolfTLSv1_2_client_method() needs a client and TLS 1.2 compiled in. */
+#if (defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY)) && \
+    defined(HAVE_ALPN) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_TLS12)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    /* Poisoned, standing in for the uninitialized locals a caller passes. */
+    const unsigned char* data = (const unsigned char*)&ctx;
+    unsigned int len = 0xdeadbeefU;
+
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+
+    wolfSSL_get0_next_proto_negotiated(ssl, &data, &len);
+    ExpectNull(data);
+    ExpectIntEQ(len, 0);
+
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server must still resume by session ID for a client that supports tickets.
+ *
+ * A client with no ticket yet sends a zero-length session_ticket extension to
+ * say it supports them and would like one (RFC 5077 3.3). That says nothing
+ * about the session ID it offered alongside. wolfSSL treated the blank
+ * extension as "this connection resumes by ticket or not at all": it cleared
+ * ssl->options.resuming, threw away the offered session ID, and the session
+ * cache lookup refused to run at all while useTicket was set. The result was
+ * that a server could never resume by ID for any client that advertised ticket
+ * support - which is every OpenSSL client by default.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_server_resume_id_with_ticket_request(void)
+{
+    EXPECT_DECLS;
+/* wolfSSL_SESSION_has_ticket() is compiled only for the OpenSSL-compatibility
+ * builds; see its definition in src/ssl_sess.c. */
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_SESSION_CACHE) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    (defined(OPENSSL_EXTRA) || defined(HAVE_EXT_CACHE))
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* session = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    /* First connection asks for no ticket, so the server establishes an
+     * ordinary session-ID session and caches it. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+    ExpectIntEQ(wolfSSL_SESSION_has_ticket(session), 0);
+
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+
+    /* Second connection offers that session ID and, at the same time, a blank
+     * ticket extension saying it would take a ticket. The server has to resume
+     * from its cache rather than treat the blank ticket as a refusal. */
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+    wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+    wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+    wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+
+    wolfSSL_SESSION_free(session);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A ticket key callback may name its key with all zeros.
+ *
+ * wolfSSL read an all-zero key name as "the callback did not fill this in" and
+ * failed the handshake with BAD_TICKET_ENCRYPT, rejecting a ticket the callback
+ * had encrypted perfectly well. The name is an application chosen identifier
+ * saying which key was used, and zero is an ordinary value for it.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_ticket_key_cb_zero_name(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(OPENSSL_EXTRA) && defined(HAVE_AES_CBC) && \
+    defined(WOLFSSL_AES_256) && !defined(NO_SHA256) && !defined(NO_HMAC) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* session = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    ExpectIntEQ(wolfSSL_CTX_set_tlsext_ticket_key_cb(ctx_s,
+        test_ssl_ext_ticket_zero_name_cb), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+
+    /* The handshake completes and a ticket is actually issued. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(session = wolfSSL_get1_session(ssl_c));
+    ExpectIntGT(wolfSSL_SESSION_has_ticket(session), 0);
+
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    test_memio_clear_buffer(&test_ctx, 0);
+    test_memio_clear_buffer(&test_ctx, 1);
+
+    /* And the ticket it named with zeros comes back and resumes. */
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    wolfSSL_SetIOReadCtx(ssl_c, &test_ctx);
+    wolfSSL_SetIOWriteCtx(ssl_c, &test_ctx);
+    wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
+    wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, session), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), 1);
+
+    wolfSSL_SESSION_free(session);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that a TLS 1.2 resumption honours a ticket key callback asking for
  * renewal.
  *

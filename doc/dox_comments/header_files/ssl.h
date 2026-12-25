@@ -3252,6 +3252,73 @@ int  wolfSSL_write(WOLFSSL* ssl, const void* data, int sz);
 int wolfSSL_write_ex(WOLFSSL* ssl, const void* data, size_t sz, size_t* wr);
 
 /*!
+    \ingroup Setup
+
+    \brief Set a mode on one connection, leaving its WOLFSSL_CTX and the other
+    connections made from it alone. A WOLFSSL starts out with the mode its
+    WOLFSSL_CTX had when wolfSSL_new() created it; this changes that one
+    connection afterwards.
+
+    The WOLFSSL_MODE_* values are enumerations, not bit flags, so one mode is
+    set per call rather than a mask of several. WOLFSSL_MODE_AUTO_RETRY and
+    WOLFSSL_MODE_ENABLE_PARTIAL_WRITE are the modes that do something; a value
+    wolfSSL does not implement is accepted and ignored.
+
+    \return the mode it was given. Note that this is not OpenSSL's return
+    value: SSL_set_mode() returns the resulting mode bitmask, which has no
+    equivalent here because the modes are not bits. Do not use the return
+    value to learn the connection's resulting mode.
+    \return BAD_FUNC_ARG if ssl is NULL.
+
+    \param ssl pointer to the SSL session, created with wolfSSL_new().
+    \param mode the WOLFSSL_MODE_* value to set.
+
+    _Example_
+    \code
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    wolfSSL_set_mode(ssl, WOLFSSL_MODE_ENABLE_PARTIAL_WRITE);
+    \endcode
+
+    \sa wolfSSL_clear_mode
+    \sa wolfSSL_CTX_set_mode
+    \sa wolfSSL_write_ex
+*/
+long wolfSSL_set_mode(WOLFSSL* ssl, long mode);
+
+/*!
+    \ingroup Setup
+
+    \brief Clear a mode on one connection, leaving its WOLFSSL_CTX and the
+    other connections made from it alone. This is how a connection turns off a
+    mode it inherited from its WOLFSSL_CTX - wolfSSL_CTX_clear_mode() does not
+    reach connections that already exist.
+
+    As with wolfSSL_set_mode(), one mode is cleared per call.
+
+    \return 0 always, on success. This is not OpenSSL's return value either -
+    SSL_clear_mode() returns the resulting mode bitmask - and it deliberately
+    matches what wolfSSL_CTX_clear_mode() has always returned, so the new pair
+    is consistent with the one it mirrors. It does not indicate whether the
+    mode had been set.
+    \return BAD_FUNC_ARG if ssl is NULL.
+
+    \param ssl pointer to the SSL session, created with wolfSSL_new().
+    \param mode the WOLFSSL_MODE_* value to clear.
+
+    _Example_
+    \code
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    // the CTX enabled WOLFSSL_MODE_AUTO_RETRY; this connection does not
+    // want it
+    wolfSSL_clear_mode(ssl, WOLFSSL_MODE_AUTO_RETRY);
+    \endcode
+
+    \sa wolfSSL_set_mode
+    \sa wolfSSL_CTX_clear_mode
+*/
+long wolfSSL_clear_mode(WOLFSSL* ssl, long mode);
+
+/*!
     \ingroup IO
 
     \brief This function reads sz bytes from the SSL session (ssl)
@@ -3524,7 +3591,8 @@ int  wolfDTLS_accept_stateless(WOLFSSL* ssl);
     Without cookies a DTLS 1.3 server can process a first ClientHello that
     arrives fragmented, but only when ClientHello fragment reassembly is
     available: wolfSSL must be built with WOLFSSL_DTLS_CH_FRAG
-    (--enable-dtls-frag-ch, turned on automatically with ML-KEM and DTLS 1.3).
+    (--enable-dtls-frag-ch, turned on automatically with ML-KEM and DTLS 1.3)
+    and it must be enabled on the object with wolfSSL_dtls_allow_ch_frag().
     Otherwise the fragments are dropped and the handshake does not progress.
 
     The DTLS cookie mode is fixed once the handshake commits to stateful
@@ -3545,6 +3613,73 @@ int  wolfDTLS_accept_stateless(WOLFSSL* ssl);
     \sa wolfDTLS_SetChGoodCb
 */
 int wolfSSL_disable_cookie(WOLFSSL* ssl);
+
+/*!
+    \ingroup Setup
+
+    \brief Allow a DTLS server to reassemble a first ClientHello that arrives
+    in more than one fragment. A ClientHello is normally refused when it is
+    fragmented, because reassembling one means holding state for a peer whose
+    return routability has not been established, which is what the cookie
+    exchange exists to avoid. A hello carrying a post-quantum key share can
+    exceed the path MTU on its own, so this makes that case workable where the
+    application can accept the cost.
+
+    Off by default, and available only when wolfSSL is built with
+    WOLFSSL_DTLS_CH_FRAG (--enable-dtls-frag-ch, turned on automatically with
+    ML-KEM and DTLS 1.3). The setting applies to DTLS 1.2 as well as DTLS 1.3.
+
+    Reassembly is bounded internally: a hello larger than the library's limit
+    is refused rather than buffered, and before the cookie exchange the message
+    sequence number a fragment may arrive with is bounded too, so one spoofed
+    datagram cannot park a buffer under a number the genuine client will never
+    use.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return WOLFSSL_FAILURE if ssl is NULL or is not a server.
+
+    \param ssl pointer to the SSL session, created with wolfSSL_new().
+    \param enabled 1 to allow fragmented ClientHello messages, 0 to refuse
+    them.
+
+    _Example_
+    \code
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    if (wolfSSL_dtls_allow_ch_frag(ssl, 1) != WOLFSSL_SUCCESS) {
+        // failed to enable ClientHello fragment reassembly
+    }
+    \endcode
+
+    \sa wolfSSL_disable_cookie
+    \sa wolfDTLS_accept_stateless
+*/
+int wolfSSL_dtls_allow_ch_frag(WOLFSSL *ssl, int enabled);
+
+/*!
+    \ingroup Setup
+
+    \brief Older spelling of wolfSSL_dtls_allow_ch_frag(), kept for source
+    compatibility. The newer name drops the "13" because the setting was never
+    specific to DTLS 1.3 - it applies to DTLS 1.2 as well.
+
+    Not interchangeable: with DTLS 1.3 built in this enables only the DTLS 1.3
+    ClientHello pool, while wolfSSL_dtls_allow_ch_frag() also enables DTLS 1.2
+    reassembly. Prefer the newer name.
+
+    \deprecated Use wolfSSL_dtls_allow_ch_frag() instead.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return BAD_FUNC_ARG if ssl is NULL and DTLS 1.3 is built in, otherwise
+    WOLFSSL_FAILURE. Test for "not WOLFSSL_SUCCESS".
+    \return WOLFSSL_FAILURE if ssl is not a server.
+
+    \param ssl pointer to the SSL session, created with wolfSSL_new().
+    \param enabled 1 to allow fragmented ClientHello messages, 0 to refuse
+    them.
+
+    \sa wolfSSL_dtls_allow_ch_frag
+*/
+int wolfSSL_dtls13_allow_ch_frag(WOLFSSL *ssl, int enabled);
 
 /*!
     \ingroup Setup
@@ -8040,6 +8175,7 @@ long wolfSSL_CTX_set_tlsext_opaque_prf_input_callback_arg(
     | SSL_OP_NO_COMPRESSION                | Disable record-layer compression (no-op unless HAVE_LIBZ) |
     | SSL_OP_NO_TICKET                     | Disable RFC 5077 session tickets (TLS 1.2 only; TLS 1.3 ignores this flag); requires HAVE_SESSION_TICKET and (OPENSSL_EXTRA or HAVE_WEBSERVER or WOLFSSL_WPAS_SMALL) |
     | SSL_OP_NO_RENEGOTIATION              | Reject peer-initiated renegotiation |
+    | SSL_OP_STRICT_EXTENSIONS             | Client refuses a ServerHello carrying an extension it did not offer, with unsupported_extension (RFC 5246 7.4.1.4). A wolfSSL extension - OpenSSL has no such option - so the WOLFSSL_OP_ spelling is the portable one; requires the openssl/ssl.h compatibility header for the SSL_OP_ alias |
     | SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION | Disable session resumption on renegotiation |
     | SSL_OP_COOKIE_EXCHANGE               | Enable HelloVerifyRequest cookie exchange (default-on for DTLS) |
     | SSL_OP_NO_QUERY_MTU                  | DTLS: do not query the path MTU |

@@ -1258,6 +1258,17 @@ enum {
 #ifndef WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES
     #define WOLFSSL_DTLS_RX_UNVERIFIED_MAX_BYTES (64UL * 1024UL)
 #endif
+#ifndef WOLFSSL_DTLS_CH_FRAG_MAX
+    /* Largest ClientHello a DTLS 1.2 server will reassemble from fragments
+     * before it has validated the peer's address, when
+     * wolfSSL_dtls_allow_ch_frag() has been used. A separate bound from the
+     * two above, because it limits one message rather than a total: DTLS 1.2
+     * cannot build its HelloVerifyRequest until the hello is whole, so unlike
+     * DTLS 1.3 it has no pool keyed on a validated address to charge the bytes
+     * to. Comfortably above a hello carrying a post-quantum key share, and far
+     * below the 2^24-1 a handshake header can claim. */
+    #define WOLFSSL_DTLS_CH_FRAG_MAX 4096
+#endif
 
 /* set minimum DH key size allowed */
 #ifndef WOLFSSL_MIN_DHKEY_BITS
@@ -2086,12 +2097,34 @@ WOLFSSL_LOCAL int NamedGroupIsPqcHybrid(int group);
     #define WOLFSSL_MAX_SUITE_SZ 300
     /* 150 suites for now! */
 #endif
+/* That is a BYTE count - two bytes per suite, so 300 is 150 suites - and
+ * DoClientHello() treats a peer offering more as BUFFER_ERROR, a fatal
+ * decode_error refusing the whole hello. RFC 8446 4.1.2 declares cipher_suites
+ * as <2..2^16-2> and expects unrecognised codepoints to be ignored, so this is
+ * a deliberate divergence. Real clients send 15-30.
+ *
+ * Measured with the cipher-list-length-limit probe of the tlsfuzzer harness,
+ * which is not part of this repository: 150 accepted, 151 refused. Bounding
+ * the stored copy is not a one-liner - the parse offset advances with the same
+ * field, and the SCSV scans that follow would stop seeing an SCSV past the
+ * cut, silently losing downgrade protection. */
 
 /* InitSuites() haveNull value used when NULL suites are requested explicitly
  * (cipher list "eNULL" keyword) rather than merely allowed by default (1). */
 #define SUITES_NULL_EXPLICIT 2
 
-/* number of items in the signature algo list */
+/* number of items in the signature algo list, in BYTES - two per sig/hash pair,
+ * so the default 128 is 64 pairs. TLSX_SignatureAlgorithms_Parse() keeps the
+ * first this-many bytes and drops the rest, so a peer whose only mutually
+ * supported algorithm sits past that point is refused. A deliberate divergence
+ * from the RFC 8446 4.2.3 tolerance property, taken so the buffer stays
+ * bounded: covering the protocol ceiling would cost roughly 132 KB per
+ * connection.
+ *
+ * Raising this is supported and #ifndef-guarded on purpose. The cost and
+ * benefit were measured tier by tier with the tlsfuzzer signature-algorithms
+ * script and the sigalg-list-truncation probe, neither of which is part of
+ * this repository. */
 #ifndef WOLFSSL_MAX_SIGALGO
 #if (defined(WOLFSSL_LEANPSK) || defined(WOLFSSL_LEANTLS)) && \
     !defined(HAVE_FALCON) && !defined(WOLFSSL_HAVE_MLDSA) && \
@@ -2517,6 +2550,8 @@ WOLFSSL_LOCAL int  DoServerHello(WOLFSSL* ssl, const byte* input, word32* inOutI
                       word32 helloSz);
 WOLFSSL_LOCAL int  CompleteServerHello(WOLFSSL *ssl);
 WOLFSSL_LOCAL int  CheckVersion(WOLFSSL *ssl, ProtocolVersion pv);
+WOLFSSL_LOCAL int  CompleteClientHello(WOLFSSL* ssl);
+WOLFSSL_LOCAL int  CompleteCertificateRequest(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  PickHashSigAlgo(WOLFSSL* ssl, const byte* hashSigAlgo,
                                    word32 hashSigAlgoSz, int matchSuites);
 #if defined(WOLF_PRIVATE_KEY_ID) && !defined(NO_CHECK_PRIVATE_KEY)
@@ -2769,6 +2804,7 @@ WOLFSSL_TEST_VIS void InitSuitesHashSigAlgo(byte* hashSigAlgo, int have,
 WOLFSSL_LOCAL int AllocateCtxSuites(WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL int InitCtxSuitesWithMutex(WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL int AllocateSuites(WOLFSSL* ssl);
+WOLFSSL_LOCAL int IsTls13CipherSuite(byte first, byte second);
 WOLFSSL_LOCAL void InitSuites(Suites* suites, ProtocolVersion pv, int keySz,
                               word16 haveRSA, word16 havePSK, word16 haveDH,
                               word16 haveECDSAsig, word16 haveECC,
@@ -3842,6 +3878,9 @@ WOLFSSL_LOCAL int   TLSX_SCTS_SetResponse(WOLFSSL* ssl);
 #endif
 WOLFSSL_LOCAL void  TLSX_FreeAll(TLSX* list, void* heap);
 WOLFSSL_LOCAL int   TLSX_SupportExtensions(WOLFSSL* ssl);
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+WOLFSSL_LOCAL int TLSX_SupportedVersionsToFront(WOLFSSL* ssl);
+#endif
 WOLFSSL_LOCAL int   TLSX_PopulateExtensions(WOLFSSL* ssl, byte isRequest);
 
 #if defined(WOLFSSL_TLS13) || !defined(NO_WOLFSSL_CLIENT)
@@ -4145,6 +4184,10 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_UsePointFormat(TLSX** extensions,
                                                         byte point, void* heap);
 WOLFSSL_LOCAL int TLSX_IsGroupSupported(int namedGroup, int side);
 
+/* Client-side: validates the curve a server chose against our own offer. */
+WOLFSSL_LOCAL int TLSX_SupportedCurve_WasAdvertised(const WOLFSSL* ssl,
+                                                    word16 name);
+
 #ifndef NO_WOLFSSL_SERVER
 WOLFSSL_LOCAL int TLSX_ValidateSupportedCurves(const WOLFSSL* ssl, byte first,
                                                byte second, word32* ecdhCurveOID);
@@ -4161,6 +4204,27 @@ WOLFSSL_LOCAL int TLSX_SupportedCurve_Parse(const WOLFSSL* ssl,
 #endif /* HAVE_SUPPORTED_CURVES */
 
 /** Renegotiation Indication - RFC 5746 */
+/* All cipher suite related info.
+ * Keep as a constant size (no ifdefs) for session export.
+ *
+ * Above SecureRenegotiation, which embeds two of these to stage the record
+ * layer's cipher parameters across a renegotiation - and outside that
+ * struct's guard, since the type is needed in every build. */
+typedef struct CipherSpecs {
+    word16 key_size;
+    word16 iv_size;
+    word16 block_size;
+    word16 aead_mac_size;
+    byte bulk_cipher_algorithm;
+    byte cipher_type;               /* block, stream, or aead */
+    byte mac_algorithm;
+    byte kea;                       /* key exchange algo */
+    byte sig_algo;
+    byte hash_size;
+    byte pad_size;
+    byte static_ecdh;
+} CipherSpecs;
+
 #if defined(HAVE_SECURE_RENEGOTIATION) \
  || defined(HAVE_SERVER_RENEGOTIATION_INFO)
 
@@ -4172,7 +4236,7 @@ enum key_cache_state {
     SCR_CACHE_COMPLETE          /* complete restore to real keys */
 };
 
-/* Additional Connection State according to rfc5746 section 3.1 */
+
 typedef struct SecureRenegotiation {
    /* Single-bit flags grouped together so they pack into one storage unit. */
    WC_BITFIELD          enabled:1;  /* secure_renegotiation flag in rfc */
@@ -4194,6 +4258,23 @@ typedef struct SecureRenegotiation {
    byte                 server_verify_data[TLS_FINISHED_SZ];  /* cached */
    byte                 peer_cert_hash[KEYID_SIZE];  /* peer cert hash */
    Keys                 tmp_keys;  /* can't overwrite real keys yet */
+#ifdef WOLFSSL_SCR_STAGE_SPECS
+   /* The cipher parameters each direction is actually keyed for.
+    *
+    * ssl->specs follows the suite being negotiated, because the handshake needs
+    * the new key exchange, signature algorithm and hash as soon as the hello is
+    * parsed. The record layer needs the old ones until the matching
+    * ChangeCipherSpec, and the two directions turn over at different moments.
+    * tmp_keys stages the keys for the same reason; these stage the parameters
+    * describing them.
+    *
+    * Snapshotted in SetKeysSide() as each side is keyed, so outside a
+    * renegotiation they simply equal ssl->specs. */
+   CipherSpecs          enc_specs;   /* what the write side is keyed for */
+   CipherSpecs          dec_specs;   /* what the read side is keyed for */
+   WC_BITFIELD          enc_specs_set:1;
+   WC_BITFIELD          dec_specs_set:1;
+#endif
 } SecureRenegotiation;
 
 WOLFSSL_LOCAL int TLSX_UseSecureRenegotiation(TLSX** extensions, void* heap);
@@ -4392,6 +4473,17 @@ WOLFSSL_TEST_VIS void wolfssl_local_TLSX_SessionTicket_Free(
 
 #endif /* HAVE_SESSION_TICKET */
 
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO)
+#ifndef WOLFSSL_MAX_SECOND_CH_PSKS
+    /* PSK identities of a first ClientHello kept for comparing the one after a
+     * HelloRetryRequest against. A client offering more than this is not
+     * checked rather than refused; raising it costs 32 bytes an identity in
+     * every WOLFSSL. */
+    #define WOLFSSL_MAX_SECOND_CH_PSKS 8
+#endif
+#endif
+
 #ifndef MAX_PSK_ID_LEN
     /* max psk identity/hint supported */
     #if defined(WOLFSSL_TLS13)
@@ -4501,10 +4593,15 @@ WOLFSSL_LOCAL int TLSX_KeyShare_Choose(const WOLFSSL *ssl, TLSX* extensions,
 WOLFSSL_LOCAL int TLSX_KeyShare_Setup(WOLFSSL *ssl, KeyShareEntry* clientKSE);
 WOLFSSL_LOCAL int TLSX_KeyShare_Establish(WOLFSSL* ssl, int* doHelloRetry);
 WOLFSSL_LOCAL int TLSX_KeyShare_DeriveSecret(WOLFSSL* ssl);
+#ifdef WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO
+WOLFSSL_LOCAL int TLSX_KeyShare_DeriveSecretEarly(WOLFSSL* ssl);
+#endif
 WOLFSSL_LOCAL int TLSX_KeyShare_Parse(WOLFSSL* ssl, const byte* input,
-        word16 length, byte msgType);
+        word16 length, byte msgType, const byte* sgData,
+        word16 sgLen);
 WOLFSSL_LOCAL int TLSX_KeyShare_Parse_ClientHello(const WOLFSSL* ssl,
-        const byte* input, word16 length, TLSX** extensions);
+        const byte* input, word16 length, TLSX** extensions,
+        const byte* sgData, word16 sgLen);
 WOLFSSL_LOCAL int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
         KeyShareEntry* keyShareEntry, byte* data, word16 len);
 #ifdef WOLFSSL_DUAL_ALG_CERTS
@@ -4631,6 +4728,19 @@ enum KeyUpdateRequest {
     update_requested
 };
 #endif /* WOLFSSL_TLS13 */
+
+/* Guard matched to the DEFINITION in src/tls.c, and placed outside the
+ * WOLFSSL_TLS13 region above on purpose. The definition is compiled whenever
+ * !NO_WOLFSSL_SERVER, so a TLS 1.2-only server build has the function but, with
+ * the prototype inside that region, no declaration - and the caller in
+ * ResetHandshakeStateForReneg() is guarded by HAVE_SECURE_RENEGOTIATION, which
+ * such a build enables. "./configure --enable-secure-renegotiation" therefore
+ * compiled the call with an implicit declaration: fatal under -Werror, and an
+ * int-vs-void return mismatch against the definition. An --enable-all build
+ * hides it by turning TLS 1.3 (and early data) on. */
+#if !defined(NO_WOLFSSL_SERVER) || defined(WOLFSSL_TLS13)
+WOLFSSL_LOCAL void TLSX_ClearResponses(WOLFSSL* ssl);
+#endif
 
 #ifdef WOLFSSL_DTLS_CID
 WOLFSSL_LOCAL void TLSX_ConnectionID_Free(byte* ext, void* heap);
@@ -5299,24 +5409,6 @@ WOLFSSL_TEST_VIS int wolfSSL_local_WinLoadStoreCerts(WOLFSSL_CTX* ctx,
     void* roots, void* disallowed, byte* loaded);
 #endif
 
-/* All cipher suite related info
- * Keep as a constant size (no ifdefs) for session export */
-typedef struct CipherSpecs {
-    word16 key_size;
-    word16 iv_size;
-    word16 block_size;
-    word16 aead_mac_size;
-    byte bulk_cipher_algorithm;
-    byte cipher_type;               /* block, stream, or aead */
-    byte mac_algorithm;
-    byte kea;                       /* key exchange algo */
-    byte sig_algo;
-    byte hash_size;
-    byte pad_size;
-    byte static_ecdh;
-} CipherSpecs;
-
-
 void InitCipherSpecs(CipherSpecs* cs);
 
 
@@ -5763,7 +5855,10 @@ WOLFSSL_LOCAL WOLFSSL_SESSION* wolfSSL_NewSession(void* heap);
 WOLFSSL_LOCAL WOLFSSL_SESSION* wolfSSL_GetSession(
     WOLFSSL* ssl, byte* masterSecret, byte restoreSessionCerts);
 WOLFSSL_LOCAL void SetupSession(WOLFSSL* ssl);
-WOLFSSL_LOCAL void AddSession(WOLFSSL* ssl);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define AddSession wolfSSL_AddSession
+#endif
+WOLFSSL_TEST_VIS void AddSession(WOLFSSL* ssl);
 #if !defined(NO_TLS) && defined(WOLFSSL_TLS13) && \
     defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER)
 WOLFSSL_LOCAL int SessionNewAltId(WOLFSSL* ssl);
@@ -6189,6 +6284,8 @@ struct Options {
 #endif
 #endif
     word16            partialWrite:1;     /* only one msg per write call */
+    word16            autoRetry:1;        /* retry read/write on WANT_READ or
+                                           * WANT_WRITE */
     word16            quietShutdown:1;    /* don't send close notify */
     word16            quietShutdownRestore:1; /* wolfSSL_SendUserCanceled()
                                            * turned quietShutdown off until
@@ -6219,6 +6316,10 @@ struct Options {
 #ifdef HAVE_SESSION_TICKET
     word16            createTicket:1;     /* Server to create new Ticket */
     word16            useTicket:1;        /* Use Ticket not session cache */
+    word16            ticketResumed:1;    /* Resuming from a ticket the client
+                                           * sent, as opposed to merely having
+                                           * been asked for one. useTicket is
+                                           * set in both cases. */
     word16            rejectTicket:1;     /* Callback rejected ticket */
     word16            noTicketTls12:1;    /* TLS 1.2 server won't send ticket */
 #ifdef WOLFSSL_TLS13
@@ -6274,6 +6375,10 @@ struct Options {
 #ifdef WOLFSSL_TLS13
     word16            sentChangeCipher:1; /* Change Cipher Spec sent */
 #endif
+#if defined(WOLFSSL_TLS13) && \
+    defined(WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO)
+    word16            keyShareDerived:1;  /* KE secret already derived */
+#endif
 #if !defined(WOLFSSL_NO_CLIENT_AUTH) && \
                ((defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)) || \
                 (defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
@@ -6322,6 +6427,13 @@ struct Options {
     word16            dtls13ChFrag:1;
     word16            dtls13SendCh1Frag:1;
 #endif
+#endif /* WOLFSSL_DTLS13 */
+/* Outside WOLFSSL_DTLS13: a DTLS 1.2 only build reassembles too. */
+#ifdef WOLFSSL_DTLS_CH_FRAG
+    word16            dtlsChFrag:1;          /* Server: reassemble a fragmented
+                                              * ClientHello instead of dropping
+                                              * it. Opt-in - see
+                                              * wolfSSL_dtls_allow_ch_frag(). */
 #endif
 #ifdef WOLFSSL_TLS13
     word16            tls13MiddleBoxCompat:1; /* TLSv1.3 middlebox compatibility */
@@ -6353,6 +6465,14 @@ struct Options {
     word16            shSentKeyShare:1;   /* SH sent with key share */
 #endif
     word16            returnOnGoodCh:1;
+#ifdef WOLFSSL_CERT_SETUP_CB
+    word16            certSetupCbPending:1; /* cert setup callback asked to be
+                                            * called again; the tail of
+                                            * DoClientHello() still has to
+                                            * run */
+    word16            certReqCbPending:1;   /* same, for the client's
+                                              * CertificateRequest handling */
+#endif
     word16            disableRead:1;
 #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WOLFSSL_ASYNC_CERT_YIELD)
     /* Opt-in (WOLFSSL_ASYNC_CERT_YIELD): set when we deliberately returned
@@ -6411,6 +6531,8 @@ struct Options {
     byte            asyncState;         /* sub-state for enum asyncState */
     byte            buildMsgState;      /* sub-state for enum buildMsgState */
     byte            alertCount;         /* detect warning dos attempt */
+    word16            alertCountTotal;  /* lifetime warning alerts */
+    byte              renegRefuseCount; /* peer-initiated renegs refused */
     byte            emptyRecordCount;   /* detect empty record dos attempt */
 #ifdef WOLFSSL_TLS13
     byte            ccsIgnoredCount;    /* detect TLS 1.3 CCS dos attempt */
@@ -7318,6 +7440,10 @@ struct WOLFSSL {
     word32          pendingMsgSz;       /* defrag buffer size */
     word32          pendingMsgOffset;   /* current offset into defrag buffer */
     byte            pendingMsgType;     /* defrag buffer message type */
+    byte            pendingHdr[HANDSHAKE_HEADER_SZ];
+                                        /* partial handshake header, for a
+                                         * header split across records */
+    byte            pendingHdrSz;       /* bytes of pendingHdr filled in */
 #ifdef WOLFSSL_TLS13
     byte            clientSecret[SECRET_LEN];
     byte            serverSecret[SECRET_LEN];
@@ -7471,6 +7597,15 @@ struct WOLFSSL {
     word16          certHashSigAlgoSz;  /* SigAlgoCert ext length in bytes */
     byte*           certHashSigAlgo;    /* peer's cert sig/algo list */
 #endif
+#if defined(WOLFSSL_TLS13) && defined(WOLFSSL_CERT_SETUP_CB) && \
+    !defined(NO_CERTS) && !defined(NO_WOLFSSL_CLIENT)
+    /* The CertificateRequest's signature_algorithms, kept so the tail of
+     * DoTls13CertificateRequest() can be run again after the cert setup
+     * callback asks to be called back: the message itself is never replayed.
+     * Sized and freed like certHashSigAlgo above. */
+    word16          reqHashSigAlgoSz;   /* SigAlgo ext length in bytes */
+    byte*           reqHashSigAlgo;     /* peer's CertificateRequest list */
+#endif
 #ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
     byte*           ourCertSigAlgo;     /* own list, see ownCertSigAlgo */
     word16          ourCertSigAlgoSz;
@@ -7481,6 +7616,24 @@ struct WOLFSSL {
     byte*           peerSctList;     /* SCT list the peer presented */
     word16          peerSctListSz;
     byte            sctRequested;    /* peer asked us for SCTs */
+#endif
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO)
+    byte            ch1Hash[WC_SHA256_DIGEST_SIZE]; /* digest of the parts of
+                                                     * the first ClientHello
+                                                     * that RFC 9846 4.2.2
+                                                     * requires the one after a
+                                                     * HelloRetryRequest to
+                                                     * repeat unchanged */
+    byte            ch1HashSz;          /* 0 until that digest is taken */
+    byte            ch1PskId[WOLFSSL_MAX_SECOND_CH_PSKS][WC_SHA256_DIGEST_SIZE];
+                                        /* digest of each PSK identity offered
+                                         * by the first ClientHello, in the
+                                         * order they were offered */
+    byte            ch1PskIdCnt;        /* identities held in ch1PskId */
+    byte            ch1PskIdTrunc;      /* the hello offered more identities
+                                         * than ch1PskId holds, so the list is
+                                         * incomplete and not comparable */
 #endif
 #if defined(HAVE_ECC) || defined(HAVE_ED25519) || defined(HAVE_ED448) || \
     defined(WOLFSSL_HAVE_MLDSA)
@@ -8441,6 +8594,8 @@ WOLFSSL_LOCAL void DoCertFatalAlert(WOLFSSL* ssl, int ret);
 
 WOLFSSL_LOCAL int cipherExtraData(WOLFSSL* ssl);
 WOLFSSL_LOCAL word32 MacSize(const WOLFSSL* ssl);
+WOLFSSL_LOCAL word32 MacSizeSpecs(const WOLFSSL* ssl,
+                                 const CipherSpecs* specs);
 
 #ifndef NO_WOLFSSL_CLIENT
     WOLFSSL_LOCAL int HaveUniqueSessionObj(WOLFSSL* ssl);
@@ -8473,6 +8628,14 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
     #endif /* WOLFSSL_API_PREFIX_MAP */
     WOLFSSL_LOCAL DtlsMsg* DtlsMsgNew(word32 sz, byte tx, void* heap);
     WOLFSSL_LOCAL void DtlsMsgDelete(DtlsMsg* item, void* heap);
+/* Largest message_seq a ClientHello may carry before the cookie exchange has
+ * completed: the first hello (0) and the one resent in answer to a
+ * HelloVerifyRequest (1). A stateless server cannot tell which it is looking
+ * at, so it accepts either and nothing beyond. */
+#ifndef DTLS_CH_PRECOOKIE_SEQ_MAX
+    #define DTLS_CH_PRECOOKIE_SEQ_MAX 1
+#endif
+
     WOLFSSL_TEST_VIS void DtlsMsgListDelete(DtlsMsg* head, void* heap);
     WOLFSSL_TEST_VIS void wolfssl_local_DtlsMsgListPurge(WOLFSSL* ssl);
     WOLFSSL_TEST_VIS DtlsMsg* wolfssl_local_DtlsMsgListNextReady(WOLFSSL* ssl);
@@ -8528,7 +8691,10 @@ WOLFSSL_LOCAL int Tls13KeyUpdateLimitReached(WOLFSSL* ssl);
     WOLFSSL_LOCAL int GetDtlsHandShakeHeader(WOLFSSL *ssl, const byte *input,
         word32 *inOutIdx, byte *type, word32 *size, word32 *fragOffset,
         word32 *fragSz, word32 totalSz);
-    WOLFSSL_LOCAL int DtlsMsgDrain(WOLFSSL *ssl);
+#ifdef WOLFSSL_API_PREFIX_MAP
+    #define DtlsMsgDrain wolfSSL_DtlsMsgDrain
+#endif
+    WOLFSSL_TEST_VIS int DtlsMsgDrain(WOLFSSL *ssl);
     WOLFSSL_LOCAL int SendHelloVerifyRequest(WOLFSSL* ssl,
         const byte* cookie, byte cookieSz);
 
@@ -8741,6 +8907,27 @@ WOLFSSL_LOCAL int SetKeys(Ciphers* enc, Ciphers* dec, Keys* keys,
     CipherSpecs* specs, int side, void* heap, int devId, WC_RNG* rng,
     int tls13);
 WOLFSSL_LOCAL int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side);
+
+/* Cipher parameters for the record layer, per direction.
+ *
+ * Outside a renegotiation these are ssl->specs. During one, ssl->specs has
+ * already moved to the suite being negotiated - the handshake needs its key
+ * exchange, signature algorithm and hash as soon as the hello is parsed -
+ * while each direction keeps the parameters it is actually keyed for until its
+ * own ChangeCipherSpec. */
+#ifdef WOLFSSL_SCR_STAGE_SPECS
+    #define WOLFSSL_SPECS_W(ssl)                                        \
+        (((ssl)->secure_renegotiation != NULL &&                        \
+          (ssl)->secure_renegotiation->enc_specs_set) ?                 \
+            &(ssl)->secure_renegotiation->enc_specs : &(ssl)->specs)
+    #define WOLFSSL_SPECS_R(ssl)                                        \
+        (((ssl)->secure_renegotiation != NULL &&                        \
+          (ssl)->secure_renegotiation->dec_specs_set) ?                 \
+            &(ssl)->secure_renegotiation->dec_specs : &(ssl)->specs)
+#else
+    #define WOLFSSL_SPECS_W(ssl) (&(ssl)->specs)
+    #define WOLFSSL_SPECS_R(ssl) (&(ssl)->specs)
+#endif
 
 /* Set*Internal and Set*External functions */
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
@@ -9102,6 +9289,7 @@ WOLFSSL_TEST_VIS int wolfssl_local_CreateCookieExt(const WOLFSSL* ssl,
 
 WOLFSSL_LOCAL int TranslateErrorToAlert(int err);
 WOLFSSL_LOCAL int RevocationAlert(int err);
+WOLFSSL_LOCAL void SendAlertForHandshakeError(WOLFSSL* ssl);
 
 #if defined(OPENSSL_EXTRA) || defined(WOLFSSL_WPAS_SMALL)
 WOLFSSL_LOCAL void* wolfssl_sk_pop_type(WOLFSSL_STACK* sk,

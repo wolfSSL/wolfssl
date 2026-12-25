@@ -42,6 +42,11 @@ int test_scr_verify_data_mismatch(void);
 int test_scr_different_cert(void);
 int test_scr_resumed_different_cert(void);
 int test_scr_no_renegotiation_option(void);
+int test_scr_refuse_count_bound(void);
+int test_client_no_cache_without_id_or_ticket(void);
+int test_scr_server_refuses_suite_change(void);
+int test_scr_etm_renegotiation_downgrade(void);
+int test_scr_client_version_repeated(void);
 int test_helloRequest_no_renegotiation_option(void);
 int test_helloRequest_advertise_only_refused(void);
 int test_tls13_hrr_cipher_suite_mismatch(void);
@@ -101,6 +106,8 @@ int test_wolfSSL_custom_ext_add_null(void);
         TEST_DECL_GROUP("tls", test_scr_different_cert),                     \
         TEST_DECL_GROUP("tls", test_scr_resumed_different_cert),             \
         TEST_DECL_GROUP("tls", test_scr_no_renegotiation_option),            \
+        TEST_DECL_GROUP("tls", test_scr_refuse_count_bound),            \
+        TEST_DECL_GROUP("tls", test_scr_client_version_repeated),           \
         TEST_DECL_GROUP("tls", test_helloRequest_no_renegotiation_option),   \
         TEST_DECL_GROUP("tls", test_helloRequest_advertise_only_refused),    \
         TEST_DECL_GROUP("tls", test_tls13_hrr_cipher_suite_mismatch),        \

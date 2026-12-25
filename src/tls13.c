@@ -5119,6 +5119,11 @@ typedef struct Sch13Args {
     word32 idx;
     int    sendSz;
     word32 length;
+    /* Bytes of cipher_suites this hello will write. Taken from
+     * suites->suiteSz, and held on args so the size the length was computed
+     * from in TLS_ASYNC_BEGIN is the one written later, even if an async build
+     * re-enters in between and the suite list has been filtered since. */
+    word16 offeredSuiteSz;
 #if defined(HAVE_ECH)
     int clientRandomOffset;
     word32 preXLength;
@@ -5197,13 +5202,56 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             (ssl->session->version.major != ssl->version.major ||
              ssl->session->version.minor != ssl->version.minor)) {
     #ifndef WOLFSSL_NO_TLS12
-        if (ssl->session->version.major == ssl->version.major &&
-            ssl->session->version.minor < ssl->version.minor) {
-            /* Cannot resume with a different protocol version. */
-            ssl->options.resuming = 0;
-            ssl->version.major = ssl->session->version.major;
-            ssl->version.minor = ssl->session->version.minor;
-            return SendClientHello(ssl);
+        /* Is the session older than the version about to be offered? DTLS
+         * minor numbers run backwards, so the comparison flips there. */
+        byte sessionOlder;
+        if (ssl->options.dtls)
+            sessionOlder = ssl->session->version.minor > ssl->version.minor;
+        else
+            sessionOlder = ssl->session->version.minor < ssl->version.minor;
+
+        if ((ssl->session->version.major == ssl->version.major) &&
+                sessionOlder) {
+            /* A session from before TLS 1.3 cannot be resumed as a PSK, but it
+             * is still worth offering: its ID goes out in legacy_session_id
+             * (GetTls13SessionId() below) and a server answering with TLS 1.2
+             * or lower can resume it there. OpenSSL does the same, and giving
+             * up instead would also narrow the versions on offer.
+             *
+             * Nothing more is needed here: the ID is written unconditionally,
+             * the pre_shared_key extension is built only for a TLS 1.3 session,
+             * and DoTls13ServerHello() clears resuming if the server picks TLS
+             * 1.3 without a PSK.
+             *
+             * The TLS 1.3 suites stay in the hello's cipher_suites. The
+             * hello still offers TLS 1.3 in supported_versions, and a server
+             * that declines the session needs a TLS 1.3 suite to choose from
+             * if it is to negotiate 1.3 at all; leaving them out made the
+             * version unnegotiable for that connection. They also stay in
+             * ssl->suites, which is what the client matches the ServerHello
+             * against - removing them there would turn a server picking one
+             * into MATCH_SUITE_ERROR rather than letting SetCipherSpecs()
+             * reject it as UNSUPPORTED_SUITE before any key is derived, which
+             * test_tls12_server_hello_tls13_suite() pins.
+             *
+             * The branch is otherwise empty: it selects the "do nothing" case
+             * out of the else below. */
+    #ifdef HAVE_ECH
+            /* Except for ECH, which cannot be reconciled with this session:
+             * ECH requires TLS 1.3 and the session can only be resumed below
+             * it, so a hello offering both would be carrying a session it can
+             * never resume. TLSX_PopulateExtensions() refuses the same
+             * combination from the other direction - an ECH client whose
+             * version is already below 1.3 - and this is the case that reaches
+             * neither, because the version on offer is 1.3 while the session
+             * is not. Fail before writing anything, so no ClientHello goes
+             * out. Covered by test_wolfSSL_Tls13_ECH_tls12_resume(). */
+            if ((ssl->echConfigs != NULL) && (!ssl->options.disableECH)) {
+                WOLFSSL_MSG("ECH configs set but session is pre-TLS 1.3");
+                WOLFSSL_ERROR_VERBOSE(BAD_STATE_E);
+                return BAD_STATE_E;
+            }
+    #endif /* HAVE_ECH */
         }
         else
     #endif
@@ -5257,7 +5305,8 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif /* WOLFSSL_DTLS13 */
 
     /* Version | Random | Cipher Suites | Compression */
-    args->length = VERSION_SZ + RAN_LEN + suites->suiteSz +
+    args->offeredSuiteSz = suites->suiteSz;
+    args->length = VERSION_SZ + RAN_LEN + args->offeredSuiteSz +
             SUITE_LEN + COMP_LEN + ENUM_LEN;
 #ifdef WOLFSSL_QUIC
     if (WOLFSSL_IS_QUIC(ssl)) {
@@ -5321,6 +5370,12 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             return ret;
     }
 #endif
+
+    /* Every extension is in place now, so settle the one whose position must
+     * not change between the two ClientHellos. */
+    ret = TLSX_SupportedVersionsToFront(ssl);
+    if (ret != 0)
+        return ret;
 
     /* find length of outer and inner */
 #if defined(HAVE_ECH)
@@ -5442,7 +5497,11 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             args->sendSz += DTLS_RECORD_EXTRA + DTLS_HANDSHAKE_EXTRA;
 #endif /* WOLFSSL_DTLS13 */
 
-#ifdef WOLFSSL_DTLS_CH_FRAG
+/* The empty-key-share fallback is for DTLS 1.3 only: dtls13SendCh1Frag, which
+ * selects it, is an option bit that only exists with DTLS 1.3, and a DTLS 1.2
+ * ClientHello carries no key share to empty. WOLFSSL_DTLS_CH_FRAG by itself
+ * now means DTLS 1.2 reassembly as well, so it cannot gate this on its own. */
+#if defined(WOLFSSL_DTLS_CH_FRAG) && defined(WOLFSSL_DTLS13)
         /* A first CH that may not be fragmented goes out with an empty key
          * share instead */
         if (ssl->options.dtls && args->sendSz > maxFrag &&
@@ -5466,7 +5525,7 @@ int SendTls13ClientHello(WOLFSSL* ssl)
             }
             WOLFSSL_MSG("Sending empty key share so we don't fragment CH1");
         }
-#endif
+#endif /* WOLFSSL_DTLS_CH_FRAG && WOLFSSL_DTLS13 */
     }
 
     /* Check buffers are big enough and grow if needed. */
@@ -5526,11 +5585,11 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 #endif /* WOLFSSL_DTLS13 */
 
     /* Cipher suites */
-    c16toa(suites->suiteSz, args->output + args->idx);
+    c16toa(args->offeredSuiteSz, args->output + args->idx);
     args->idx += OPAQUE16_LEN;
     XMEMCPY(args->output + args->idx, &suites->suites,
-        suites->suiteSz);
-    args->idx += suites->suiteSz;
+        args->offeredSuiteSz);
+    args->idx += args->offeredSuiteSz;
 #ifdef WOLFSSL_DEBUG_TLS
     {
         int ii;
@@ -6748,6 +6807,78 @@ static int DoTls13EncryptedExtensions(WOLFSSL* ssl, const byte* input,
  * size      The length of the current handshake message.
  * returns 0 on success and otherwise failure.
  */
+/* Decide what the client answers a CertificateRequest with.
+ *
+ * Split out of DoTls13CertificateRequest() so it can be run again from
+ * wolfSSL_connect_TLSv13() after the cert setup callback asked to be called
+ * back: the CertificateRequest is marked received as it is parsed and is never
+ * replayed, so this tail - the credential check and the sendVerify decision
+ * that depends on it - would otherwise be skipped. Everything it reads is on
+ * ssl, apart from the request's signature algorithms, which are passed in:
+ * DoTls13CertificateRequest() hands over the list it has just parsed, while
+ * the deferred path hands over ssl->reqHashSigAlgo, the copy it kept for that
+ * purpose. Taking them as a parameter keeps every build using the peer's list,
+ * including those without WOLFSSL_CERT_SETUP_CB, where no copy is kept because
+ * nothing can defer.
+ *
+ * Both callers are in this file, so the split costs a build without
+ * WOLFSSL_CERT_SETUP_CB nothing: internal linkage leaves that build, which has
+ * only the one call, free to fold this back into its caller.
+ *
+ * @param [in, out] ssl            The TLS 1.3 client connection.
+ * @param [in]      reqSigAlgo     The CertificateRequest's signature
+ *                                 algorithms, or NULL when it carried none.
+ * @param [in]      reqSigAlgoSz   Length of reqSigAlgo in bytes.
+ *
+ * @return  0 on success.
+ * @return  INVALID_PARAMETER when no signature algorithm can be agreed.
+ * @return  NO_CERT_ERROR when a certificate is required and none is set and
+ *          the build defines WOLFSSL_NO_CLIENT_CERT_ERROR.
+ */
+static int CompleteTls13CertificateRequest(WOLFSSL* ssl,
+    const byte* reqSigAlgo, word16 reqSigAlgoSz)
+{
+#if defined(HAVE_ECH)
+    /* RFC 9849 s6.1.7: ECH was offered but rejected by the server...
+     * the client MUST respond with an empty Certificate message. */
+    if (EchRejected(ssl)) {
+        ssl->options.sendVerify = SEND_BLANK_CERT;
+    }
+    else
+#endif
+    if ((ssl->buffers.certificate && ssl->buffers.certificate->buffer &&
+            ((ssl->buffers.key && ssl->buffers.key->buffer)
+        #ifdef HAVE_PK_CALLBACKS
+            || wolfSSL_CTX_IsPrivatePkSet(ssl->ctx)
+        #endif
+            ))
+        #ifdef OPENSSL_EXTRA
+            || (ssl->ctx->certSetupCb != NULL)
+        #endif
+            ) {
+        if (PickHashSigAlgo(ssl, reqSigAlgo, reqSigAlgoSz, 0) != 0) {
+            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+            return INVALID_PARAMETER;
+        }
+        ssl->options.sendVerify = SEND_CERT;
+    }
+    else {
+#ifndef WOLFSSL_NO_CLIENT_CERT_ERROR
+        ssl->options.sendVerify = SEND_BLANK_CERT;
+#else
+        WOLFSSL_MSG("Certificate required but none set on client");
+        /* RFC 8446 Section 4.4.2.4: send certificate_required when a
+         * peer (here, the client) cannot provide a certificate that the
+         * other peer required. */
+        SendAlert(ssl, alert_fatal, certificate_required);
+        WOLFSSL_ERROR_VERBOSE(NO_CERT_ERROR);
+        return NO_CERT_ERROR;
+#endif
+    }
+
+    return 0;
+}
+
 static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
                                      word32* inOutIdx, word32 size)
 {
@@ -6881,59 +7012,36 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
     SetPeerSha1CertSigs(ssl, &peerSuites);
 #endif
 
-#ifdef WOLFSSL_CERT_SETUP_CB
-    if (
-        /* no client cert is sent when ECH is rejected */
-        !EchRejected(ssl) &&
-        (ret = CertSetupCbWrapper(ssl)) != 0)
-        return ret;
-#endif
-
-#if defined(HAVE_ECH)
-    /* RFC 9849 s6.1.7: ECH was offered but rejected by the server...
-     * the client MUST respond with an empty Certificate message. */
-    if (EchRejected(ssl)) {
-        ssl->options.sendVerify = SEND_BLANK_CERT;
+#if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS) && \
+    !defined(NO_WOLFSSL_CLIENT)
+    /* Keep the request's signature algorithms for the tail below, which the
+     * cert setup callback can defer to a later wolfSSL_connect(). They cannot
+     * go in ssl->suites->hashSigAlgo: that is our own advertised list, and
+     * DoTls13CertificateVerify() checks the peer's choice against it. */
+    XFREE(ssl->reqHashSigAlgo, ssl->heap, DYNAMIC_TYPE_TLSX);
+    ssl->reqHashSigAlgo = NULL;
+    ssl->reqHashSigAlgoSz = 0;
+    if (peerSuites.hashSigAlgoSz > 0) {
+        ssl->reqHashSigAlgo = (byte*)XMALLOC(peerSuites.hashSigAlgoSz,
+            ssl->heap, DYNAMIC_TYPE_TLSX);
+        if (ssl->reqHashSigAlgo == NULL)
+            return MEMORY_E;
+        XMEMCPY(ssl->reqHashSigAlgo, peerSuites.hashSigAlgo,
+            peerSuites.hashSigAlgoSz);
+        ssl->reqHashSigAlgoSz = peerSuites.hashSigAlgoSz;
     }
-    else
 #endif
-    if ((ssl->buffers.certificate && ssl->buffers.certificate->buffer &&
-        ((ssl->buffers.key && ssl->buffers.key->buffer)
-        #ifdef HAVE_PK_CALLBACKS
-            || wolfSSL_CTX_IsPrivatePkSet(ssl->ctx)
-        #endif
-    ))
-        #ifdef OPENSSL_EXTRA
-            || ssl->ctx->certSetupCb != NULL
-        #endif
-            ) {
-        if (PickHashSigAlgo(ssl, peerSuites.hashSigAlgo,
-                            peerSuites.hashSigAlgoSz, 0) != 0) {
-            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
-            return INVALID_PARAMETER;
-        }
-        ssl->options.sendVerify = SEND_CERT;
-    }
-    else {
-#ifndef WOLFSSL_NO_CLIENT_CERT_ERROR
-        ssl->options.sendVerify = SEND_BLANK_CERT;
-#else
-        WOLFSSL_MSG("Certificate required but none set on client");
-        /* RFC 8446 Section 4.4.2.4: send certificate_required when a
-         * peer (here, the client) cannot provide a certificate that the
-         * other peer required. */
-        SendAlert(ssl, alert_fatal, certificate_required);
-        WOLFSSL_ERROR_VERBOSE(NO_CERT_ERROR);
-        return NO_CERT_ERROR;
-#endif
-    }
 
 #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
     {
         /* CertReqCtx has one byte at end for context value.
         * Increase size to handle other implementations sending more than one byte.
         * That is, allocate extra space, over one byte, to hold the context value.
-        */
+        *
+        * Pushed before the cert setup callback rather than after the tail
+        * below: the callback may defer the tail to a later wolfSSL_connect(),
+        * and the context has to be recorded exactly once, from the message
+        * that carried it. */
         CertReqCtx* certReqCtx = (CertReqCtx*)XMALLOC(
             sizeof(CertReqCtx) + (reqCtxLen == 0 ? 0 : reqCtxLen - 1),
             ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -6945,6 +7053,34 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
         ssl->certReqCtx = certReqCtx;
     }
 #endif
+
+#ifdef WOLFSSL_CERT_SETUP_CB
+    /* During the handshake the callback and the tail below are run from
+     * wolfSSL_connect_TLSv13() instead of here, once the server's flight has
+     * been read. A deferral returned from the middle of that flight would
+     * abort ProcessReply() with records still unread, and the next attempt
+     * resumed against a disturbed read state - the client failed to decrypt
+     * and the server saw a fatal alert. At FIRST_REPLY_DONE there is nothing
+     * half-read to resume into, so the callback can ask to be called again as
+     * many times as it needs.
+     *
+     * Post-handshake auth does not pass through that state, so it keeps the
+     * inline path and the deferral it cannot honour. */
+    if ((!EchRejected(ssl)) && (ssl->ctx->certSetupCb != NULL) &&
+            (ssl->options.handShakeState != HANDSHAKE_DONE)) {
+        ssl->options.certReqCbPending = 1;
+        ret = 0;
+    }
+    else
+#endif
+    {
+#ifdef WOLFSSL_CERT_SETUP_CB
+        if ((!EchRejected(ssl)) && ((ret = CertSetupCbWrapper(ssl)) != 0))
+            return ret;
+#endif
+        ret = CompleteTls13CertificateRequest(ssl, peerSuites.hashSigAlgo,
+            peerSuites.hashSigAlgoSz);
+    }
 
     WOLFSSL_LEAVE("DoTls13CertificateRequest", ret);
     WOLFSSL_END(WC_FUNC_CERTIFICATE_REQUEST_DO);
@@ -8271,6 +8407,473 @@ static int EchWriteAcceptance(WOLFSSL* ssl, byte* label, word16 labelSz,
  * returns 0 on success and otherwise failure.
  */
 
+#if defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO) && \
+    !defined(NO_WOLFSSL_SERVER)
+
+/* RFC 7685. wolfSSL does not implement the padding extension, so it has no
+ * TLSXT_ entry, but RFC 9846 4.2.2 names it as one a client may change. */
+#define TLSX_CH_PADDING 0x0015
+
+/* Is this an extension RFC 9846 4.2.2 lets the client change between its first
+ * ClientHello and the one it sends after a HelloRetryRequest? */
+static int Tls13ClientHelloExtMayChange(word16 type)
+{
+    switch (type) {
+        case TLSXT_KEY_SHARE:
+            /* "replacing the list of shares with a list containing a single
+             * KeyShareEntry from the indicated group" - the whole point of the
+             * HelloRetryRequest. */
+        case TLSXT_EARLY_DATA:
+            /* "Removing the early_data extension ... Early data is not
+             * permitted after a HelloRetryRequest." */
+        case TLSXT_COOKIE:
+            /* "Including a cookie extension if one was provided in the
+             * HelloRetryRequest." */
+        case TLSXT_PRE_SHARED_KEY:
+            /* "Updating the pre_shared_key extension ... by recomputing the
+             * obfuscated_ticket_age and binder values and (optionally)
+             * removing any PSKs which are incompatible with the server's
+             * indicated cipher suite." Only the ages and binders may move,
+             * so the identities are checked by Tls13CheckPskIdentities()
+             * rather than left unchecked with the rest of the extension. */
+        case TLSX_CH_PADDING:
+            /* "Optionally adding, removing, or changing the length of the
+             * padding extension." */
+            return 1;
+#if defined(HAVE_ECH)
+        case TLSXT_ECH:
+            /* Not on the RFC 9846 list, but RFC 9849 has the client re-encrypt
+             * the ECH payload for the second ClientHello, so it differs
+             * legitimately. Skipping it keeps this check from rejecting a
+             * conformant ECH client; the cost is that the ECH extension itself
+             * is not covered. */
+            return 1;
+#endif
+        default:
+            return 0;
+    }
+}
+
+/* Digest the parts of a ClientHello that RFC 9846 4.2.2 requires to come back
+ * unchanged after a HelloRetryRequest: the fixed fields, and every extension
+ * Tls13ClientHelloExtMayChange() does not excuse, in the order they appear.
+ *
+ * The extension block's own length is not hashed - it moves whenever
+ * key_share, cookie or padding do - and neither is any excused extension, so
+ * removing early_data and adding a cookie leaves the rest of the digest alone.
+ * Order is part of what must not change, which
+ * test-tls13-shuffled-extentions.py asserts down to a probe that reverses only
+ * the six standard extensions.
+ *
+ * @param [in]  input    ClientHello body.
+ * @param [in]  helloSz  Length of input in bytes.
+ * @param [out] hash     Digest of the parts that must not change.
+ * @param [out] hashSz   Digest length, 0 when the message does not walk
+ *                       cleanly. Not this function's to report: it runs
+ *                       before DoTls13ClientHello has validated anything,
+ *                       and the parse that follows rejects it.
+ *
+ * @return  0 on success.
+ * @return  Error from wc_HashInit(), wc_HashUpdate() or wc_HashFinal() when
+ *          the digest cannot be taken.
+ */
+static int Tls13HashClientHello(const byte* input, word32 helloSz, byte* hash,
+                                word32* hashSz)
+{
+    wc_HashAlg h;
+    enum wc_HashType hashType = WC_HASH_TYPE_SHA256;
+    word32 idx;
+    word32 extEnd;
+    word16 len16;
+    byte   len8;
+    int    ret;
+
+    *hashSz = 0;
+
+    /* legacy_version, random, then legacy_session_id. */
+    if (helloSz < OPAQUE16_LEN + RAN_LEN + OPAQUE8_LEN)
+        return 0;
+    idx = OPAQUE16_LEN + RAN_LEN;
+    len8 = input[idx++];
+    if (idx + len8 > helloSz)
+        return 0;
+    idx += len8;
+
+    /* cipher_suites */
+    if (idx + OPAQUE16_LEN > helloSz)
+        return 0;
+    ato16(input + idx, &len16);
+    idx += OPAQUE16_LEN;
+    if (idx + len16 > helloSz)
+        return 0;
+    idx += len16;
+
+    /* legacy_compression_methods */
+    if (idx + OPAQUE8_LEN > helloSz)
+        return 0;
+    len8 = input[idx++];
+    if (idx + len8 > helloSz)
+        return 0;
+    idx += len8;
+
+    ret = wc_HashInit(&h, hashType);
+    if (ret != 0)
+        return ret;
+
+    /* Everything up to the extensions is fixed and must match. */
+    ret = wc_HashUpdate(&h, hashType, input, idx);
+
+    if ((ret == 0) && (idx + OPAQUE16_LEN <= helloSz)) {
+        ato16(input + idx, &len16);
+        idx += OPAQUE16_LEN;
+        extEnd = idx + len16;
+        if (extEnd > helloSz) {
+            /* Malformed - leave *hashSz at 0 and let the parse say so. */
+            wc_HashFree(&h, hashType);
+            return 0;
+        }
+        while ((ret == 0) && (idx + OPAQUE16_LEN + OPAQUE16_LEN <= extEnd)) {
+            word16 type;
+            word16 size;
+
+            ato16(input + idx, &type);
+            ato16(input + idx + OPAQUE16_LEN, &size);
+            if (idx + OPAQUE16_LEN + OPAQUE16_LEN + size > extEnd) {
+                wc_HashFree(&h, hashType);
+                return 0;
+            }
+
+            if (!Tls13ClientHelloExtMayChange(type)) {
+                /* Type and length go in as well as the body, so a body moving
+                 * between two extensions cannot go unnoticed. */
+                ret = wc_HashUpdate(&h, hashType, input + idx,
+                        (word32)(OPAQUE16_LEN + OPAQUE16_LEN + size));
+            }
+            idx += (word32)(OPAQUE16_LEN + OPAQUE16_LEN + size);
+        }
+    }
+
+    if (ret == 0)
+        ret = wc_HashFinal(&h, hashType, hash);
+    wc_HashFree(&h, hashType);
+
+    if (ret == 0)
+        *hashSz = WC_SHA256_DIGEST_SIZE;
+    return ret;
+}
+
+/* Find the PskIdentity list of a ClientHello's pre_shared_key extension.
+ *
+ * @param [in]  input    ClientHello body, from legacy_version.
+ * @param [in]  helloSz  Length of the body.
+ * @param [out] start    Index of the first PskIdentity.
+ * @param [out] end      Index one past the last PskIdentity.
+ *
+ * @return  1 when the list was found and is well formed.
+ * @return  0 when there is no pre_shared_key extension, or the message is
+ *          malformed - the parse proper reports that.
+ */
+static int Tls13PskIdentityList(const byte* input, word32 helloSz,
+                                word32* start, word32* end)
+{
+    word32 idx;
+    word32 extEnd;
+    word16 len16;
+    byte   len8;
+
+    *start = 0;
+    *end = 0;
+
+    /* legacy_version, random, then legacy_session_id. */
+    if (helloSz < OPAQUE16_LEN + RAN_LEN + OPAQUE8_LEN)
+        return 0;
+    idx = OPAQUE16_LEN + RAN_LEN;
+    len8 = input[idx++];
+    if (idx + len8 > helloSz)
+        return 0;
+    idx += len8;
+
+    /* cipher_suites */
+    if (idx + OPAQUE16_LEN > helloSz)
+        return 0;
+    ato16(input + idx, &len16);
+    idx += OPAQUE16_LEN + len16;
+    if (idx > helloSz)
+        return 0;
+
+    /* legacy_compression_methods */
+    if (idx + OPAQUE8_LEN > helloSz)
+        return 0;
+    len8 = input[idx++];
+    if (idx + len8 > helloSz)
+        return 0;
+    idx += len8;
+
+    /* extensions */
+    if (idx + OPAQUE16_LEN > helloSz)
+        return 0;
+    ato16(input + idx, &len16);
+    idx += OPAQUE16_LEN;
+    extEnd = idx + len16;
+    if (extEnd > helloSz)
+        return 0;
+
+    while (idx + OPAQUE16_LEN + OPAQUE16_LEN <= extEnd) {
+        word16 type;
+        word16 size;
+
+        ato16(input + idx, &type);
+        ato16(input + idx + OPAQUE16_LEN, &size);
+        idx += OPAQUE16_LEN + OPAQUE16_LEN;
+        if (idx + size > extEnd)
+            return 0;
+
+        if (type == TLSXT_PRE_SHARED_KEY) {
+            /* PskIdentity list length, then the identities. The binders
+             * follow and are not wanted: they change legitimately. */
+            if (size < OPAQUE16_LEN)
+                return 0;
+            ato16(input + idx, &len16);
+            if (OPAQUE16_LEN + (word32)len16 > size)
+                return 0;
+            *start = idx + OPAQUE16_LEN;
+            *end = *start + len16;
+            return 1;
+        }
+        idx += size;
+    }
+
+    return 0;
+}
+
+/* Digest of one PskIdentity's identity, and the index of the next.
+ *
+ * @param [in]      input  ClientHello body, from legacy_version.
+ * @param [in]      end    Index one past the last PskIdentity.
+ * @param [in, out] idx    Index of this PskIdentity on entry, of the one after
+ *                         it on return.
+ * @param [out]     hash   Digest of the identity.
+ *
+ * @return  0 on success.
+ * @return  BUFFER_E when the identity runs past the end of the list.
+ * @return  Another negative value on hash failure.
+ */
+static int Tls13PskIdentityHash(const byte* input, word32 end, word32* idx,
+                                byte* hash)
+{
+    word16 len16;
+    word32 i = *idx;
+
+    /* identity, then obfuscated_ticket_age. */
+    if (i + OPAQUE16_LEN > end)
+        return BUFFER_E;
+    ato16(input + i, &len16);
+    i += OPAQUE16_LEN;
+    if (i + len16 + OPAQUE32_LEN > end)
+        return BUFFER_E;
+
+    *idx = i + len16 + OPAQUE32_LEN;
+    return wc_Hash(WC_HASH_TYPE_SHA256, input + i, len16, hash,
+        WC_SHA256_DIGEST_SIZE);
+}
+
+/* Keep the PSK identities the first ClientHello offered.
+ *
+ * @param [in, out] ssl      SSL object.
+ * @param [in]      input    ClientHello body, from legacy_version.
+ * @param [in]      helloSz  Length of the body.
+ *
+ * @return  0 on success, or when there is nothing to keep.
+ * @return  Another negative value on hash failure.
+ */
+static int Tls13RecordPskIdentities(WOLFSSL* ssl, const byte* input,
+                                    word32 helloSz)
+{
+    word32 idx;
+    word32 end;
+    int    ret = 0;
+
+    ssl->ch1PskIdCnt = 0;
+    ssl->ch1PskIdTrunc = 0;
+
+    if (!Tls13PskIdentityList(input, helloSz, &idx, &end))
+        return 0;
+
+    while ((ret == 0) && (idx < end)) {
+        if (ssl->ch1PskIdCnt == WOLFSSL_MAX_SECOND_CH_PSKS) {
+            ssl->ch1PskIdTrunc = 1;
+            break;
+        }
+        ret = Tls13PskIdentityHash(input, end, &idx,
+            ssl->ch1PskId[ssl->ch1PskIdCnt]);
+        if (ret == 0)
+            ssl->ch1PskIdCnt++;
+    }
+    if (ret == BUFFER_E) {
+        /* Malformed - the parse proper says so. Nothing comparable kept. */
+        ssl->ch1PskIdCnt = 0;
+        ssl->ch1PskIdTrunc = 1;
+        ret = 0;
+    }
+
+    return ret;
+}
+
+/* Check the second ClientHello's PSK identities against the first's.
+ *
+ * RFC 9846 4.2.2 lets the client update pre_shared_key by "recomputing the
+ * obfuscated_ticket_age and binder values and (optionally) removing any PSKs
+ * which are incompatible with the server's indicated cipher suite". The
+ * identities themselves are not the client's to change, so what is left must
+ * be what was offered, in the order it was offered: a subsequence of the first
+ * list. Adding one, swapping two, or editing one is refused.
+ *
+ * Algorithm:
+ *   1. Walk the identities of this hello.
+ *   2. For each, step through the kept list until it matches.
+ *   2.1 Running out of kept identities means it was added, altered or moved.
+ *   3. Carry on from the one after the match, so order is enforced.
+ *
+ * @param [in] ssl      SSL object.
+ * @param [in] input    ClientHello body, from legacy_version.
+ * @param [in] helloSz  Length of the body.
+ *
+ * @return  0 when the identities are a subsequence of the first hello's.
+ * @return  INVALID_PARAMETER when they are not.
+ * @return  Another negative value on hash failure.
+ */
+static int Tls13CheckPskIdentities(WOLFSSL* ssl, const byte* input,
+                                   word32 helloSz)
+{
+    byte   hash[WC_SHA256_DIGEST_SIZE];
+    word32 idx;
+    word32 end;
+    byte   kept = 0;
+    int    ret = 0;
+
+    /* An incomplete list is no list: a hello with more identities than there
+     * was room for cannot be told from one that reordered the rest. */
+    if (ssl->ch1PskIdTrunc)
+        return 0;
+
+    if (!Tls13PskIdentityList(input, helloSz, &idx, &end))
+        return 0;
+
+    /* 1. Walk the identities of this hello. */
+    while ((ret == 0) && (idx < end)) {
+        ret = Tls13PskIdentityHash(input, end, &idx, hash);
+        if (ret != 0)
+            break;
+
+        /* 2. For each, step through the kept list until it matches. */
+        while ((kept < ssl->ch1PskIdCnt) &&
+                (XMEMCMP(hash, ssl->ch1PskId[kept],
+                         WC_SHA256_DIGEST_SIZE) != 0)) {
+            kept++;
+        }
+        /* 2.1 Running out means it was added, altered or moved. */
+        if (kept == ssl->ch1PskIdCnt) {
+            WOLFSSL_MSG("Second ClientHello changed its PSK identities");
+            WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+            return INVALID_PARAMETER;
+        }
+        /* 3. Carry on from the one after the match. */
+        kept++;
+    }
+    if (ret == BUFFER_E) {
+        /* Malformed - the parse proper says so. */
+        ret = 0;
+    }
+
+    return ret;
+}
+
+/* Remember the first ClientHello, and check the one after a HelloRetryRequest
+ * against it.
+ *
+ * RFC 9846 4.2.2 requires the client to send the same ClientHello apart from a
+ * closed list of changes. It is written as a client MUST with no matching
+ * server MUST, so this is hardening rather than conformance and lives behind
+ * WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO. A client that trips it has only
+ * changed its own offer: the transcript covers both hellos, so a peer in the
+ * middle cannot use this to change what was negotiated. */
+static int Tls13CheckClientHelloUnchanged(WOLFSSL* ssl, const byte* input,
+                                          word32 helloSz)
+{
+    byte   hash[WC_SHA256_DIGEST_SIZE];
+    word32 hashSz = 0;
+    int    ret;
+
+#ifdef HAVE_ECH
+    /* Only the ClientHello that was on the wire. With ECH, DoTls13ClientHello()
+     * is called a second time for the inner hello - a different message with
+     * its own extensions - so digesting that one would replace the outer
+     * hello's digest and then reject the conformant second hello that follows.
+     * RFC 9846 4.2.2 is about the handshake's ClientHello, which for an ECH
+     * connection is the outer one; RFC 9849 governs the inner. */
+    if (ssl->options.echProcessingInner)
+        return 0;
+
+    /* And nothing at all once ECH has been decrypted for this connection.
+     * wolfSSL's own ECH client draws a fresh ClientHelloOuter.random for the
+     * second hello while the rest stays byte for byte identical, so the
+     * comparison fires on every wolfSSL-to-wolfSSL ECH handshake taking a
+     * HelloRetryRequest. Whether a ClientHelloOuter may change its random is a
+     * question about the client, which this server-side option has no business
+     * settling.
+     *
+     * Keyed on connection state, not on the hello carrying an
+     * encrypted_client_hello extension: that is widely sent as GREASE, so
+     * exempting on its presence would let any client switch the check off with
+     * a dummy extension. echAccepted is set only where the payload actually
+     * decrypted, which cannot be faked. */
+    if (ssl->options.echAccepted)
+        return 0;
+#endif
+
+    /* TLS only. A DTLS ClientHello carries a legacy_cookie between
+     * legacy_session_id and cipher_suites (RFC 9147 5.3) that this walker does
+     * not model, so on DTLS every later field was read one byte early. Teaching
+     * the walker to skip it is not enough: with the walk corrected the
+     * comparison then fires on a legitimate DTLS 1.3 second hello and
+     * test_dtls13_frag_ch_pq_no_cookie fails, because a fragmented DTLS hello
+     * legitimately differs between the two in ways this TLS-shaped comparison
+     * does not model. DTLS is excluded outright rather than half-checked; RFC
+     * 9846 4.2.2 is a TLS 1.3 rule and the cookie exchange already binds a DTLS
+     * client's two hellos. */
+    if (ssl->options.dtls)
+        return 0;
+
+    ret = Tls13HashClientHello(input, helloSz, hash, &hashSz);
+    if ((ret != 0) || (hashSz == 0))
+        return ret;
+
+    if (ssl->msgsReceived.got_client_hello < 2) {
+        XMEMCPY(ssl->ch1Hash, hash, hashSz);
+        ssl->ch1HashSz = (byte)hashSz;
+        return Tls13RecordPskIdentities(ssl, input, helloSz);
+    }
+
+    /* Second ClientHello. Nothing stored means the first was handled without
+     * keeping state - DTLS answering a cookie - where there is nothing to
+     * compare against. The cookie carries a transcript hash of the whole first
+     * hello, key_share included, so it cannot stand in for this digest. */
+    if (ssl->ch1HashSz == 0)
+        return 0;
+
+    if ((hashSz != (word32)ssl->ch1HashSz) ||
+            (XMEMCMP(hash, ssl->ch1Hash, hashSz) != 0)) {
+        WOLFSSL_MSG("Second ClientHello is not the first one unmodified");
+        WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+        return INVALID_PARAMETER;
+    }
+
+    /* The digest leaves pre_shared_key out, so its identities are checked
+     * separately against the ones the first hello offered. */
+    return Tls13CheckPskIdentities(ssl, input, helloSz);
+}
+#endif /* WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO && !NO_WOLFSSL_SERVER */
+
 typedef struct Dch13Args {
     ProtocolVersion pv;
     word32          idx;
@@ -8283,7 +8886,17 @@ static void FreeDch13Args(WOLFSSL* ssl, void* pArgs)
     /* openssl compat builds hang on to the client suites until WOLFSSL object
      * is destroyed */
 #ifndef OPENSSL_EXTRA
-    if (ssl->clSuites) {
+    /* Not while the certificate setup callback has asked to be called again.
+     * A pre-1.3 ClientHello is handled by DoClientHello() from inside
+     * DoTls13ClientHello(), which then falls through to here; DoClientHello()
+     * deliberately keeps ssl->clSuites alive for that retry, because
+     * CompleteClientHello() runs on the next wolfSSL_accept() and hands it to
+     * MatchSuite(). Freeing it here would undo that and pass a NULL. */
+    if (ssl->clSuites
+    #ifdef WOLFSSL_CERT_SETUP_CB
+            && (!ssl->options.certSetupCbPending)
+    #endif
+            ) {
         XFREE(ssl->clSuites, ssl->heap, DYNAMIC_TYPE_SUITES);
         ssl->clSuites = NULL;
     }
@@ -8357,6 +8970,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     byte sessIdSz;
     int wantDowngrade = 0;
     word16 totalExtSz = 0;
+#if defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO) && \
+    !defined(NO_WOLFSSL_SERVER)
+    int chRet;
+#endif
 
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CID)
     /* Reset for each ClientHello, including retries and legacy fallbacks. */
@@ -8389,6 +9006,19 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 
     args->idx = *inOutIdx;
     args->begin = args->idx;
+
+#if defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* Before anything is parsed, so a second ClientHello that was changed is
+     * refused without doing the key share work the rest of this function
+     * would. Kept out of ret, which holds VERSION_ERROR until a supported
+     * version is parsed and must still say so if none is. */
+    chRet = Tls13CheckClientHelloUnchanged(ssl, input + args->begin, helloSz);
+    if (chRet != 0) {
+        ret = chRet;
+        goto exit_dch;
+    }
+#endif
 
     /* protocol version, random and session id length check */
     if (OPAQUE16_LEN + RAN_LEN + OPAQUE8_LEN > helloSz) {
@@ -8435,12 +9065,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             args->pv.major = SSLv3_MAJOR;
             args->pv.minor = TLSv1_2_MINOR;
             wantDowngrade = 1;
-            ssl->version.minor = args->pv.minor;
         }
         /* Legacy version must be [ SSLv3_MAJOR, TLSv1_2_MINOR ] for TLS v1.3 */
         else if (args->pv.minor < TLSv1_2_MINOR) {
             wantDowngrade = 1;
-            ssl->version.minor = args->pv.minor;
         }
     }
 
@@ -8476,6 +9104,12 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             ERROR_OUT(VERSION_ERROR, exit_dch);
         }
 
+        /* ssl->version.minor still holds the server's maximum here: the
+         * branches above flag the downgrade without lowering it.
+         * DoClientHello() takes its RFC 7507 snapshot of the server maximum
+         * from this value, and TLS_FALLBACK_SCSV is enforced by comparing that
+         * snapshot against the version the client asked for, so the two have to
+         * stay distinct for every legacy version below TLS 1.2. */
         realMinor = ssl->version.minor;
         ssl->version.minor = args->pv.minor;
         ret = HashInput(ssl, input + args->begin, (int)helloSz);
@@ -14230,9 +14864,26 @@ int DoTls13Finished(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif
 #ifndef NO_WOLFSSL_SERVER
     if (ssl->options.side == WOLFSSL_SERVER_END) {
+#ifdef OPENSSL_EXTRA
+        /* Before handShakeDone is set, so post-handshake authentication - which
+         * brings another Finished through here - does not report the handshake
+         * finishing a second time. */
+        byte wasDone = ssl->options.handShakeDone;
+#endif
         ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
         ssl->options.handShakeState = HANDSHAKE_DONE;
         ssl->options.handShakeDone  = 1;
+#ifdef OPENSSL_EXTRA
+        /* TLS 1.3 raised WOLFSSL_CB_HANDSHAKE_DONE nowhere at all, so an
+         * application using the info callback saw the end of a TLS 1.2
+         * handshake but never a TLS 1.3 one. In TLS 1.3 the server finishes on
+         * receiving the client's Finished; the client finishes on sending its
+         * own, which SendTls13Finished() reports. */
+        if ((!wasDone) && (ssl->CBIS != NULL)) {
+            ssl->cbmode = WOLFSSL_CB_MODE_READ;
+            ssl->CBIS(ssl, WOLFSSL_CB_HANDSHAKE_DONE, WOLFSSL_SUCCESS);
+        }
+#endif
     }
 #endif
 
@@ -14584,9 +15235,27 @@ tls13_send_finished_derives:
 
 #ifndef NO_WOLFSSL_CLIENT
     if (ssl->options.side == WOLFSSL_CLIENT_END) {
+#ifdef OPENSSL_EXTRA
+        /* Before handShakeDone is set, as in DoTls13Finished(). Answering a
+         * post-handshake CertificateRequest sends another Finished through here
+         * - DoTls13CertificateRequest() winds connectState back to
+         * FIRST_REPLY_DONE and leaves handShakeDone set - so the guard keeps
+         * the client from reporting the handshake finished once per re-
+         * authentication. The key derivation above is already skipped on that
+         * pass by its own !handShakeDone guard. */
+        byte wasDone = ssl->options.handShakeDone;
+#endif
         ssl->options.clientState = CLIENT_FINISHED_COMPLETE;
         ssl->options.handShakeState = HANDSHAKE_DONE;
         ssl->options.handShakeDone  = 1;
+#ifdef OPENSSL_EXTRA
+        /* See DoTls13Finished(): this is the other half, the client
+         * completing the handshake as it sends its Finished. */
+        if ((!wasDone) && (ssl->CBIS != NULL)) {
+            ssl->cbmode = WOLFSSL_CB_MODE_WRITE;
+            ssl->CBIS(ssl, WOLFSSL_CB_HANDSHAKE_DONE, WOLFSSL_SUCCESS);
+        }
+#endif
     }
 #endif
 #ifndef NO_WOLFSSL_SERVER
@@ -14784,8 +15453,19 @@ static int DoTls13KeyUpdate(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     WOLFSSL_ENTER("DoTls13KeyUpdate");
 
     /* check against totalSz */
-    if (OPAQUE8_LEN != totalSz)
+    if (OPAQUE8_LEN != totalSz) {
+        /* RFC 9846 4.6.3 gives KeyUpdate exactly one byte, so any other length
+         * is a malformed message, which 6.2 calls decode_error. BUFFER_E maps
+         * to that, and the alert is sent from here because KeyUpdate is read
+         * from wolfSSL_read() while SendAlertForHandshakeError() only runs on
+         * the accept/connect path. Duplicate sends are not a risk - that helper
+         * returns early once a fatal alert has gone. Covered by the empty and
+         * large KeyUpdate probes in test-tls13-keyupdate.py. */
+        WOLFSSL_MSG("KeyUpdate message is not one byte");
+        SendAlert(ssl, alert_fatal, decode_error);
+        WOLFSSL_ERROR_VERBOSE(BUFFER_E);
         return BUFFER_E;
+    }
 
     switch (input[i]) {
         case update_not_requested:
@@ -14798,6 +15478,12 @@ static int DoTls13KeyUpdate(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
             ssl->keys.keyUpdateRespond = 1;
             break;
         default:
+            /* Same reasoning as the length check above: RFC 9846 4.6.3 defines
+             * only update_not_requested and update_requested, so any other
+             * value is an illegal_parameter and the peer has to be told
+             * wherever the message arrives, not only during the handshake. */
+            WOLFSSL_MSG("KeyUpdate message has an unknown request_update");
+            SendAlert(ssl, alert_fatal, illegal_parameter);
             WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
             return INVALID_PARAMETER;
     }
@@ -16995,6 +17681,72 @@ int DoTls13HandShakeMsg(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         return BUFFER_ERROR;
     inputLength = totalSz - *inOutIdx;
 
+    /* RFC 8446 5.1, like RFC 5246 6.2.1 before it, lets a handshake message be
+     * fragmented across records at any point, including inside its four byte
+     * header, so collect a split header here as DoHandShakeMsg() does. A
+     * downgrade capable server reads its first ClientHello here whatever
+     * version it negotiates, so a peer that splits the header - or sends one
+     * byte per record - has to be handled on this path too.
+     *
+     * Once complete, prime the pending-message buffer with it and let the
+     * reassembly path below carry the body, as for any other fragment. */
+    if ((ssl->pendingMsgSz == 0) &&
+            ((ssl->pendingHdrSz > 0) || (inputLength < HANDSHAKE_HEADER_SZ))) {
+        byte   hdrType;
+        word32 hdrSize;
+        word32 take = (word32)HANDSHAKE_HEADER_SZ - ssl->pendingHdrSz;
+
+        /* An empty handshake fragment carries nothing and makes no progress,
+         * so a peer could send them indefinitely. */
+        if (inputLength == 0) {
+            WOLFSSL_MSG("Zero length handshake fragment");
+            WOLFSSL_ERROR_VERBOSE(LENGTH_ERROR);
+            return LENGTH_ERROR;
+        }
+
+        if (take > inputLength)
+            take = inputLength;
+        XMEMCPY(ssl->pendingHdr + ssl->pendingHdrSz, input + *inOutIdx, take);
+        ssl->pendingHdrSz += (byte)take;
+        *inOutIdx   += take;
+        inputLength -= take;
+
+        if (ssl->pendingHdrSz < HANDSHAKE_HEADER_SZ) {
+            /* Still short of a full header; wait for the next record. */
+            return 0;
+        }
+
+        hdrType = ssl->pendingHdr[0];
+        c24to32(&ssl->pendingHdr[1], &hdrSize);
+
+        ret = EarlySanityCheckMsgReceived(ssl, hdrType,
+                                          min(inputLength, hdrSize));
+        if (ret != 0) {
+            ssl->pendingHdrSz = 0;
+            WOLFSSL_ERROR(ret);
+            return ret;
+        }
+
+        if (hdrSize > MAX_HANDSHAKE_SZ) {
+            WOLFSSL_MSG("Handshake message too large");
+            ssl->pendingHdrSz = 0;
+            WOLFSSL_ERROR_VERBOSE(HANDSHAKE_SIZE_ERROR);
+            return HANDSHAKE_SIZE_ERROR;
+        }
+
+        ssl->pendingMsg = (byte*)XMALLOC(hdrSize + HANDSHAKE_HEADER_SZ,
+                                         ssl->heap, DYNAMIC_TYPE_ARRAYS);
+        if (ssl->pendingMsg == NULL) {
+            ssl->pendingHdrSz = 0;
+            return MEMORY_E;
+        }
+        XMEMCPY(ssl->pendingMsg, ssl->pendingHdr, HANDSHAKE_HEADER_SZ);
+        ssl->pendingMsgType   = hdrType;
+        ssl->pendingMsgSz     = hdrSize + HANDSHAKE_HEADER_SZ;
+        ssl->pendingMsgOffset = HANDSHAKE_HEADER_SZ;
+        ssl->pendingHdrSz     = 0;
+    }
+
     /* If there is a pending fragmented handshake message,
      * pending message size will be non-zero. */
     if (ssl->pendingMsgSz == 0) {
@@ -17448,6 +18200,24 @@ int wolfSSL_connect_TLSv13(WOLFSSL* ssl)
         case FIRST_REPLY_DONE:
             if (ssl->options.certOnly)
                 return WOLFSSL_SUCCESS;
+        #if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS)
+            /* The cert setup callback asked to be called again while the
+             * CertificateRequest was being handled. That message is marked
+             * received as it is parsed and is never replayed, so its tail is
+             * run here instead, as many times as the application needs. The
+             * TLS 1.2 path does the same from wolfSSL_connect(). */
+            if (ssl->options.certReqCbPending) {
+                ssl->error = CertSetupCbWrapper(ssl);
+                if (ssl->error == 0)
+                    ssl->error = CompleteTls13CertificateRequest(ssl,
+                    ssl->reqHashSigAlgo, ssl->reqHashSigAlgoSz);
+                if (ssl->error != 0) {
+                    WOLFSSL_ERROR(ssl->error);
+                    return WOLFSSL_FATAL_ERROR;
+                }
+                ssl->options.certReqCbPending = 0;
+            }
+        #endif
         #ifdef WOLFSSL_EARLY_DATA
             /* Not on the post-handshake auth re-entry: a second
              * EndOfEarlyData restarts the write sequence number at 0. */
@@ -18457,7 +19227,7 @@ static int SendTls13ServerChangeCipher(WOLFSSL* ssl, int flush)
  * unrecoverable error occurs and 0 otherwise.
  * For more error information use wolfSSL_get_error().
  */
-int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
+static int Tls13Accept(WOLFSSL* ssl)
 {
 #if !defined(NO_CERTS) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
     word16 havePSK = 0;
@@ -18790,6 +19560,32 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
                 return WOLFSSL_FATAL_ERROR;
             }
 
+#ifdef WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO
+            /* Finish the key exchange before answering at all, so a client
+             * whose key share does not survive validation is refused with an
+             * alert and no ServerHello. RFC 8446 does not require the check to
+             * precede the ServerHello, which is why this is opt-in; it matters
+             * for a peer that stops reading at the ServerHello and would never
+             * see the alert.
+             *
+             * keyShareDerived keeps this to once per handshake:
+             * SendTls13ServerHello() below can return WANT_WRITE and bring us
+             * back through this state. */
+    #ifdef HAVE_SUPPORTED_CURVES
+        #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
+            if (!ssl->options.noPskDheKe)
+        #endif
+            {
+                if (!ssl->options.keyShareDerived) {
+                    ssl->error = TLSX_KeyShare_DeriveSecretEarly(ssl);
+                    if (ssl->error != 0)
+                        return WOLFSSL_FATAL_ERROR;
+                    ssl->options.keyShareDerived = 1;
+                }
+            }
+    #endif
+#endif
+
             if ((ssl->error = SendTls13ServerHello(ssl, server_hello)) != 0) {
                 WOLFSSL_ERROR(ssl->error);
                 return WOLFSSL_FATAL_ERROR;
@@ -18813,6 +19609,10 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
     #ifdef HAVE_SUPPORTED_CURVES
         #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
             if (!ssl->options.noPskDheKe)
+        #endif
+        #ifdef WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO
+            /* Already done before the ServerHello went out. */
+            if (!ssl->options.keyShareDerived)
         #endif
             {
                 ssl->error = TLSX_KeyShare_DeriveSecret(ssl);
@@ -19025,6 +19825,29 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
             WOLFSSL_MSG("Unknown accept state ERROR");
             return WOLFSSL_FATAL_ERROR;
     }
+}
+
+/* The server accepting a connection from a client, TLS v1.3.
+ *
+ * Thin wrapper over Tls13Accept() so a handshake giving up anywhere on the
+ * accept path still tells the peer why - see SendAlertForHandshakeError().
+ * Only the handlers reached through DoTls13HandShakeMsgType() send an alert of
+ * their own, so an error raised outside one needs this to reach the peer.
+ *
+ * @param [in, out] ssl  SSL/TLS object.
+ *
+ * @return  WOLFSSL_SUCCESS on a successful handshake.
+ * @return  WOLFSSL_FATAL_ERROR on an unrecoverable error.
+ * @return  0 otherwise. Use wolfSSL_get_error() for more information.
+ */
+int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
+{
+    int ret = Tls13Accept(ssl);
+
+    if (ret != WOLFSSL_SUCCESS)
+        SendAlertForHandshakeError(ssl);
+
+    return ret;
 }
 #endif
 

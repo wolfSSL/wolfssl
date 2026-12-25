@@ -3165,19 +3165,27 @@ void wolfSSL_CTX_set_next_proto_select_cb(WOLFSSL_CTX *s,
 
 /* Get the NPN protocol negotiated for the object.
  *
- * Not implemented - stub for OpenSSL compatibility.
+ * NPN itself is not implemented, so nothing is ever negotiated. The output
+ * arguments are still written: callers pass uninitialized locals, because
+ * OpenSSL's SSL_get0_next_proto_negotiated() always sets both - NULL and 0
+ * when there is no protocol - and then test the length before using the
+ * pointer. Leaving them untouched handed such a caller a garbage length and a
+ * garbage pointer to read through.
  *
  * @param [in]  s     SSL/TLS object.
- * @param [out] data  Negotiated protocol data.
- * @param [out] len   Length of the protocol data in bytes.
+ * @param [out] data  Negotiated protocol data. Set to NULL.
+ * @param [out] len   Length of the protocol data in bytes. Set to 0.
  */
 void wolfSSL_get0_next_proto_negotiated(const WOLFSSL *s,
     const unsigned char **data, unsigned *len)
 {
     (void)s;
-    (void)data;
-    (void)len;
-    WOLFSSL_STUB("wolfSSL_get0_next_proto_negotiated");
+    WOLFSSL_ENTER("wolfSSL_get0_next_proto_negotiated");
+
+    if (data != NULL)
+        *data = NULL;
+    if (len != NULL)
+        *len = 0;
 }
 #endif /* HAVE_ALPN */
 

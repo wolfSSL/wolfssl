@@ -5526,7 +5526,19 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #undef HAVE_XCHACHA
 #endif
 
-#if !defined(NO_KDF) && !defined(NO_HMAC)
+/* The TLS PRF - wc_PRF(), wc_PRF_TLS() and wc_PRF_TLSv1(). TLS 1.2 and every
+ * version before it derives its keys with it, so a build that has any of them
+ * must have it: src/tls.c has no other way to produce a key block and its
+ * fallback paths only report that the function is missing. TLS 1.3 derives
+ * with HKDF instead, so a build with nothing below TLS 1.3 has no caller for
+ * the PRF inside the library and does not compile it.
+ *
+ * An application that wants the PRF as a primitive in such a build - a PKCS#11
+ * provider implementing CKM_TLS_PRF, for instance - defines WOLFSSL_HAVE_PRF
+ * for itself; only the branch that would define it anyway undefines it first,
+ * so that definition survives. */
+#if !defined(NO_KDF) && !defined(NO_HMAC) && \
+    (!defined(WOLFSSL_NO_TLS12) || !defined(NO_OLD_TLS))
     #undef  WOLFSSL_HAVE_PRF
     #define WOLFSSL_HAVE_PRF
 #endif
@@ -5826,8 +5838,23 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #define WOLFSSL_DTLS_CH_FRAG
 #warning "WOLFSSL_DTLS_CH_FRAG is enabled to support ML-KEM in DTLS 1.3"
 #endif
-#if !defined(WOLFSSL_DTLS13) && defined(WOLFSSL_DTLS_CH_FRAG)
-#error "WOLFSSL_DTLS_CH_FRAG only works with DTLS 1.3"
+/* Stage the cipher parameters across a secure renegotiation, so the record
+ * layer keeps using the suite it is keyed for until the matching
+ * ChangeCipherSpec. On by default wherever secure renegotiation is built;
+ * NO_WOLFSSL_SCR_SPEC_STAGING restores the older behaviour of applying the new
+ * suite's parameters as soon as it is negotiated, which is only safe when the
+ * suite cannot change (see NO_FORCE_SCR_SAME_SUITE). */
+#if defined(HAVE_SECURE_RENEGOTIATION) && \
+    !defined(NO_WOLFSSL_SCR_SPEC_STAGING) && \
+    !defined(WOLFSSL_SCR_STAGE_SPECS)
+    #define WOLFSSL_SCR_STAGE_SPECS
+#endif
+#if defined(WOLFSSL_SCR_STAGE_SPECS) && !defined(HAVE_SECURE_RENEGOTIATION)
+    #error "WOLFSSL_SCR_STAGE_SPECS requires HAVE_SECURE_RENEGOTIATION"
+#endif
+
+#if !defined(WOLFSSL_DTLS) && defined(WOLFSSL_DTLS_CH_FRAG)
+#error "WOLFSSL_DTLS_CH_FRAG requires DTLS"
 #endif
 
 #if defined(WOLFSSL_HAVE_MLKEM) && \
@@ -6330,6 +6357,17 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
     #error "ED448 streaming verify" \
            " (WOLFSSL_ED448_STREAMING_VERIFY)" \
            " requires ED448 (HAVE_ED448)"
+#endif
+#if defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO) && \
+    !defined(WOLFSSL_TLS13)
+    #error "Strict second ClientHello" \
+           " (WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO)" \
+           " requires TLS 1.3 (WOLFSSL_TLS13)"
+#endif
+#if defined(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO) && defined(NO_SHA256)
+    #error "Strict second ClientHello" \
+           " (WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO)" \
+           " requires SHA-256 (NO_SHA256 must not be set)"
 #endif
 
 /* Accommodate legacy BLAKE gate. */
