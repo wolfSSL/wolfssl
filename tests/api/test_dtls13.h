@@ -127,6 +127,7 @@ int test_dtls13_finished_send_error_propagation(void);
 int test_dtls13_basic_connection_id(void);
 int test_dtls13_hrr_want_write(void);
 int test_dtls13_every_write_want_write(void);
+int test_dtls13_fragment_epoch(void);
 int test_dtls13_key_update_want_write(void);
 int test_dtls13_simultaneous_key_updates(void);
 int test_dtls13_repeated_client_auth(void);
@@ -261,6 +262,7 @@ int test_dtls13_allow_ch_frag_arg_checks(void);
     TEST_DECL_GROUP("dtls13", test_dtls13_rtx_timeout_want_write),             \
     TEST_DECL_GROUP("dtls13", test_dtls13_rtx_timeout_want_write_read),        \
     TEST_DECL_GROUP("dtls13", test_dtls13_every_write_want_write),             \
+    TEST_DECL_GROUP("dtls13", test_dtls13_fragment_epoch),                     \
     TEST_DECL_GROUP("dtls13", test_dtls13_key_update_want_write),              \
     TEST_DECL_GROUP("dtls13", test_dtls13_simultaneous_key_updates),           \
     TEST_DECL_GROUP("dtls13", test_dtls13_repeated_client_auth),               \
