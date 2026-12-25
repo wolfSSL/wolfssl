@@ -525,6 +525,7 @@ require `--enable-experimental`.
 | `WOLFSSL_HQC_LAZY_HEK` | Calculate the kept H(ek) on first use by encapsulation or decapsulation instead of when the key is made or decoded: lighter key generation, and nothing for a key that is never used. The first operation updates the key object | `--enable-hqc=lazy-hek`; CMake `-DWOLFSSL_HQC_LAZY_HEK=yes` |
 | `WOLFSSL_HQC_NO_CACHE_Y` | Keep `seed_dk` (32 bytes) in the key object instead of the support of `y` (up to 528 bytes), and sample `y` from it in each decapsulation: less memory per key for an XOF and the sampler in each decapsulation | `--enable-hqc=no-cache-y`; CMake `-DWOLFSSL_HQC_CACHE_Y=no` |
 | `NO_GFNI_SUPPORT` | With `USE_INTEL_SPEEDUP`: drop HQC's GFNI Reed-Solomon assembly (`NO_AVX512_SUPPORT`, `NO_VAES_SUPPORT` and `NO_AVX2_SUPPORT` drop its AVX-512, VPCLMULQDQ on ymm, or all assembly) | `CPPFLAGS=-DNO_GFNI_SUPPORT` |
+| `WOLFSSL_ARMASM_NO_HW_CRYPTO` / `WOLFSSL_ARMASM_NO_NEON` | With `WOLFSSL_ARMASM` on AArch64: drop HQC's PMULL multiplication and Reed-Solomon assembly, or all of its assembly | `CPPFLAGS=-DWOLFSSL_ARMASM_NO_HW_CRYPTO` or `-DWOLFSSL_ARMASM_NO_NEON` |
 | `WOLFSSL_HQC_BENCH_DETERMINISTIC` | Benchmark HQC with all-zero seeds for key generation and encapsulation instead of the RNG, as is always done without an RNG | `CPPFLAGS=-DWOLFSSL_HQC_BENCH_DETERMINISTIC` |
 
 FrodoKEM is conservative by design and its keys and ciphertexts are far larger
@@ -547,6 +548,18 @@ re-encryption randomness, `h` and the implicit rejection secret with 4-way
 (AVX2) or 8-way Keccak in decapsulation. The code is chosen in each operation,
 so a change to the CPU feature flags (for example with `cpuid_select_flags()`)
 takes effect on the next operation.
+
+With `--enable-armasm` on AArch64, HQC uses AArch64 assembly, chosen at run
+time in the same way: polynomial multiplication with PMULL (with EOR3 when
+built with `sha3-crypto` and the CPU has the SHA-3 instructions), Reed-Solomon
+encoding and decoding with PMULL, and fixed-weight sampling, the sparse vector
+expansion, Reed-Muller encoding and decoding and the vector operations with
+NEON. When `h` is not kept in the key, decapsulation hashes the re-encryption
+randomness, `h` and the implicit rejection secret together with the 3-way
+Keccak of the SHA-3 assembly. With `sha3-crypto`, 2-way Keccak with the SHA-3
+instructions hashes the encryption randomness and `h` together in
+encapsulation (when `h` is not kept) and squeezes `h` with the first output of
+`XOF(seed_dk)` in key generation.
 
 ### Stateful hash-based signatures
 

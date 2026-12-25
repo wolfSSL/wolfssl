@@ -455,7 +455,7 @@ kernel-module builds, `WC_C_DYNAMIC_FALLBACK` keeps a C path available.
 
 | Define | Effect |
 | --- | --- |
-| `WOLFSSL_ARMASM` | Master switch: AES, SHA-256, SHA-512, SHA-3, ChaCha20, Poly1305, Curve25519, ML-KEM, FrodoKEM assembly from `port/arm/` |
+| `WOLFSSL_ARMASM` | Master switch: AES, SHA-256, SHA-512, SHA-3, ChaCha20, Poly1305, Curve25519, ML-KEM, FrodoKEM, HQC (AArch64) assembly from `port/arm/` |
 | `WOLFSSL_ARMASM_INLINE` | Use the `*_asm_c.c` inline-assembly variants instead of the `.S` files. Needed when the toolchain will not assemble `.S`, and used for FIPS on ARMv7. |
 | `WOLFSSL_ARMASM_NO_HW_CRYPTO` | No ARMv8 Crypto Extensions (no AES/SHA instructions) |
 | `WOLFSSL_ARMASM_NO_NEON` | No NEON |

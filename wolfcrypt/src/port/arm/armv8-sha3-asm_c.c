@@ -158,8 +158,8 @@ void BlockSha3_crypto(word64* state)
         "st4	{v16.d, v17.d, v18.d, v19.d}[0], [%x[state]], #32\n\t"
         "st4	{v20.d, v21.d, v22.d, v23.d}[0], [%x[state]], #32\n\t"
         "st1	{v24.1d}, [%x[state]]\n\t"
-        : [state] "+r" (state)
-        : [r] "r" (r)
+        : [state] "+r" (state), [r] "+r" (r)
+        :
         : "memory", "cc", "x2", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
             "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17",
             "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
@@ -344,6 +344,7 @@ void BlockSha3_base(word64* state)
         "subs	x28, x28, #1\n\t"
         "eor	x1, x1, %x[state]\n\t"
         "b.ne	L_SHA3_transform_base_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "stp	x1, x2, [%x[state]]\n\t"
         "stp	x3, x4, [%x[state], #16]\n\t"
@@ -359,15 +360,16 @@ void BlockSha3_base(word64* state)
         "stp	x24, x25, [%x[state], #176]\n\t"
         "str	x26, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state)
-        : [r] "r" (r)
+        : [state] "+r" (state), [r] "+r" (r)
+        :
         : "memory", "cc", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
             "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19",
             "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x28"
     );
 }
 
-#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA)
+#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) || \
+        defined(WOLFSSL_HAVE_HQC)
 XALIGNED(16) static const word64 L_sha3_aarch64_r[] = {
     0x0000000000000001UL, 0x0000000000008082UL,
     0x800000000000808aUL, 0x8000000080008000UL,
@@ -648,6 +650,7 @@ void sha3_blocksx3_crypto(word64* state)
         "eor	x1, x1, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_transform_blocksx3_crypto_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -679,8 +682,8 @@ void sha3_blocksx3_crypto(word64* state)
         "stp	x24, x25, [%x[state], #176]\n\t"
         "str	x26, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state)
-        : [r] "r" (r)
+        : [state] "+r" (state), [r] "+r" (r)
+        :
         : "memory", "cc", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
             "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19",
             "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x28", "v0", "v1",
@@ -977,6 +980,7 @@ void sha3_128_blocksx3_seed_crypto(word64* state, byte* seed)
         "eor	x2, x2, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_shake128_blocksx3_seed_crypto_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -1008,8 +1012,8 @@ void sha3_128_blocksx3_seed_crypto(word64* state, byte* seed)
         "stp	x25, x26, [%x[state], #176]\n\t"
         "str	x27, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state), [seed] "+r" (seed)
-        : [r] "r" (r)
+        : [state] "+r" (state), [seed] "+r" (seed), [r] "+r" (r)
+        :
         : "memory", "cc", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
             "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20",
             "x21", "x22", "x23", "x24", "x25", "x26", "x27", "v0", "v1", "v2",
@@ -1306,6 +1310,7 @@ void sha3_256_blocksx3_seed_crypto(word64* state, byte* seed)
         "eor	x2, x2, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_shake256_blocksx3_seed_crypto_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -1337,8 +1342,8 @@ void sha3_256_blocksx3_seed_crypto(word64* state, byte* seed)
         "stp	x25, x26, [%x[state], #176]\n\t"
         "str	x27, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state), [seed] "+r" (seed)
-        : [r] "r" (r)
+        : [state] "+r" (state), [seed] "+r" (seed), [r] "+r" (r)
+        :
         : "memory", "cc", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
             "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20",
             "x21", "x22", "x23", "x24", "x25", "x26", "x27", "v0", "v1", "v2",
@@ -1633,6 +1638,7 @@ void sha3_256_blocksx3_seed_64_crypto(word64* state, byte* seed)
         "eor	x2, x2, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_shake256_blocksx3_seed_64_crypto_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -1664,8 +1670,8 @@ void sha3_256_blocksx3_seed_64_crypto(word64* state, byte* seed)
         "stp	x25, x26, [%x[state], #176]\n\t"
         "str	x27, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state), [seed] "+r" (seed)
-        : [r] "r" (r)
+        : [state] "+r" (state), [seed] "+r" (seed), [r] "+r" (r)
+        :
         : "memory", "cc", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
             "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20",
             "x21", "x22", "x23", "x24", "x25", "x26", "x27", "v0", "v1", "v2",
@@ -2018,6 +2024,7 @@ void sha3_blocksx3_neon(word64* state)
         "eor	x1, x1, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_transform_blocksx3_neon_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -2049,8 +2056,8 @@ void sha3_blocksx3_neon(word64* state)
         "stp	x24, x25, [%x[state], #176]\n\t"
         "str	x26, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state)
-        : [r] "r" (r)
+        : [state] "+r" (state), [r] "+r" (r)
+        :
         : "memory", "cc", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
             "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19",
             "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x28", "v0", "v1",
@@ -2424,6 +2431,7 @@ void sha3_128_blocksx3_seed_neon(word64* state, byte* seed)
         "eor	x2, x2, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_shake128_blocksx3_seed_neon_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -2455,8 +2463,8 @@ void sha3_128_blocksx3_seed_neon(word64* state, byte* seed)
         "stp	x25, x26, [%x[state], #176]\n\t"
         "str	x27, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state), [seed] "+r" (seed)
-        : [r] "r" (r)
+        : [state] "+r" (state), [seed] "+r" (seed), [r] "+r" (r)
+        :
         : "memory", "cc", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
             "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20",
             "x21", "x22", "x23", "x24", "x25", "x26", "x27", "v0", "v1", "v2",
@@ -2830,6 +2838,7 @@ void sha3_256_blocksx3_seed_neon(word64* state, byte* seed)
         "eor	x2, x2, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_shake256_blocksx3_seed_neon_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -2861,8 +2870,8 @@ void sha3_256_blocksx3_seed_neon(word64* state, byte* seed)
         "stp	x25, x26, [%x[state], #176]\n\t"
         "str	x27, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state), [seed] "+r" (seed)
-        : [r] "r" (r)
+        : [state] "+r" (state), [seed] "+r" (seed), [r] "+r" (r)
+        :
         : "memory", "cc", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
             "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20",
             "x21", "x22", "x23", "x24", "x25", "x26", "x27", "v0", "v1", "v2",
@@ -3234,6 +3243,7 @@ void sha3_256_blocksx3_seed_64_neon(word64* state, byte* seed)
         "eor	x2, x2, %x[state]\n\t"
         "eor	v0.16b, v0.16b, v30.16b\n\t"
         "b.ne	L_SHA3_shake256_blocksx3_seed_64_neon_begin_%=\n\t"
+        "stp	xzr, xzr, [x29, #24]\n\t"
         "ldr	%x[state], [x29, #40]\n\t"
         "st4	{v0.d, v1.d, v2.d, v3.d}[0], [%x[state]], #32\n\t"
         "st4	{v4.d, v5.d, v6.d, v7.d}[0], [%x[state]], #32\n\t"
@@ -3265,8 +3275,8 @@ void sha3_256_blocksx3_seed_64_neon(word64* state, byte* seed)
         "stp	x25, x26, [%x[state], #176]\n\t"
         "str	x27, [%x[state], #192]\n\t"
         "ldp	x29, x30, [sp], #0x40\n\t"
-        : [state] "+r" (state), [seed] "+r" (seed)
-        : [r] "r" (r)
+        : [state] "+r" (state), [seed] "+r" (seed), [r] "+r" (r)
+        :
         : "memory", "cc", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
             "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x20",
             "x21", "x22", "x23", "x24", "x25", "x26", "x27", "v0", "v1", "v2",
@@ -3277,7 +3287,8 @@ void sha3_256_blocksx3_seed_64_neon(word64* state, byte* seed)
     );
 }
 
-#endif /* defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) */
+#endif /* defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) ||
+        * defined(WOLFSSL_HAVE_HQC) */
 #endif /* WOLFSSL_SHA3 */
 #endif /* __aarch64__ */
 #endif /* WOLFSSL_ARMASM */
