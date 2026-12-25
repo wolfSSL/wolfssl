@@ -3389,6 +3389,9 @@ int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
     byte*       subjectHash = NULL;
     WC_DECLARE_VAR(cert, DecodedCert, 1, 0);
     DerBuffer*   der = *pDer;
+#if !defined(NO_RSA) || defined(HAVE_ECC)
+    int         keySz;
+#endif
 
     WOLFSSL_MSG_CERT_LOG("Adding a CA");
 
@@ -3453,25 +3456,33 @@ int wolfSSL_local_AddCA_ex(WOLFSSL_CERT_MANAGER* cm, DerBuffer** pDer,
             case RSAPSSk:
             #endif
             case RSAk:
-                if (cm->minRsaKeySz < 0 ||
-                                   cert->pubKeySize < (word16)cm->minRsaKeySz) {
+                keySz = GetCertKeySz(cert);
+                if (keySz < 0) {
+                    ret = keySz;
+                    break;
+                }
+                if (cm->minRsaKeySz < 0 || keySz < cm->minRsaKeySz) {
                     ret = RSA_KEY_SIZE_E;
                     WOLFSSL_MSG_CERT_LOG("\tCA RSA key size error");
-                    WOLFSSL_MSG_CERT_EX("\tCA RSA pubKeySize = %d; "
+                    WOLFSSL_MSG_CERT_EX("\tCA RSA keySz = %d; "
                                                 "minRsaKeySz = %d",
-                                   cert->pubKeySize, cm->minRsaKeySz);
+                                   keySz, cm->minRsaKeySz);
                 }
                 break;
         #endif /* !NO_RSA */
             #ifdef HAVE_ECC
             case ECDSAk:
-                if (cm->minEccKeySz < 0 ||
-                                   cert->pubKeySize < (word16)cm->minEccKeySz) {
+                keySz = GetCertKeySz(cert);
+                if (keySz == WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
+                    /* A curve the build cannot size is not checked. */
+                    break;
+                }
+                if (cm->minEccKeySz < 0 || keySz < cm->minEccKeySz) {
                     ret = ECC_KEY_SIZE_E;
                     WOLFSSL_MSG_CERT_LOG("\tCA ECC key size error");
-                    WOLFSSL_MSG_CERT_EX("\tCA ECC pubKeySize = %d; "
+                    WOLFSSL_MSG_CERT_EX("\tCA ECC keySz = %d; "
                                                  "minEccKeySz = %d",
-                                   cert->pubKeySize, cm->minEccKeySz);
+                                   keySz, cm->minEccKeySz);
                 }
                 break;
             #endif /* HAVE_ECC */
