@@ -13118,14 +13118,12 @@ int VerifyForTxDtlsMsgDelete(WOLFSSL* ssl, DtlsMsg* item)
 }
 
 
-/* DtlsMsgPoolSend() will send the stored transmit list. The stored list is
- * updated with new sequence numbers, and will be re-encrypted if needed. */
-int DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket)
+static int DtlsMsgPoolSendRecords(WOLFSSL* ssl, int sendOnlyFirstPacket)
 {
     int ret = 0;
     DtlsMsg* pool;
 
-    WOLFSSL_ENTER("DtlsMsgPoolSend");
+    WOLFSSL_ENTER("DtlsMsgPoolSendRecords");
 
     pool = ssl->dtls_tx_msg == NULL ? ssl->dtls_tx_msg_list : ssl->dtls_tx_msg;
 
@@ -13252,7 +13250,21 @@ int DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket)
             ret = SendBuffered(ssl);
     }
 
-    WOLFSSL_LEAVE("DtlsMsgPoolSend()", ret);
+    WOLFSSL_LEAVE("DtlsMsgPoolSendRecords", ret);
+    return ret;
+}
+
+/* DtlsMsgPoolSend() will send the stored transmit list. The stored list is
+ * updated with new sequence numbers, and will be re-encrypted if needed. */
+int DtlsMsgPoolSend(WOLFSSL* ssl, int sendOnlyFirstPacket)
+{
+    int  ret;
+    byte sendBlocked = ssl->options.sendBlocked;
+
+    ret = DtlsMsgPoolSendRecords(ssl, sendOnlyFirstPacket);
+    /* A retransmission isn't a step of connect or accept. */
+    ssl->options.sendBlocked = sendBlocked;
+
     return ret;
 }
 
@@ -14343,17 +14355,10 @@ void ShrinkInputBuffer(WOLFSSL* ssl, int forcedFree)
     ssl->buffers.inputBuffer.length = (word32)usedLength;
 }
 
-/* return 0 when all buffered output is sent, WANT_WRITE to call again (also
- * when an interrupted send keeps failing past the retry limit),
- * SEND_OOB_READ_E, SOCKET_ERROR_E on error, or BAD_FUNC_ARG if ssl is null */
-int SendBuffered(WOLFSSL* ssl)
+/* Sends like SendBuffered() but leaves sendBlocked alone. */
+int SendOutputBuffer(WOLFSSL* ssl)
 {
     int retryLimit = WOLFSSL_MODE_AUTO_RETRY_ATTEMPTS;
-
-    if (ssl == NULL) {
-        WOLFSSL_MSG("ssl is null");
-        return BAD_FUNC_ARG;
-    }
 
     if (ssl->CBIOSend == NULL && !WOLFSSL_IS_QUIC(ssl)) {
         WOLFSSL_MSG("Your IO Send callback is null, please set");
@@ -14450,6 +14455,45 @@ retry:
         ShrinkOutputBuffer(ssl);
 
     return 0;
+}
+
+/* return 0 when all buffered output is sent, WANT_WRITE to call again (also
+ * when an interrupted send keeps failing past the retry limit),
+ * SEND_OOB_READ_E, SOCKET_ERROR_E on error, or BAD_FUNC_ARG if ssl is null */
+int SendBuffered(WOLFSSL* ssl)
+{
+    int ret;
+
+    if (ssl == NULL) {
+        WOLFSSL_MSG("ssl is null");
+        return BAD_FUNC_ARG;
+    }
+
+    ret = SendOutputBuffer(ssl);
+    ssl->options.sendBlocked = (ret != 0);
+
+    return ret;
+}
+
+/* Send the output left by the last connect or accept call.
+ *
+ * advance  Set to 1 when that call stopped because this output was not sent,
+ *          and to 0 when its step failed or has to run again.
+ * returns 0 on success, otherwise ssl->error holds the reason. */
+int SendLeftOutput(WOLFSSL* ssl, int* advance)
+{
+    int ret;
+
+    *advance = ssl->options.sendBlocked;
+
+    ret = SendBuffered(ssl);
+    if (ret != 0) {
+        ssl->options.sendBlocked = (byte)*advance;
+        ssl->error = ret;
+        WOLFSSL_ERROR(ssl->error);
+    }
+
+    return ret;
 }
 
 #ifdef WOLFSSL_THREADED_CRYPT
@@ -24067,6 +24111,7 @@ static int ResetHandshakeStateForReneg(WOLFSSL* ssl)
     ssl->options.clientState = NULL_STATE;
     ssl->options.connectState = CONNECT_BEGIN;
     ssl->options.acceptState = ACCEPT_FIRST_REPLY_DONE;
+    ssl->options.sendBlocked = 0;
     ssl->options.handShakeState = NULL_STATE;
     ssl->secure_renegotiation->cache_status = SCR_CACHE_NEEDED;
     FreeEphemeralKeys(ssl);
@@ -29929,12 +29974,9 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                             ssl->buffers.inputBuffer.buffer,
                                             &ssl->buffers.inputBuffer.idx,
                                             ssl->curStartIdx + ssl->curSize);
-    #if defined(WOLFSSL_ASYNC_CRYPT)
-                        /* A post-handler key-schedule pend consumed the
-                         * message but not the record; finish it here so
-                         * the retry reads the next record. */
-                        if (ret == WC_NO_ERR_TRACE(WC_PENDING_E) &&
-                                ssl->kdfMsgStep > 0) {
+                        /* An unfinished key schedule consumed the message.
+                         * Finish the record so the retry reads the next. */
+                        if (ret != 0 && ssl->kdfMsgStep > 0) {
                             ssl->options.processReply = doProcessInit;
                             if ((ssl->buffers.inputBuffer.idx -
                                     ssl->curStartIdx) < ssl->curSize) {
@@ -29946,7 +29988,6 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                     ssl->keys.padSz;
                             }
                         }
-    #endif
     #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
                         /* An unfinished post-handshake auth response resumes
                          * through wolfSSL_negotiate(), so finish this record
@@ -33146,7 +33187,7 @@ int SendAsyncData(WOLFSSL* ssl)
             ssl->buffers.outputBuffer.idx = 0;
             encrypt->done = 0;
             encrypt->avail = 1;
-            if ((error = SendBuffered(ssl)) < 0) {
+            if ((error = SendOutputBuffer(ssl)) < 0) {
                 ssl->error = error;
                 WOLFSSL_ERROR(ssl->error);
                 /* store for next call if WANT_WRITE or user embedSend() that
@@ -33339,7 +33380,7 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
     #endif
         ) {
         WOLFSSL_MSG("output buffer was full, trying to send again");
-        if ( (error = SendBuffered(ssl)) < 0) {
+        if ( (error = SendOutputBuffer(ssl)) < 0) {
             WOLFSSL_ERROR(error);
             if (error == WC_NO_ERR_TRACE(SOCKET_ERROR_E) &&
                     (ssl->options.connReset || ssl->options.isClosed)) {
@@ -33350,6 +33391,9 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
             }
             return (ssl->error = error);
         }
+    #ifdef WOLFSSL_DTLS13
+        ssl->dtls13SendingAckOrRtx = 0;
+    #endif
     }
 
     ret = RetrySendAlert(ssl);
@@ -33731,7 +33775,7 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 #else
         ssl->buffers.outputBuffer.length += (word32)sendSz;
 
-        if ( (error = SendBuffered(ssl)) < 0) {
+        if ( (error = SendOutputBuffer(ssl)) < 0) {
             ssl->error = error;
             WOLFSSL_ERROR(error);
             /* store for next call if WANT_WRITE or user embedSend() that
@@ -41712,6 +41756,7 @@ static int EcMakeKey(WOLFSSL* ssl)
 int SendClientKeyExchange(WOLFSSL* ssl)
 {
     int ret = 0;
+    byte clientState = ssl->options.clientState;
 #ifdef WOLFSSL_ASYNC_IO
     SckeArgs* args = NULL;
     WOLFSSL_ASSERT_SIZEOF_GE(ssl->async->args, *args);
@@ -41723,6 +41768,7 @@ int SendClientKeyExchange(WOLFSSL* ssl)
     WOLFSSL_ENTER("SendClientKeyExchange");
 
 #ifdef OPENSSL_EXTRA
+    /* Callbacks can ask for the name of the message being sent. */
     ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
     ssl->cbmode = WOLFSSL_CB_MODE_WRITE;
     if (ssl->CBIS != NULL)
@@ -42541,23 +42587,31 @@ int SendClientKeyExchange(WOLFSSL* ssl)
             }
             if (ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) {
                 int tmpRet = MakeMasterSecret(ssl);
+            #if defined(OPENSSL_EXTRA) && defined(HAVE_SECRET_CALLBACK)
+                if (tmpRet == 0 && ssl->keyLogCb != NULL) {
+                    int secretSz = SECRET_LEN;
+                    tmpRet = ssl->keyLogCb(ssl, ssl->arrays->masterSecret,
+                                           &secretSz, NULL);
+                    if (tmpRet != 0 || secretSz != SECRET_LEN)
+                        tmpRet = SESSION_SECRET_CB_E;
+                }
+            #endif /* OPENSSL_EXTRA && HAVE_SECRET_CALLBACK */
+                if (tmpRet == WC_NO_ERR_TRACE(WANT_WRITE) ||
+                        tmpRet == WC_NO_ERR_TRACE(WANT_READ) ||
+                        tmpRet == WC_NO_ERR_TRACE(MP_WOULDBLOCK) ||
+                        tmpRet == WC_NO_ERR_TRACE(WC_PENDING_E)) {
+                    /* The message is already built and cannot be resumed. */
+                    tmpRet = BAD_STATE_E;
+                }
                 if (tmpRet != 0) {
+                    /* buildingMsg stays set, so the state cannot advance. */
                     ret = tmpRet;   /* save WANT_WRITE unless more serious */
                 }
-                ssl->options.clientState = CLIENT_KEYEXCHANGE_COMPLETE;
-                ssl->options.buildingMsg = 0;
+                else {
+                    clientState = CLIENT_KEYEXCHANGE_COMPLETE;
+                    ssl->options.buildingMsg = 0;
+                }
             }
-        #if defined(OPENSSL_EXTRA) && defined(HAVE_SECRET_CALLBACK)
-            if (ssl->keyLogCb != NULL) {
-                int secretSz = SECRET_LEN;
-                ret = ssl->keyLogCb(ssl, ssl->arrays->masterSecret, &secretSz,
-                                                                        NULL);
-                /* Leave through exit_scke, or the only wipe on this path
-                 * is skipped. */
-                if (ret != 0 || secretSz != SECRET_LEN)
-                    ERROR_OUT(SESSION_SECRET_CB_E, exit_scke);
-            }
-        #endif /* OPENSSL_EXTRA && HAVE_SECRET_CALLBACK */
             break;
         }
         default:
@@ -42565,6 +42619,8 @@ int SendClientKeyExchange(WOLFSSL* ssl)
     } /* switch(ssl->options.asyncState) */
 
 exit_scke:
+
+    ssl->options.clientState = clientState;
 
     WOLFSSL_LEAVE("SendClientKeyExchange", ret);
     WOLFSSL_END(WC_FUNC_CLIENT_KEY_EXCHANGE_SEND);

@@ -4476,16 +4476,8 @@ typedef struct KeyShareEntry {
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
     word16                session;   /* NamedGroup that was in session    */
 #endif
-#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK) || \
-    defined(WOLFSSL_ASYNC_CRYPT)
-    /* Also under WOLFSSL_ASYNC_CRYPT: a pending operation retried on the
-     * same accept state re-enters the derive with the peer key freed, and
-     * this is the marker that stops the re-derive. */
     word16                derived;   /* preMaster has been derived        */
-#endif
-#ifdef WOLFSSL_ASYNC_CRYPT
-    int                   lastRet;
-#endif
+    int                   lastRet;   /* Result of the last operation      */
     struct KeyShareEntry* next;      /* List pointer             */
 } KeyShareEntry;
 
@@ -6378,6 +6370,8 @@ struct Options {
 #endif
     byte              buildingMsg;        /* If set then we need to re-enter the
                                            * handshake logic. */
+    byte              sendBlocked;        /* connect or accept output unsent,
+                                           * see SendLeftOutput() */
     byte              seenUnifiedHdr;     /* received msg with unified header */
     byte              shutdownDone;       /* we've completed a shutdown */
     byte              sendKeyUpdate;      /* Key Update to write */
@@ -7244,7 +7238,8 @@ enum ConnectionIdUsage {
 
 /* TLS 1.3 key-schedule resume steps (kdfMsgStep/kdfDeriveStep). A value is
  * recorded after its named operation completes ("step <= X" = X not done);
- * 0 = sequence not entered or finished. Values repeat across sequences. */
+ * 0 = no sequence in progress. Only receive values repeat across sequences,
+ * and the last EncryptedExtensions step stays set until Finished starts. */
 
 /* Receive side (kdfMsgStep), driven by DoTls13MsgDerives(). */
 enum Tls13KdfMsgStep {
@@ -7278,16 +7273,16 @@ enum Tls13KdfSendStep {
     TLS13_SEND_KDF_EE_KEYS_SET            = 4,
     TLS13_SEND_KDF_EE_DTLS_EPOCH          = 5,
     /* SendTls13Finished() */
-    TLS13_SEND_KDF_FIN_ENTERED            = 1,
-    TLS13_SEND_KDF_FIN_MASTER_SECRET      = 2,
-    TLS13_SEND_KDF_FIN_ENC_TRAFFIC_KEYS   = 3,
-    TLS13_SEND_KDF_FIN_TRAFFIC_KEYS       = 4,
-    TLS13_SEND_KDF_FIN_ENC_KEYS_SET       = 5,
-    TLS13_SEND_KDF_FIN_DTLS_TRAFFIC_EPOCH = 6,
-    TLS13_SEND_KDF_FIN_EARLY_ENC_KEYS     = 7,
-    TLS13_SEND_KDF_FIN_EARLY_KEYS_SET     = 8,
-    TLS13_SEND_KDF_FIN_RESUMPTION_SECRET  = 9,
-    TLS13_SEND_KDF_FIN_DTLS_EPOCH_SET     = 10
+    TLS13_SEND_KDF_FIN_ENTERED            = 6,
+    TLS13_SEND_KDF_FIN_MASTER_SECRET      = 7,
+    TLS13_SEND_KDF_FIN_ENC_TRAFFIC_KEYS   = 8,
+    TLS13_SEND_KDF_FIN_TRAFFIC_KEYS       = 9,
+    TLS13_SEND_KDF_FIN_ENC_KEYS_SET       = 10,
+    TLS13_SEND_KDF_FIN_DTLS_TRAFFIC_EPOCH = 11,
+    TLS13_SEND_KDF_FIN_EARLY_ENC_KEYS     = 12,
+    TLS13_SEND_KDF_FIN_EARLY_KEYS_SET     = 13,
+    TLS13_SEND_KDF_FIN_RESUMPTION_SECRET  = 14,
+    TLS13_SEND_KDF_FIN_DTLS_EPOCH_SET     = 15
 };
 
 
@@ -7953,7 +7948,7 @@ struct WOLFSSL {
 #endif
     /* Key-schedule resume steps: completed derives must not re-run (e.g.
      * the extract is in place over preMasterSecret). Unconditional so the
-     * schedule needs no ifdefs; without async they stay 0. */
+     * schedule needs no ifdefs. */
     byte kdfDeriveStep;  /* enum Tls13KdfSendStep (send side) */
     byte kdfMsgStep;     /* enum Tls13KdfMsgStep (receive side) */
     byte kdfMsgType;     /* handshake type kdfMsgStep belongs to */
@@ -8228,6 +8223,8 @@ WOLFSSL_LOCAL int SendHelloRequest(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendCertificateStatus(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendServerKeyExchange(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendBuffered(WOLFSSL* ssl);
+WOLFSSL_LOCAL int SendOutputBuffer(WOLFSSL* ssl);
+WOLFSSL_LOCAL int SendLeftOutput(WOLFSSL* ssl, int* advance);
 WOLFSSL_LOCAL int ReceiveData(WOLFSSL* ssl, byte* output, size_t sz, int peek);
 WOLFSSL_LOCAL int SendFinished(WOLFSSL* ssl);
 WOLFSSL_LOCAL int RetrySendAlert(WOLFSSL* ssl);

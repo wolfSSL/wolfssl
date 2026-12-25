@@ -6776,6 +6776,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
 #endif
         ssl->fragOffset = 0;
         ssl->options.buildingMsg = 0;
+        ssl->options.sendBlocked = 0;
         ssl->options.processReply = 0; /* doProcessInit */
         ssl->options.havePeerVerify = 0;
         ssl->options.havePeerCert = 0;

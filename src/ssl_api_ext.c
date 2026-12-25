@@ -1253,6 +1253,7 @@ static int wolfssl_rehandshake_prepare(WOLFSSL* ssl)
         ssl->options.clientState = NULL_STATE;
         ssl->options.connectState  = CONNECT_BEGIN;
         ssl->options.acceptState   = ACCEPT_BEGIN_RENEG;
+        ssl->options.sendBlocked   = 0;
         ssl->options.handShakeState = NULL_STATE;
         /* TODO, move states in internal.h */
         ssl->options.processReply  = 0;

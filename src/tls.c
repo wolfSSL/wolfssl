@@ -10376,9 +10376,7 @@ int TLSX_KeyShare_GenKey(WOLFSSL *ssl, KeyShareEntry *kse)
 #endif
     else
         ret = TLSX_KeyShare_GenEccKey(ssl, kse);
-#ifdef WOLFSSL_ASYNC_CRYPT
     kse->lastRet = ret;
-#endif
     return ret;
 }
 
@@ -11761,13 +11759,8 @@ static int TLSX_KeyShare_Process(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
         WOLFSSL_BUFFER(ssl->arrays->preMasterSecret, ssl->arrays->preMasterSz);
     }
 #endif
-#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK) || \
-    defined(WOLFSSL_ASYNC_CRYPT)
     keyShareEntry->derived = (ret == 0);
-#endif
-#ifdef WOLFSSL_ASYNC_CRYPT
     keyShareEntry->lastRet = ret;
-#endif
 
     return ret;
 }
@@ -13386,19 +13379,27 @@ int TLSX_KeyShare_DeriveSecret(WOLFSSL *ssl)
         return KEY_SHARE_ERROR;
     }
 
-#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK) || \
-    defined(WOLFSSL_ASYNC_CRYPT)
-    /* Already derived: a later pend's retry re-enters here with the peer
+    /* Already derived: a retry of a later step re-enters here with the peer
      * key freed. Checked before the pop so the later operation's queued
      * event is not stolen. */
     if (list->derived)
         return 0;
-#endif
+
+    /* A failed derivation is final, it may have released the keys. */
+    if (list->lastRet != 0
+    #ifdef WOLFSSL_ASYNC_CRYPT
+        && list->lastRet != WC_NO_ERR_TRACE(WC_PENDING_E)
+    #endif
+    ) {
+        return list->lastRet;
+    }
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     ret = wolfSSL_AsyncPop(ssl, NULL);
     /* Check for error */
     if (ret != WC_NO_ERR_TRACE(WC_NO_PENDING_E) && ret < 0) {
+        if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
+            list->lastRet = ret;
         return ret;
     }
 #endif
