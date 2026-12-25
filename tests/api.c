@@ -48430,6 +48430,39 @@ static int test_sniffer_hello_session_id_len(void)
     return EXPECT_RESULT();
 }
 
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET)
+/* A repeated pre_shared_key is skipped without being parsed or hashed, and
+ * extensions after pre_shared_key do not end the session. */
+static int test_sniffer_hello_repeated_psk(void)
+{
+    EXPECT_DECLS;
+    char err[WOLFSSL_MAX_ERROR_SZ];
+    /* One suite and compression method, then a pre_shared_key with empty
+     * fields, a zero length pre_shared_key that fails if it is parsed, and
+     * supported_versions. */
+    static const byte tail[] = {
+        0x00, 0x02, 0x13, 0x01, 0x01, 0x00, 0x00, 0x19,
+        0x00, 0x29, 0x00, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x00, 0x29, 0x00, 0x00,
+        0x00, 0x2b, 0x00, 0x03, 0x02, 0x03, 0x04
+    };
+
+    XMEMSET(err, 0, sizeof(err));
+
+    ssl_InitSniffer();
+    ExpectIntEQ(ssl_SetPrivateKey("127.0.0.1", wolfSSLPort,
+        svrKeyFile, FILETYPE_PEM, NULL, err), 0);
+
+    ExpectIntEQ(SnifferTestTcp(40011, 1000, 1, SNIFFER_TEST_SYN, err), 0);
+    ExpectIntEQ(SnifferTestHello(40011, 1001, 1, client_hello, 0,
+        tail, (int)sizeof(tail), err), 0);
+
+    ssl_FreeSniffer();
+
+    return EXPECT_RESULT();
+}
+#endif /* WOLFSSL_TLS13 && HAVE_SESSION_TICKET */
+
 /* Feed one segment carrying the given records and drop any decoded data. */
 static int SnifferTestData(word16 cliPort, word32 seq, int toServer,
                            const byte* payload, int payloadSz, char* err)
@@ -50901,6 +50934,9 @@ TEST_CASE testCases[] = {
     defined(WOLFSSL_PEM_TO_DER) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && !defined(WOLFSSL_NO_TLS12)
     TEST_DECL(test_sniffer_hello_session_id_len),
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET)
+    TEST_DECL(test_sniffer_hello_repeated_psk),
+#endif
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_HAVE_PRF) && \
     !defined(WC_NO_RNG) && !defined(NO_SHA256) && \
     defined(BUILD_TLS_RSA_WITH_AES_128_GCM_SHA256)

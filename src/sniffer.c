@@ -4602,6 +4602,9 @@ static int ProcessClientHello(const byte* input, int* sslBytes,
             word32 ticketAge;
             const byte *identity, *binders;
 
+            if (didHash)
+                break;
+
             if (extLen < OPAQUE16_LEN) {
                 SetError(BUFFER_ERROR_STR, error, session, FATAL_ERROR_STATE);
                 return BUFFER_ERROR;
