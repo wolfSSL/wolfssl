@@ -4130,7 +4130,8 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
     word32 signerInfoSz = 0;
     word32 totalSz, total2Sz;
     int idx = 0, ret = 0;
-    int digEncAlgoId, digEncAlgoType;
+    int digEncAlgoId = 0;
+    int digEncAlgoType = 0;
     int keyIdSize;
     int signNow = 0;
     byte* flatSignedAttribs = NULL;

@@ -20,6 +20,7 @@
   {"name": "cryptonly", "configure": ["--enable-cryptonly"]},
   {"name": "leantls-extra", "configure": ["--enable-leantls", "--enable-session-ticket", "--enable-sni", "--enable-opensslextra"]},
   {"name": "all-Og", "configure": ["--enable-all"], "extra_cflags": "-Werror -Wdeclaration-after-statement -Og", "check": false},
+  {"name": "all-Os", "configure": ["--enable-all"], "extra_cflags": "-Werror -Wdeclaration-after-statement -Os", "check": false},
   {"name": "savesession", "configure": ["--enable-savesession"], "check": false}
 ]
 }
