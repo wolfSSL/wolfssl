@@ -69,6 +69,21 @@ extern const char* currentTestName;
         } while (0)
 #endif
 
+/* With WOLFSSL_RW_THREADED a read leaves the alert it raises after the
+ * handshake for the write side to send. Send it as the application's next
+ * write would. A no-op in builds where reads send their own alerts. */
+#ifdef WOLFSSL_RW_THREADED
+    #define TEST_RW_ALERT_PUMP(ssl)                                           \
+        do {                                                                  \
+            ExpectIntEQ(wolfssl_local_FlushPendingAlert(ssl), 0);             \
+        } while (0)
+#else
+    #define TEST_RW_ALERT_PUMP(ssl)                                           \
+        do {                                                                  \
+            (void)(ssl);                                                      \
+        } while (0)
+#endif
+
 /* What wolfSSL_get_error() returns when a TLS record failed authentication or
  * decryption with err. The OpenSSL compatibility layer reports SSL_ERROR_SSL;
  * ssl->error keeps err. */
