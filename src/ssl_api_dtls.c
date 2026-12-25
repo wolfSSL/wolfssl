@@ -1644,7 +1644,7 @@ int wolfSSL_dtls13_do_scheduled_work(WOLFSSL* ssl)
      * dtls13SendingAckOrRtx marks, so a partly written application record is
      * left to the wolfSSL_write() the caller has to repeat anyway. */
     if (ssl->buffers.outputBuffer.length > 0 && ssl->dtls13SendingAckOrRtx) {
-        ret = SendBuffered(ssl);
+        ret = SendOutputBuffer(ssl);
         if (ret != 0) {
             ssl->error = ret;
             WOLFSSL_ERROR(ret);
