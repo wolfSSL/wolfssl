@@ -53,6 +53,7 @@ int test_wolfSSL_shutdown_transport_outcomes(void);
 int test_wolfSSL_SendUserCanceled_paths(void);
 int test_wolfSSL_SendUserCanceled_retry_quiet(void);
 int test_wolfSSL_write_dup_err(void);
+int test_wolfSSL_write_dup_old_tls_finished_flushed(void);
 int test_wolfSSL_set_max_send_fragment(void);
 int test_wolfSSL_max_send_fragment_records(void);
 int test_wolfSSL_max_send_fragment_mfl(void);
@@ -97,6 +98,8 @@ int test_wolfSSL_write_retry_flushed(void);
         TEST_DECL_GROUP("ssl_rw",                                          \
             test_wolfSSL_SendUserCanceled_retry_quiet),                      \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_write_dup_err),                 \
+        TEST_DECL_GROUP("ssl_rw",                                          \
+            test_wolfSSL_write_dup_old_tls_finished_flushed),                \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_set_max_send_fragment),         \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_max_send_fragment_records),     \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_max_send_fragment_mfl),         \

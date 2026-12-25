@@ -2266,6 +2266,61 @@ int test_wolfSSL_write_dup_err(void)
     return EXPECT_RESULT();
 }
 
+/* A TLS 1.1 server whose Finished blocked, then was flushed by a write, can
+ * still be write dup'd.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_write_dup_old_tls_finished_flushed(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_WRITE_DUP) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_OLD_TLS) && \
+    ((!defined(NO_AES) && !defined(NO_AES_CBC)) || !defined(NO_DES3))
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL* ssl_w = NULL;
+    struct test_memio_ctx test_ctx;
+    char buf[16];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_1_client_method, wolfTLSv1_1_server_method), 0);
+    /* Grouped, the CCS and Finished go out in the one blocked send. */
+    ExpectIntEQ(wolfSSL_set_group_messages(ssl_s), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+
+    test_memio_simulate_want_write(&test_ctx, 0, 1);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WOLFSSL_ERROR_WANT_WRITE);
+    test_memio_simulate_want_write(&test_ctx, 0, 0);
+
+    ExpectIntEQ(wolfSSL_write(ssl_s, "hello", 5), 5);
+    ExpectNotNull(ssl_w = wolfSSL_write_dup(ssl_s));
+    ExpectIntEQ(wolfSSL_write(ssl_w, "again", 5), 5);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 5);
+    ExpectIntEQ(XMEMCMP(buf, "hello", 5), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), 5);
+    ExpectIntEQ(XMEMCMP(buf, "again", 5), 0);
+
+    wolfSSL_free(ssl_w);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test the wolfSSL_set_max_send_fragment() setters.
  *
  * As in OpenSSL: 512 to 16384 is accepted, 1 is returned on success and 0 on
