@@ -649,6 +649,9 @@ WOLFSSL_LOCAL int Renesas_cmn_RsaVerify(WOLFSSL* ssl, unsigned char* sig,
         WOLFSSL_MSG("failed wc_tsip_RsaVerify");
         wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
         wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        /* drop HW secret contexts left by an earlier handshake */
+        wolfSSL_SetGenMasterSecretCtx(ssl, NULL);
+        wolfSSL_SetGenSessionKeyCtx(ssl, NULL);
     }
 
 #elif defined(WOLFSSL_RENESAS_FSPSM_TLS)
@@ -663,6 +666,9 @@ WOLFSSL_LOCAL int Renesas_cmn_RsaVerify(WOLFSSL* ssl, unsigned char* sig,
         WOLFSSL_MSG("failed R_XXX_TLS_ServerKeyExchangeVerify");
         wolfSSL_CTX_SetEccSharedSecretCb(ssl->ctx, NULL);
         wolfSSL_SetEccSharedSecretCtx(ssl, NULL);
+        /* drop HW secret contexts left by an earlier handshake */
+        wolfSSL_SetGenMasterSecretCtx(ssl, NULL);
+        wolfSSL_SetGenSessionKeyCtx(ssl, NULL);
     }
 #endif
 
@@ -877,7 +883,8 @@ WOLFSSL_LOCAL int Renesas_cmn_generateSessionKey(WOLFSSL* ssl, void* ctx)
     (void)ctx;
 
     WOLFSSL_ENTER("Renesas_cmn_generateSessionKey");
-    if (Renesas_cmn_usable(ssl, 0)) {
+    /* ctx is NULL when this connection has no HW master secret */
+    if (ctx != NULL && Renesas_cmn_usable(ssl, 0)) {
 #if defined(WOLFSSL_RENESAS_TSIP_TLS)
         ret = wc_tsip_generateSessionKey(ssl, cbInfo,
                                                 cbInfo->devId);
@@ -966,7 +973,8 @@ WOLFSSL_LOCAL int Renesas_cmn_genMasterSecret(struct WOLFSSL* ssl, void* ctx)
 
  #if defined(WOLFSSL_RENESAS_TSIP_TLS)
 
-    if (Renesas_cmn_usable(ssl, 0)) {
+    /* ctx is NULL when this connection has no HW premaster secret */
+    if (ctx != NULL && Renesas_cmn_usable(ssl, 0)) {
     #if (WOLFSSL_RENESAS_TSIP_VER >= 109)
         ret = wc_tsip_generateMasterSecretEx(
                             ssl->options.cipherSuite0,
@@ -999,7 +1007,7 @@ WOLFSSL_LOCAL int Renesas_cmn_genMasterSecret(struct WOLFSSL* ssl, void* ctx)
         ret = PROTOCOLCB_UNAVAILABLE;
 
  #elif defined(WOLFSSL_RENESAS_FSPSM_TLS)
-    if (Renesas_cmn_usable(ssl, 0)) {
+    if (ctx != NULL && Renesas_cmn_usable(ssl, 0)) {
         ret = wc_fspsm_generateMasterSecret(
                             ssl->options.cipherSuite0,
                             ssl->options.cipherSuite,
