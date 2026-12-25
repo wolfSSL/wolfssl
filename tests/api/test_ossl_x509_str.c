@@ -2567,6 +2567,63 @@ static int test_inter_key_retry(X509* leaf, X509* inter, X509* inter2,
     return EXPECT_RESULT();
 }
 
+/* After a key mismatch, a later candidate can fail X509StoreAddCa or
+ * verification. The saved mismatch must stay in force. A partial-chain
+ * success must keep the retained path error, not the rejected candidate. */
+static int test_inter_key_retry_failed_alt(X509* leaf, X509* inter,
+    X509* inter2, X509* tampered, X509* root, int partial, int useCb)
+{
+    EXPECT_DECLS;
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    STACK_OF(X509)* untrusted = NULL;
+    int i;
+    Signer* signer = NULL;
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, root), 1);
+    if (EXPECT_SUCCESS()) {
+        for (i = 0; i < CA_TABLE_SIZE && signer == NULL; i++)
+            signer = store->cm->caTable[i];
+        ExpectNotNull(signer);
+    }
+    if (partial) {
+        ExpectIntEQ(X509_STORE_add_cert(store, inter2), 1);
+        ExpectIntEQ(X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN), 1);
+    }
+    ExpectNotNull(untrusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(untrusted, inter), 0);
+    ExpectIntGT(sk_X509_push(untrusted, inter2), 0);
+    ExpectIntGT(sk_X509_push(untrusted, tampered), 0);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, untrusted), 1);
+    if (EXPECT_SUCCESS()) {
+        signer->keyOID = 0;
+        retryLeafSeen = retryMissing = 0;
+        if (useCb)
+            X509_STORE_CTX_set_verify_cb(ctx, retryPathCb);
+        if (partial) {
+            ExpectIntEQ(X509_verify_cert(ctx), 1);
+            ExpectIntEQ(X509_STORE_CTX_get_error(ctx), useCb ?
+                X509_V_ERR_CERT_HAS_EXPIRED : X509_V_OK);
+            if (useCb) {
+                ExpectIntEQ(retryLeafSeen, 1);
+                ExpectIntEQ(ctx->error_depth, 0);
+            }
+        }
+        else {
+            ExpectIntEQ(X509_verify_cert(ctx), 0);
+            ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+                X509_V_ERR_CERT_SIGNATURE_FAILURE);
+            ExpectIntEQ(retryMissing, 0);
+        }
+    }
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    sk_X509_free(untrusted);
+    return EXPECT_RESULT();
+}
+
 /* Positive control with two untrusted intermediates:
  *     leaf-deep <- int-ca2 <- int-ca <- root  (root trusted).
  * A legitimate multi-level chain that genuinely reaches the trusted root must
@@ -3516,6 +3573,14 @@ int test_X509_verify_cert_untrusted_inter(void)
             RETRY_PARTIAL), 1);
         ExpectIntEQ(test_inter_key_retry(leafDeep, inter, inter2, root,
             RETRY_LEAF), 1);
+        ExpectIntEQ(test_inter_key_retry_failed_alt(leafDeep, inter, inter2,
+            tamperedInter, root, 0, 1), 1);
+        ExpectIntEQ(test_inter_key_retry_failed_alt(leafDeep, inter, inter2,
+            tamperedInter, root, 0, 0), 1);
+        ExpectIntEQ(test_inter_key_retry_failed_alt(leafDeep, inter, inter2,
+            tamperedInter, root, 1, 1), 1);
+        ExpectIntEQ(test_inter_key_retry_failed_alt(leafDeep, inter, inter2,
+            tamperedInter, root, 1, 0), 1);
         ExpectIntEQ(sanityRes, 1);
         ExpectIntEQ(twoLevelRes, 1);
         ExpectIntEQ(emptyStoreRes, 1);

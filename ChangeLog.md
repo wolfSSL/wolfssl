@@ -16,6 +16,14 @@
 
 ## Behavioral Changes
 
+* **Behavioral change (TLS verify callback)**: a nonzero TLS verify
+  callback return no longer accepts signature processing errors such as
+  `ASN_SIG_OID_E`, `PSS_SALTLEN_E`, or `ASN_SIGALG_KEY_MISMATCH_E`, or
+  operational errors such as `BAD_STATE_E`. This applies with or without
+  `--enable-cert-verify-callback-extra`. A signature comparison failure
+  (`ASN_SIG_CONFIRM_E`) remains overridable. Applications that returned 1
+  for those errors now fail verification. by @sameehj (PR 12319)
+
 * **Behavioral change (custom extension type 18)**: with
   signed_certificate_timestamp built in, `wolfSSL_CTX_add_client_custom_ext()`
   refuses extension type 18. It is built in by `--enable-sct`, `--enable-all`,

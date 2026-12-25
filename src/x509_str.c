@@ -36,7 +36,8 @@ static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK *certs, WOLFSSL_X509 *x);
 static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK *certs, WOLFSSL_X509 *x,
-                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig);
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip,
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip2, int checkSig);
 static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
                                           WOLFSSL_X509* x509, int type);
 #endif
@@ -1067,6 +1068,22 @@ static void X509VerifyCertSetupRetry(WOLFSSL_X509_STORE_CTX* ctx,
         *depth += 1;
 }
 
+/* Backtrack after a candidate fails. When a key-mismatch retry is active
+ * and this link has no path left, advance retryDepth so the child stays
+ * the retry link. Returns 1 when the leaf is exhausted. */
+static int X509VerifyCertRetryBacktrack(WOLFSSL_X509_STORE_CTX* ctx,
+    WOLF_STACK_OF(WOLFSSL_X509)* certs, WOLF_STACK_OF(WOLFSSL_X509)* failed,
+    int* depth, int origDepth, int* retryDepth)
+{
+    if ((*retryDepth != 0) && (*depth == *retryDepth)) {
+        if (*depth == origDepth)
+            return 1;
+        (*retryDepth)++;
+    }
+    X509VerifyCertSetupRetry(ctx, certs, failed, depth, origDepth);
+    return 0;
+}
+
 /* Returns 1 if cur and x509 have identical DER encodings, 0 otherwise. */
 static int X509DerEquals(WOLFSSL_X509* cur, WOLFSSL_X509* x509)
 {
@@ -1326,6 +1343,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     int retryDepth = 0;
     int savedError = 0;
     int savedErrorDepth = 0;
+    int retainedError = 0;
+    int retainedErrorDepth = 0;
     int cbRejected = 0;
     int issuerChecked = 0;
     WOLFSSL_X509 *issuer = NULL;
@@ -1432,7 +1451,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
     orig = ctx->current_cert;
     origDepth = depth;
     while(done == 0 && depth > 0) {
-        /* Preserve callback errors from the retained part of the path. */
+        /* Capture the retained path error only before a retry starts.
+         * Later loop passes can hold a rejected candidate error. */
         int priorError = ctx->error;
         int priorErrorDepth = ctx->error_depth;
         issuer = NULL;
@@ -1443,6 +1463,7 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
          * ctx->chain yet, so a self-issued terminus is still found. */
         ret = X509StoreGetIssuerSkip(&issuer, certsToUse,
                                      ctx->current_cert, ctx->chain,
+                                     failedCerts,
                                      ctx->setTrustedSk != NULL);
         if (ret == WOLFSSL_SUCCESS) {
             if (ctx->current_cert == issuer) {
@@ -1497,8 +1518,18 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * needing it must use a store per thread. */
             ret = X509StoreAddCa(ctx->store, issuer, WOLFSSL_TEMP_CA);
             if (ret != WOLFSSL_SUCCESS) {
-                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
-                    &depth, origDepth);
+                /* Keep the current certificate and try the next issuer.
+                 * A failed candidate must not hide a later issuer or a
+                 * partial-chain anchor. */
+                if (retryDepth != 0) {
+                    ctx->error = retainedError;
+                    ctx->error_depth = retainedErrorDepth;
+                }
+                if (X509StoreMoveCert(certsToUse, failedCerts, issuer) !=
+                        WOLFSSL_SUCCESS) {
+                    ret = WOLFSSL_FAILURE;
+                    goto exit;
+                }
                 continue;
             }
         #ifdef WOLFSSL_SYS_CA_CERTS
@@ -1517,8 +1548,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
         #endif
             /* With a trusted stack, issuer was only picked if it signed the
              * cert, so no issuer check is needed here. */
-            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected, 0,
-                verifyCb);
+            ret = X509StoreVerifyCert(ctx, issuer, 1, &cbRejected,
+                depth == retryDepth, verifyCb);
         #ifdef WOLFSSL_SYS_CA_CERTS
             if (pathSigner != NULL) {
                 if (ctx->extraCa == pathSigner) {
@@ -1539,8 +1570,16 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 goto exit;
             }
             if (ret != WOLFSSL_SUCCESS) {
-                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
-                    &depth, origDepth);
+                /* Keep the current certificate and try the next issuer. */
+                if (retryDepth != 0) {
+                    ctx->error = retainedError;
+                    ctx->error_depth = retainedErrorDepth;
+                }
+                if (X509StoreMoveCert(certsToUse, failedCerts, issuer) !=
+                        WOLFSSL_SUCCESS) {
+                    ret = WOLFSSL_FAILURE;
+                    goto exit;
+                }
                 continue;
             }
             /* Add it to the current chain and look at the issuer cert next */
@@ -1579,7 +1618,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * not sign the cert is passed over as well. */
             if (ctx->setTrustedSk != NULL) {
                 X509StoreGetIssuerSkip(&issuer,
-                    ctx->setTrustedSk, ctx->current_cert, failedCerts, 1);
+                    ctx->setTrustedSk, ctx->current_cert, failedCerts, NULL,
+                    1);
             }
             else {
     #ifdef WOLFSSL_SIGNER_DER_CERT
@@ -1594,7 +1634,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 }
     #else
                 X509StoreGetIssuerSkip(&issuer,
-                    ctx->store->trusted, ctx->current_cert, failedCerts, 0);
+                    ctx->store->trusted, ctx->current_cert, failedCerts, NULL,
+                    0);
     #endif
             }
             if (issuer != NULL &&
@@ -1627,10 +1668,11 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     ret = X509StoreChainPush(ctx->chain, ctx->current_cert);
                     if (ret != WOLFSSL_SUCCESS)
                         goto exit;
-                    /* Discard only this failed attempt on retry. */
-                    if (depth == retryDepth) {
-                        ctx->error = priorError;
-                        ctx->error_depth = priorErrorDepth;
+                    /* Discard only this failed attempt. Restore the error
+                     * from the retained path, not a later candidate. */
+                    if (retryDepth != 0) {
+                        ctx->error = retainedError;
+                        ctx->error_depth = retainedErrorDepth;
                     }
                     else {
                         ctx->error = 0;
@@ -1646,19 +1688,15 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 }
                 /* After a key mismatch, a missing issuer exhausts only
                  * this link. Backtrack until the leaf has no path left. */
-                if (depth == retryDepth) {
-                    if (depth == origDepth) {
-                        if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
-                                ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
-                            ctx->error = savedError;
-                            ctx->error_depth = savedErrorDepth;
-                        }
-                        goto exit;
+                if (X509VerifyCertRetryBacktrack(ctx, certsToUse, failedCerts,
+                        &depth, origDepth, &retryDepth)) {
+                    if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+                            ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E)) {
+                        ctx->error = savedError;
+                        ctx->error_depth = savedErrorDepth;
                     }
-                    retryDepth++;
+                    goto exit;
                 }
-                X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
-                    &depth, origDepth);
                 continue;
             }
 
@@ -1687,13 +1725,17 @@ closedError:
             goto exit;
         if (depth == origDepth)
             goto exit;
+        if (retryDepth == 0) {
+            retainedError = priorError;
+            retainedErrorDepth = priorErrorDepth;
+        }
         X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
             &depth, origDepth);
         retryDepth = depth;
         savedError = ctx->error;
         savedErrorDepth = ctx->error_depth;
-        ctx->error = priorError;
-        ctx->error_depth = priorErrorDepth;
+        ctx->error = retainedError;
+        ctx->error_depth = retainedErrorDepth;
     }
 
     /* Success requires the path to have reached a configured trust anchor
@@ -1737,8 +1779,14 @@ closedError:
                 }
                 if (ret != WOLFSSL_SUCCESS) {
                     /* the partial chain is accepted at a caller-trusted
-                     * cert; clear the error from the failed verify */
-                    ctx->error = 0;
+                     * cert; restore the retained path error on retry */
+                    if (retryDepth != 0) {
+                        ctx->error = retainedError;
+                        ctx->error_depth = retainedErrorDepth;
+                    }
+                    else {
+                        ctx->error = 0;
+                    }
                 }
                 anchorEndsPath = 1;
             }
@@ -2366,7 +2414,8 @@ int wolfSSL_X509_STORE_CTX_get1_issuer(WOLFSSL_X509 **issuer,
  * x itself is accepted as its own issuer without checking its signature. */
 static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK * certs, WOLFSSL_X509 *x,
-                            WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig)
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip,
+                            WOLF_STACK_OF(WOLFSSL_X509)* skip2, int checkSig)
 {
     int i;
 
@@ -2377,7 +2426,8 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
         for (i = 0; i < wolfSSL_sk_X509_num(certs); i++) {
             WOLFSSL_X509* cand = wolfSSL_sk_X509_value(certs, i);
 
-            if (X509StoreCertInStack(skip, cand))
+            if (X509StoreCertInStack(skip, cand) ||
+                    X509StoreCertInStack(skip2, cand))
                 continue;
             if (wolfSSL_X509_check_issued(cand, x) == WOLFSSL_X509_V_OK &&
                     (!checkSig || cand == x ||
@@ -2394,7 +2444,7 @@ static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
 static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK * certs, WOLFSSL_X509 *x)
 {
-    return X509StoreGetIssuerSkip(issuer, certs, x, NULL, 0);
+    return X509StoreGetIssuerSkip(issuer, certs, x, NULL, NULL, 0);
 }
 
 #endif
