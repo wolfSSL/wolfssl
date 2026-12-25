@@ -9655,6 +9655,7 @@ int test_tls13_middlebox_compat_session_id(void)
 
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 /* One handshake with the legacy_session_id_echo of the server's first
  * ServerHello (or HelloRetryRequest when hrr is set) cut to echoLen bytes, and
@@ -9757,6 +9758,7 @@ int test_tls13_middlebox_compat_session_id_echo(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     int hrr;
 
@@ -10241,6 +10243,7 @@ int test_tls13_middlebox_compat_server_reuse(void)
 
 #if defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 /* One HelloRetryRequest handshake, with the server's messages grouped or
  * not. Its own verdict, so a failure in one setting still leaves the other
@@ -10313,6 +10316,7 @@ int test_tls13_middlebox_compat_hrr_ccs(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     int ungrouped_res;
     int grouped_res;
@@ -10328,6 +10332,7 @@ int test_tls13_middlebox_compat_hrr_ccs(void)
 
 #if defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 /* HelloRetryRequest handshake with the record layer version of the second
  * ClientHello, and any ChangeCipherSpec before it, rewritten to
@@ -10416,6 +10421,7 @@ int test_tls13_hrr_ch2_record_version(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     int serverErr = 0;
 
@@ -10551,6 +10557,7 @@ int test_tls13_middlebox_compat_hrr_ccs_retry(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX *ctx_c = NULL;
     WOLFSSL_CTX *ctx_s = NULL;
@@ -10624,6 +10631,7 @@ int test_tls13_middlebox_compat_hrr_ccs_retry(void)
 
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 /* One client handshake with its ChangeCipherSpec write refused once, either
  * straight through or after a HelloRetryRequest. */
@@ -10674,6 +10682,7 @@ int test_tls13_middlebox_compat_client_ccs_retry(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_TLS13_MIDDLEBOX_COMPAT) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     int hrr_res;
     int direct_res;
@@ -10796,6 +10805,7 @@ int test_tls13_middlebox_compat_client_ccs_retry_early_data(void)
     defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE) && \
     !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 /* Resume with sess and leave a wolfSSL_write() of msg, sent as early data,
  * blocked with WANT_WRITE. A wolfSSL_connect() then flushes its record. */
@@ -10841,6 +10851,7 @@ int test_tls13_early_data_write_retry(void)
     defined(HAVE_SESSION_TICKET) && !defined(NO_SESSION_CACHE) && \
     !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     struct test_memio_ctx test_ctx;
     WOLFSSL_CTX *ctx_c = NULL;
@@ -13798,6 +13809,7 @@ int test_tls13_hrr_bad_cookie(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     defined(WOLFSSL_SEND_HRR_COOKIE) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX *ctx_c = NULL;
@@ -13851,6 +13863,7 @@ int test_tls13_hrr_bad_cookie(void)
 
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
 /* Erase the context's cookie secret under its lock */
 static void test_tls13_cs_ctx_erase(WOLFSSL_CTX* ctx)
@@ -13877,6 +13890,7 @@ int test_tls13_ctx_cookie_secret(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
     WOLFSSL *ssl_c = NULL, *s1 = NULL, *s2 = NULL;
@@ -13955,6 +13969,7 @@ static int test_tls13_hrr_cookie_handshake_once(int noKeyShares)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     defined(WOLFSSL_SEND_HRR_COOKIE) && \
     !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
     WOLFSSL_CTX *ctx_c = NULL;

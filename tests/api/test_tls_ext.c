@@ -2043,6 +2043,7 @@ int test_tls13_hrr_cipher_suite_mismatch(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_TLS13) && \
         defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+        defined(HAVE_SUPPORTED_CURVES) && \
         !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
         defined(BUILD_TLS_AES_128_GCM_SHA256) && \
         defined(BUILD_TLS_AES_256_GCM_SHA384)

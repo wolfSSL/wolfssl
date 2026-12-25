@@ -376,6 +376,7 @@ static const byte test_tls13_feat_psk[] = {
 };
 static const char test_tls13_feat_psk_id[] = "feat_psk_client";
 
+#ifdef HAVE_SUPPORTED_CURVES
 static unsigned int test_tls13_feat_psk_client_cb(WOLFSSL* ssl,
     const char* hint, char* identity, unsigned int id_max_len,
     unsigned char* key, unsigned int key_max_len)
@@ -389,6 +390,7 @@ static unsigned int test_tls13_feat_psk_client_cb(WOLFSSL* ssl,
     XMEMCPY(key, test_tls13_feat_psk, sizeof(test_tls13_feat_psk));
     return (unsigned int)sizeof(test_tls13_feat_psk);
 }
+#endif /* HAVE_SUPPORTED_CURVES */
 
 static unsigned int test_tls13_feat_psk_server_cb(WOLFSSL* ssl,
     const char* id, unsigned char* key, unsigned int key_max_len)
@@ -1321,6 +1323,7 @@ static int test_tls13_feat_ech_psk_round(int mode)
 {
     EXPECT_DECLS;
 #if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    defined(HAVE_SUPPORTED_CURVES) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
