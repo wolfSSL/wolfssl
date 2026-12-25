@@ -532,6 +532,10 @@ void wc_Md5Free(wc_Md5* md5)
 #ifdef WOLFSSL_PIC32MZ_HASH
     wc_Md5Pic32Free(md5);
 #endif
+
+    /* digest and buffer may hold keyed material, e.g. for HMAC-MD5, when
+     * wc_Md5Final() was not reached. */
+    ForceZero(md5, sizeof(*md5));
 }
 
 int wc_Md5GetHash(wc_Md5* md5, byte* hash)
@@ -543,10 +547,26 @@ int wc_Md5GetHash(wc_Md5* md5, byte* hash)
         return BAD_FUNC_ARG;
 
     XMEMSET(&tmpMd5, 0, sizeof(tmpMd5));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("wc_Md5GetHash tmpMd5", &tmpMd5, sizeof(tmpMd5));
+#endif
+
     ret = wc_Md5Copy(md5, &tmpMd5);
     if (ret == 0) {
         ret = wc_Md5Final(&tmpMd5, hash);
+    #if defined(WOLFSSL_ASYNC_CRYPT) && defined(WC_ASYNC_ENABLE_MD5) && \
+        defined(HAVE_CAVIUM)
+        /* wolfAsync_DevCopy() does not duplicate the Nitrox context, so its
+         * handle still belongs to md5. Don't let the free release it. */
+        tmpMd5.asyncDev.marker = WOLFSSL_ASYNC_MARKER_INVALID;
+    #endif
+        wc_Md5Free(&tmpMd5);
     }
+
+    ForceZero(&tmpMd5, sizeof(tmpMd5));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(&tmpMd5, sizeof(tmpMd5));
+#endif
 
     return ret;
 }
@@ -555,7 +575,7 @@ int wc_Md5Copy(wc_Md5* src, wc_Md5* dst)
 {
     int ret = 0;
 
-    if (src == NULL || dst == NULL)
+    if (src == NULL || dst == NULL || src == dst)
         return BAD_FUNC_ARG;
 
     /* Free dst resources before copy to prevent memory leaks (e.g.,

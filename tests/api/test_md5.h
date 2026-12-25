@@ -30,6 +30,7 @@ int test_wc_Md5Final(void);
 int test_wc_Md5_KATs(void);
 int test_wc_Md5_other(void);
 int test_wc_Md5Copy(void);
+int test_wc_Md5Free(void);
 int test_wc_Md5GetHash(void);
 int test_wc_Md5Transform(void);
 int test_wc_Md5_Flags(void);
@@ -41,6 +42,7 @@ int test_wc_Md5_Flags(void);
     TEST_DECL_GROUP("md5", test_wc_Md5_KATs),       \
     TEST_DECL_GROUP("md5", test_wc_Md5_other),      \
     TEST_DECL_GROUP("md5", test_wc_Md5Copy),        \
+    TEST_DECL_GROUP("md5", test_wc_Md5Free),        \
     TEST_DECL_GROUP("md5", test_wc_Md5GetHash),     \
     TEST_DECL_GROUP("md5", test_wc_Md5Transform),   \
     TEST_DECL_GROUP("md5", test_wc_Md5_Flags)
