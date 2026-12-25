@@ -9560,11 +9560,13 @@ int ToTraditionalInline_ex2(const byte* input, word32* inOutIdx, word32 sz,
                 break;
         #ifdef WC_RSA_PSS
             case RSAPSSk:
-                /* Must not have NULL item. */
-                if (dataASN[PKCS8KEYASN_IDX_PKEY_ALGO_NULL].tag != 0) {
+                /* Neither NULL item nor OBJECT_ID item allowed. */
+                if ((dataASN[PKCS8KEYASN_IDX_PKEY_ALGO_NULL].tag != 0) ||
+                    (dataASN[PKCS8KEYASN_IDX_PKEY_ALGO_OID_CURVE].tag != 0)) {
                     ret = ASN_PARSE_E;
                 }
-                if (dataASN[PKCS8KEYASN_IDX_PKEY_ALGO_PARAM_SEQ].tag != 0) {
+                if ((ret == 0) &&
+                    (dataASN[PKCS8KEYASN_IDX_PKEY_ALGO_PARAM_SEQ].tag != 0)) {
                     enum wc_HashType hash;
                     int mgf;
                     int saltLen;
@@ -9577,7 +9579,7 @@ int ToTraditionalInline_ex2(const byte* input, word32* inOutIdx, word32 sz,
                     ret = DecodeRsaPssParams(params, paramsSz, &hash, &mgf,
                         &saltLen);
                     if (ret != 0) {
-                        return ASN_PARSE_E;
+                        ret = ASN_PARSE_E;
                     }
                     /* TODO: store parameters so that usage can be checked. */
                 }
