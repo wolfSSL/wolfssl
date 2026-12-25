@@ -3167,11 +3167,7 @@ static int test_untrusted_inter_trusted_stack_unchanged(X509* leaf, X509* inter,
  * (broken outer signature, same subject as int-ca) and the genuine int-ca in
  * the untrusted stack, in the given push order.  The chain must verify - the
  * verifier tries the candidates and recovers via X509VerifyCertSetupRetry when
- * it hits the tampered one first.  Only the return value is asserted: when the
- * tampered candidate is tried first wolfSSL intentionally preserves its error
- * code even though the chain recovers (see the "worst-seen error must persist"
- * behaviour exercised by test_X509_STORE_InvalidCa), so the error after success
- * is order-dependent and not asserted here. */
+ * it hits the tampered one first.  A recovered chain reports X509_V_OK. */
 static int untrusted_inter_retry_one(X509_STORE* store, X509* leaf,
     X509* first, X509* second)
 {
@@ -3185,6 +3181,7 @@ static int untrusted_inter_retry_one(X509_STORE* store, X509* leaf,
     ExpectNotNull(ctx = X509_STORE_CTX_new());
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, mixed), 1);
     ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_OK);
     X509_STORE_CTX_free(ctx);
     sk_X509_free(mixed);
     return EXPECT_RESULT();
@@ -3447,13 +3444,13 @@ static int test_untrusted_inter_store_stack_unchanged(X509* leaf, X509* inter,
 
     /* Succeeding verification: the tampered candidate is hit first and the
      * genuine intermediate arrives via the untrusted stack, forcing a retry.
-     * Only the return value is asserted; the error code after a recovered
-     * retry is order-dependent (worst-seen error persists). */
+     * A recovered chain reports X509_V_OK. */
     ExpectNotNull(untrusted = sk_X509_new_null());
     ExpectIntGT(sk_X509_push(untrusted, inter), 0);
     ExpectNotNull(ctx = X509_STORE_CTX_new());
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, untrusted), 1);
     ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_OK);
     X509_STORE_CTX_free(ctx);
     ctx = NULL;
 
@@ -3619,6 +3616,177 @@ int test_X509_verify_cert_untrusted_inter(void)
     X509_free(loopLeaf);
 #undef UA_CERT_DIR
 #endif /* OPENSSL_EXTRA && !NO_RSA && !NO_CERTS && !NO_FILESYSTEM */
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_ASN_TIME)
+static int reject_revoke_waive_missing(int ok, X509_STORE_CTX* ctx)
+{
+    int err = X509_STORE_CTX_get_error(ctx);
+
+    (void)ok;
+    if (err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY ||
+            err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT) {
+        return 1;
+    }
+    if (err == X509_V_ERR_CERT_REVOKED)
+        return 0;
+    return ok;
+}
+#endif
+
+/* A date or CRL failure stays on the certificate. A later missing-issuer
+ * waiver must not accept the chain. A recovered issuer retry reports
+ * X509_V_OK. */
+int test_X509_verify_cert_issuer_retry_errors(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_RSA) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_ASN_TIME)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* leaf = NULL;
+    X509* inter = NULL;
+    X509* tampered = NULL;
+    X509* root = NULL;
+    STACK_OF(X509)* untrusted = NULL;
+#ifndef NO_ASN_TIME
+    time_t afterLeaf = (time_t)2800000000;
+#endif
+
+    ExpectNotNull(leaf = X509_load_certificate_file(
+        "./certs/intermediate/untrusted_anchor/leaf-cert.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(inter = X509_load_certificate_file(
+        "./certs/intermediate/untrusted_anchor/int-ca-cert.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(tampered = X509_load_certificate_file(
+        "./certs/intermediate/untrusted_anchor/int-ca-tampered-cert.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(root = X509_load_certificate_file(
+        "./certs/intermediate/untrusted_anchor/root-ca-cert.pem",
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, root), 1);
+    ExpectNotNull(untrusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(untrusted, tampered), 0);
+    ExpectIntGT(sk_X509_push(untrusted, inter), 0);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, untrusted), 1);
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_OK);
+    X509_STORE_CTX_free(ctx);
+    ctx = NULL;
+    sk_X509_free(untrusted);
+    untrusted = NULL;
+
+    ExpectNotNull(untrusted = sk_X509_new_null());
+    ExpectIntGT(sk_X509_push(untrusted, inter), 0);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, untrusted), 1);
+    X509_STORE_CTX_set_time(ctx, 0, afterLeaf);
+    ExpectIntEQ(X509_verify_cert(ctx), 0);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_CERT_HAS_EXPIRED);
+    X509_STORE_CTX_free(ctx);
+    ctx = NULL;
+    sk_X509_free(untrusted);
+    untrusted = NULL;
+
+    {
+        X509* leafDeep = NULL;
+        X509* inter2 = NULL;
+
+        ExpectNotNull(leafDeep = X509_load_certificate_file(
+            "./certs/intermediate/untrusted_anchor/leaf-deep-cert.pem",
+            SSL_FILETYPE_PEM));
+        ExpectNotNull(inter2 = X509_load_certificate_file(
+            "./certs/intermediate/untrusted_anchor/int-ca2-cert.pem",
+            SSL_FILETYPE_PEM));
+        ExpectNotNull(untrusted = sk_X509_new_null());
+        ExpectIntGT(sk_X509_push(untrusted, tampered), 0);
+        ExpectIntGT(sk_X509_push(untrusted, inter), 0);
+        ExpectIntGT(sk_X509_push(untrusted, inter2), 0);
+        ExpectNotNull(ctx = X509_STORE_CTX_new());
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leafDeep, untrusted), 1);
+        ExpectIntEQ(X509_verify_cert(ctx), 1);
+        ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_OK);
+        X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+        sk_X509_free(untrusted);
+        untrusted = NULL;
+        X509_free(leafDeep);
+        X509_free(inter2);
+    }
+
+#if defined(HAVE_CRL) && !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    {
+        X509* ocspRoot = NULL;
+        X509* ocspInter = NULL;
+        X509* ocspLeaf = NULL;
+        STACK_OF(X509_CRL)* crls = NULL;
+
+        ExpectNotNull(ocspRoot = X509_load_certificate_file(
+            "./certs/ocsp/root-ca-cert.pem", SSL_FILETYPE_PEM));
+        ExpectNotNull(ocspInter = X509_load_certificate_file(
+            "./certs/ocsp/intermediate1-ca-cert.pem", SSL_FILETYPE_PEM));
+        ExpectNotNull(ocspLeaf = X509_load_certificate_file(
+            "./certs/ocsp/server1-cert.pem", SSL_FILETYPE_PEM));
+        X509_STORE_free(store);
+        store = NULL;
+        sk_X509_free(untrusted);
+        untrusted = NULL;
+        ExpectNotNull(store = X509_STORE_new());
+        ExpectIntEQ(X509_STORE_add_cert(store, ocspRoot), 1);
+        ExpectIntEQ(X509_STORE_set_flags(store,
+            X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL), 1);
+        ExpectNotNull(untrusted = sk_X509_new_null());
+        ExpectIntGT(sk_X509_push(untrusted, ocspInter), 0);
+        ExpectNotNull(crls = sk_X509_CRL_new_null());
+        {
+            X509_CRL* crl = NULL;
+            XFILE fp = XFOPEN(
+                "./certs/ocsp/intermediate1-ca-crl-revoked.pem", "rb");
+            ExpectTrue(fp != XBADFILE);
+            if (fp != XBADFILE) {
+                crl = (X509_CRL*)PEM_read_X509_CRL(fp, (X509_CRL**)NULL,
+                    NULL, NULL);
+                XFCLOSE(fp);
+            }
+            ExpectNotNull(crl);
+            ExpectIntGT(sk_X509_CRL_push(crls, crl), 0);
+        }
+        ExpectNotNull(ctx = X509_STORE_CTX_new());
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, ocspLeaf, untrusted), 1);
+        X509_STORE_CTX_set0_crls(ctx, crls);
+        ExpectIntEQ(X509_verify_cert(ctx), 0);
+        ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_CERT_REVOKED);
+        X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+
+        ExpectNotNull(ctx = X509_STORE_CTX_new());
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, ocspLeaf, untrusted), 1);
+        X509_STORE_CTX_set0_crls(ctx, crls);
+        X509_STORE_CTX_set_verify_cb(ctx, reject_revoke_waive_missing);
+        ExpectIntEQ(X509_verify_cert(ctx), 0);
+        ExpectIntEQ(X509_STORE_CTX_get_error(ctx), X509_V_ERR_CERT_REVOKED);
+        X509_STORE_CTX_free(ctx);
+        ctx = NULL;
+        sk_X509_CRL_pop_free(crls, X509_CRL_free);
+        X509_free(ocspRoot);
+        X509_free(ocspInter);
+        X509_free(ocspLeaf);
+    }
+#endif
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    sk_X509_free(untrusted);
+    X509_free(leaf);
+    X509_free(inter);
+    X509_free(tampered);
+    X509_free(root);
+#endif
     return EXPECT_RESULT();
 }
 
