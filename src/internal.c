@@ -17342,6 +17342,9 @@ static int CopyDecodedPubKey(WOLFSSL_X509* x509, DecodedCert* dCert, int ret)
 static int CopyDecodedSig(WOLFSSL_X509* x509, DecodedCert* dCert)
 {
     int ret = 0;
+#if defined(OPENSSL_ALL)
+    int sigNid;
+#endif
 
     if (dCert->signature != NULL && dCert->sigLength != 0) {
         x509->sig.buffer = (byte*)XMALLOC(
@@ -17356,10 +17359,15 @@ static int CopyDecodedSig(WOLFSSL_X509* x509, DecodedCert* dCert)
         }
 #if defined(OPENSSL_ALL)
         wolfSSL_ASN1_OBJECT_free(x509->algor.algorithm);
-        if (!(x509->algor.algorithm = wolfSSL_OBJ_nid2obj(
-                oid2nid(dCert->signatureOID, oidSigType)))) {
-            ret = PUBLIC_KEY_E;
-            WOLFSSL_ERROR_VERBOSE(ret);
+        x509->algor.algorithm = NULL;
+        sigNid = oid2nid(dCert->signatureOID, oidSigType);
+        /* A signature type that is not compiled in has no algorithm object. */
+        if (sigNid > 0) {
+            x509->algor.algorithm = wolfSSL_OBJ_nid2obj(sigNid);
+            if (x509->algor.algorithm == NULL) {
+                ret = PUBLIC_KEY_E;
+                WOLFSSL_ERROR_VERBOSE(ret);
+            }
         }
 #endif
     }
@@ -17542,6 +17550,14 @@ static int CopyDecodedDualAlg(WOLFSSL_X509* x509, DecodedCert* dCert)
     return ret;
 }
 #endif /* WOLFSSL_DUAL_ALG_CERTS */
+
+/* Returns 1 when a parse that returned ret stopped at a key type that is not
+ * compiled in. keyOID is still 0 when it stopped at an OID before the names. */
+int CertKeyTypeUnknown(const DecodedCert* dCert, int ret)
+{
+    return (ret == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) &&
+           (dCert->publicKey == NULL) && (dCert->keyOID != 0);
+}
 
 int CopyDecodedToX509(WOLFSSL_X509* x509, DecodedCert* dCert)
 {
@@ -21614,6 +21630,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     int skipAddCA = 0;
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
                     int foreignRoot = 0;
+                    int keyUnparsed;
                 #endif
                 #if defined(HAVE_OCSP) && defined(HAVE_CRL)
                     int ocspNoUrl = 0;
@@ -21915,12 +21932,15 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                 #endif /* IGNORE_KEY_EXTENSIONS */
                 #ifdef WOLFSSL_ALT_CERT_CHAINS
+                    /* isCA is unknown if parsing stops at or before the key. */
+                    keyUnparsed = (ret == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E) &&
+                                   args->dCert->publicKey == NULL);
                     /* Alternate chain mode only needs the peer cert to verify
                      * to a trusted CA, so skip a chain CA that cannot. */
-                    if (ret != 0 && args->dCert->isCA) {
+                    if (ret != 0 && (args->dCert->isCA || keyUnparsed)) {
                         if (ret == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
                             ret == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E) ||
-                            foreignRoot) {
+                            keyUnparsed || foreignRoot) {
                             if (!ssl->options.usingAltCertChain) {
                                 WOLFSSL_MSG_CERT_LOG(
                                                  "Trying alternate cert chain");
@@ -21939,7 +21959,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                             /* do not add to certificate manager */
                             skipAddCA = 1;
                         }
-                    } /* ret != 0 && isCA */
+                    } /* ret != 0 && (isCA || stopped at the key) */
                 #else
                     /* Not defined: WOLFSSL_ALT_CERT_CHAINS
                      * When WOLFSSL_DEBUG_CERTS enabled, suggest solution */

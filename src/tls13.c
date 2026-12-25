@@ -10839,13 +10839,16 @@ static int CertSigAlgoRejected(const WOLFSSL* ssl, const byte* der,
  * derSz         Length of the DER encoded certificate.
  * isSelfIssued  On success, 1 when self issued, 0 otherwise. A certificate
  *               that will not parse is reported as not self issued so the
- *               SHA-1 rule still applies to it.
+ *               SHA-1 rule still applies to it, unless the parse fails on
+ *               an unknown OID after its names, such as a key type not
+ *               compiled in, in which case the names decide.
  * returns 0 on success, MEMORY_E when the decoder cannot be allocated.
  */
 static int IsSelfIssuedCert(WOLFSSL* ssl, const byte* der, word32 derSz,
                             int* isSelfIssued)
 {
     DecodedCert* cert;
+    int ret;
 
     *isSelfIssued = 0;
 
@@ -10855,10 +10858,14 @@ static int IsSelfIssuedCert(WOLFSSL* ssl, const byte* der, word32 derSz,
         return MEMORY_E;
 
     InitDecodedCert(cert, der, derSz, ssl->heap);
-    if (ParseCertRelative(cert, CA_TYPE, NO_VERIFY, SSL_CM(ssl), NULL) == 0)
+    ret = ParseCertRelative(cert, CA_TYPE, NO_VERIFY, SSL_CM(ssl), NULL);
+    /* Both parsers compare the names before they reach the key. */
+    if (ret == 0 || ret == WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E)) {
         *isSelfIssued = (cert->selfIssued != 0);
-    else
+    }
+    else {
         WOLFSSL_MSG("Cannot decode certificate, not treating as self issued");
+    }
     FreeDecodedCert(cert);
     XFREE(cert, ssl->heap, DYNAMIC_TYPE_DCERT);
 
