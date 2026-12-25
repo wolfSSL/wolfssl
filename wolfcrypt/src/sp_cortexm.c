@@ -40719,6 +40719,7 @@ WC_OMIT_FRAME_POINTER static SP_NOINLINE void sp_256_mont_tpl_8(sp_digit* r,
         "SBCS	r9, r9, #0\n\t"
         "SBCS	r10, r10, r12, LSR #31\n\t"
         "SBC	r11, r11, r12\n\t"
+        "MOV	r12, #0\n\t"
         "LDM	r1!, {r2, r3}\n\t"
         "ADDS	r4, r4, r2\n\t"
         "ADCS	r5, r5, r3\n\t"
