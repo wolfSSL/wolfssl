@@ -185,6 +185,96 @@
 #define SP_PRINT_INT(var, name)                       \
     fprintf(stderr, name "=%d\n", var)
 
+/* Value barrier: returns v unchanged, but the compiler can no longer see where
+ * it came from or what range it has.
+ *
+ * Branch-free C is not enough on its own.  When the compiler can prove that a
+ * mask is only ever 0 or all-ones, or that a mask formula is a comparison, it
+ * may emit a compare-and-branch for the mask, or for a select built from it,
+ * so that only the selected table entry is loaded or a correction only runs
+ * when needed.  Clang does this on x86-64, i686, AArch64, PPC32 and Thumb-1.
+ * Pass the secret through this barrier before the mask formula (so the formula
+ * cannot be proven to be a comparison) and pass the mask through it again (so
+ * selects built from it stay arithmetic). */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_hide(sp_digit v)
+{
+#if defined(__GNUC__) && !defined(__CC_ARM) && !defined(WOLFSSL_NO_ASM)
+    __asm__ ("" : "+r" (v));
+    return v;
+#else
+    volatile sp_digit t = v;
+    return t;
+#endif
+}
+
+/* 1 when v is zero and 0 otherwise, without a branch.
+ *
+ * @param [in]  v  Digit to test.
+ * @return  1 when v is zero and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE int sp_ct_is_zero(sp_digit v)
+{
+    sp_int_digit u = (sp_int_digit)v;
+
+    /* Top bit is set exactly when u is not zero. */
+    u = (sp_int_digit)sp_ct_hide((sp_digit)(u | ((sp_int_digit)0 - u)));
+    /* Hide the result too so that combining it with other conditions does
+     * not become a branch. */
+    return (int)sp_ct_hide((sp_digit)((u >> (SP_WORD_SIZE - 1)) ^ 1));
+}
+
+/* All-ones when a equals b and zero otherwise, without a branch.
+ *
+ * @param [in]  a  Small non-negative value, such as a table index.
+ * @param [in]  b  Small non-negative value, such as a table index.
+ * @return  All-ones when a == b and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_mask_eq(int a, int b)
+{
+    return sp_ct_hide((sp_digit)((sp_digit)0 -
+        (sp_digit)sp_ct_is_zero((sp_digit)(a ^ b))));
+}
+
+/* All-ones when v is greater than zero and zero otherwise, without a branch.
+ * The same value as ~((v - 1) >> (bits - 1)) for a signed digit.
+ *
+ * @param [in]  v  Digit to test.
+ * @return  All-ones when v > 0 and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_mask_gt0(sp_digit v)
+{
+    /* Top bit is set exactly when v is less than one. */
+    sp_digit t = sp_ct_hide((sp_digit)(v - 1));
+    return sp_ct_hide((sp_digit)((sp_digit)((t >> (SP_WORD_SIZE - 1)) &
+        1) - 1));
+}
+/* All-ones when a compare result is zero or more and zero otherwise, without a
+ * branch.
+ *
+ * @param [in]  c  Result of a compare: negative, zero or positive.
+ * @return  All-ones when c >= 0 and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_mask_ge0(sp_digit c)
+{
+    /* Top bit is set exactly when c is negative. */
+    sp_digit t = sp_ct_hide(c);
+    return sp_ct_hide((sp_digit)((sp_digit)((t >> (SP_WORD_SIZE - 1)) &
+        1) - 1));
+}
+/* All-ones when digit a equals digit b and zero otherwise, without a branch.
+ *
+ * @param [in]  a  Digit to compare.
+ * @param [in]  b  Digit to compare.
+ * @return  All-ones when a == b and 0 otherwise.
+ */
+WC_MAYBE_UNUSED static WC_INLINE sp_digit sp_ct_mask_eq_d(sp_digit a,
+    sp_digit b)
+{
+    return sp_ct_hide((sp_digit)((sp_digit)0 -
+        (sp_digit)sp_ct_is_zero((sp_digit)(a ^ b))));
+}
+
+
 #if defined(WOLFSSL_SP_SMALL) && \
     defined(WOLFSSL_HAVE_SP_ECC) && (!defined(WOLFSSL_SP_NO_256) || \
     defined(WOLFSSL_SP_384) || defined(WOLFSSL_SP_521) || \
@@ -355,16 +445,20 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 60);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 60));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 60);
+        o += (int)(sp_ct_hide(j) >> 60);
     }
 #elif DIGIT_BIT > 61
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -408,8 +502,11 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -421,6 +518,7 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 61 above. The first digit is always
@@ -457,8 +555,11 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -774,11 +875,13 @@ static sp_digit sp_2048_cmp_17(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_sub_17(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 17; i++) {
@@ -865,7 +968,7 @@ static void sp_2048_mont_reduce_17(sp_digit* a, const sp_digit* m, sp_digit mp)
     a[i] &= 0x1fffffffffffffffL;
     sp_2048_mont_shift_17(a, a);
     over = a[16] - m[16];
-    sp_2048_cond_sub_17(a, a, m, ~((over - 1) >> 63));
+    sp_2048_cond_sub_17(a, a, m, sp_ct_mask_gt0(over));
     sp_2048_norm_17(a);
 }
 
@@ -1047,11 +1150,13 @@ SP_NOINLINE static void sp_2048_mul_d_17(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_add_17(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 17; i++) {
@@ -1366,7 +1471,6 @@ static void sp_2048_get_from_table_17(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 34; j++) {
         r[j] = 0;
@@ -1374,10 +1478,7 @@ static void sp_2048_get_from_table_17(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 17; j++) {
@@ -1986,11 +2087,13 @@ static sp_digit sp_2048_cmp_34(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_sub_34(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 34; i++) {
@@ -2105,7 +2208,7 @@ static void sp_2048_mont_reduce_34(sp_digit* a, const sp_digit* m, sp_digit mp)
 #endif
     sp_2048_mont_shift_34(a, a);
     over = a[33] - m[33];
-    sp_2048_cond_sub_34(a, a, m, ~((over - 1) >> 63));
+    sp_2048_cond_sub_34(a, a, m, sp_ct_mask_gt0(over));
     sp_2048_norm_34(a);
 }
 
@@ -2168,11 +2271,13 @@ SP_NOINLINE static void sp_2048_mul_d_68(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_add_34(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 34; i++) {
@@ -2488,7 +2593,6 @@ static void sp_2048_get_from_table_34(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 68; j++) {
         r[j] = 0;
@@ -2496,10 +2600,7 @@ static void sp_2048_get_from_table_34(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 34; j++) {
@@ -4718,16 +4819,20 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 56);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 56));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 56);
+        o += (int)(sp_ct_hide(j) >> 56);
     }
 #elif DIGIT_BIT > 57
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -4771,8 +4876,11 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -4784,6 +4892,7 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 57 above. The first digit is always
@@ -4820,8 +4929,11 @@ static void sp_2048_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -5468,11 +5580,13 @@ static sp_digit sp_2048_cmp_18(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_sub_18(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 16; i += 8) {
@@ -5579,7 +5693,7 @@ static void sp_2048_mont_reduce_18(sp_digit* a, const sp_digit* m, sp_digit mp)
     a[i] &= 0x1ffffffffffffffL;
     sp_2048_mont_shift_18(a, a);
     over = a[17] - m[17];
-    sp_2048_cond_sub_18(a, a, m, ~((over - 1) >> 63));
+    sp_2048_cond_sub_18(a, a, m, sp_ct_mask_gt0(over));
     sp_2048_norm_18(a);
 }
 
@@ -5667,11 +5781,13 @@ SP_NOINLINE static void sp_2048_mul_d_18(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_add_18(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 16; i += 8) {
@@ -5985,7 +6101,6 @@ static void sp_2048_get_from_table_18(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 36; j++) {
         r[j] = 0;
@@ -5993,10 +6108,7 @@ static void sp_2048_get_from_table_18(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 18; j++) {
@@ -6608,11 +6720,13 @@ static sp_digit sp_2048_cmp_36(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_sub_36(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 32; i += 8) {
@@ -6772,7 +6886,7 @@ static void sp_2048_mont_reduce_36(sp_digit* a, const sp_digit* m, sp_digit mp)
 #endif
     sp_2048_mont_shift_36(a, a);
     over = a[35] - m[35];
-    sp_2048_cond_sub_36(a, a, m, ~((over - 1) >> 63));
+    sp_2048_cond_sub_36(a, a, m, sp_ct_mask_gt0(over));
     sp_2048_norm_36(a);
 }
 
@@ -6854,11 +6968,13 @@ SP_NOINLINE static void sp_2048_mul_d_72(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_2048_cond_add_36(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 32; i += 8) {
@@ -7179,7 +7295,6 @@ static void sp_2048_get_from_table_36(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 72; j++) {
         r[j] = 0;
@@ -7187,10 +7302,7 @@ static void sp_2048_get_from_table_36(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 36; j++) {
@@ -9071,16 +9183,20 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 59);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 59));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 59);
+        o += (int)(sp_ct_hide(j) >> 59);
     }
 #elif DIGIT_BIT > 60
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -9124,8 +9240,11 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -9137,6 +9256,7 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 60 above. The first digit is always
@@ -9173,8 +9293,11 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -9451,11 +9574,13 @@ static sp_digit sp_3072_cmp_26(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_sub_26(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 26; i++) {
@@ -9545,7 +9670,7 @@ static void sp_3072_mont_reduce_26(sp_digit* a, const sp_digit* m, sp_digit mp)
     a[i] &= 0xfffffffffffffffL;
     sp_3072_mont_shift_26(a, a);
     over = a[25] - m[25];
-    sp_3072_cond_sub_26(a, a, m, ~((over - 1) >> 63));
+    sp_3072_cond_sub_26(a, a, m, sp_ct_mask_gt0(over));
     sp_3072_norm_26(a);
 }
 
@@ -9688,11 +9813,13 @@ SP_NOINLINE static void sp_3072_mul_d_26(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_add_26(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 26; i++) {
@@ -10007,7 +10134,6 @@ static void sp_3072_get_from_table_26(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 52; j++) {
         r[j] = 0;
@@ -10015,10 +10141,7 @@ static void sp_3072_get_from_table_26(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 26; j++) {
@@ -10627,11 +10750,13 @@ static sp_digit sp_3072_cmp_52(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_sub_52(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 52; i++) {
@@ -10752,7 +10877,7 @@ static void sp_3072_mont_reduce_52(sp_digit* a, const sp_digit* m, sp_digit mp)
 #endif
     sp_3072_mont_shift_52(a, a);
     over = a[51] - m[51];
-    sp_3072_cond_sub_52(a, a, m, ~((over - 1) >> 63));
+    sp_3072_cond_sub_52(a, a, m, sp_ct_mask_gt0(over));
     sp_3072_norm_52(a);
 }
 
@@ -10815,11 +10940,13 @@ SP_NOINLINE static void sp_3072_mul_d_104(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_add_52(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 52; i++) {
@@ -11135,7 +11262,6 @@ static void sp_3072_get_from_table_52(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 104; j++) {
         r[j] = 0;
@@ -11143,10 +11269,7 @@ static void sp_3072_get_from_table_52(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 52; j++) {
@@ -13365,16 +13488,20 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 56);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 56));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 56);
+        o += (int)(sp_ct_hide(j) >> 56);
     }
 #elif DIGIT_BIT > 57
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -13418,8 +13545,11 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -13431,6 +13561,7 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 57 above. The first digit is always
@@ -13467,8 +13598,11 @@ static void sp_3072_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -14246,11 +14380,13 @@ static sp_digit sp_3072_cmp_27(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_sub_27(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 24; i += 8) {
@@ -14371,7 +14507,7 @@ static void sp_3072_mont_reduce_27(sp_digit* a, const sp_digit* m, sp_digit mp)
     a[i] &= 0x1ffffffffffffffL;
     sp_3072_mont_shift_27(a, a);
     over = a[26] - m[26];
-    sp_3072_cond_sub_27(a, a, m, ~((over - 1) >> 63));
+    sp_3072_cond_sub_27(a, a, m, sp_ct_mask_gt0(over));
     sp_3072_norm_27(a);
 }
 
@@ -14462,11 +14598,13 @@ SP_NOINLINE static void sp_3072_mul_d_27(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_add_27(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 24; i += 8) {
@@ -14782,7 +14920,6 @@ static void sp_3072_get_from_table_27(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 54; j++) {
         r[j] = 0;
@@ -14790,10 +14927,7 @@ static void sp_3072_get_from_table_27(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 27; j++) {
@@ -15409,11 +15543,13 @@ static sp_digit sp_3072_cmp_54(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_sub_54(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 48; i += 8) {
@@ -15576,7 +15712,7 @@ static void sp_3072_mont_reduce_54(sp_digit* a, const sp_digit* m, sp_digit mp)
 #endif
     sp_3072_mont_shift_54(a, a);
     over = a[53] - m[53];
-    sp_3072_cond_sub_54(a, a, m, ~((over - 1) >> 63));
+    sp_3072_cond_sub_54(a, a, m, sp_ct_mask_gt0(over));
     sp_3072_norm_54(a);
 }
 
@@ -15658,11 +15794,13 @@ SP_NOINLINE static void sp_3072_mul_d_108(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_3072_cond_add_54(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 48; i += 8) {
@@ -15987,7 +16125,6 @@ static void sp_3072_get_from_table_54(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 108; j++) {
         r[j] = 0;
@@ -15995,10 +16132,7 @@ static void sp_3072_get_from_table_54(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 54; j++) {
@@ -17915,16 +18049,20 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 58);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 58));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 58);
+        o += (int)(sp_ct_hide(j) >> 58);
     }
 #elif DIGIT_BIT > 59
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -17968,8 +18106,11 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -17981,6 +18122,7 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 59 above. The first digit is always
@@ -18017,8 +18159,11 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -18298,11 +18443,13 @@ static sp_digit sp_4096_cmp_35(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_sub_35(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 35; i++) {
@@ -18395,7 +18542,7 @@ static void sp_4096_mont_reduce_35(sp_digit* a, const sp_digit* m, sp_digit mp)
     a[i] &= 0x7ffffffffffffffL;
     sp_4096_mont_shift_35(a, a);
     over = a[34] - m[34];
-    sp_4096_cond_sub_35(a, a, m, ~((over - 1) >> 63));
+    sp_4096_cond_sub_35(a, a, m, sp_ct_mask_gt0(over));
     sp_4096_norm_35(a);
 }
 
@@ -18538,11 +18685,13 @@ SP_NOINLINE static void sp_4096_mul_d_35(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_add_35(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 35; i++) {
@@ -18857,7 +19006,6 @@ static void sp_4096_get_from_table_35(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 70; j++) {
         r[j] = 0;
@@ -18865,10 +19013,7 @@ static void sp_4096_get_from_table_35(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 35; j++) {
@@ -19478,11 +19623,13 @@ static sp_digit sp_4096_cmp_70(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_sub_70(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 70; i++) {
@@ -19597,7 +19744,7 @@ static void sp_4096_mont_reduce_70(sp_digit* a, const sp_digit* m, sp_digit mp)
 #endif
     sp_4096_mont_shift_70(a, a);
     over = a[69] - m[69];
-    sp_4096_cond_sub_70(a, a, m, ~((over - 1) >> 63));
+    sp_4096_cond_sub_70(a, a, m, sp_ct_mask_gt0(over));
     sp_4096_norm_70(a);
 }
 
@@ -19660,11 +19807,13 @@ SP_NOINLINE static void sp_4096_mul_d_140(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_add_70(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 70; i++) {
@@ -19980,7 +20129,6 @@ static void sp_4096_get_from_table_70(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 140; j++) {
         r[j] = 0;
@@ -19988,10 +20136,7 @@ static void sp_4096_get_from_table_70(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 70; j++) {
@@ -22089,16 +22234,20 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 52);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 52));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 52);
+        o += (int)(sp_ct_hide(j) >> 52);
     }
 #elif DIGIT_BIT > 53
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -22142,8 +22291,11 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -22155,6 +22307,7 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 53 above. The first digit is always
@@ -22191,8 +22344,11 @@ static void sp_4096_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -23151,11 +23307,13 @@ static sp_digit sp_4096_cmp_39(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_sub_39(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 32; i += 8) {
@@ -23288,7 +23446,7 @@ static void sp_4096_mont_reduce_39(sp_digit* a, const sp_digit* m, sp_digit mp)
     a[i] &= 0x1fffffffffffffL;
     sp_4096_mont_shift_39(a, a);
     over = a[38] - m[38];
-    sp_4096_cond_sub_39(a, a, m, ~((over - 1) >> 63));
+    sp_4096_cond_sub_39(a, a, m, sp_ct_mask_gt0(over));
     sp_4096_norm_39(a);
 }
 
@@ -23379,11 +23537,13 @@ SP_NOINLINE static void sp_4096_mul_d_39(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_add_39(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 32; i += 8) {
@@ -23707,7 +23867,6 @@ static void sp_4096_get_from_table_39(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 78; j++) {
         r[j] = 0;
@@ -23715,10 +23874,7 @@ static void sp_4096_get_from_table_39(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 39; j++) {
@@ -24335,11 +24491,13 @@ static sp_digit sp_4096_cmp_78(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_sub_78(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 72; i += 8) {
@@ -24493,7 +24651,7 @@ static void sp_4096_mont_reduce_78(sp_digit* a, const sp_digit* m, sp_digit mp)
 #endif
     sp_4096_mont_shift_78(a, a);
     over = a[77] - m[77];
-    sp_4096_cond_sub_78(a, a, m, ~((over - 1) >> 63));
+    sp_4096_cond_sub_78(a, a, m, sp_ct_mask_gt0(over));
     sp_4096_norm_78(a);
 }
 
@@ -24575,11 +24733,13 @@ SP_NOINLINE static void sp_4096_mul_d_156(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_4096_cond_add_78(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 72; i += 8) {
@@ -24904,7 +25064,6 @@ static void sp_4096_get_from_table_78(sp_digit* r,
 {
     int e, j;
     sp_uint64 mask;
-    sp_uint64 diff;
 
     for (j = 0; j < 156; j++) {
         r[j] = 0;
@@ -24912,10 +25071,7 @@ static void sp_4096_get_from_table_78(sp_digit* r,
 
     for (e = 0; e < 16; e++) {
         /* mask is all-ones when e == idx and all-zeros otherwise. */
-        diff = (sp_uint64)(e ^ idx);
-        diff = (sp_uint64)((diff | (sp_uint64)((sp_uint64)0 - diff)) >>
-                           (64 - 1));
-        mask = (sp_uint64)((sp_uint64)0 - ((sp_uint64)1 - diff));
+        mask = (sp_uint64)sp_ct_mask_eq(e, idx);
 
         /* Only the low words are a value - the upper half may be unset. */
         for (j = 0; j < 78; j++) {
@@ -27049,16 +27205,20 @@ static void sp_256_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 51);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 51));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 51);
+        o += (int)(sp_ct_hide(j) >> 51);
     }
 #elif DIGIT_BIT > 52
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -27102,8 +27262,11 @@ static void sp_256_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -27115,6 +27278,7 @@ static void sp_256_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 52 above. The first digit is always
@@ -27151,8 +27315,11 @@ static void sp_256_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -27305,11 +27472,13 @@ static sp_digit sp_256_cmp_5(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_256_cond_sub_5(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -27453,7 +27622,7 @@ static void sp_256_mont_reduce_order_5(sp_digit* a, const sp_digit* m, sp_digit 
     a[i] &= 0xfffffffffffffL;
     sp_256_mont_shift_5(a, a);
     over = a[4] >> 48;
-    sp_256_cond_sub_5(a, a, m, ~((over - 1) >> 63));
+    sp_256_cond_sub_5(a, a, m, sp_ct_mask_gt0(over));
     sp_256_norm_5(a);
 }
 
@@ -27704,7 +27873,7 @@ static void sp_256_mont_add_5(sp_digit* r, const sp_digit* a, const sp_digit* b,
     (void)sp_256_add_5(r, a, b);
     sp_256_norm_5(r);
     over = r[4] >> 48;
-    sp_256_cond_sub_5(r, r, m, ~((over - 1) >> 63));
+    sp_256_cond_sub_5(r, r, m, sp_ct_mask_gt0(over));
     sp_256_norm_5(r);
 }
 
@@ -27720,7 +27889,7 @@ static void sp_256_mont_dbl_5(sp_digit* r, const sp_digit* a, const sp_digit* m)
     (void)sp_256_add_5(r, a, a);
     sp_256_norm_5(r);
     over = r[4] >> 48;
-    sp_256_cond_sub_5(r, r, m, ~((over - 1) >> 63));
+    sp_256_cond_sub_5(r, r, m, sp_ct_mask_gt0(over));
     sp_256_norm_5(r);
 }
 
@@ -27736,12 +27905,12 @@ static void sp_256_mont_tpl_5(sp_digit* r, const sp_digit* a, const sp_digit* m)
     (void)sp_256_add_5(r, a, a);
     sp_256_norm_5(r);
     over = r[4] >> 48;
-    sp_256_cond_sub_5(r, r, m, ~((over - 1) >> 63));
+    sp_256_cond_sub_5(r, r, m, sp_ct_mask_gt0(over));
     sp_256_norm_5(r);
     (void)sp_256_add_5(r, r, a);
     sp_256_norm_5(r);
     over = r[4] >> 48;
-    sp_256_cond_sub_5(r, r, m, ~((over - 1) >> 63));
+    sp_256_cond_sub_5(r, r, m, sp_ct_mask_gt0(over));
     sp_256_norm_5(r);
 }
 
@@ -27753,11 +27922,13 @@ static void sp_256_mont_tpl_5(sp_digit* r, const sp_digit* a, const sp_digit* m)
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_256_cond_add_5(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 5; i++) {
@@ -27774,11 +27945,13 @@ static void sp_256_cond_add_5(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_256_cond_add_5(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     r[ 0] = a[ 0] + (b[ 0] & m);
     r[ 1] = a[ 1] + (b[ 1] & m);
     r[ 2] = a[ 2] + (b[ 2] & m);
@@ -27911,8 +28084,8 @@ static void sp_256_proj_point_dbl_5(sp_point_256* r, const sp_point_256* p,
  */
 static int sp_256_cmp_equal_5(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
-            (a[3] ^ b[3]) | (a[4] ^ b[4])) == 0;
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+            (a[3] ^ b[3]) | (a[4] ^ b[4]));
 }
 
 /* Returns 1 if the number of zero.
@@ -27924,7 +28097,7 @@ static int sp_256_cmp_equal_5(const sp_digit* a, const sp_digit* b)
  */
 static int sp_256_iszero_5(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4]) == 0;
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4]);
 }
 
 
@@ -27998,9 +28171,9 @@ static void sp_256_proj_point_add_5(sp_point_256* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -28242,10 +28415,12 @@ typedef struct sp_table_entry_256 {
  *
  * @param [out] r  A single precision number to copy over.
  * @param [in]  a  A single precision number to copy.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
-static void sp_256_cond_copy_5(sp_digit* r, const sp_digit* a, const sp_digit m)
+static void sp_256_cond_copy_5(sp_digit* r, const sp_digit* a, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     sp_digit t[5];
 #ifdef WOLFSSL_SP_SMALL
     int i;
@@ -28605,7 +28780,7 @@ static void sp_256_get_point_33_5(sp_point_256* r, const sp_point_256* table,
     r->z[3] = 0;
     r->z[4] = 0;
     for (i = 1; i < 33; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -28711,7 +28886,7 @@ static int sp_256_ecc_mulmod_win_add_sub_5(sp_point_256* r, const sp_point_256* 
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_256_get_point_33_5(rt, t, v[i].i);
-            rt->infinity = !v[i].i;
+            rt->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
         }
         else
     #endif
@@ -28724,7 +28899,7 @@ static int sp_256_ecc_mulmod_win_add_sub_5(sp_point_256* r, const sp_point_256* 
         #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_256_get_point_33_5(p, t, v[i].i);
-                p->infinity = !v[i].i;
+                p->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
             }
             else
         #endif
@@ -28819,9 +28994,9 @@ static void sp_256_proj_point_add_qz1_5(sp_point_256* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -29047,7 +29222,7 @@ static int sp_256_ecc_mulmod_stripe_5(sp_point_256* r, const sp_point_256* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=30; i>=0; i--) {
             y = 0;
             x = i;
@@ -29067,7 +29242,7 @@ static int sp_256_ecc_mulmod_stripe_5(sp_point_256* r, const sp_point_256* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_256_proj_point_add_qz1_5(rt, rt, p, t);
         }
 
@@ -29503,7 +29678,7 @@ static int sp_256_ecc_mulmod_5_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
         {
             XMEMCPY(rt, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_256));
         }
-        rt->infinity = !ctx->v[ctx->i].i;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         ctx->i--;
         ctx->state = 6;
         break;
@@ -29523,7 +29698,7 @@ static int sp_256_ecc_mulmod_5_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
         {
             XMEMCPY(p, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_256));
         }
-        p->infinity = !ctx->v[ctx->i].i;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         sp_256_sub_5(negy, p256_mod, p->y);
         sp_256_norm_5(negy);
         sp_256_cond_copy_5(p->y, negy, (sp_digit)0 - ctx->v[ctx->i].neg);
@@ -31086,7 +31261,7 @@ static int sp_256_ecc_mulmod_base_5_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
             XMEMCPY(rt->x, p256_table[ctx->y].x, sizeof(rt->x[0]) * 5);
             XMEMCPY(rt->y, p256_table[ctx->y].y, sizeof(rt->y[0]) * 5);
         }
-        rt->infinity = !ctx->y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->i = 30;
         ctx->state = 1;
         break;
@@ -31111,7 +31286,7 @@ static int sp_256_ecc_mulmod_base_5_nb(sp_ecc_ctx_t* sp_ctx, sp_point_256* r,
             XMEMCPY(p->x, p256_table[ctx->y].x, sizeof(p->x[0]) * 5);
             XMEMCPY(p->y, p256_table[ctx->y].y, sizeof(p->y[0]) * 5);
         }
-        p->infinity = !ctx->y;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->state = 3;
         break;
     case 3: /* ADD */
@@ -31788,7 +31963,7 @@ static int sp_256_div_5(const sp_digit* a, const sp_digit* d,
             t1[5 + i] += t1[5 + i - 1] >> 52;
             t1[5 + i - 1] &= 0xfffffffffffffL;
 
-            mask = ~((t1[5 + i] - 1) >> 63);
+            mask = sp_ct_mask_gt0(t1[5 + i]);
             sp_256_cond_sub_5(t1 + i, t1 + i, sd, mask);
             sp_256_norm_5(&t1[i]);
             t1[5 + i] += t1[5 + i - 1] >> 52;
@@ -32088,14 +32263,14 @@ static int sp_256_calc_s_5(sp_digit* s, const sp_digit* r, sp_digit* k,
     /* Montgomery reduction may leave x at or above the order. */
     c = sp_256_cmp_5(x, p256_order);
     sp_256_cond_sub_5(x, x, p256_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_256_norm_5(x);
     carry = sp_256_add_5(s, e, x);
     sp_256_cond_sub_5(s, s, p256_order, 0 - carry);
     sp_256_norm_5(s);
     c = sp_256_cmp_5(s, p256_order);
     sp_256_cond_sub_5(s, s, p256_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_256_norm_5(s);
 
     /* s = s * k^-1 mod order */
@@ -32104,7 +32279,7 @@ static int sp_256_calc_s_5(sp_digit* s, const sp_digit* r, sp_digit* k,
     /* Montgomery reduction may leave s at or above the order. */
     c = sp_256_cmp_5(s, p256_order);
     sp_256_cond_sub_5(s, s, p256_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_256_norm_5(s);
 
     return MP_OKAY;
@@ -32178,7 +32353,7 @@ int sp_ecc_sign_256(const byte* hash, word32 hashLen, WC_RNG* rng,
             sp_256_norm_5(r);
             c = sp_256_cmp_5(r, p256_order);
             sp_256_cond_sub_5(r, r, p256_order,
-                (sp_digit)0 - (sp_digit)(c >= 0));
+                sp_ct_mask_ge0((sp_digit)c));
             sp_256_norm_5(r);
 
             if (!sp_256_iszero_5(r)) {
@@ -32303,7 +32478,7 @@ int sp_ecc_sign_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         sp_256_norm_5(ctx->r);
         c = sp_256_cmp_5(ctx->r, p256_order);
         sp_256_cond_sub_5(ctx->r, ctx->r, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_256_norm_5(ctx->r);
 
         if (hashLen > 32U) {
@@ -32351,7 +32526,7 @@ int sp_ecc_sign_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         /* Montgomery reduction may leave x at or above the order. */
         c = sp_256_cmp_5(ctx->x, p256_order);
         sp_256_cond_sub_5(ctx->x, ctx->x, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_256_norm_5(ctx->x);
         carry = sp_256_add_5(ctx->s, ctx->e, ctx->x);
         sp_256_cond_sub_5(ctx->s, ctx->s,
@@ -32359,7 +32534,7 @@ int sp_ecc_sign_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         sp_256_norm_5(ctx->s);
         c = sp_256_cmp_5(ctx->s, p256_order);
         sp_256_cond_sub_5(ctx->s, ctx->s, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_256_norm_5(ctx->s);
 
         /* s = s * k^-1 mod order */
@@ -32368,7 +32543,7 @@ int sp_ecc_sign_256_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         /* Montgomery reduction may leave s at or above the order. */
         c = sp_256_cmp_5(ctx->s, p256_order);
         sp_256_cond_sub_5(ctx->s, ctx->s, p256_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_256_norm_5(ctx->s);
 
         /* Check that signature is usable. */
@@ -33805,16 +33980,20 @@ static void sp_384_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 54);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 54));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 54);
+        o += (int)(sp_ct_hide(j) >> 54);
     }
 #elif DIGIT_BIT > 55
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -33858,8 +34037,11 @@ static void sp_384_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -33871,6 +34053,7 @@ static void sp_384_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 55 above. The first digit is always
@@ -33907,8 +34090,11 @@ static void sp_384_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -34063,11 +34249,13 @@ static sp_digit sp_384_cmp_7(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_384_cond_sub_7(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -34227,7 +34415,7 @@ static void sp_384_mont_reduce_order_7(sp_digit* a, const sp_digit* m, sp_digit 
     a[i] &= 0x7fffffffffffffL;
     sp_384_mont_shift_7(a, a);
     over = a[6] >> 54;
-    sp_384_cond_sub_7(a, a, m, ~((over - 1) >> 63));
+    sp_384_cond_sub_7(a, a, m, sp_ct_mask_gt0(over));
     sp_384_norm_7(a);
 }
 
@@ -34497,7 +34685,7 @@ static void sp_384_mont_add_7(sp_digit* r, const sp_digit* a, const sp_digit* b,
     (void)sp_384_add_7(r, a, b);
     sp_384_norm_7(r);
     over = r[6] >> 54;
-    sp_384_cond_sub_7(r, r, m, ~((over - 1) >> 63));
+    sp_384_cond_sub_7(r, r, m, sp_ct_mask_gt0(over));
     sp_384_norm_7(r);
 }
 
@@ -34513,7 +34701,7 @@ static void sp_384_mont_dbl_7(sp_digit* r, const sp_digit* a, const sp_digit* m)
     (void)sp_384_add_7(r, a, a);
     sp_384_norm_7(r);
     over = r[6] >> 54;
-    sp_384_cond_sub_7(r, r, m, ~((over - 1) >> 63));
+    sp_384_cond_sub_7(r, r, m, sp_ct_mask_gt0(over));
     sp_384_norm_7(r);
 }
 
@@ -34529,12 +34717,12 @@ static void sp_384_mont_tpl_7(sp_digit* r, const sp_digit* a, const sp_digit* m)
     (void)sp_384_add_7(r, a, a);
     sp_384_norm_7(r);
     over = r[6] >> 54;
-    sp_384_cond_sub_7(r, r, m, ~((over - 1) >> 63));
+    sp_384_cond_sub_7(r, r, m, sp_ct_mask_gt0(over));
     sp_384_norm_7(r);
     (void)sp_384_add_7(r, r, a);
     sp_384_norm_7(r);
     over = r[6] >> 54;
-    sp_384_cond_sub_7(r, r, m, ~((over - 1) >> 63));
+    sp_384_cond_sub_7(r, r, m, sp_ct_mask_gt0(over));
     sp_384_norm_7(r);
 }
 
@@ -34546,11 +34734,13 @@ static void sp_384_mont_tpl_7(sp_digit* r, const sp_digit* a, const sp_digit* m)
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_384_cond_add_7(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 7; i++) {
@@ -34567,11 +34757,13 @@ static void sp_384_cond_add_7(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_384_cond_add_7(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     r[ 0] = a[ 0] + (b[ 0] & m);
     r[ 1] = a[ 1] + (b[ 1] & m);
     r[ 2] = a[ 2] + (b[ 2] & m);
@@ -34708,9 +34900,9 @@ static void sp_384_proj_point_dbl_7(sp_point_384* r, const sp_point_384* p,
  */
 static int sp_384_cmp_equal_7(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
             (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
-            (a[6] ^ b[6])) == 0;
+            (a[6] ^ b[6]));
 }
 
 /* Returns 1 if the number of zero.
@@ -34722,7 +34914,7 @@ static int sp_384_cmp_equal_7(const sp_digit* a, const sp_digit* b)
  */
 static int sp_384_iszero_7(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6]) == 0;
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6]);
 }
 
 
@@ -34796,9 +34988,9 @@ static void sp_384_proj_point_add_7(sp_point_384* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -35070,10 +35262,12 @@ typedef struct sp_table_entry_384 {
  *
  * @param [out] r  A single precision number to copy over.
  * @param [in]  a  A single precision number to copy.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
-static void sp_384_cond_copy_7(sp_digit* r, const sp_digit* a, const sp_digit m)
+static void sp_384_cond_copy_7(sp_digit* r, const sp_digit* a, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     sp_digit t[7];
 #ifdef WOLFSSL_SP_SMALL
     int i;
@@ -35443,7 +35637,7 @@ static void sp_384_get_point_33_7(sp_point_384* r, const sp_point_384* table,
     r->z[5] = 0;
     r->z[6] = 0;
     for (i = 1; i < 33; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -35555,7 +35749,7 @@ static int sp_384_ecc_mulmod_win_add_sub_7(sp_point_384* r, const sp_point_384* 
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_384_get_point_33_7(rt, t, v[i].i);
-            rt->infinity = !v[i].i;
+            rt->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
         }
         else
     #endif
@@ -35568,7 +35762,7 @@ static int sp_384_ecc_mulmod_win_add_sub_7(sp_point_384* r, const sp_point_384* 
         #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_384_get_point_33_7(p, t, v[i].i);
-                p->infinity = !v[i].i;
+                p->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
             }
             else
         #endif
@@ -35663,9 +35857,9 @@ static void sp_384_proj_point_add_qz1_7(sp_point_384* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -35899,7 +36093,7 @@ static int sp_384_ecc_mulmod_stripe_7(sp_point_384* r, const sp_point_384* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=46; i>=0; i--) {
             y = 0;
             x = i;
@@ -35919,7 +36113,7 @@ static int sp_384_ecc_mulmod_stripe_7(sp_point_384* r, const sp_point_384* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_384_proj_point_add_qz1_7(rt, rt, p, t);
         }
 
@@ -36355,7 +36549,7 @@ static int sp_384_ecc_mulmod_7_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
         {
             XMEMCPY(rt, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_384));
         }
-        rt->infinity = !ctx->v[ctx->i].i;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         ctx->i--;
         ctx->state = 6;
         break;
@@ -36375,7 +36569,7 @@ static int sp_384_ecc_mulmod_7_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
         {
             XMEMCPY(p, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_384));
         }
-        p->infinity = !ctx->v[ctx->i].i;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         sp_384_sub_7(negy, p384_mod, p->y);
         sp_384_norm_7(negy);
         sp_384_cond_copy_7(p->y, negy, (sp_digit)0 - ctx->v[ctx->i].neg);
@@ -38448,7 +38642,7 @@ static int sp_384_ecc_mulmod_base_7_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
             XMEMCPY(rt->x, p384_table[ctx->y].x, sizeof(rt->x[0]) * 7);
             XMEMCPY(rt->y, p384_table[ctx->y].y, sizeof(rt->y[0]) * 7);
         }
-        rt->infinity = !ctx->y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->i = 46;
         ctx->state = 1;
         break;
@@ -38473,7 +38667,7 @@ static int sp_384_ecc_mulmod_base_7_nb(sp_ecc_ctx_t* sp_ctx, sp_point_384* r,
             XMEMCPY(p->x, p384_table[ctx->y].x, sizeof(p->x[0]) * 7);
             XMEMCPY(p->y, p384_table[ctx->y].y, sizeof(p->y[0]) * 7);
         }
-        p->infinity = !ctx->y;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->state = 3;
         break;
     case 3: /* ADD */
@@ -39156,7 +39350,7 @@ static int sp_384_div_7(const sp_digit* a, const sp_digit* d,
             t1[7 + i] += t1[7 + i - 1] >> 55;
             t1[7 + i - 1] &= 0x7fffffffffffffL;
 
-            mask = ~((t1[7 + i] - 1) >> 63);
+            mask = sp_ct_mask_gt0(t1[7 + i]);
             sp_384_cond_sub_7(t1 + i, t1 + i, sd, mask);
             sp_384_norm_7(&t1[i]);
             t1[7 + i] += t1[7 + i - 1] >> 55;
@@ -39425,14 +39619,14 @@ static int sp_384_calc_s_7(sp_digit* s, const sp_digit* r, sp_digit* k,
     /* Montgomery reduction may leave x at or above the order. */
     c = sp_384_cmp_7(x, p384_order);
     sp_384_cond_sub_7(x, x, p384_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_384_norm_7(x);
     carry = sp_384_add_7(s, e, x);
     sp_384_cond_sub_7(s, s, p384_order, 0 - carry);
     sp_384_norm_7(s);
     c = sp_384_cmp_7(s, p384_order);
     sp_384_cond_sub_7(s, s, p384_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_384_norm_7(s);
 
     /* s = s * k^-1 mod order */
@@ -39441,7 +39635,7 @@ static int sp_384_calc_s_7(sp_digit* s, const sp_digit* r, sp_digit* k,
     /* Montgomery reduction may leave s at or above the order. */
     c = sp_384_cmp_7(s, p384_order);
     sp_384_cond_sub_7(s, s, p384_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_384_norm_7(s);
 
     return MP_OKAY;
@@ -39515,7 +39709,7 @@ int sp_ecc_sign_384(const byte* hash, word32 hashLen, WC_RNG* rng,
             sp_384_norm_7(r);
             c = sp_384_cmp_7(r, p384_order);
             sp_384_cond_sub_7(r, r, p384_order,
-                (sp_digit)0 - (sp_digit)(c >= 0));
+                sp_ct_mask_ge0((sp_digit)c));
             sp_384_norm_7(r);
 
             if (!sp_384_iszero_7(r)) {
@@ -39640,7 +39834,7 @@ int sp_ecc_sign_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         sp_384_norm_7(ctx->r);
         c = sp_384_cmp_7(ctx->r, p384_order);
         sp_384_cond_sub_7(ctx->r, ctx->r, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_384_norm_7(ctx->r);
 
         if (hashLen > 48U) {
@@ -39688,7 +39882,7 @@ int sp_ecc_sign_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         /* Montgomery reduction may leave x at or above the order. */
         c = sp_384_cmp_7(ctx->x, p384_order);
         sp_384_cond_sub_7(ctx->x, ctx->x, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_384_norm_7(ctx->x);
         carry = sp_384_add_7(ctx->s, ctx->e, ctx->x);
         sp_384_cond_sub_7(ctx->s, ctx->s,
@@ -39696,7 +39890,7 @@ int sp_ecc_sign_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         sp_384_norm_7(ctx->s);
         c = sp_384_cmp_7(ctx->s, p384_order);
         sp_384_cond_sub_7(ctx->s, ctx->s, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_384_norm_7(ctx->s);
 
         /* s = s * k^-1 mod order */
@@ -39705,7 +39899,7 @@ int sp_ecc_sign_384_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         /* Montgomery reduction may leave s at or above the order. */
         c = sp_384_cmp_7(ctx->s, p384_order);
         sp_384_cond_sub_7(ctx->s, ctx->s, p384_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_384_norm_7(ctx->s);
 
         /* Check that signature is usable. */
@@ -41256,16 +41450,20 @@ static void sp_521_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 57);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 57));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 57);
+        o += (int)(sp_ct_hide(j) >> 57);
     }
 #elif DIGIT_BIT > 58
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -41309,8 +41507,11 @@ static void sp_521_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -41322,6 +41523,7 @@ static void sp_521_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 58 above. The first digit is always
@@ -41358,8 +41560,11 @@ static void sp_521_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -41566,11 +41771,13 @@ static sp_digit sp_521_cmp_9(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_521_cond_sub_9(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -41710,7 +41917,7 @@ static void sp_521_mont_reduce_order_9(sp_digit* a, const sp_digit* m, sp_digit 
     a[i] &= 0x3ffffffffffffffL;
     sp_521_mont_shift_9(a, a);
     over = a[8] >> 57;
-    sp_521_cond_sub_9(a, a, m, ~((over - 1) >> 63));
+    sp_521_cond_sub_9(a, a, m, sp_ct_mask_gt0(over));
     sp_521_norm_9(a);
 }
 
@@ -41907,7 +42114,7 @@ static void sp_521_mont_add_9(sp_digit* r, const sp_digit* a, const sp_digit* b,
     (void)sp_521_add_9(r, a, b);
     sp_521_norm_9(r);
     over = r[8] >> 57;
-    sp_521_cond_sub_9(r, r, m, ~((over - 1) >> 63));
+    sp_521_cond_sub_9(r, r, m, sp_ct_mask_gt0(over));
     sp_521_norm_9(r);
 }
 
@@ -41923,7 +42130,7 @@ static void sp_521_mont_dbl_9(sp_digit* r, const sp_digit* a, const sp_digit* m)
     (void)sp_521_add_9(r, a, a);
     sp_521_norm_9(r);
     over = r[8] >> 57;
-    sp_521_cond_sub_9(r, r, m, ~((over - 1) >> 63));
+    sp_521_cond_sub_9(r, r, m, sp_ct_mask_gt0(over));
     sp_521_norm_9(r);
 }
 
@@ -41939,12 +42146,12 @@ static void sp_521_mont_tpl_9(sp_digit* r, const sp_digit* a, const sp_digit* m)
     (void)sp_521_add_9(r, a, a);
     sp_521_norm_9(r);
     over = r[8] >> 57;
-    sp_521_cond_sub_9(r, r, m, ~((over - 1) >> 63));
+    sp_521_cond_sub_9(r, r, m, sp_ct_mask_gt0(over));
     sp_521_norm_9(r);
     (void)sp_521_add_9(r, r, a);
     sp_521_norm_9(r);
     over = r[8] >> 57;
-    sp_521_cond_sub_9(r, r, m, ~((over - 1) >> 63));
+    sp_521_cond_sub_9(r, r, m, sp_ct_mask_gt0(over));
     sp_521_norm_9(r);
 }
 
@@ -41956,11 +42163,13 @@ static void sp_521_mont_tpl_9(sp_digit* r, const sp_digit* a, const sp_digit* m)
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_521_cond_add_9(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 9; i++) {
@@ -41977,11 +42186,13 @@ static void sp_521_cond_add_9(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_521_cond_add_9(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     r[ 0] = a[ 0] + (b[ 0] & m);
     r[ 1] = a[ 1] + (b[ 1] & m);
     r[ 2] = a[ 2] + (b[ 2] & m);
@@ -42122,9 +42333,9 @@ static void sp_521_proj_point_dbl_9(sp_point_521* r, const sp_point_521* p,
  */
 static int sp_521_cmp_equal_9(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
             (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
-            (a[6] ^ b[6]) | (a[7] ^ b[7]) | (a[8] ^ b[8])) == 0;
+            (a[6] ^ b[6]) | (a[7] ^ b[7]) | (a[8] ^ b[8]));
 }
 
 /* Returns 1 if the number of zero.
@@ -42136,8 +42347,8 @@ static int sp_521_cmp_equal_9(const sp_digit* a, const sp_digit* b)
  */
 static int sp_521_iszero_9(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
-            a[8]) == 0;
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
+            a[8]);
 }
 
 
@@ -42211,9 +42422,9 @@ static void sp_521_proj_point_add_9(sp_point_521* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -42375,10 +42586,12 @@ typedef struct sp_table_entry_521 {
  *
  * @param [out] r  A single precision number to copy over.
  * @param [in]  a  A single precision number to copy.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
-static void sp_521_cond_copy_9(sp_digit* r, const sp_digit* a, const sp_digit m)
+static void sp_521_cond_copy_9(sp_digit* r, const sp_digit* a, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     sp_digit t[9];
 #ifdef WOLFSSL_SP_SMALL
     int i;
@@ -42758,7 +42971,7 @@ static void sp_521_get_point_33_9(sp_point_521* r, const sp_point_521* table,
     r->z[7] = 0;
     r->z[8] = 0;
     for (i = 1; i < 33; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -42876,7 +43089,7 @@ static int sp_521_ecc_mulmod_win_add_sub_9(sp_point_521* r, const sp_point_521* 
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_521_get_point_33_9(rt, t, v[i].i);
-            rt->infinity = !v[i].i;
+            rt->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
         }
         else
     #endif
@@ -42889,7 +43102,7 @@ static int sp_521_ecc_mulmod_win_add_sub_9(sp_point_521* r, const sp_point_521* 
         #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_521_get_point_33_9(p, t, v[i].i);
-                p->infinity = !v[i].i;
+                p->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
             }
             else
         #endif
@@ -42984,9 +43197,9 @@ static void sp_521_proj_point_add_qz1_9(sp_point_521* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -43228,7 +43441,7 @@ static int sp_521_ecc_mulmod_stripe_9(sp_point_521* r, const sp_point_521* g,
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=64; i>=0; i--) {
             y = 0;
             x = i;
@@ -43248,7 +43461,7 @@ static int sp_521_ecc_mulmod_stripe_9(sp_point_521* r, const sp_point_521* g,
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_521_proj_point_add_qz1_9(rt, rt, p, t);
         }
 
@@ -43684,7 +43897,7 @@ static int sp_521_ecc_mulmod_9_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
         {
             XMEMCPY(rt, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_521));
         }
-        rt->infinity = !ctx->v[ctx->i].i;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         ctx->i--;
         ctx->state = 6;
         break;
@@ -43704,7 +43917,7 @@ static int sp_521_ecc_mulmod_9_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
         {
             XMEMCPY(p, &ctx->t[ctx->v[ctx->i].i], sizeof(sp_point_521));
         }
-        p->infinity = !ctx->v[ctx->i].i;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->v[ctx->i].i, 0) & 1);
         sp_521_sub_9(negy, p521_mod, p->y);
         sp_521_norm_9(negy);
         sp_521_cond_copy_9(p->y, negy, (sp_digit)0 - ctx->v[ctx->i].neg);
@@ -45777,7 +45990,7 @@ static int sp_521_ecc_mulmod_base_9_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
             XMEMCPY(rt->x, p521_table[ctx->y].x, sizeof(rt->x[0]) * 9);
             XMEMCPY(rt->y, p521_table[ctx->y].y, sizeof(rt->y[0]) * 9);
         }
-        rt->infinity = !ctx->y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->i = 64;
         ctx->state = 1;
         break;
@@ -45802,7 +46015,7 @@ static int sp_521_ecc_mulmod_base_9_nb(sp_ecc_ctx_t* sp_ctx, sp_point_521* r,
             XMEMCPY(p->x, p521_table[ctx->y].x, sizeof(p->x[0]) * 9);
             XMEMCPY(p->y, p521_table[ctx->y].y, sizeof(p->y[0]) * 9);
         }
-        p->infinity = !ctx->y;
+        p->infinity = (int)(sp_ct_mask_eq((int)ctx->y, 0) & 1);
         ctx->state = 3;
         break;
     case 3: /* ADD */
@@ -46492,7 +46705,7 @@ static int sp_521_div_9(const sp_digit* a, const sp_digit* d,
             t1[9 + i] += t1[9 + i - 1] >> 58;
             t1[9 + i - 1] &= 0x3ffffffffffffffL;
 
-            mask = ~((t1[9 + i] - 1) >> 63);
+            mask = sp_ct_mask_gt0(t1[9 + i]);
             sp_521_cond_sub_9(t1 + i, t1 + i, sd, mask);
             sp_521_norm_9(&t1[i]);
             t1[9 + i] += t1[9 + i - 1] >> 58;
@@ -46777,14 +46990,14 @@ static int sp_521_calc_s_9(sp_digit* s, const sp_digit* r, sp_digit* k,
     /* Montgomery reduction may leave x at or above the order. */
     c = sp_521_cmp_9(x, p521_order);
     sp_521_cond_sub_9(x, x, p521_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_521_norm_9(x);
     carry = sp_521_add_9(s, e, x);
     sp_521_cond_sub_9(s, s, p521_order, 0 - carry);
     sp_521_norm_9(s);
     c = sp_521_cmp_9(s, p521_order);
     sp_521_cond_sub_9(s, s, p521_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_521_norm_9(s);
 
     /* s = s * k^-1 mod order */
@@ -46793,7 +47006,7 @@ static int sp_521_calc_s_9(sp_digit* s, const sp_digit* r, sp_digit* k,
     /* Montgomery reduction may leave s at or above the order. */
     c = sp_521_cmp_9(s, p521_order);
     sp_521_cond_sub_9(s, s, p521_order,
-        (sp_digit)0 - (sp_digit)(c >= 0));
+        sp_ct_mask_ge0((sp_digit)c));
     sp_521_norm_9(s);
 
     return MP_OKAY;
@@ -46867,7 +47080,7 @@ int sp_ecc_sign_521(const byte* hash, word32 hashLen, WC_RNG* rng,
             sp_521_norm_9(r);
             c = sp_521_cmp_9(r, p521_order);
             sp_521_cond_sub_9(r, r, p521_order,
-                (sp_digit)0 - (sp_digit)(c >= 0));
+                sp_ct_mask_ge0((sp_digit)c));
             sp_521_norm_9(r);
 
             if (!sp_521_iszero_9(r)) {
@@ -46998,7 +47211,7 @@ int sp_ecc_sign_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         sp_521_norm_9(ctx->r);
         c = sp_521_cmp_9(ctx->r, p521_order);
         sp_521_cond_sub_9(ctx->r, ctx->r, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_521_norm_9(ctx->r);
 
         if (hashLen > 66U) {
@@ -47050,7 +47263,7 @@ int sp_ecc_sign_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         /* Montgomery reduction may leave x at or above the order. */
         c = sp_521_cmp_9(ctx->x, p521_order);
         sp_521_cond_sub_9(ctx->x, ctx->x, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_521_norm_9(ctx->x);
         carry = sp_521_add_9(ctx->s, ctx->e, ctx->x);
         sp_521_cond_sub_9(ctx->s, ctx->s,
@@ -47058,7 +47271,7 @@ int sp_ecc_sign_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         sp_521_norm_9(ctx->s);
         c = sp_521_cmp_9(ctx->s, p521_order);
         sp_521_cond_sub_9(ctx->s, ctx->s, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_521_norm_9(ctx->s);
 
         /* s = s * k^-1 mod order */
@@ -47067,7 +47280,7 @@ int sp_ecc_sign_521_nb(sp_ecc_ctx_t* sp_ctx, const byte* hash, word32 hashLen, W
         /* Montgomery reduction may leave s at or above the order. */
         c = sp_521_cmp_9(ctx->s, p521_order);
         sp_521_cond_sub_9(ctx->s, ctx->s, p521_order,
-            (sp_digit)0 - (sp_digit)(c >= 0));
+            sp_ct_mask_ge0((sp_digit)c));
         sp_521_norm_9(ctx->s);
 
         /* Check that signature is usable. */
@@ -48743,11 +48956,13 @@ SP_NOINLINE static void sp_1024_mul_d_36(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_1024_cond_add_18(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 18; i++) {
@@ -48764,11 +48979,13 @@ static void sp_1024_cond_add_18(sp_digit* r, const sp_digit* a,
  *                 result.
  * @param [in]  a  A single precision number to add with.
  * @param [in]  b  A single precision number to add.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_1024_cond_add_18(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     int i;
 
     for (i = 0; i < 16; i += 8) {
@@ -49153,16 +49370,20 @@ static void sp_1024_from_mp(sp_digit* r, int size, const mp_int* a)
     int o = 0;
 
     for (i = 0; i < size; i++) {
-        sp_digit mask = (sp_digit)0 - (j >> 56);
+        /* Hide j and the mask so that the compiler does not turn the sign
+         * test into a branch on the number of digits in a. */
+        sp_digit mask = sp_ct_hide((sp_digit)0 -
+            (sp_ct_hide(j) >> 56));
         r[i] = a->dp[o] & mask;
         j++;
-        o += (int)(j >> 56);
+        o += (int)(sp_ct_hide(j) >> 56);
     }
 #elif DIGIT_BIT > 57
     unsigned int i;
     int j = 0;
     int o = 0;
     word32 s = 0;
+    word32 t;
     /* Digit holder and mask are full mp_digit width (the type of a->dp[]) so
      * the wide-digit split shifts below are not truncated when DIGIT_BIT is
      * wider than the sp word (e.g. sp_c32.c over a 64-bit mp_digit). */
@@ -49206,8 +49427,11 @@ static void sp_1024_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -49219,6 +49443,7 @@ static void sp_1024_from_mp(sp_digit* r, int size, const mp_int* a)
     int j = 0;
     int s = 0;
     int o = 0;
+    word32 t;
     mp_digit d;
     /* mask = all ones while the read index is a valid digit (index < a->used),
      * else zero - as for DIGIT_BIT > 57 above. The first digit is always
@@ -49255,8 +49480,11 @@ static void sp_1024_from_mp(sp_digit* r, int size, const mp_int* a)
          * an mp_digit narrower than int is promoted to int (and an 8-bit one
          * wraps the index). Advance o by the mask's low bit (0 or 1) so it
          * only moves while another digit remains. */
-        mask = (mp_digit)((mp_digit)0 - (mp_digit)(((word32)(i + 1U) -
-            (word32)a->used) >> 31));
+        /* Hide the index and the sign bit so the mask is not made with a
+         * branch. */
+        t = (word32)sp_ct_hide((sp_digit)(i + 1U));
+        t = (word32)sp_ct_hide((sp_digit)((t - (word32)a->used) >> 31));
+        mask = (mp_digit)((mp_digit)0 - (mp_digit)t);
         o += (int)(mask & 1U);
     }
 
@@ -49418,11 +49646,13 @@ static sp_digit sp_1024_cmp_18(const sp_digit* a, const sp_digit* b)
  *                 result.
  * @param [in]  a  A single precision number to subtract from.
  * @param [in]  b  A single precision number to subtract.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
 static void sp_1024_cond_sub_18(sp_digit* r, const sp_digit* a,
-        const sp_digit* b, const sp_digit m)
+        const sp_digit* b, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
 #ifdef WOLFSSL_SP_SMALL
     int i;
 
@@ -49592,7 +49822,7 @@ static void sp_1024_mont_reduce_18(sp_digit* a, const sp_digit* m, sp_digit mp)
     }
     sp_1024_mont_shift_18(a, a);
     over = a[17] - m[17];
-    sp_1024_cond_sub_18(a, a, m, ~((over - 1) >> 63));
+    sp_1024_cond_sub_18(a, a, m, sp_ct_mask_gt0(over));
     sp_1024_norm_18(a);
 }
 
@@ -49741,7 +49971,7 @@ static void sp_1024_mont_add_18(sp_digit* r, const sp_digit* a, const sp_digit* 
     (void)sp_1024_add_18(r, a, b);
     sp_1024_norm_18(r);
     over = r[17] - m[17];
-    sp_1024_cond_sub_18(r, r, m, ~((over - 1) >> 63));
+    sp_1024_cond_sub_18(r, r, m, sp_ct_mask_gt0(over));
     sp_1024_norm_18(r);
 }
 
@@ -49757,7 +49987,7 @@ static void sp_1024_mont_dbl_18(sp_digit* r, const sp_digit* a, const sp_digit* 
     (void)sp_1024_add_18(r, a, a);
     sp_1024_norm_18(r);
     over = r[17] - m[17];
-    sp_1024_cond_sub_18(r, r, m, ~((over - 1) >> 63));
+    sp_1024_cond_sub_18(r, r, m, sp_ct_mask_gt0(over));
     sp_1024_norm_18(r);
 }
 
@@ -49773,12 +50003,12 @@ static void sp_1024_mont_tpl_18(sp_digit* r, const sp_digit* a, const sp_digit* 
     (void)sp_1024_add_18(r, a, a);
     sp_1024_norm_18(r);
     over = r[17] - m[17];
-    sp_1024_cond_sub_18(r, r, m, ~((over - 1) >> 63));
+    sp_1024_cond_sub_18(r, r, m, sp_ct_mask_gt0(over));
     sp_1024_norm_18(r);
     (void)sp_1024_add_18(r, r, a);
     sp_1024_norm_18(r);
     over = r[17] - m[17];
-    sp_1024_cond_sub_18(r, r, m, ~((over - 1) >> 63));
+    sp_1024_cond_sub_18(r, r, m, sp_ct_mask_gt0(over));
     sp_1024_norm_18(r);
 }
 
@@ -49919,12 +50149,12 @@ static void sp_1024_proj_point_dbl_18(sp_point_1024* r, const sp_point_1024* p,
  */
 static int sp_1024_cmp_equal_18(const sp_digit* a, const sp_digit* b)
 {
-    return ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
+    return sp_ct_is_zero((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) |
             (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
             (a[6] ^ b[6]) | (a[7] ^ b[7]) | (a[8] ^ b[8]) |
             (a[9] ^ b[9]) | (a[10] ^ b[10]) | (a[11] ^ b[11]) |
             (a[12] ^ b[12]) | (a[13] ^ b[13]) | (a[14] ^ b[14]) |
-            (a[15] ^ b[15]) | (a[16] ^ b[16]) | (a[17] ^ b[17])) == 0;
+            (a[15] ^ b[15]) | (a[16] ^ b[16]) | (a[17] ^ b[17]));
 }
 
 /* Returns 1 if the number of zero.
@@ -49936,9 +50166,9 @@ static int sp_1024_cmp_equal_18(const sp_digit* a, const sp_digit* b)
  */
 static int sp_1024_iszero_18(const sp_digit* a)
 {
-    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
+    return sp_ct_is_zero(a[0] | a[1] | a[2] | a[3] | a[4] | a[5] | a[6] | a[7] |
             a[8] | a[9] | a[10] | a[11] | a[12] | a[13] | a[14] | a[15] |
-            a[16] | a[17]) == 0;
+            a[16] | a[17]);
 }
 
 
@@ -50012,9 +50242,9 @@ static void sp_1024_proj_point_add_18(sp_point_1024* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -50156,10 +50386,12 @@ typedef struct sp_table_entry_1024 {
  *
  * @param [out] r  A single precision number to copy over.
  * @param [in]  a  A single precision number to copy.
- * @param [in]  m  Mask value to apply.
+ * @param [in]  mi Mask value to apply.
  */
-static void sp_1024_cond_copy_18(sp_digit* r, const sp_digit* a, const sp_digit m)
+static void sp_1024_cond_copy_18(sp_digit* r, const sp_digit* a, const sp_digit mi)
 {
+    /* Hide the mask so the compiler cannot turn its use into a branch. */
+    const sp_digit m = sp_ct_hide(mi);
     sp_digit t[18];
 #ifdef WOLFSSL_SP_SMALL
     int i;
@@ -50584,7 +50816,7 @@ static void sp_1024_get_point_65_18(sp_point_1024* r, const sp_point_1024* table
     r->z[16] = 0;
     r->z[17] = 0;
     for (i = 1; i < 65; i++) {
-        mask = (sp_digit)0 - (i == idx);
+        mask = sp_ct_mask_eq(i, idx);
         r->x[0] |= mask & table[i].x[0];
         r->x[1] |= mask & table[i].x[1];
         r->x[2] |= mask & table[i].x[2];
@@ -50752,7 +50984,7 @@ static int sp_1024_ecc_mulmod_win_add_sub_18(sp_point_1024* r, const sp_point_10
     #ifndef WC_NO_CACHE_RESISTANT
         if (ct) {
             sp_1024_get_point_65_18(rt, t, v[i].i);
-            rt->infinity = !v[i].i;
+            rt->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
         }
         else
     #endif
@@ -50764,7 +50996,7 @@ static int sp_1024_ecc_mulmod_win_add_sub_18(sp_point_1024* r, const sp_point_10
         #ifndef WC_NO_CACHE_RESISTANT
             if (ct) {
                 sp_1024_get_point_65_18(p, t, v[i].i);
-                p->infinity = !v[i].i;
+                p->infinity = (int)(sp_ct_mask_eq((int)v[i].i, 0) & 1);
             }
             else
         #endif
@@ -50859,9 +51091,9 @@ static void sp_1024_proj_point_add_qz1_18(sp_point_1024* r,
             /* Masks are read back through volatiles so the compiler cannot
              * turn the selection into branches on the infinity flags. */
             volatile sp_digit vmaskp = (sp_digit)0 -
-                (sp_digit)(q->infinity & (!p->infinity));
+                (sp_digit)(q->infinity & (p->infinity ^ 1));
             volatile sp_digit vmaskq = (sp_digit)0 -
-                (sp_digit)(p->infinity & (!q->infinity));
+                (sp_digit)(p->infinity & (q->infinity ^ 1));
             sp_digit maskp = vmaskp;
             sp_digit maskq = vmaskq;
             sp_digit maskt = ~(maskp | maskq);
@@ -51139,7 +51371,7 @@ static int sp_1024_ecc_mulmod_stripe_18(sp_point_1024* r, const sp_point_1024* g
             XMEMCPY(rt->x, table[y].x, sizeof(table[y].x));
             XMEMCPY(rt->y, table[y].y, sizeof(table[y].y));
         }
-        rt->infinity = !y;
+        rt->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
         for (i=126; i>=0; i--) {
             y = 0;
             x = i;
@@ -51159,7 +51391,7 @@ static int sp_1024_ecc_mulmod_stripe_18(sp_point_1024* r, const sp_point_1024* g
                 XMEMCPY(p->x, table[y].x, sizeof(table[y].x));
                 XMEMCPY(p->y, table[y].y, sizeof(table[y].y));
             }
-            p->infinity = !y;
+            p->infinity = (int)(sp_ct_mask_eq((int)y, 0) & 1);
             sp_1024_proj_point_add_qz1_18(rt, rt, p, t);
         }
 
