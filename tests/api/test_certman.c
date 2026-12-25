@@ -9207,6 +9207,48 @@ int test_wolfSSL_CrlLoadWaiver(void)
     wolfSSL_CertManagerFree(cm);
     cm = NULL;
 
+    /* An expired CRL with a bad signature reports the signature first.
+     * A callback that accepts only the signature must still waive
+     * nextUpdate before the CRL is loaded. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        crlFile = XFOPEN("./certs/crl/crl.der", "rb");
+        crlSz = 0;
+        ExpectTrue(crlFile != XBADFILE);
+        if (crlFile != XBADFILE) {
+            crlSz = (long)XFREAD(crlBuf, 1, sizeof(crlBuf), crlFile);
+            XFCLOSE(crlFile);
+        }
+        ExpectIntGT((int)crlSz, 8);
+        if (crlSz > 8)
+            crlBuf[crlSz - 1] ^= 0xff;
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        /* Load the CA while it is still current, then move the clock. */
+        ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        test_cm_crl_out_of_date_now = (time_t)TEST_CM_CRL_AFTER_NEXTUPDATE;
+        ExpectIntEQ(wc_SetTimeCb(test_cm_crl_out_of_date_time_cb), 0);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.signatureOnly = 1;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, crlBuf, (int)crlSz,
+            WOLFSSL_FILETYPE_ASN1), WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+        ExpectIntEQ(crlDetail.calls, 2);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+        crlDetail.signatureOnly = 0;
+        crlDetail.accept = 1;
+        crlDetail.calls = 0;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, crlBuf, (int)crlSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(crlDetail.calls, 2);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
     wc_SetTimeCb(NULL);
 
     /* A non-zero return does not keep a malformed CRL. */

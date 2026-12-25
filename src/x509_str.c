@@ -698,12 +698,19 @@ static int X509StoreCallVerifyCb(WOLFSSL_X509_STORE_CTX* ctx,
 {
     WOLFSSL_X509* cur = ctx->current_cert;
     int ret;
+    int preError = ctx->error;
+    int preErrorDepth = ctx->error_depth;
 #ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
     ctx->error_overridable = canOverride;
 #endif
     ret = verifyCb(ok, ctx);
-    if (!canOverride)
+    if (!canOverride) {
+        /* A closed error stays in force. The callback may inspect it, but
+         * it must not clear the error or change the reported depth. */
+        ctx->error = preError;
+        ctx->error_depth = preErrorDepth;
         ret = 0;
+    }
 
     ctx->current_cert = cur;
     return ret;
@@ -799,6 +806,21 @@ static int X509StoreAddCaClosed(int ret)
     return (ret == WC_NO_ERR_TRACE(MEMORY_E)) ||
            (ret == WC_NO_ERR_TRACE(MEMORY_ERROR)) ||
            X509StoreVerifyClosed(ret);
+}
+
+/* A bad signature can retry another issuer. Keep that error so a later
+ * missing issuer cannot replace it and a callback cannot waive it. */
+static void X509StoreSaveRetrySigError(WOLFSSL_X509_STORE_CTX* ctx, int ret,
+        int* pathCertError, int* pathCertErrorDepth, int savedError,
+        int closedPathError)
+{
+    /* ConfirmSignature maps a padding failure to ASN_SIG_CONFIRM_E. */
+    if ((ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)) &&
+            (*pathCertError == 0) && (savedError == 0) &&
+            (closedPathError == 0)) {
+        *pathCertError = ctx->error;
+        *pathCertErrorDepth = ctx->error_depth;
+    }
 }
 
 /* Save the path error before the walk moves to the issuer. */
@@ -1718,6 +1740,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     continue;
                 }
                 /* Keep the current certificate and try the next issuer. */
+                X509StoreSaveRetrySigError(ctx, ret, &pathCertError,
+                    &pathCertErrorDepth, savedError, closedPathError);
                 X509StoreRestoreCandidateError(ctx, priorError,
                     priorErrorDepth);
                 if (X509StoreMoveCert(certsToUse, failedCerts, issuer) !=
@@ -1808,7 +1832,11 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                 X509StoreCertIsTrusted(ctx, ctx->current_cert, origTrustedSk);
             ret = X509StoreVerifyCert(ctx, issuer, issuerChecked, &cbRejected,
                 keepClosed, verifyCb);
-            if (X509StoreVerifyClosed(ret))
+            /* A caller-trusted partial-chain anchor does not need a matching
+             * issuer. A same-name CA of another key type must not reject it. */
+            if (X509StoreVerifyClosed(ret) &&
+                    !(issuerChecked &&
+                      ret == WC_NO_ERR_TRACE(ASN_SIGALG_KEY_MISMATCH_E)))
                 goto closedError;
             if (cbRejected) {
                 /* An application veto is final.  The partial-chain fallback
@@ -1861,6 +1889,10 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
                     pathCertErrorDepth = ctx->error_depth;
                     if (depth == origDepth)
                         goto exit;
+                }
+                else {
+                    X509StoreSaveRetrySigError(ctx, ret, &pathCertError,
+                        &pathCertErrorDepth, savedError, closedPathError);
                 }
                 if (X509VerifyCertRetryBacktrack(ctx, certsToUse, failedCerts,
                         &depth, origDepth, &retryDepth)) {
