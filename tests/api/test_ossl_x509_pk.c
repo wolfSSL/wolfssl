@@ -69,10 +69,17 @@ int test_wolfSSL_X509_PUBKEY_RSA(void)
     int derSz = 0;
 
     const unsigned char *pk = NULL;
-    int ppklen;
+    int ppklen = 0;
     int pptype;
     X509_ALGOR *pa = NULL;
     const void *pval;
+    const unsigned char* certPk = NULL;
+    int certPkLen = 0;
+    EVP_PKEY* keyPair = NULL;
+    const unsigned char* keyDer = client_key_der_2048;
+    X509_PUBKEY* pubKey3 = NULL;
+    EVP_PKEY* pubOnly = NULL;
+    const unsigned char* pubDer = client_keypub_der_2048;
 
     ExpectNotNull(x509 = X509_load_certificate_file(cliCertFile,
         SSL_FILETYPE_PEM));
@@ -83,6 +90,8 @@ int test_wolfSSL_X509_PUBKEY_RSA(void)
     ExpectNotNull(pa);
     ExpectNotNull(pubKey);
     ExpectIntGT(ppklen, 0);
+    certPk = pk;
+    certPkLen = ppklen;
 
     tmp = buf;
     ExpectIntEQ(wolfSSL_i2d_X509_PUBKEY(NULL, NULL), WOLFSSL_FATAL_ERROR);
@@ -115,10 +124,29 @@ int test_wolfSSL_X509_PUBKEY_RSA(void)
     ExpectIntEQ(pptype, V_ASN1_NULL);
     ExpectIntEQ(OBJ_obj2nid(pa_oid), EVP_PKEY_RSA);
 
+    /* The certificate's key pair gives the certificate's public key. */
+    ExpectNotNull(keyPair = d2i_PrivateKey(EVP_PKEY_RSA, NULL, &keyDer,
+        sizeof_client_key_der_2048));
+    ExpectIntEQ(X509_PUBKEY_set(&pubKey2, keyPair), 1);
+    ExpectIntEQ(X509_PUBKEY_get0_param(NULL, &pk, &ppklen, NULL, pubKey2), 1);
+    ExpectIntEQ(ppklen, certPkLen);
+    ExpectBufEQ(pk, certPk, certPkLen);
+
+    /* A public key replaced by a key pair after set gives no key bytes. */
+    ExpectNotNull(pubOnly = d2i_PUBKEY(NULL, &pubDer,
+        sizeof_client_keypub_der_2048));
+    ExpectIntEQ(X509_PUBKEY_set(&pubKey3, pubOnly), 1);
+    ExpectIntEQ(EVP_PKEY_set1_RSA(pubOnly, EVP_PKEY_get0_RSA(keyPair)), 1);
+    ExpectIntEQ(X509_PUBKEY_get0_param(NULL, &pk, &ppklen, NULL, pubKey3), 0);
+    ExpectIntEQ(X509_PUBKEY_get0_param(&obj, NULL, NULL, NULL, pubKey3), 1);
+
     X509_PUBKEY_free(NULL);
     X509_PUBKEY_free(pubKey2);
+    X509_PUBKEY_free(pubKey3);
     X509_free(x509);
     EVP_PKEY_free(evpKey);
+    EVP_PKEY_free(keyPair);
+    EVP_PKEY_free(pubOnly);
 #endif
     return EXPECT_RESULT();
 }
@@ -139,11 +167,16 @@ int test_wolfSSL_X509_PUBKEY_EC(void)
     int derSz = 0;
 
     const unsigned char *pk = NULL;
-    int ppklen;
+    int ppklen = 0;
     int pptype;
     X509_ALGOR *pa = NULL;
     const void *pval;
     char buf[50];
+    const unsigned char* certPk = NULL;
+    int certPkLen = 0;
+    X509_PUBKEY* pubKey3 = NULL;
+    EVP_PKEY* keyPair = NULL;
+    const unsigned char* keyDer = ecc_clikey_der_256;
 
     ExpectNotNull(x509 = X509_load_certificate_file(cliEccCertFile,
                                                     SSL_FILETYPE_PEM));
@@ -155,6 +188,8 @@ int test_wolfSSL_X509_PUBKEY_EC(void)
     ExpectNotNull(pk);
     ExpectNotNull(pa);
     ExpectIntGT(ppklen, 0);
+    certPk = pk;
+    certPkLen = ppklen;
 
     tmp = der;
     ExpectIntGT(derSz = wolfSSL_i2d_X509_PUBKEY(pubKey2, &tmp), 0);
@@ -172,9 +207,19 @@ int test_wolfSSL_X509_PUBKEY_EC(void)
     ExpectIntGT(OBJ_obj2txt(buf, (int)sizeof(buf), poid, 0), 0);
     ExpectIntEQ(OBJ_txt2nid(buf), NID_X9_62_prime256v1);
 
+    /* The certificate's key pair gives the certificate's public key. */
+    ExpectNotNull(keyPair = d2i_PrivateKey(EVP_PKEY_EC, NULL, &keyDer,
+        sizeof_ecc_clikey_der_256));
+    ExpectIntEQ(X509_PUBKEY_set(&pubKey3, keyPair), 1);
+    ExpectIntEQ(X509_PUBKEY_get0_param(NULL, &pk, &ppklen, NULL, pubKey3), 1);
+    ExpectIntEQ(ppklen, certPkLen);
+    ExpectBufEQ(pk, certPk, certPkLen);
+
+    X509_PUBKEY_free(pubKey3);
     X509_PUBKEY_free(pubKey2);
     X509_free(x509);
     EVP_PKEY_free(evpKey);
+    EVP_PKEY_free(keyPair);
 #endif
     return EXPECT_RESULT();
 }
@@ -182,7 +227,9 @@ int test_wolfSSL_X509_PUBKEY_EC(void)
 int test_wolfSSL_X509_PUBKEY_DSA(void)
 {
     EXPECT_DECLS;
-#if (defined(OPENSSL_ALL) || defined(WOLFSSL_APACHE_HTTPD)) && !defined(NO_DSA)
+#if (defined(OPENSSL_ALL) || defined(WOLFSSL_APACHE_HTTPD)) && \
+    !defined(NO_DSA) && !defined(HAVE_SELFTEST) && \
+    (defined(WOLFSSL_KEY_GEN) || defined(WOLFSSL_CERT_GEN))
     word32  bytes;
 #ifdef USE_CERT_BUFFERS_1024
     byte    tmp[ONEK_BUF];
@@ -203,6 +250,12 @@ int test_wolfSSL_X509_PUBKEY_DSA(void)
     int ppklen, pptype;
     X509_ALGOR *pa = NULL;
     const void *pval;
+#ifdef WOLFSSL_KEY_GEN
+    const BIGNUM* y = NULL;
+    const unsigned char* p = NULL;
+    ASN1_INTEGER* pkInt = NULL;
+    BIGNUM* pkBn = NULL;
+#endif
 
 #ifdef USE_CERT_BUFFERS_1024
     XMEMSET(tmp, 0, sizeof(tmp));
@@ -232,6 +285,18 @@ int test_wolfSSL_X509_PUBKEY_DSA(void)
     ExpectNotNull(pk);
     ExpectNotNull(pa);
     ExpectIntGT(ppklen, 0);
+#ifdef WOLFSSL_KEY_GEN
+    /* pk is exactly the DER INTEGER of the public value y. */
+    DSA_get0_key(EVP_PKEY_get0_DSA(evpKey), &y, NULL);
+    ExpectNotNull(y);
+    p = pk;
+    ExpectNotNull(pkInt = d2i_ASN1_INTEGER(NULL, &p, ppklen));
+    ExpectPtrEq(p, pk + ppklen);
+    ExpectNotNull(pkBn = ASN1_INTEGER_to_BN(pkInt, NULL));
+    ExpectIntEQ(BN_cmp(pkBn, y), 0);
+    BN_free(pkBn);
+    ASN1_INTEGER_free(pkInt);
+#endif
     X509_ALGOR_get0(&pa_oid, &pptype, &pval, pa);
     ExpectNotNull(pa_oid);
     ExpectNotNull(pval);
