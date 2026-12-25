@@ -18724,6 +18724,8 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
     #ifndef NO_WOLFSSL_CM_VERIFY
         /* non-zero return code indicates failure override */
         if (cm->verifyCallback != NULL) {
+            void* savedUserCtx = store->userCtx;
+
             store->userCtx = cm;
             if (StoreCtxCallVerifyCb(cm->verifyCallback, verify_ok, store)) {
                 if (cert_err != 0) {
@@ -18734,6 +18736,7 @@ int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl, int cert_err,
             else {
                 verifyFail = 1;
             }
+            store->userCtx = savedUserCtx;
         }
     #endif
 
