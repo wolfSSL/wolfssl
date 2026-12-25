@@ -4919,7 +4919,7 @@ static int test_wolfSSL_CheckOCSPResponse(void)
              DYNAMIC_TYPE_OPENSSL));
 
         ExpectNotNull(status = (CertStatus*)XMALLOC(sizeof(CertStatus), NULL,
-             DYNAMIC_TYPE_OPENSSL));
+             DYNAMIC_TYPE_OCSP_STATUS));
 
         if (entry != NULL)
             XMEMSET(entry, 0, sizeof(OcspEntry));
@@ -4979,7 +4979,7 @@ static int test_wolfSSL_CheckOCSPResponse(void)
             status->serialSz), 0);
 
         if (status != NULL && entry != NULL && entry->status != status) {
-            XFREE(status, NULL, DYNAMIC_TYPE_OPENSSL);
+            XFREE(status, NULL, DYNAMIC_TYPE_OCSP_STATUS);
         }
         wolfSSL_OCSP_CERTID_free(entry);
         wolfSSL_OCSP_REQUEST_free(request);
@@ -13607,7 +13607,7 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
         if ((spki != NULL) && (reSpki != NULL) && (reSpkiSz == spkiSz)) {
             ExpectIntEQ(XMEMCMP(spki, reSpki, (size_t)spkiSz), 0);
         }
-        XFREE(reSpki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+        XFREE(reSpki, NULL, DYNAMIC_TYPE_OPENSSL);
         wolfSSL_EVP_PKEY_free(pubFromSpki);
     }
 
@@ -13707,8 +13707,8 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
         }
 #endif
 
-        XFREE(rawSpki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
-        XFREE(privSpki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+        XFREE(rawSpki, NULL, DYNAMIC_TYPE_OPENSSL);
+        XFREE(privSpki, NULL, DYNAMIC_TYPE_OPENSSL);
         wolfSSL_EVP_PKEY_free(rawPub);
         wolfSSL_EVP_PKEY_free(rawPriv);
         wolfSSL_EVP_PKEY_free(seedPub);
@@ -13746,7 +13746,7 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
             if ((spki != NULL) && (decSpki != NULL) && (decSpkiSz == spkiSz)) {
                 ExpectIntEQ(XMEMCMP(spki, decSpki, (size_t)spkiSz), 0);
             }
-            XFREE(decSpki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+            XFREE(decSpki, NULL, DYNAMIC_TYPE_OPENSSL);
         }
 
         XFREE(p8der, NULL, DYNAMIC_TYPE_ASN1);
@@ -13819,7 +13819,7 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
             }
             XFREE(v2P8Der, NULL, DYNAMIC_TYPE_ASN1);
             wolfSSL_EVP_PKEY_free((WOLFSSL_EVP_PKEY*)v2P8);
-            XFREE(v2Spki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+            XFREE(v2Spki, NULL, DYNAMIC_TYPE_OPENSSL);
         }
         wolfSSL_EVP_PKEY_free(v2Priv);
         wc_ed25519_free(&v2Key);
@@ -13915,7 +13915,7 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
         /* The parsed certificate still verifies under the signing key. */
         ExpectIntEQ(wolfSSL_X509_verify(derX509, pkey), WOLFSSL_SUCCESS);
 
-        XFREE(derSpki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+        XFREE(derSpki, NULL, DYNAMIC_TYPE_OPENSSL);
         XFREE(certDer, NULL, DYNAMIC_TYPE_OPENSSL);
         wolfSSL_EVP_PKEY_free(derPub);
         wolfSSL_X509_free(derX509);
@@ -14012,7 +14012,7 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
                         (encSpkiSz == spkiSz)) {
                     ExpectIntEQ(XMEMCMP(spki, encSpki, (size_t)spkiSz), 0);
                 }
-                XFREE(encSpki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+                XFREE(encSpki, NULL, DYNAMIC_TYPE_OPENSSL);
             }
             wolfSSL_EVP_PKEY_free(decEnc);
             BIO_free(encBio);
@@ -14039,8 +14039,8 @@ static int test_wolfSSL_EVP_PKEY_ED25519_openssl(void)
     }
 #endif
 
-    XFREE(spki, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
-    XFREE(spki2, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(spki, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(spki2, NULL, DYNAMIC_TYPE_OPENSSL);
     wolfSSL_ASN1_TIME_free(notBefore);
     wolfSSL_ASN1_TIME_free(notAfter);
     wolfSSL_X509_NAME_free(name);
@@ -25101,7 +25101,7 @@ defined(OPENSSL_EXTRA) && defined(WOLFSSL_DH_EXTRA)
     ExpectNotNull(pkey2 = d2i_PublicKey(EVP_PKEY_DILITHIUM, NULL, &derPtr,
         (long)derSz));
     ExpectTrue(derPtr == der + derSz);
-    XFREE(der, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
     der = NULL;
     EVP_PKEY_free(pkey2);
     pkey2 = NULL;
@@ -25134,7 +25134,7 @@ defined(OPENSSL_EXTRA) && defined(WOLFSSL_DH_EXTRA)
     ExpectNotNull(pkey2 = d2i_PublicKey(EVP_PKEY_DILITHIUM, NULL, &derPtr,
         (long)derSz));
     ExpectTrue(derPtr == der + derSz);
-    XFREE(der, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
     der = NULL;
     EVP_PKEY_free(pkey2);
     pkey2 = NULL;
@@ -25167,7 +25167,7 @@ defined(OPENSSL_EXTRA) && defined(WOLFSSL_DH_EXTRA)
     ExpectNotNull(pkey2 = d2i_PublicKey(EVP_PKEY_DILITHIUM, NULL, &derPtr,
         (long)derSz));
     ExpectTrue(derPtr == der + derSz);
-    XFREE(der, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
     der = NULL;
     EVP_PKEY_free(pkey2);
     pkey2 = NULL;
@@ -26127,6 +26127,12 @@ static int test_wolfSSL_GENERAL_NAME_print(void)
     XMEMSET(outbuf,0,sizeof(outbuf));
     ExpectIntGT(BIO_read(out, outbuf, sizeof(outbuf)), 0);
     ExpectIntEQ(XSTRNCMP((const char*)outbuf, othrStr, XSTRLEN(othrStr)), 0);
+
+    /* Restore to GEN_IA5 (default) so the ia5 string is not freed as an
+     * otherName. */
+    if (gn != NULL) {
+        gn->type = GEN_IA5;
+    }
 
     GENERAL_NAME_free(gn);
     gn = NULL;
@@ -28423,7 +28429,7 @@ static int test_wolfSSL_d2i_and_i2d_PUBKEY_mldsa(void)
     tmp = NULL;
     ExpectIntEQ(wolfSSL_i2d_PUBKEY(bioPkey, &tmp), (int)fileDerSz);
     ExpectBufEQ(tmp, fileDer, fileDerSz);
-    XFREE(tmp, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(tmp, NULL, DYNAMIC_TYPE_OPENSSL);
     EVP_PKEY_free(bioPkey);
     bioPkey = NULL;
     BIO_free(bio);
@@ -28437,7 +28443,7 @@ static int test_wolfSSL_d2i_and_i2d_PUBKEY_mldsa(void)
     tmp = NULL;
     ExpectIntEQ(wolfSSL_i2d_PUBKEY(bioPkey, &tmp), (int)fileDerSz);
     ExpectBufEQ(tmp, fileDer, fileDerSz);
-    XFREE(tmp, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(tmp, NULL, DYNAMIC_TYPE_OPENSSL);
     EVP_PKEY_free(bioPkey);
     bioPkey = NULL;
     BIO_free(bio);
@@ -28447,7 +28453,7 @@ static int test_wolfSSL_d2i_and_i2d_PUBKEY_mldsa(void)
     /* ML-DSA should not work with i2d_PublicKey */
     ExpectIntLT(wolfSSL_i2d_PublicKey(pkey, NULL), 0);
 
-    XFREE(der, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
     der = NULL;
     EVP_PKEY_free(pkey);
     pkey = NULL;
@@ -28474,8 +28480,8 @@ static int test_wolfSSL_d2i_and_i2d_PUBKEY_mldsa(void)
     ExpectIntEQ(wolfSSL_i2d_PUBKEY(pkey, &tmp), derSz);
     ExpectBufEQ(tmp, der, derSz);
 
-    XFREE(tmp, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
-    XFREE(der, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(tmp, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
     EVP_PKEY_free(pkey);
     pkey = NULL;
     XFREE(fileDer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -28857,7 +28863,7 @@ static int test_wolfSSL_d2i_OCSP_CERTID(void)
     {
         WOLFSSL_OCSP_CERTID* certId = NULL;
         ExpectNotNull(certId = (WOLFSSL_OCSP_CERTID*)XMALLOC(sizeof(*certId), NULL,
-                                                             DYNAMIC_TYPE_TMP_BUFFER));
+                                                             DYNAMIC_TYPE_OPENSSL));
         ExpectNotNull(certId);
         if (certId != NULL)
             XMEMSET(certId, 0, sizeof(*certId));

@@ -1575,7 +1575,7 @@ int test_wolfSSL_ASN1_STRING_to_UTF8(void)
     ExpectIntEQ((len = wolfSSL_ASN1_STRING_to_UTF8(NULL, NULL)), -1);
 
     wolfSSL_X509_free(x509);
-    XFREE(actual_output, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(actual_output, NULL, DYNAMIC_TYPE_OPENSSL);
 
     ExpectNotNull(a = ASN1_STRING_new());
     ExpectIntEQ(wolfSSL_ASN1_STRING_to_UTF8(&actual_output, a), -1);
@@ -2527,7 +2527,7 @@ int test_wolfSSL_ASN1_TIME_to_generalizedtime(void)
     ExpectNull(wolfSSL_ASN1_TIME_to_generalizedtime(NULL, &out));
     /* type not set. */
     ExpectNull(wolfSSL_ASN1_TIME_to_generalizedtime(t, &out));
-    XFREE(t, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_ASN1_TIME_free(t);
     t = NULL;
 
     /* UTC Time test */
@@ -2663,7 +2663,7 @@ int test_wolfSSL_ASN1_TIME_to_generalizedtime(void)
     ExpectIntEQ(gtime->type, ASN_GENERALIZED_TIME);
     ExpectIntEQ(gtime->length, ASN_GENERALIZED_TIME_SIZE);
     ExpectStrEQ((char*)gtime->data, "19500727123456Z");
-    XFREE(out, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_ASN1_TIME_free(out);
 
     /* Null parameter test */
     ExpectNotNull(XMEMSET(t, 0, ASN_GENERALIZED_TIME_SIZE));
@@ -2679,8 +2679,8 @@ int test_wolfSSL_ASN1_TIME_to_generalizedtime(void)
     ExpectIntEQ(gtime->length, ASN_GENERALIZED_TIME_SIZE);
     ExpectStrEQ((char*)gtime->data, "20050727123456Z");
 
-    XFREE(gtime, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-    XFREE(t, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_ASN1_TIME_free(gtime);
+    wolfSSL_ASN1_TIME_free(t);
 #endif
     return EXPECT_RESULT();
 }
@@ -3044,7 +3044,8 @@ int test_wolfSSL_IMPLEMENT_ASN1_FUNCTIONS(void)
                                    group, point, POINT_CONVERSION_UNCOMPRESSED,
                                    NULL, 0, NULL)), 0);
 #endif
-    ExpectNotNull(der = (unsigned char*)XMALLOC(len, NULL, DYNAMIC_TYPE_ASN1));
+    ExpectNotNull(der = (unsigned char*)XMALLOC(len, NULL,
+        DYNAMIC_TYPE_OPENSSL));
 #ifdef HAVE_COMP_KEY
     ExpectIntEQ(EC_POINT_point2oct(group, point, POINT_CONVERSION_COMPRESSED,
                                    der, len-1, NULL), 0);

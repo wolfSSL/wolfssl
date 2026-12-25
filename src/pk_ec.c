@@ -3665,7 +3665,7 @@ WOLFSSL_EC_KEY* wolfSSL_d2i_ECPrivateKey(WOLFSSL_EC_KEY** key,
 }
 #endif /* HAVE_ECC_KEY_IMPORT */
 
-/* Enecode the private key of the EC key into the buffer as DER.
+/* Encode the private key of the EC key into the buffer as DER.
  *
  * @param [in]      key  EC key to encode.
  * @param [in, out] out  On in, reference to buffer to place DER encoding into.
@@ -3715,7 +3715,7 @@ int wolfSSL_i2d_ECPrivateKey(const WOLFSSL_EC_KEY *key, unsigned char **out)
         /* Must have a buffer to encode into. */
         if (*out == NULL) {
             /* Allocate a new buffer of appropriate length. */
-            buf = (byte*)XMALLOC(len, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            buf = (byte*)XMALLOC(len, NULL, DYNAMIC_TYPE_OPENSSL);
             if (buf == NULL) {
                 /* Error and return 0. */
                 err = 1;
@@ -3742,7 +3742,7 @@ int wolfSSL_i2d_ECPrivateKey(const WOLFSSL_EC_KEY *key, unsigned char **out)
             if (buf != NULL) {
                 ForceZero(buf, len);
             }
-            XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+            XFREE(buf, NULL, DYNAMIC_TYPE_OPENSSL);
             *out = NULL;
         }
     }
@@ -4332,7 +4332,7 @@ int wolfSSL_PEM_write_mem_ECPrivateKey(WOLFSSL_EC_KEY* ec,
         if (derSz < 0) {
             WOLFSSL_MSG("wc_EccKeyToDer failed");
             ForceZero(derBuf, der_max_len);
-            XFREE(derBuf, NULL, DYNAMIC_TYPE_DER);
+            XFREE(derBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
             ret = 0;
         }
     }

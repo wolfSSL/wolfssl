@@ -290,9 +290,9 @@ int test_wolfSSL_X509_PUBKEY_MLDSA(void)
     ExpectNotNull(der2);
     ExpectIntEQ(XMEMCMP(der2, der, derSz), 0);
 
-    XFREE(der2, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(der2, NULL, DYNAMIC_TYPE_OPENSSL);
     EVP_PKEY_free(pkey);
-    XFREE(der, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
     X509_free(x509);
 #endif
     return EXPECT_RESULT();

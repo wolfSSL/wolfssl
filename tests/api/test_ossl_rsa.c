@@ -436,7 +436,7 @@ int test_wolfSSL_RSA_DER(void)
         ExpectIntEQ(i2d_RSAPublicKey(rsa, &newBuff), pub[i].sz);
         ExpectNotNull(newBuff);
         ExpectIntEQ(XMEMCMP((void *)newBuff, (void *)pub[i].der, pub[i].sz), 0);
-        XFREE((void *)newBuff, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        XFREE((void *)newBuff, NULL, DYNAMIC_TYPE_OPENSSL);
         RSA_free(rsa);
         rsa = NULL;
     }
