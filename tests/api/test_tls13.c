@@ -2014,12 +2014,15 @@ int test_tls13_fail_if_no_psk_api(void)
     ctx = NULL;
 
 #ifndef WOLFSSL_NO_TLS12
-    /* Setting a version range after require_psk() must not hand the downgrade
-     * back. The minimum is below TLS 1.3, where the requirement cannot be
-     * enforced, so the requirement wins and the single version stands. */
+    /* After require_psk() a version below TLS 1.3 is refused, and a version
+     * range does not hand the downgrade back, since the requirement cannot be
+     * enforced below TLS 1.3. */
     ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     ExpectIntEQ(wolfSSL_require_psk(ssl), 0);
+    ExpectIntEQ(wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(ssl->version.minor, TLSv1_3_MINOR);
     ExpectIntEQ(wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_3), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_SetMinVersion(ssl, WOLFSSL_TLSV1_2), WOLFSSL_SUCCESS);
     ExpectIntEQ(ssl->options.downgrade, 0);
