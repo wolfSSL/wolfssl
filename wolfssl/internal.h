@@ -2572,6 +2572,8 @@ WOLFSSL_LOCAL void CopyDecodedName(WOLFSSL_X509_NAME* name, DecodedCert* dCert, 
 WOLFSSL_LOCAL int  SetupTicket(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  CreateTicket(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  DefTicketHintTooLarge(WOLFSSL* ssl);
+WOLFSSL_LOCAL int  HaveTicketCb(const WOLFSSL_CTX* ctx);
+WOLFSSL_LOCAL word32 GetTicketHint(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int  HashRaw(WOLFSSL* ssl, const byte* data, int sz);
 WOLFSSL_LOCAL int  HashOutput(WOLFSSL* ssl, const byte* output, int sz,
                               int ivSz);
@@ -4307,6 +4309,14 @@ typedef struct InternalTicket {
     #define WOLFSSL_INTERNAL_TICKET_MAX_SZ  WOLFSSL_INTERNAL_TICKET_BASE_SZ
 #endif
 
+/* Room for the state that SessionTicketCb returns from a ticket */
+#ifndef WOLFSSL_TICKET_ENC_CBC_HMAC
+    #define WOLFSSL_TICKET_STATE_SZ  WOLFSSL_INTERNAL_TICKET_MAX_SZ
+#else
+    #define WOLFSSL_TICKET_STATE_SZ  \
+        (((WOLFSSL_INTERNAL_TICKET_MAX_SZ + 15) / 16) * 16)
+#endif
+
 #ifndef WOLFSSL_TICKET_EXTRA_PADDING_SZ
 #define WOLFSSL_TICKET_EXTRA_PADDING_SZ 32
 #endif
@@ -5068,6 +5078,7 @@ struct WOLFSSL_CTX {
     #endif
     #if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER)
         SessionTicketEncCb ticketEncCb;   /* enc/dec session ticket Cb */
+        SessionTicketCb    ticketCb;      /* writes/reads the whole ticket */
         void*              ticketEncCtx;  /* session encrypt context */
         #if defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) \
           || defined(OPENSSL_EXTRA) || defined(HAVE_LIGHTY)
@@ -7730,6 +7741,9 @@ struct WOLFSSL {
         void*                 session_ticket_ctx;
         byte                  expect_session_ticket;
     #endif
+    #if !defined(NO_WOLFSSL_SERVER) && defined(HAVE_SESSION_TICKET)
+        word32 ticketHint;  /* this ticket's lifetime, 0 for the CTX's */
+    #endif
         word16 hrr_keyshare_group;
 #endif /* HAVE_TLS_EXTENSIONS */
 #ifdef HAVE_OCSP
@@ -8171,7 +8185,8 @@ WOLFSSL_LOCAL int SendChangeCipher(WOLFSSL* ssl);
 WOLFSSL_LOCAL int SendTicket(WOLFSSL* ssl);
 #ifdef HAVE_SESSION_TICKET
 WOLFSSL_LOCAL int DoDecryptTicket(const WOLFSSL* ssl, const byte* input,
-        word32 len, InternalTicket **it);
+        word32 len, InternalTicket **it, byte** state);
+WOLFSSL_LOCAL void FreeTicketState(const WOLFSSL* ssl, byte* state);
 /* Return 0 when check successful. <0 on failure. */
 WOLFSSL_LOCAL void DoClientTicketFinalize(WOLFSSL* ssl, InternalTicket* it,
                                           const WOLFSSL_SESSION* sess);

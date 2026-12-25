@@ -521,6 +521,7 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
     WolfSSL_ConstVector tlsxSessionTicket;
     byte tempTicket[SESSION_TICKET_LEN];
     InternalTicket* it = NULL;
+    byte* state = NULL;
     int ret = 0;
     int tlsxFound;
 
@@ -532,7 +533,7 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
         return ret;
     if (tlsxSessionTicket.size == 0) {
         /* The server answers a blank ticket with a new one, not resumption */
-        if (tlsxFound && ssl->ctx->ticketEncCb != NULL &&
+        if (tlsxFound && HaveTicketCb(ssl->ctx) &&
                 !ssl->options.noTicketTls12)
             *skipSessionIdCheck = TRUE;
         return 0;
@@ -542,15 +543,16 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
             tlsxSessionTicket.size > SESSION_TICKET_LEN)
         return 0;
     XMEMCPY(tempTicket, tlsxSessionTicket.elements, tlsxSessionTicket.size);
-    ret = DoDecryptTicket(ssl, tempTicket, (word32)tlsxSessionTicket.size, &it);
+    ret = DoDecryptTicket(ssl, tempTicket, (word32)tlsxSessionTicket.size, &it,
+                          &state);
     if (ret == WOLFSSL_TICKET_RET_OK || ret == WOLFSSL_TICKET_RET_CREATE) {
         /* This logic is only for TLS <= 1.2 tickets. Don't accept TLS 1.3. */
         if (!IsAtLeastTLSv1_3(it->pv))
             *resume = TRUE;
     }
-    /* `it` points into tempTicket on successful decryption so clearing it will
-     * also satisfy the WOLFSSL_CHECK_MEM_ZERO check. */
+    /* `it` points into tempTicket or state, so both are cleared */
     ForceZero(tempTicket, SESSION_TICKET_LEN);
+    FreeTicketState(ssl, state);
     return 0;
 }
 #endif /* HAVE_SESSION_TICKET */

@@ -157,6 +157,12 @@ int test_tls_hmac_inner_cid_decision_coverage(void);
 int test_tls_unset_fd_no_stdin_io(void);
 int test_tls_async_read_pending_write(void);
 int test_tls_async_write_pending_read(void);
+int test_tls_ticket_cb_resume(void);
+int test_tls_ticket_cb_lifetime(void);
+int test_tls_ticket_cb_errors(void);
+int test_tls_ticket_cb_set(void);
+int test_tls_ticket_cb_stateful_hint(void);
+int test_tls_ticket_cb_psk_identity(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -300,6 +306,12 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
         TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io),                 \
         TEST_DECL_GROUP("tls", test_tls_async_read_pending_write),             \
-        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read)
+        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read),             \
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_resume),                     \
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_lifetime),                   \
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_errors),                     \
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_set),                        \
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_stateful_hint),              \
+        TEST_DECL_GROUP("tls", test_tls_ticket_cb_psk_identity)
 
 #endif /* TESTS_API_TEST_TLS_H */

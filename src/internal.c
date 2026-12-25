@@ -47872,7 +47872,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     {
         int ret = 0;
 
-        (void)ssl;
+        ssl->ticketHint = 0;
 
 #ifdef WOLFSSL_TLS13
         {
@@ -47916,6 +47916,42 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     #endif
     }
 
+    /* Returns 1 when the context has a callback to make and read tickets. */
+    int HaveTicketCb(const WOLFSSL_CTX* ctx)
+    {
+        return ctx->ticketEncCb != NULL || ctx->ticketCb != NULL;
+    }
+
+    /* Returns the lifetime hint to send with the ticket just made. */
+    word32 GetTicketHint(const WOLFSSL* ssl)
+    {
+        if (ssl->ticketHint != 0)
+            return ssl->ticketHint;
+        return (word32)ssl->ctx->ticketHint;
+    }
+
+    /* Returns 1 when this connection can not make or read tickets. */
+    static int TicketsOff(const WOLFSSL* ssl)
+    {
+        return !HaveTicketCb(ssl->ctx)
+#if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || \
+    defined(WOLFSSL_WPAS_SMALL)
+                /* TLS 1.3 sends stateful tickets instead */
+                || (!IsAtLeastTLSv1_3(ssl->version) &&
+                        (ssl->options.mask & WOLFSSL_OP_NO_TICKET) != 0)
+#endif
+                ;
+    }
+
+    /* Zero and free a state from DoDecryptTicket(). */
+    void FreeTicketState(const WOLFSSL* ssl, byte* state)
+    {
+        if (state != NULL) {
+            ForceZero(state, WOLFSSL_TICKET_STATE_SZ);
+            XFREE(state, ssl->heap, DYNAMIC_TYPE_TLSX);
+        }
+    }
+
     /* create a new session ticket, 0 on success
      * Do any kind of setup in SetupTicket */
     int CreateTicket(WOLFSSL* ssl)
@@ -47931,6 +47967,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         int internalTicketSz;
         word32 ticketSz;
         byte* mac;
+        SessionTicketCb ticketCb = ssl->ctx->ticketCb;
+        byte* state = NULL;
+        word32 lifetime = 0;
 #if defined(OPENSSL_ALL) && defined(KEEP_PEER_CERT) && \
     !defined(NO_CERT_IN_TICKET)
         const byte* peerCertDer = NULL;
@@ -48030,6 +48069,17 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
 
         et = (ExternalTicket*)ssl->session->ticket;
+        if (ticketCb != NULL) {
+            /* The callback writes the whole ticket: build the state apart */
+            state = (byte*)XMALLOC(ticketSz, ssl->heap,
+                                   DYNAMIC_TYPE_TMP_BUFFER);
+            if (state == NULL) {
+                WOLFSSL_ERROR_VERBOSE(MEMORY_E);
+                return MEMORY_E;
+            }
+            XMEMSET(state, 0, ticketSz);
+            et = (ExternalTicket*)state;
+        }
         it = (InternalTicket*)et->enc_ticket;
 
         /* build internal */
@@ -48126,7 +48176,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             /* make sure idSz is not larger than ID_LEN */
             if (idSz > ID_LEN)
                 idSz = ID_LEN;
-            XMEMCPY(it->id, id, idSz);
+            if (id != NULL)
+                XMEMCPY(it->id, id, idSz);
         }
 #endif
 
@@ -48135,18 +48186,18 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
         /* encrypt */
         encLen = encMax;  /* max size user can use */
-        if (ssl->ctx->ticketEncCb == NULL
-#if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || defined(WOLFSSL_WPAS_SMALL)
-                ||
-                /* WOLFSSL_OP_NO_TICKET turns off tickets in <= 1.2. Forces
-                 * "stateful" tickets for 1.3 so just use the regular
-                 * stateless ones. */
-                (!IsAtLeastTLSv1_3(ssl->version) &&
-                        (ssl->options.mask & WOLFSSL_OP_NO_TICKET) != 0)
-#endif
-                        ) {
+        if (TicketsOff(ssl)) {
             /* Use BAD_TICKET_ENCRYPT to signal missing ticket callback */
             ret = BAD_TICKET_ENCRYPT;
+        }
+        else if (state != NULL) {
+            encLen = (int)ticketSz;
+            ret = ticketCb(ssl, 1, (byte*)it, internalTicketSz,
+                    ssl->session->ticket, &encLen, &lifetime,
+                    SSL_TICKET_CTX(ssl));
+            /* The callback must finish before it returns */
+            if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+                ret = WOLFSSL_TICKET_RET_FATAL;
         }
         else {
             itHash = HashObject((byte*)it, (word32)internalTicketSz, &error);
@@ -48166,6 +48217,20 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             }
 #endif
             goto error;
+        }
+        if (state != NULL) {
+            if (encLen <= 0 || encLen > (int)ticketSz) {
+                WOLFSSL_MSG("Bad user ticket size");
+                ret = BAD_TICKET_KEY_CB_SZ;
+                goto error;
+            }
+            if (lifetime > (word32)TLS13_MAX_TICKET_AGE)
+                lifetime = (word32)TLS13_MAX_TICKET_AGE;
+            ssl->ticketHint = lifetime;
+            ssl->session->ticketLen = (word16)encLen;
+            ForceZero(it, (word32)encMax);
+            XFREE(state, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            return ret;
         }
         if (encLen < internalTicketSz || encLen > encMax) {
             WOLFSSL_MSG("Bad user ticket encrypt size");
@@ -48227,21 +48292,71 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #ifdef WOLFSSL_CHECK_MEM_ZERO
         wc_MemZero_Check(it, (word32)encMax);
 #endif
+        XFREE(state, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
         WOLFSSL_ERROR_VERBOSE(ret);
         return ret;
 
     }
 
+    /* Read a ticket with ticketCb. The state is a new buffer: *it, *state */
+    static int DoDecryptTicketCb(const WOLFSSL* ssl, SessionTicketCb ticketCb,
+        const byte* input, word32 len, InternalTicket **it, byte** state)
+    {
+        int    ret;
+        int    outSz = (int)WOLFSSL_TICKET_STATE_SZ;
+        word32 lifetime = 0;
+        byte*  out;
+
+        if (TicketsOff(ssl)) {
+            WOLFSSL_ERROR_VERBOSE(BAD_TICKET_ENCRYPT);
+            return WOLFSSL_TICKET_RET_REJECT;
+        }
+
+        out = (byte*)XMALLOC(WOLFSSL_TICKET_STATE_SZ, ssl->heap,
+                             DYNAMIC_TYPE_TLSX);
+        if (out == NULL) {
+            WOLFSSL_ERROR_VERBOSE(MEMORY_E);
+            return MEMORY_E;
+        }
+        XMEMSET(out, 0, WOLFSSL_TICKET_STATE_SZ);
+
+        ret = ticketCb((WOLFSSL*)ssl, 0, input, (int)len, out, &outSz,
+                       &lifetime, SSL_TICKET_CTX(ssl));
+        if (ret != WOLFSSL_TICKET_RET_OK && ret != WOLFSSL_TICKET_RET_CREATE) {
+            /* Also WC_PENDING_E: the callback must finish before it returns */
+            WOLFSSL_ERROR_VERBOSE(BAD_TICKET_KEY_CB_SZ);
+            ret = WOLFSSL_TICKET_RET_REJECT;
+        }
+        else if (outSz < (int)WOLFSSL_INTERNAL_TICKET_LEN ||
+                 outSz > (int)WOLFSSL_TICKET_STATE_SZ) {
+            WOLFSSL_MSG("Bad user ticket decrypt len");
+            WOLFSSL_ERROR_VERBOSE(BAD_TICKET_KEY_CB_SZ);
+            ret = BAD_TICKET_KEY_CB_SZ;
+        }
+        else {
+            *it = (InternalTicket*)out;
+            *state = out;
+            out = NULL;
+        }
+        FreeTicketState(ssl, out);
+        return ret;
+    }
+
+    /* Decrypt a ticket into *it. *state is set when *it is a new buffer. */
     int DoDecryptTicket(const WOLFSSL* ssl, const byte* input, word32 len,
-        InternalTicket **it)
+        InternalTicket **it, byte** state)
     {
         ExternalTicket* et;
         int             ret;
         int             outLen;
         word16          inLen;
+        SessionTicketCb ticketCb = ssl->ctx->ticketCb;
 
         WOLFSSL_START(WC_FUNC_TICKET_DO);
         WOLFSSL_ENTER("DoDecryptTicket");
+
+        if (ticketCb != NULL)
+            return DoDecryptTicketCb(ssl, ticketCb, input, len, it, state);
 
         if (len > SESSION_TICKET_LEN ||
             len < (word32)(WOLFSSL_INTERNAL_TICKET_LEN +
@@ -48264,16 +48379,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         }
         outLen = (int)inLen;   /* may be reduced by user padding */
 
-        if (ssl->ctx->ticketEncCb == NULL
-#if defined(OPENSSL_EXTRA) || defined(HAVE_WEBSERVER) || defined(WOLFSSL_WPAS_SMALL)
-                ||
-                /* WOLFSSL_OP_NO_TICKET turns off tickets in < 1.2. Forces
-                 * "stateful" tickets for 1.3 so just use the regular
-                 * stateless ones. */
-                (!IsAtLeastTLSv1_3(ssl->version) &&
-                        (ssl->options.mask & WOLFSSL_OP_NO_TICKET) != 0)
-#endif
-                        ) {
+        if (TicketsOff(ssl)) {
             /* Use BAD_TICKET_ENCRYPT to signal missing ticket callback */
             WOLFSSL_ERROR_VERBOSE(BAD_TICKET_ENCRYPT);
             ret = WOLFSSL_TICKET_RET_REJECT;
@@ -48790,14 +48896,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
     {
         int ret;
         int decryptRet = WOLFSSL_TICKET_RET_REJECT;
+        const WOLFSSL_SESSION* sess = NULL;
 
         WOLFSSL_START(WC_FUNC_TICKET_DO);
         WOLFSSL_ENTER("DoClientTicket_ex");
 
         if (psk->identityLen == ID_LEN && IsAtLeastTLSv1_3(ssl->version)) {
-            /* This is a stateful ticket. We can be sure about this because
-             * stateless tickets are much longer. */
-            const WOLFSSL_SESSION* sess = NULL;
+            /* A session ID for a stateful ticket, or a short ticketCb one */
             sess = GetSessionFromCacheOrExt(ssl, psk->identity,
                     &psk->sess_free_cb_ctx);
             if (sess != NULL) {
@@ -48840,9 +48945,25 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 }
             }
         }
-        else {
+        if (sess == NULL) {
+            byte* state = NULL;
+
             decryptRet = DoDecryptTicket(ssl, psk->identity, psk->identityLen,
-                    &psk->it);
+                    &psk->it, &state);
+            if (state != NULL) {
+                if (decryptRet == WOLFSSL_TICKET_RET_OK) {
+                    /* Use the state as the identity, like a stateful ticket */
+                    XFREE(psk->identity, ssl->heap, DYNAMIC_TYPE_TLSX);
+                    psk->identity = state;
+                    psk->identityLen = WOLFSSL_TICKET_STATE_SZ;
+                }
+                else {
+                    /* Unused in TLS 1.3: FindPsk gets the identity as sent */
+                    FreeTicketState(ssl, state);
+                    psk->it = NULL;
+                    decryptRet = WOLFSSL_TICKET_RET_REJECT;
+                }
+            }
         }
         switch (decryptRet) {
         case WOLFSSL_TICKET_RET_OK:
@@ -48883,6 +49004,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         int decryptRet = WOLFSSL_TICKET_RET_REJECT;
         int ret;
         InternalTicket* it = NULL;
+        byte* state = NULL;
 #ifdef WOLFSSL_TLS13
         /* Static buffer for stateful tickets - need max size for peer cert */
     #ifdef WOLFSSL_SMALL_STACK
@@ -48918,8 +49040,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
 #ifdef WOLFSSL_TLS13
         if (len == ID_LEN && IsAtLeastTLSv1_3(ssl->version)) {
-            /* This is a stateful ticket. We can be sure about this because
-             * stateless tickets are much longer. */
+            /* A session ID for a stateful ticket, or a short ticketCb one */
             sess = GetSessionFromCacheOrExt(ssl, input, &freeCtx);
             if (sess != NULL) {
     #ifdef WOLFSSL_SMALL_STACK
@@ -48937,13 +49058,9 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 decryptRet = WOLFSSL_TICKET_RET_OK;
             }
         }
-        else
+        if (sess == NULL)
 #endif
-        if (len >= WOLFSSL_INTERNAL_TICKET_LEN + WOLFSSL_TICKET_FIXED_SZ)
-            decryptRet = DoDecryptTicket(ssl, input, len, &it);
-        else
-            WOLFSSL_MSG("Ticket is smaller than minimum size. Rejecting.");
-
+        decryptRet = DoDecryptTicket(ssl, input, len, &it, &state);
 
         if (decryptRet != WOLFSSL_TICKET_RET_OK &&
                 decryptRet != WOLFSSL_TICKET_RET_CREATE) {
@@ -48979,6 +49096,7 @@ cleanup:
             wc_MemZero_Check(it, WOLFSSL_INTERNAL_TICKET_LEN);
 #endif
         }
+        FreeTicketState(ssl, state);
 #ifdef WOLFSSL_TLS13
     #ifdef WOLFSSL_SMALL_STACK
         XFREE(staticItBuf, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
@@ -49061,7 +49179,7 @@ cleanup:
         AddHeaders(output, length, session_ticket, ssl);
 
         /* hint */
-        c32toa(ssl->ctx->ticketHint, output + idx);
+        c32toa(GetTicketHint(ssl), output + idx);
         idx += SESSION_HINT_SZ;
 
         /* length */

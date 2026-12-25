@@ -15532,7 +15532,7 @@ static int SendTls13NewSessionTicket(WOLFSSL* ssl)
     AddTls13Headers(output, length, session_ticket, ssl);
 
     /* Lifetime hint */
-    c32toa(ssl->ctx->ticketHint, output + idx);
+    c32toa(GetTicketHint(ssl), output + idx);
     idx += SESSION_HINT_SZ;
     /* Age add - obfuscator */
     c32toa(ssl->session->ticketAdd, output + idx);
@@ -18903,7 +18903,7 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
     #ifdef WOLFSSL_TLS13_TICKET_BEFORE_FINISHED
             if ((!ssl->options.verifyPeer || ssl->options.usingPSK_cipher) &&
                     !ssl->options.noTicketTls13 &&
-                    ssl->ctx->ticketEncCb != NULL &&
+                    HaveTicketCb(ssl->ctx) &&
                     ssl->options.maxTicketTls13 > 0) {
                 if ((ssl->error = SendTls13NewSessionTicket(ssl)) != 0) {
                     WOLFSSL_ERROR(ssl->error);
@@ -18969,8 +18969,7 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
             }
 #ifdef HAVE_SESSION_TICKET
             while (ssl->options.ticketsSent < ssl->options.maxTicketTls13) {
-                if (!ssl->options.noTicketTls13 && ssl->ctx->ticketEncCb
-                        != NULL) {
+                if (!ssl->options.noTicketTls13 && HaveTicketCb(ssl->ctx)) {
                     if ((ssl->error = SendTls13NewSessionTicket(ssl)) != 0) {
                         WOLFSSL_ERROR(ssl->error);
                         return WOLFSSL_FATAL_ERROR;
