@@ -2190,7 +2190,7 @@ int        wolfSSL_SetServerID(WOLFSSL* ssl, const unsigned char* id,
 
     \brief この関数は、WOLFSSL構造体のセッションインデックスを取得します。
 
-    \return int この関数は、WOLFSSL構造体内のsessionIndexを表すint型を返します。
+    \return int この関数は、WOLFSSL構造体内のsessionIndexを表すint型を返します。現在アクティブなコネクションのセッションがセッションキャッシュに追加されていない場合は、-1を返します。
     \param ssl wolfSSL_new()を使用して作成されたWOLFSSL構造体へのポインタ。
 
     _Example_
