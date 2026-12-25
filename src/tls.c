@@ -9259,7 +9259,11 @@ static int TLSX_KeyShare_GenDhKey(WOLFSSL *ssl, KeyShareEntry* kse)
 #endif
 
     /* Trigger Key Generation */
-    if (kse->pubKey == NULL || kse->privKey == NULL) {
+    if (kse->pubKey == NULL || kse->privKey == NULL
+    #ifdef WOLFSSL_ASYNC_REINVOKE
+        || kse->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E)
+    #endif
+    ) {
         if (kse->key == NULL) {
             kse->key = (DhKey*)XMALLOC(sizeof(DhKey), ssl->heap,
                 DYNAMIC_TYPE_DH);
@@ -9336,8 +9340,8 @@ static int TLSX_KeyShare_GenDhKey(WOLFSSL *ssl, KeyShareEntry* kse)
         #endif
             {
                 /* Generate a new key pair */
-                /* For async this is called once and when event is done, the
-                 *   provided buffers will be populated.
+                /* The poll populates the buffers of a pending operation, except
+                 * with WOLFSSL_ASYNC_REINVOKE, where this is called again.
                  * Final processing is zero pad below. */
                 kse->pubKeyLen = pSz;
                 kse->keyLen = pvtSz;
@@ -10703,7 +10707,7 @@ static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
     }
 
     if (ret == 0
-    #ifdef WOLFSSL_ASYNC_CRYPT
+    #if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_REINVOKE)
         && keyShareEntry->lastRet == 0 /* don't enter here if WC_PENDING_E */
     #endif
     ) {
@@ -10857,7 +10861,7 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
     }
     if (ret == 0) {
     #endif
-    #ifdef WOLFSSL_ASYNC_CRYPT
+    #if defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLFSSL_ASYNC_REINVOKE)
         if (keyShareEntry->lastRet != WC_NO_ERR_TRACE(WC_PENDING_E))
     #endif
         {
@@ -10884,10 +10888,8 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
                 WOLFSSL_ERROR_VERBOSE(ret);
             }
         }
-        /* On CALL_AGAIN re-entry (lastRet == PENDING): the block above
-         * is skipped entirely, so wc_curve25519_shared_secret_ex is not
-         * called again. ret stays 0 from initialization, and execution
-         * falls through to the cleanup code below. */
+        /* The poll has completed a pending operation, except with
+         * WOLFSSL_ASYNC_REINVOKE, where the call above completes it. */
     }
 
     /* done with key share, release resources unless the peer key was asked
@@ -12681,6 +12683,16 @@ int TLSX_KeyShare_Use(const WOLFSSL* ssl, word16 group, word16 len, byte* data,
     }
 
     if (data != NULL) {
+    #ifdef WOLFSSL_ASYNC_REINVOKE
+        /* A pending callback was given the stored peer data. */
+        if (keyShareEntry->lastRet == WC_NO_ERR_TRACE(WC_PENDING_E) &&
+                keyShareEntry->ke != NULL && keyShareEntry->keLen == len &&
+                XMEMCMP(keyShareEntry->ke, data, len) == 0) {
+            XFREE(data, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+            data = keyShareEntry->ke;
+            keyShareEntry->ke = NULL;
+        }
+    #endif
         /* Store the peer data in the key share object. */
         XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
         keyShareEntry->ke = data;
