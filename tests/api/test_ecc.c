@@ -6455,6 +6455,109 @@ int test_wc_ecc_mul2add_wide_scalar(void)
     return EXPECT_RESULT();
 } /* END test_wc_ecc_mul2add_wide_scalar */
 
+#if defined(TEST_ECC_MULMOD_ZERO) && \
+    (defined(HAVE_ECC112) || defined(HAVE_ALL_CURVES)) && \
+    ECC_MIN_KEY_SZ <= 112 && defined(HAVE_ECC_SECPR2) && \
+    defined(HAVE_ECC_KOBLITZ)
+    #define TEST_ECC_SMALL_ORDER
+#endif
+
+/* Testing wc_ecc_mulmod() and ecc_mul2add() with secp112r2 base points
+ * of order 2 and 4, including once FP_ECC uses fixed point tables for them. */
+int test_wc_ecc_mulmod_small_order(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_ECC_SMALL_ORDER
+    const ecc_set_type* dp = NULL;
+    ecc_key     small;
+    ecc_key     order4;
+    ecc_key     base;
+    ecc_key     curve;
+    ecc_point*  r = NULL;
+    ecc_point*  expect = NULL;
+    mp_int      k;
+    mp_int      k2;
+    int         i;
+
+    XMEMSET(&small, 0, sizeof(ecc_key));
+    XMEMSET(&order4, 0, sizeof(ecc_key));
+    XMEMSET(&base, 0, sizeof(ecc_key));
+    XMEMSET(&curve, 0, sizeof(ecc_key));
+    XMEMSET(&k, 0, sizeof(mp_int));
+    XMEMSET(&k2, 0, sizeof(mp_int));
+
+    test_ecc_fp_reset();
+
+    ExpectNotNull(dp = wc_ecc_get_curve_params(
+        wc_ecc_get_curve_idx(ECC_SECP112R2)));
+    ExpectIntEQ(wc_ecc_init(&small), 0);
+    ExpectIntEQ(wc_ecc_init(&order4), 0);
+    ExpectIntEQ(wc_ecc_init(&base), 0);
+    ExpectIntEQ(wc_ecc_init(&curve), 0);
+    ExpectIntEQ(mp_init_multi(&k, &k2, NULL, NULL, NULL, NULL), 0);
+    ExpectNotNull(r = wc_ecc_new_point());
+    ExpectNotNull(expect = wc_ecc_new_point());
+
+    /* A point with y = 0 has order 2. */
+    ExpectIntEQ(wc_ecc_import_raw_ex(&small, "b1fd8de127d4656b573eb513984d",
+        "0", NULL, ECC_SECP112R2), 0);
+    /* Doubling this point gives the point of order 2. */
+    ExpectIntEQ(wc_ecc_import_raw_ex(&order4, "b1fd8de127d4656b573eb513984c",
+        "2f8cd8803db9620fa3a60e5b31e2", NULL, ECC_SECP112R2), 0);
+    if (dp != NULL) {
+        ExpectIntEQ(wc_ecc_import_raw_ex(&base, dp->Gx, dp->Gy, NULL,
+            ECC_SECP112R2), 0);
+        ExpectIntEQ(wc_ecc_import_raw_ex(&curve, dp->Af, dp->prime, NULL,
+            ECC_SECP112R2), 0);
+    }
+
+    /* 3P = P. */
+    ExpectIntEQ(mp_set(&k, 3), 0);
+    for (i = 0; i < 3; i++) {
+        ExpectIntEQ(wc_ecc_mulmod(&k, &small.pubkey, r, curve.pubkey.x,
+            curve.pubkey.y, 1), 0);
+        ExpectIntEQ(wc_ecc_cmp_point(r, &small.pubkey), MP_EQ);
+    }
+
+#ifdef ECC_SHAMIR
+    /* 0x10001 * P + G. The first call has no table yet. */
+    test_ecc_fp_reset();
+    ExpectIntEQ(mp_read_radix(&k, "10001", MP_RADIX_HEX), 0);
+    ExpectIntEQ(mp_set(&k2, 1), 0);
+    for (i = 0; i < 3; i++) {
+        ExpectIntEQ(ecc_mul2add(&small.pubkey, &k, &base.pubkey, &k2, r,
+            curve.pubkey.x, curve.pubkey.y, NULL), 0);
+        if (i == 0) {
+            ExpectIntEQ(wc_ecc_copy_point(r, expect), 0);
+        }
+        ExpectIntEQ(wc_ecc_cmp_point(r, expect), MP_EQ);
+    }
+
+    /* 3P + 6Q is infinity when P has order 2 and 2Q = P. */
+    test_ecc_fp_reset();
+    ExpectIntEQ(mp_set(&k, 3), 0);
+    ExpectIntEQ(mp_set(&k2, 6), 0);
+    for (i = 0; i < 3; i++) {
+        ExpectIntEQ(ecc_mul2add(&small.pubkey, &k, &order4.pubkey, &k2, r,
+            curve.pubkey.x, curve.pubkey.y, NULL), 0);
+        ExpectIntEQ(test_ecc_point_is_inf(r), 1);
+    }
+#endif
+
+    wc_ecc_del_point(expect);
+    wc_ecc_del_point(r);
+    mp_free(&k2);
+    mp_free(&k);
+    wc_ecc_free(&curve);
+    wc_ecc_free(&base);
+    wc_ecc_free(&order4);
+    wc_ecc_free(&small);
+
+    test_ecc_fp_reset();
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_ecc_mulmod_small_order */
+
 #if defined(HAVE_ECC) && defined(WOLFSSL_PUBLIC_MP) && \
     defined(WOLFSSL_PUBLIC_ECC_ADD_DBL) && \
     !defined(NO_ECC256) && !defined(NO_ECC_SECP) && \

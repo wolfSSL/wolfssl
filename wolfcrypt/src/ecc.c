@@ -9318,12 +9318,46 @@ static int ecc_cond_copy_point(ecc_point* S, int copy, ecc_point* D)
     return err;
 }
 
+#ifdef FP_ECC
+/* Set z to 1 in Montgomery form when set is 1, without branching on set. */
+static int ecc_cond_set_mont_one(mp_int* z, int set, mp_int* modulus)
+{
+    int err = MP_OKAY;
+    DECL_MP_INT_SIZE_DYN(one, mp_bitsused(modulus), MAX_ECC_BITS_USE);
+
+    if (MP_BITS_OVER_MAX(mp_bitsused(modulus), MAX_ECC_BITS_USE)) {
+        return WC_KEY_SIZE_E;
+    }
+
+    NEW_MP_INT_SIZE(one, mp_bitsused(modulus), NULL, DYNAMIC_TYPE_ECC);
+#ifdef MP_INT_SIZE_CHECK_NULL
+    if (one == NULL)
+        err = MEMORY_E;
+#endif
+    if (err == MP_OKAY)
+        err = INIT_MP_INT_SIZE(one, mp_bitsused(modulus));
+    if (err == MP_OKAY) {
+        err = mp_montgomery_calc_normalization(one, modulus);
+        if (err == MP_OKAY)
+            err = mp_cond_copy(one, set, z);
+        mp_clear(one);
+    }
+
+    FREE_MP_INT_SIZE(one, NULL, DYNAMIC_TYPE_ECC);
+    return err;
+}
+#endif /* FP_ECC */
+
+static int _ecc_projective_dbl_point_safe(ecc_point *P, ecc_point *R,
+    mp_int* a, mp_int* modulus, mp_digit mp, int ct);
+
 /* Add A and B, handling the exceptional cases the projective add formula
  * cannot represent. The exceptional inputs are noted with non-short-circuit
  * tests, then the add always runs and the exceptional results are selected
  * in over its output:
  *
- *   A is infinity     -> B copied over the result.
+ *   A is infinity     -> B copied over the result. With FP_ECC, z is set to
+ *                        1 when B is an affine table entry (z == 0).
  *   B is infinity     -> A copied over the result.
  *   A = B             -> Doubled by the add itself when the z values match;
  *                        all-zero result when they differ - doubled here.
@@ -9387,12 +9421,13 @@ static int _ecc_projective_add_point_safe(ecc_point* A, ecc_point* B,
                     err = mp_montgomery_calc_normalization(T->z, modulus);
                 }
                 if (err == MP_OKAY) {
-                    err = _ecc_projective_dbl_point(T, T, a, modulus, mp,
+                    err = _ecc_projective_dbl_point_safe(T, T, a, modulus, mp,
                         ct);
                 }
             }
             else {
-                err = _ecc_projective_dbl_point(B, T, a, modulus, mp, ct);
+                err = _ecc_projective_dbl_point_safe(B, T, a, modulus, mp,
+                    ct);
             }
         }
         /* When only Z zero then result is infinity */
@@ -9407,6 +9442,12 @@ static int _ecc_projective_add_point_safe(ecc_point* A, ecc_point* B,
      * so needs no separate case. */
     if (err == MP_OKAY)
         err = ecc_cond_copy_point(B, aInf, T);
+#ifdef FP_ECC
+    if (err == MP_OKAY) {
+        err = ecc_cond_set_mont_one(T->z, aInf & (mp_iszero(T->z) == MP_YES),
+            modulus);
+    }
+#endif
     if (err == MP_OKAY)
         err = ecc_cond_copy_point(A, bInf, T);
     if (err == MP_OKAY)
@@ -15080,7 +15121,7 @@ static int fp_comb_ct(int idx, const unsigned char* kb, unsigned lut_gap,
         err = mp_copy(fp_cache[idx].LUT[2]->x, Q->x);
     }
     if (err == MP_OKAY) {
-        err = mp_sub(modulus, fp_cache[idx].LUT[2]->y, Q->y);
+        err = mp_submod(modulus, fp_cache[idx].LUT[2]->y, modulus, Q->y);
     }
     if (err == MP_OKAY) {
         err = ecc_projective_add_point_safe(R, Q, R, a, modulus, mp, &inf);
