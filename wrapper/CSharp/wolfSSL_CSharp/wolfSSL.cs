@@ -1158,28 +1158,35 @@ namespace wolfSSL.CSharp
         /// <returns>amount of data read on success</returns>
         public static int read(IntPtr ssl, StringBuilder buf, int sz)
         {
-            if (ssl == IntPtr.Zero)
+            if (ssl == IntPtr.Zero || buf == null || sz < 0)
                 return FAILURE;
+            IntPtr data = IntPtr.Zero;
             try
             {
                 IntPtr sslCtx = unwrap_ssl(ssl);
-                IntPtr data;
                 int ret;
                 byte[] msg;
-
-                /* Clear incoming buffer */
-                buf.Length = 0;
 
                 if (sslCtx == IntPtr.Zero)
                 {
                     log(ERROR_LOG, "read ssl unwrap error");
                     return FAILURE;
                 }
+
+                /* Clear incoming buffer */
+                buf.Length = 0;
+
                 data = Marshal.AllocHGlobal(sz);
 
                 ret = wolfSSL_read(sslCtx, data, sz);
 
-                if (ret >= 0)
+                if (ret > sz)
+                {
+                    log(ERROR_LOG, "read returned more bytes than buffer size");
+                    return FAILURE;
+                }
+
+                if (ret > 0)
                 {
                     /* Get data that was sent across and store it using a literal read of
                      * the conversion from bytes to character. Takes care of if
@@ -1192,7 +1199,6 @@ namespace wolfSSL.CSharp
                         buf.Append(@Convert.ToChar(msg[i]));
                     }
                 }
-                Marshal.FreeHGlobal(data);
 
                 return ret;
             }
@@ -1200,6 +1206,11 @@ namespace wolfSSL.CSharp
             {
                 log(ERROR_LOG, "wolfssl read error " + e.ToString());
                 return FAILURE;
+            }
+            finally
+            {
+                if (data != IntPtr.Zero)
+                    Marshal.FreeHGlobal(data);
             }
         }
 
@@ -1213,12 +1224,12 @@ namespace wolfSSL.CSharp
         /// <returns>amount of data read on success</returns>
         public static int read(IntPtr ssl, byte[] buf, int sz)
         {
-            if (ssl == IntPtr.Zero)
+            if (ssl == IntPtr.Zero || buf == null || sz < 0 || sz > buf.Length)
                 return FAILURE;
+            IntPtr data = IntPtr.Zero;
             try
             {
                 IntPtr sslCtx = unwrap_ssl(ssl);
-                IntPtr data;
                 int ret;
 
                 if (sslCtx == IntPtr.Zero)
@@ -1230,11 +1241,16 @@ namespace wolfSSL.CSharp
 
                 ret = wolfSSL_read(sslCtx, data, sz);
 
-                if (ret >= 0)
+                if (ret > sz)
+                {
+                    log(ERROR_LOG, "read returned more bytes than buffer size");
+                    return FAILURE;
+                }
+
+                if (ret > 0)
                 {
                     Marshal.Copy(data, buf, 0, ret);
                 }
-                Marshal.FreeHGlobal(data);
 
                 return ret;
             }
@@ -1242,6 +1258,11 @@ namespace wolfSSL.CSharp
             {
                 log(ERROR_LOG, "wolfssl read error " + e.ToString());
                 return FAILURE;
+            }
+            finally
+            {
+                if (data != IntPtr.Zero)
+                    Marshal.FreeHGlobal(data);
             }
         }
 
@@ -1252,17 +1273,18 @@ namespace wolfSSL.CSharp
         /// </summary>
         /// <param name="ssl">structure containing connection info</param>
         /// <param name="buf">message to send</param>
-        /// <param name="sz">size of the message</param>
+        /// <param name="sz">number of bytes to send from the encoded message</param>
         /// <returns>amount sent on success</returns>
         public static int write(IntPtr ssl, StringBuilder buf, int sz)
         {
-            if (ssl == IntPtr.Zero)
+            if (ssl == IntPtr.Zero || buf == null || sz < 0)
                 return FAILURE;
+            IntPtr data = IntPtr.Zero;
             try
             {
                 IntPtr sslCtx = unwrap_ssl(ssl);
-                IntPtr data;
                 int ret;
+                byte[] msg;
 
                 if (sslCtx == IntPtr.Zero)
                 {
@@ -1270,18 +1292,25 @@ namespace wolfSSL.CSharp
                     return FAILURE;
                 }
 
-                data = Marshal.AllocHGlobal(sz);
-                Marshal.Copy(System.Text.Encoding.Default.GetBytes(buf.ToString()), 0,
-                       data, System.Text.Encoding.Default.GetByteCount(buf.ToString()));
-                ret = wolfSSL_write(sslCtx, data, sz);
-                Marshal.FreeHGlobal(data);
-                return ret;
+                msg = System.Text.Encoding.Default.GetBytes(buf.ToString());
+                if (sz > msg.Length)
+                    return FAILURE;
 
+                data = Marshal.AllocHGlobal(sz);
+                if (sz > 0)
+                    Marshal.Copy(msg, 0, data, sz);
+                ret = wolfSSL_write(sslCtx, data, sz);
+                return ret;
             }
             catch (Exception e)
             {
                 log(ERROR_LOG, "wolfssl write error " + e.ToString());
                 return FAILURE;
+            }
+            finally
+            {
+                if (data != IntPtr.Zero)
+                    Marshal.FreeHGlobal(data);
             }
         }
 
@@ -1295,12 +1324,12 @@ namespace wolfSSL.CSharp
         /// <returns>amount sent on success</returns>
         public static int write(IntPtr ssl, byte[] buf, int sz)
         {
-            if (ssl == IntPtr.Zero)
+            if (ssl == IntPtr.Zero || buf == null || sz < 0 || sz > buf.Length)
                 return FAILURE;
+            IntPtr data = IntPtr.Zero;
             try
             {
                 IntPtr sslCtx = unwrap_ssl(ssl);
-                IntPtr data;
                 int ret;
 
                 if (sslCtx == IntPtr.Zero)
@@ -1309,16 +1338,20 @@ namespace wolfSSL.CSharp
                     return FAILURE;
                 }
                 data = Marshal.AllocHGlobal(sz);
-                Marshal.Copy(buf, 0, data, sz);
+                if (sz > 0)
+                    Marshal.Copy(buf, 0, data, sz);
                 ret = wolfSSL_write(sslCtx, data, sz);
-                Marshal.FreeHGlobal(data);
                 return ret;
-
             }
             catch (Exception e)
             {
                 log(ERROR_LOG, "wolfssl write error " + e.ToString());
                 return FAILURE;
+            }
+            finally
+            {
+                if (data != IntPtr.Zero)
+                    Marshal.FreeHGlobal(data);
             }
         }
 
