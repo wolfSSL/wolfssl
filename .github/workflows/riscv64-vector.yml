@@ -1,0 +1,103 @@
+name: RISC-V 64 vector asm (VLEN 128-1024)
+
+# The RISC-V vector assembly has separate code paths for VLEN == 128 and for
+# any other VLEN, chosen at run time from vlenb. Hardware and default qemu are
+# VLEN=128, so nothing else ever runs the other path. This builds the RVV and
+# vector-crypto (Zvkned/Zvknhb/Zvkg) code, as .S and as inline asm at -O0, and
+# runs testwolfcrypt under qemu-riscv64 at VLEN 128/256/512/1024 and with
+# all-ones tail/mask-agnostic fill. It also checks every hand-encoded .word
+# against the mnemonic in its comment. Needs ubuntu-24.04: binutils 2.42 and
+# qemu 8.2 for vector crypto and the vlen property, gcc 14 for -march=..._zvk*.
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'master', 'main', 'release/**' ]
+    paths:
+      - 'wolfcrypt/src/port/riscv64/**'
+      - 'wolfcrypt/src/aes.c'
+      - 'wolfcrypt/src/chacha.c'
+      - 'wolfcrypt/src/poly1305.c'
+      - 'wolfcrypt/src/sha256.c'
+      - 'wolfcrypt/src/sha512.c'
+      - 'wolfcrypt/src/sha3.c'
+      - 'wolfssl/wolfcrypt/**'
+      - 'configure.ac'
+      - '.github/configs/riscv64-vector.json'
+      - '.github/workflows/riscv64-vector.yml'
+      - '.github/scripts/riscv64-check-words.py'
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '**' ]
+    paths:
+      - 'wolfcrypt/src/port/riscv64/**'
+      - 'wolfcrypt/src/aes.c'
+      - 'wolfcrypt/src/chacha.c'
+      - 'wolfcrypt/src/poly1305.c'
+      - 'wolfcrypt/src/sha256.c'
+      - 'wolfcrypt/src/sha512.c'
+      - 'wolfcrypt/src/sha3.c'
+      - 'wolfssl/wolfcrypt/**'
+      - 'configure.ac'
+      - '.github/configs/riscv64-vector.json'
+      - '.github/workflows/riscv64-vector.yml'
+      - '.github/scripts/riscv64-check-words.py'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+jobs:
+  rvv:
+    name: RVV asm at VLEN 128-1024
+    if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        name: Checkout wolfSSL
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: autoconf automake libtool build-essential gcc-14-riscv64-linux-gnu libc6-dev-riscv64-cross qemu-user
+          ghcr-debs-tag: ubuntu-24.04-cross
+
+      - name: Check .word encodings against their comments
+        run: |
+          .github/scripts/riscv64-check-words.py \
+            wolfcrypt/src/port/riscv64/*.S wolfcrypt/src/port/riscv64/*_c.c
+
+      - name: Set up ccache
+        uses: ./.github/actions/ccache-setup
+        with:
+          workflow-id: riscv64-vector
+          read-only: ${{ github.event_name == 'pull_request' }}
+          max-size: 200M
+
+      - name: Build and test all configs (parallel, out-of-tree)
+        run: |
+          .github/scripts/parallel-make-check.py \
+            --timeout=10 \
+            --deadline=20 \
+            .github/configs/riscv64-vector.json
+
+      - name: ccache stats
+        if: always()
+        run: ccache -s || true
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          retention-days: 7
+          name: riscv64-vector-logs
+          path: |
+            build-*/config.log
+            build-*/*.log
+          if-no-files-found: ignore
