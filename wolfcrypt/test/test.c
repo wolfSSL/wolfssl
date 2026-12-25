@@ -24878,7 +24878,15 @@ static wc_test_ret_t aesgcm_ivctr_test(Aes* enc)
     byte tag[16];
     byte iv[GCM_NONCE_MID_SZ];
 
-    ret = wc_AesGcmSetKey(enc, key, sizeof(key));
+    /* enc carries the IV lock for this same key from the preceding
+     * subtests, and wc_AesGcmSetKey() deliberately keeps the lock when the
+     * key is unchanged (same H): SP 800-38D 8.2's one-generated-IV-per-key
+     * is per key, not per wc_AesGcmSetKey() call.  Start from a fresh
+     * context. */
+    wc_AesFree(enc);
+    ret = wc_AesInit(enc, HEAP_HINT, devId);
+    if (ret == 0)
+        ret = wc_AesGcmSetKey(enc, key, sizeof(key));
     if (ret == 0)
         ret = wc_AesGcmSetIVCounter(enc, start, sizeof(start), 6, salt);
     if (ret == 0)
@@ -24908,8 +24916,13 @@ static wc_test_ret_t aesgcm_ivctr_test(Aes* enc)
     if (ret != WC_NO_ERR_TRACE(BAD_STATE_E))
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
-    /* ROC||SEQ fffffffffffe is the last value; all ones would wrap. */
-    ret = wc_AesGcmSetKey(enc, key, sizeof(key));
+    /* ROC||SEQ fffffffffffe is the last value; all ones would wrap.
+     * Fresh context again: the same key keeps the lock across
+     * wc_AesGcmSetKey(). */
+    wc_AesFree(enc);
+    ret = wc_AesInit(enc, HEAP_HINT, devId);
+    if (ret == 0)
+        ret = wc_AesGcmSetKey(enc, key, sizeof(key));
     if (ret == 0)
         ret = wc_AesGcmSetIVCounter(enc, last, sizeof(last), 6, NULL);
     if (ret == 0)
@@ -24921,8 +24934,14 @@ static wc_test_ret_t aesgcm_ivctr_test(Aes* enc)
                               tag, sizeof(tag), NULL, 0);
     if (ret != WC_NO_ERR_TRACE(AES_GCM_OVERFLOW_E))
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    /* Leave enc with a fresh count for the tests that follow. */
-    ret = wc_AesGcmSetExtIV(enc, start, sizeof(start));
+    /* Leave enc with a fresh count for the tests that follow; the
+     * trailing SetExtIV needs an unlocked context too. */
+    wc_AesFree(enc);
+    ret = wc_AesInit(enc, HEAP_HINT, devId);
+    if (ret == 0)
+        ret = wc_AesGcmSetKey(enc, key, sizeof(key));
+    if (ret == 0)
+        ret = wc_AesGcmSetExtIV(enc, start, sizeof(start));
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
@@ -32581,7 +32600,13 @@ static wc_test_ret_t rng_seed_verdict_test(void)
         { WC_NO_ERR_TRACE(BUSY_E), WC_NO_ERR_TRACE(BUSY_E) },
         { WC_NO_ERR_TRACE(ENTROPY_RT_E), WC_NO_ERR_TRACE(ENTROPY_RT_E) },
         { WC_NO_ERR_TRACE(ENTROPY_APT_E), WC_NO_ERR_TRACE(ENTROPY_APT_E) },
-#if FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0)
+/* The 7.x boundary (v7.0.0-user-space lineage) predates the
+ * permanent-code preservation in random.c's ReseedSourceFailure(): on
+ * every 7.x pairing a permanent source verdict at instantiation
+ * flattens to the DRBG's RNG_FAILURE_E.  Preservation arrives with the
+ * 8.0 (master-lineage) random.c. */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    FIPS_VERSION3_LT(8,0,0)
         { WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E),
           WC_NO_ERR_TRACE(RNG_FAILURE_E) },
         { WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E),
@@ -32664,7 +32689,16 @@ static wc_test_ret_t rng_seed_verdict_test(void)
         }
         /* DRBG must reject subsequent requests once condemned. */
         ret = wc_RNG_Status(&rng);
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    FIPS_VERSION3_LT(8,0,0)
+        /* The 7.x boundary percolates the permanent verdict but does not
+         * condemn on it: the next request repeats the reseed and meets
+         * the source's verdict again.  The condemnation arm
+         * (SP 800-90B 4.3 req 2) arrives with the 8.0 random.c. */
+        if (ret != 0) {
+#else
         if (ret != WC_NO_ERR_TRACE(RNG_FAILURE_E)) {
+#endif
             (void)wc_FreeRng(&rng);
             (void)wc_SetSeed_Cb(WC_GENERATE_SEED_DEFAULT);
             ERROR_OUT(WC_TEST_RET_ENC_NC, out);
@@ -36065,13 +36099,17 @@ static wc_test_ret_t rng_reseed_status_test(WC_RNG* rng, int useNow)
     else
 #endif /* WC_TEST_RNG_EXTRAS_SVCS */
         rc = wc_RNG_DRBG_Reseed(rng, seed, (word32)sizeof(seed));
-#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
+#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE) && \
+    !(defined(HAVE_FIPS) && defined(WC_RNG_HAVE_FIPS_RESEED_DISPATCH))
     /* The user-reseed class refusal precedes the lock wait, so the !useNow
      * leg reports WRONG_TYPE_OBJECT_E before condemnation can surface;
      * condemnation reporting stays covered by the useNow leg. */
     if (rc != (useNow ? WC_NO_ERR_TRACE(RNG_FAILURE_E)
                       : WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E)))
 #else
+    /* With the FIPS reseed dispatch, wc_RNG_DRBG_Reseed() serves the
+     * conformant instance with a credited primary reseed, so both legs
+     * reach the lock wait and report the condemnation. */
     if (rc != WC_NO_ERR_TRACE(RNG_FAILURE_E))
 #endif
         ERROR_OUT(rc == 0 ? WC_TEST_RET_ENC_NC : WC_TEST_RET_ENC_EC(rc), done);
@@ -69136,6 +69174,15 @@ static wc_test_ret_t ed25519_kat_test(ed25519_key* key, ed25519_key* key2)
 #endif /* HAVE_ED25519_VERIFY */
 
         /* test api for import/exporting keys */
+        /* key2 holds an unrelated private key (the caller's generated
+         * pair), and the v7.x boundary checks an imported public key
+         * against any resident private key, trusted or not -- a mismatched
+         * pair makes two signatures reveal the private scalar -- so the
+         * public-only round-trip starts from a cleared key. */
+        wc_ed25519_free(key2);
+        ret = wc_ed25519_init_ex(key2, HEAP_HINT, devId);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_ed25519_kat);
         exportPSz = sizeof(exportPKey);
         exportSSz = sizeof(exportSKey);
         if (wc_ed25519_export_public(key, exportPKey, &exportPSz) != 0)
@@ -71509,6 +71556,14 @@ static wc_test_ret_t ed448_kat_test(ed448_key* key, ed448_key* key2)
             }
 #endif
 
+            /* As in ed25519_kat_test(): clear key2's unrelated private
+             * key before the public-only round-trip -- the v7.x boundary
+             * checks an imported public key against any resident private
+             * key, trusted or not. */
+            wc_ed448_free(key2);
+            ret = wc_ed448_init(key2);
+            if (ret != 0)
+                ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_ed448_kat);
             do {
                 if (wc_ed448_export_public(key, exportPKey, &exportPSz) != 0) {
                     ret = WC_TEST_RET_ENC_I(i);
