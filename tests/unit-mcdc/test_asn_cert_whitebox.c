@@ -72,7 +72,25 @@
  *     wb_parse_cert_relative_bad_date() section below.
  */
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/wolfcrypt/hash.h>
+#include <wolfssl/wolfcrypt/error-crypt.h>
+
+/* Inject a hash failure only during the two name checks below. */
+#if !defined(NO_SHA) && !defined(WC_ASN_HASH_SHA256) && !defined(HAVE_FIPS)
+static int wb_fail_name_hash;
+static int wb_name_hash(const byte* data, word32 len, byte* hash)
+{
+    if (wb_fail_name_hash)
+        return MEMORY_E;
+    return wc_ShaHash(data, len, hash);
+}
+#define wc_ShaHash wb_name_hash
+#endif
 #include <wolfcrypt/src/asn.c>
+#ifdef wc_ShaHash
+#undef wc_ShaHash
+#endif
 
 /* Structural DER edits: the RFC 5280 zero-serial guard needs certificates
  * whose serialNumber is a single zero byte, which means shortening the INTEGER
@@ -877,8 +895,8 @@ static void wb_get_rdn_get_cert_name(void)
     XMEMCPY(dcOid_bad, dcOid, sizeof(dcOid));
     dcOid_bad[sizeof(dcOid_bad) - 1] = 0x63;
     ret = wb_get_name_with_oid(ASN_SUBJECT, dcOid_bad, sizeof(dcOid_bad));
-    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
-            ":15239 both true (unknown pilot attribute -> ASN_PARSE_E)");
+    WB_CHECK(ret == WC_NO_ERR_TRACE(SUBJECT_E),
+            ":15239 both true (unknown pilot attribute -> SUBJECT_E)");
 
     /* ASN_JOI_PREFIX + ASN_JOI_C -> jurisdiction country [:15244 both true]. */
     XMEMCPY(joi_c, ASN_JOI_PREFIX, ASN_JOI_PREFIX_SZ);
@@ -1006,7 +1024,7 @@ static void wb_get_rdn_get_cert_name(void)
         /* Any other OID with a BIT STRING value -> :15281 all three true. */
         ret = wb_get_name_with_oid_val(ASN_SUBJECT, v1_cn2, sizeof(v1_cn2),
                 ASN_BIT_STRING, bsOk, sizeof(bsOk));
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+        WB_CHECK(ret == WC_NO_ERR_TRACE(SUBJECT_E),
                 ":15281 all three true (BIT STRING on a non-uid OID)");
 
         /* Non-BIT-STRING value on the uid OID -> :15281 2nd operand false. */
@@ -1018,7 +1036,7 @@ static void wb_get_rdn_get_cert_name(void)
          * ASN_PARSE_E then makes :15319 1st operand false. */
         ret = wb_get_name_with_oid_val(ASN_SUBJECT, v1_uid, sizeof(v1_uid),
                 ASN_BIT_STRING, bsUnal, sizeof(bsUnal));
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+        WB_CHECK(ret == WC_NO_ERR_TRACE(SUBJECT_E),
                 ":15300 2nd operand true (BIT STRING not byte-aligned)");
 
         /* BIT STRING holding only the unused-bit octet -> empty value. */
@@ -1863,7 +1881,7 @@ static void wb_decode_dsa_asn1_sig(void)
         contentSz += wb_tlv(content + contentSz, ASN_INTEGER, &sVal, 1);
         sigSz = WB_SEQ(sig, content, contentSz);
         ret = DecodeDsaAsn1Sig(sig, sigSz, sigCpy, 1, NULL);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E),
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
                 "r exceeds q size");
 
         contentSz = wb_tlv(content, ASN_INTEGER, &rVal, 1);
@@ -1871,7 +1889,7 @@ static void wb_decode_dsa_asn1_sig(void)
                 sizeof(wide));
         sigSz = WB_SEQ(sig, content, contentSz);
         ret = DecodeDsaAsn1Sig(sig, sigSz, sigCpy, 1, NULL);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E),
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
                 "s exceeds q size");
     }
 #endif
@@ -2143,7 +2161,7 @@ static void wb_parse_cert_relative_zero_serial(void)
      * zero serial is rejected. */
     wc_InitDecodedCert(&dc, root, rootSz, NULL);
     ret = ParseCertRelative(&dc, CERT_TYPE, NO_VERIFY, NULL, NULL);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_SERIAL_E),
             "self-signed CA as CERT_TYPE (both type operands false)");
     wc_FreeDecodedCert(&dc);
 }
@@ -3583,12 +3601,77 @@ static void wb_authority_key_identifier_lookup(void)
 #endif
 }
 
+#if defined(WOLFSSL_X509_NAME_AVAILABLE) && !defined(NO_CERTS)
+#include "mcdc_fault_alloc.h"
+
+/* Fail each allocation made while decoding a single common name, including
+ * the string and the X509_NAME entry. Neither field is malformed. */
+static void wb_name_entry_alloc(void)
+{
+#ifndef MCDC_FA_UNAVAILABLE
+    static const byte name[] = {
+        0x30, 0x0c, 0x31, 0x0a, 0x30, 0x08, 0x06, 0x03,
+        0x55, 0x04, 0x03, 0x0c, 0x01, 'A'
+    };
+    static const int types[] = { ASN_ISSUER, ASN_SUBJECT };
+    int i, n;
+
+    mcdc_fa_install();
+    for (i = 0; i < 2; i++) {
+        for (n = 1; n <= 32; n++) {
+            DecodedCert cert;
+            byte hash[KEYID_SIZE];
+            char full[WC_ASN_NAME_MAX];
+            word32 idx = 0;
+            int ret;
+
+            InitDecodedCert(&cert, name, sizeof(name), NULL);
+            mcdc_fa_arm(n);
+            ret = GetCertName(&cert, full, hash, types[i], name, &idx,
+                sizeof(name));
+            mcdc_fa_disarm();
+            FreeDecodedCert(&cert);
+            if (ret == 0)
+                break;
+            WB_CHECK(ret == WC_NO_ERR_TRACE(MEMORY_E),
+                "name allocation must preserve MEMORY_E");
+        }
+        WB_CHECK(n > 1 && n <= 32, "name allocation sweep reached success");
+    }
+    mcdc_fa_restore();
+#endif
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
 
     printf("asn.c cert white-box MC/DC supplement\n");
 
+#if !defined(NO_SHA) && !defined(WC_ASN_HASH_SHA256) && !defined(HAVE_FIPS) && \
+    !defined(NO_CERTS)
+    {
+        static const byte name[] = { 0x30, 0 };
+        DecodedCert cert;
+        byte hash[KEYID_SIZE];
+        char full[WC_ASN_NAME_MAX];
+        word32 idx = 0;
+
+        InitDecodedCert(&cert, name, sizeof(name), NULL);
+        wb_fail_name_hash = 1;
+        WB_CHECK(GetCertName(&cert, full, hash, ASN_ISSUER, name, &idx,
+            sizeof(name)) == WC_NO_ERR_TRACE(MEMORY_E), "issuer hash failure");
+        idx = 0;
+        WB_CHECK(GetCertName(&cert, full, hash, ASN_SUBJECT, name, &idx,
+            sizeof(name)) == WC_NO_ERR_TRACE(MEMORY_E), "subject hash failure");
+        wb_fail_name_hash = 0;
+        FreeDecodedCert(&cert);
+    }
+#endif
+#if defined(WOLFSSL_X509_NAME_AVAILABLE) && !defined(NO_CERTS)
+    wb_name_entry_alloc();
+#endif
     wb_altname_dup();
     wb_free_decoded_cert_altnames();
     wb_set_curve();

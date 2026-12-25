@@ -105,15 +105,6 @@
  *     set ret = (int)pubKeyOffset, the offset of the SubjectPublicKeyInfo
  *     SEQUENCE, which is always > 0 because the TBSCertificate header
  *     precedes it. So ret == 0 at those lines implies stopAtPubKey == 0.
- *   - DecodeCertInternal() :22662/:22674 4th operand (! AsnSkipDateCheck):
- *     NOT excluded, still open. The runtime_date_check variant makes the
- *     flag settable, but CheckDate() itself returns 0 as soon as the flag is
- *     set (:22494), so the enclosing `if (CheckDate(...) < 0)` is not
- *     entered and the operand is never evaluated. Reaching it needs a date
- *     ITEM that is malformed rather than out of range (tag not
- *     UTC/GENERALIZED_TIME, or length outside [MIN_DATE_SIZE,
- *     MAX_DATE_SIZE]), which means re-encoding the enclosing
- *     Validity/TBSCertificate/Certificate lengths. Not attempted.
  */
 
 #include <wolfcrypt/src/asn.c>
@@ -127,9 +118,7 @@
  * rows are issued unarmed in the same binary. */
 #include "mcdc_fault_alloc.h"
 
-/* Structural DER edits: the date gates inside `if (CheckDate(...) < 0)` need a
- * validity item that is malformed rather than merely out of range, which means
- * changing a nested item's length and fixing up every enclosing SEQUENCE. */
+/* Shorten a time value while preserving the enclosing DER lengths. */
 #include "mcdc_der_edit.h"
 
 #include <stdio.h>
@@ -2460,7 +2449,7 @@ static void wb_check_date(void)
     d.data.ref.data = futureDate;
     d.data.ref.length = 13;
     ret = CheckDate(&d, ASN_BEFORE);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E) || ret == 0,
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E) || ret == 0,
             "GENERALIZED_TIME tag (1st false, 2nd doesn't matter for tag check)");
 
     WB_NOTE("CheckDate(): length range check [:22433,:22434]");
@@ -2510,7 +2499,7 @@ static void wb_check_date(void)
  * patches so each decision is isolated without needing a from-scratch
  * X.509 encoder).
  *   :22578  ret==0 && version > MAX_X509_VERSION
- *   :22608-:22609  CheckDate(BEFORE)<0 && verify!=NO_VERIFY &&
+ *   :22608-:22609  ret==0 && verify!=NO_VERIFY &&
  *                  verify!=VERIFY_SKIP_DATE && !AsnSkipDateCheck
  *   :22620-:22621  same shape for ASN_AFTER
  *   :22639  ret==0 && stopAtPubKey
@@ -2755,13 +2744,8 @@ static void wb_decode_cert_internal(void)
         FreeDecodedCert(&cert);
     }
 
-    /* --- structurally malformed validity items -------------------------- *
-     * CheckDate()'s length check (asn.c:22487) runs BEFORE the
-     * AsnSkipDateCheck gate at :22494, so shortening a UTCTime below
-     * MIN_DATE_SIZE makes CheckDate() negative whatever the flag says. That
-     * is the only way to evaluate the 4th operand of :22662/:22674 -- an
-     * out-of-range date cannot do it, because setting the flag makes
-     * CheckDate() return 0 and the enclosing `if` is not entered at all. */
+    /* With date checking enabled, a short time is a validity error.
+     * The runtime skip flag bypasses CheckDate() in DecodeCertInternal(). */
     {
         DecodedCert cert;
         byte shortB[4096], shortA[4096];
@@ -2783,8 +2767,8 @@ static void wb_decode_cert_internal(void)
             wc_InitDecodedCert(&cert, shortB, shortBSz, NULL);
             badDate = 0;
             ret = DecodeCertInternal(&cert, VERIFY, &crit, &badDate, 0, 0);
-            WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E),
-                    "short notBefore, verify=VERIFY (all 4 operands true)");
+            WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E),
+                    "short notBefore is a malformed validity field");
             FreeDecodedCert(&cert);
 #ifdef WC_ASN_RUNTIME_DATE_CHECK_CONTROL
             (void)wc_AsnSetSkipDateCheck(1);
@@ -2803,8 +2787,8 @@ static void wb_decode_cert_internal(void)
             wc_InitDecodedCert(&cert, shortA, shortASz, NULL);
             badDate = 0;
             ret = DecodeCertInternal(&cert, VERIFY, &crit, &badDate, 0, 0);
-            WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E),
-                    "short notAfter, verify=VERIFY (all 4 operands true)");
+            WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_CERT_VALIDITY_E),
+                    "short notAfter is a malformed validity field");
             FreeDecodedCert(&cert);
 #ifdef WC_ASN_RUNTIME_DATE_CHECK_CONTROL
             (void)wc_AsnSetSkipDateCheck(1);
@@ -2965,7 +2949,7 @@ static void wb_decode_cert_internal(void)
                     wc_InitDecodedCert(&cert, edit, editSz, NULL);
                     ret = DecodeCertInternal(&cert, NO_VERIFY, &crit, NULL, 0,
                             0);
-                    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIGALG_PARAMS_MISMATCH_E),
                             ":22758 1st operand false, 2nd true (same size, "
                             "different parameters)");
                     FreeDecodedCert(&cert);
@@ -2999,7 +2983,7 @@ static void wb_decode_cert_internal(void)
                         wc_InitDecodedCert(&cert, edit, editSz, NULL);
                         ret = DecodeCertInternal(&cert, NO_VERIFY, &crit, NULL,
                                 0, 0);
-                        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIGALG_PARAMS_MISMATCH_E),
                                 ":22758 1st operand true (parameter sizes "
                                 "differ)");
                         FreeDecodedCert(&cert);

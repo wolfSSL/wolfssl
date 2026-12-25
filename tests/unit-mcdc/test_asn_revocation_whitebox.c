@@ -2245,7 +2245,7 @@ static word32 wb_build_crl_tbs(byte* out, int version,
  * allowed to carry them) or sha256WithRSAEncryption. */
 static word32 wb_build_crl_params(byte* out, const byte* tbsParams,
         word32 tbsParamsSz, const byte* sigParams, word32 sigParamsSz,
-        int pssOid)
+        int pssOid, int emptySig)
 {
     static const byte oidPss[]    = {
         0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x0A };
@@ -2287,6 +2287,7 @@ static word32 wb_build_crl_params(byte* out, const byte* tbsParams,
     {
         byte sigHdr[8];
         byte fakeSig[16];
+        word32 sigSz = emptySig ? 0 : (word32)sizeof(fakeSig);
         word32 sigHdrSz;
         byte tbsSeqBuf[8];
         word32 tbsSeqSz;
@@ -2296,16 +2297,16 @@ static word32 wb_build_crl_params(byte* out, const byte* tbsParams,
         word32 o = 0;
 
         XMEMSET(fakeSig, 0xAA, sizeof(fakeSig));
-        sigHdrSz = SetBitString(sizeof(fakeSig), 0, sigHdr);
+        sigHdrSz = SetBitString(sigSz, 0, sigHdr);
         tbsSeqSz = SetSequence(idx, tbsSeqBuf);
-        total = tbsSeqSz + idx + a2Sz + sigHdrSz + (word32)sizeof(fakeSig);
+        total = tbsSeqSz + idx + a2Sz + sigHdrSz + sigSz;
         outerSz = SetSequence(total, outer);
         XMEMCPY(out + o, outer, outerSz); o += outerSz;
         XMEMCPY(out + o, tbsSeqBuf, tbsSeqSz); o += tbsSeqSz;
         XMEMCPY(out + o, content, idx); o += idx;
         XMEMCPY(out + o, algo, a2Sz); o += a2Sz;
         XMEMCPY(out + o, sigHdr, sigHdrSz); o += sigHdrSz;
-        XMEMCPY(out + o, fakeSig, sizeof(fakeSig)); o += (word32)sizeof(fakeSig);
+        XMEMCPY(out + o, fakeSig, sigSz); o += sigSz;
         return o;
     }
 }
@@ -2323,6 +2324,17 @@ static void wb_parse_crl(void)
     WB_NOTE("ParseCRL(): version/date/sigalgo/PSS-param checks "
             "[:37548,:37549,:37553,:37557,:37561,:37562,:37608,:37609,"
             ":37613,:37614,:37630-:37632]");
+
+    /* Only signature comparison failures may become ASN_CRL_CONFIRM_E. */
+    WB_CHECK(CrlErrIsBadSignature(WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E)),
+            "signature mismatch is a CRL signature failure");
+    WB_CHECK(CrlErrIsBadSignature(WC_NO_ERR_TRACE(BAD_PADDING_E)),
+            "bad padding is a CRL signature failure");
+    WB_CHECK(!CrlErrIsBadSignature(WC_NO_ERR_TRACE(ASN_PARSE_E)),
+            "empty signature stays a parse error");
+    WB_CHECK(!CrlErrIsBadSignature(
+                WC_NO_ERR_TRACE(ASN_SIGALG_PARAMS_MISMATCH_E)),
+            "parameter mismatch stays a parameter error");
 
     /* baseline: version=2 (v2, integer 1), valid past thisUpdate, valid
      * future nextUpdate, matching sig OIDs -> everything false, only
@@ -2391,7 +2403,7 @@ static void wb_parse_crl(void)
     sz = wb_build_crl_tbs(der, 2, pastDate, 15, ASN_GENERALIZED_TIME,
             futureDate, 15, ASN_GENERALIZED_TIME, 1 /* mismatch */);
     ret = ParseCRL(rcertArr, &dcrl, der, sz, VERIFY, NULL);
-    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+    WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_OID_E),
             ":37561/:37562 both true (signatureAlgorithm OID mismatch)");
     FreeDecodedCRL(&dcrl);
 
@@ -2432,7 +2444,7 @@ static void wb_parse_crl(void)
         InitDecodedCRL(&dcrl, NULL);
         XMEMSET(rcertArr, 0, sizeof(rcertArr));
         sz = wb_build_crl_params(der, paramsA, (word32)sizeof(paramsA),
-                paramsA, (word32)sizeof(paramsA), 1);
+                paramsA, (word32)sizeof(paramsA), 1, 0);
         ret = ParseCRL(rcertArr, &dcrl, der, sz, NO_VERIFY, NULL);
         WB_CHECK(ret != WC_NO_ERR_TRACE(ASN_PARSE_E),
                 ":37773 2nd operand false, :37778 2nd operand false "
@@ -2442,7 +2454,7 @@ static void wb_parse_crl(void)
         InitDecodedCRL(&dcrl, NULL);
         XMEMSET(rcertArr, 0, sizeof(rcertArr));
         sz = wb_build_crl_params(der, paramsA, (word32)sizeof(paramsA),
-                paramsA, (word32)sizeof(paramsA), 0);
+                paramsA, (word32)sizeof(paramsA), 0, 0);
         ret = ParseCRL(rcertArr, &dcrl, der, sz, NO_VERIFY, NULL);
         WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
                 ":37773 both operands true (parameters under a non-PSS "
@@ -2452,10 +2464,27 @@ static void wb_parse_crl(void)
         InitDecodedCRL(&dcrl, NULL);
         XMEMSET(rcertArr, 0, sizeof(rcertArr));
         sz = wb_build_crl_params(der, paramsA, (word32)sizeof(paramsA),
-                paramsB, (word32)sizeof(paramsB), 1);
+                paramsB, (word32)sizeof(paramsB), 1, 0);
         ret = ParseCRL(rcertArr, &dcrl, der, sz, NO_VERIFY, NULL);
-        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIGALG_PARAMS_MISMATCH_E),
                 ":37778 both operands true (PSS parameters differ)");
+        FreeDecodedCRL(&dcrl);
+
+        /* A valid nextUpdate must not clear an earlier signature error. */
+        InitDecodedCRL(&dcrl, NULL);
+        XMEMSET(rcertArr, 0, sizeof(rcertArr));
+        ret = ParseCRL(rcertArr, &dcrl, der, sz, VERIFY, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIGALG_PARAMS_MISMATCH_E),
+                "nextUpdate preserves the PSS parameter mismatch");
+        FreeDecodedCRL(&dcrl);
+
+        InitDecodedCRL(&dcrl, NULL);
+        XMEMSET(rcertArr, 0, sizeof(rcertArr));
+        sz = wb_build_crl_params(der, paramsA, (word32)sizeof(paramsA),
+                paramsA, (word32)sizeof(paramsA), 1, 1);
+        ret = ParseCRL(rcertArr, &dcrl, der, sz, VERIFY, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                "nextUpdate preserves the empty signature error");
         FreeDecodedCRL(&dcrl);
     }
 #endif /* WC_RSA_PSS */

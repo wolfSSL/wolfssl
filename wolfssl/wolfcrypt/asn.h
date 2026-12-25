@@ -3402,6 +3402,10 @@ struct DecodedCRL {
     WC_BITFIELD extAuthKeyIdSet:1;       /* Auth key identifier set indicator */
 #endif
     WC_BITFIELD crlNumberSet:1;          /* CRL number set indicator */
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+    WC_BITFIELD crlSignerFound:1;        /* Issuer CA was found. */
+    WC_BITFIELD crlSigChecked:1;         /* VerifyCRL_Signature ran. */
+#endif
 #ifdef WC_ASN_UNKNOWN_EXT_CB
     wc_UnknownExtCallback     unknownExtCallback;
     wc_UnknownExtCallback32   unknownExtCallback32;
@@ -3418,6 +3422,9 @@ WOLFSSL_LOCAL int VerifyCRL_Signature(SignatureCtx* sigCtx,
                                       const byte* signature, word32 sigSz,
                                       word32 signatureOID, const byte* sigParams,
                                       int sigParamsSz, Signer *ca, void* heap);
+#if !defined(NO_ASN_TIME) && !defined(WOLFSSL_NO_CRL_DATE_CHECK)
+WOLFSSL_LOCAL int CheckCrlNextDate(const byte* date, byte format, int len);
+#endif
 WOLFSSL_LOCAL int ParseCRL(RevokedCert* rcert, DecodedCRL* dcrl,
                            const byte* buff, word32 sz, int verify,
                            WOLFSSL_CERT_MANAGER* cm);

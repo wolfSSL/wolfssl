@@ -507,6 +507,10 @@ enum {
     WC_ECC_FLAG_DERIVE   = 0x04
 };
 
+/* Report out-of-range ECDSA components as SIG_VERIFY_E. Older validated
+ * ECC modules do not provide this flag. */
+#define WC_ECC_FLAG_SIG_RANGE 0x08
+
 /* ECC non-blocking */
 #ifdef WC_ECC_NONBLOCK
     typedef struct ecc_nb_ctx {

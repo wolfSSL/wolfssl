@@ -5688,6 +5688,26 @@ int test_wc_ecc_verify_hash_ex(void)
     ExpectIntEQ(wc_ecc_verify_hash_ex(&r, &s, shortHash, shortHashLen,
         &verify_ok, NULL), WC_NO_ERR_TRACE(ECC_BAD_ARG_E));
 
+#ifdef WC_ECC_FLAG_SIG_RANGE
+    /* Certificate verification distinguishes invalid components from
+     * operational errors. The default behavior is checked above. */
+    ExpectIntEQ(wc_ecc_set_flags(&key, WC_ECC_FLAG_SIG_RANGE), 0);
+    ExpectIntEQ(wc_ecc_verify_hash_ex(&z, &s, shortHash, shortHashLen,
+        &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    ExpectIntEQ(wc_ecc_verify_hash_ex(&r, &z, shortHash, shortHashLen,
+        &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    /* A component wider than the P-256 key must fail before dispatch. */
+    {
+        byte wide[KEY32 + 1] = { 1 };
+        ExpectIntEQ(mp_read_unsigned_bin(&r, wide, sizeof(wide)), MP_OKAY);
+        verify_ok = 1;
+        ExpectIntEQ(wc_ecc_verify_hash_ex(&r, &s, shortHash, shortHashLen,
+            &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+        ExpectIntEQ(verify_ok, 0);
+        ExpectIntEQ(wc_ecc_verify_hash_ex(&s, &r, shortHash, shortHashLen,
+            &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+    }
+#endif
     wc_ecc_free(&key);
     mp_free(&r);
     mp_free(&s);

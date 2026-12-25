@@ -4212,8 +4212,33 @@ int wolfSSL_GetSessionAtIndex(int index, WOLFSSL_SESSION* session);
     \brief This function sets the verification method for remote peers and
     also allows a verify callback to be registered with the SSL context.
     The verify callback will be called only when a verification failure has
-    occurred.  If no verify callback is desired, the NULL pointer can be used
-    for verify_callback. The verification mode of peer certificates is a
+    occurred. With --enable-cert-verify-callback-extra, a certificate that fails to
+    parse is also reported. When that failure is ASN_PARSE_E,
+    ASN_CERT_SERIAL_E, SUBJECT_E, ISSUER_E,
+    ASN_CERT_VALIDITY_E, ASN_CERT_SIGALG_E, ASN_SIGALG_PARAMS_MISMATCH_E,
+    BUFFER_E, or MEMORY_E, the callback return does not accept the
+    certificate. ASN_SIGALG_KEY_MISMATCH_E stays a failure in every build.
+    In earlier releases a nonzero TLS verify callback return could clear
+    signature processing errors such as ASN_SIG_OID_E. TLS now preserves
+    these errors, including PSS_SALTLEN_E, and operational errors such as
+    BAD_STATE_E even when the callback returns 1. This applies with or
+    without --enable-cert-verify-callback-extra. A signature comparison
+    failure (ASN_SIG_CONFIRM_E) remains overridable. A self-issued
+    certificate with no trusted issuer returns ASN_SELF_SIGNED_E. An issuer
+    the peer sent that is not a CA returns NOT_CA_ERROR. The callback
+    return can accept ASN_SELF_SIGNED_E and that peer-sent NOT_CA_ERROR.
+    Use wolfSSL_X509_STORE_CTX_get_error_overridable() with the extra
+    callback option to determine whether this call can accept the error.
+    Applications upgrading from earlier versions should check numeric
+    error codes. Field errors can replace ASN_PARSE_E even without extra
+    callbacks. ASN_SELF_SIGNED_E can replace ASN_NO_SIGNER_E and uses the
+    text "certificate verify failed" with OPENSSL_EXTRA. TLS sends
+    unknown_ca for ASN_SELF_SIGNED_E and NOT_CA_ERROR. DSA and ECDSA
+    processing failures can return parsing, key size or math errors
+    instead of ASN_SIG_CONFIRM_E.
+    Pass NULL for verify_callback to omit the callback.
+
+    The verification mode of peer certificates is a
     logically OR’d list of flags.  The possible flag values include:
     SSL_VERIFY_NONE Client mode: the client will not verify the certificate
     received from the server and the handshake will continue as normal.
@@ -7281,6 +7306,27 @@ unsigned int wolfSSL_X509_VERIFY_PARAM_get_hostflags(
 */
 int wolfSSL_X509_check_ip(WOLFSSL_X509 *x, const unsigned char *chk,
     size_t chklen, unsigned int flags);
+
+/*!
+    \ingroup CertsKeys
+
+    \brief Whether a non-zero return from this callback can accept the
+    certificate. 1 when the return is kept. 0 when this call only reports
+    the failure. Available with --enable-cert-verify-callback-extra.
+
+    \return 1 when the return can accept the certificate.
+    \return 0 when the call is report-only, or when ctx is NULL.
+
+    \param ctx certificate store context from the verify callback.
+
+    _Example_
+    \code
+    int overridable = wolfSSL_X509_STORE_CTX_get_error_overridable(ctx);
+    \endcode
+
+    \sa wolfSSL_X509_STORE_CTX_get_error
+*/
+int wolfSSL_X509_STORE_CTX_get_error_overridable(WOLFSSL_X509_STORE_CTX* ctx);
 
 /*!
     \ingroup CertsKeys
@@ -13493,6 +13539,54 @@ int wolfSSL_CertManagerLoadCRLBuffer(WOLFSSL_CERT_MANAGER* cm,
 */
 int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
                                  CbMissingCRL cb);
+
+/*!
+    \ingroup CertManager
+    \brief This function sets the CRL error callback. The callback runs when
+    a certificate is checked against a CRL and the check fails. With
+    --enable-cert-verify-callback-extra it also runs when a CRL fails while it is
+    loaded. A non-zero return then accepts a failed signature, a missing
+    signer, or a past nextUpdate. A bad encoding stays a failure. The
+    callback receives the error code. For malformed PEM it receives the
+    conversion error even though the load returns WOLFSSL_FATAL_ERROR.
+    A mismatch between the inner and outer CRL signature algorithm OIDs
+    returns ASN_SIG_OID_E.
+
+    With or without --enable-cert-verify-callback-extra, a non-zero
+    return at use time can accept only a missing CRL, a missing signer,
+    a failed signature comparison, or a past nextUpdate. Encoding and
+    algorithm errors remain failures. If a synchronous CRL fetch returns
+    WOLFSSL_CBIO_ERR_WANT_READ, the check uses the local list result.
+    With no matching entry, the callback can therefore accept CRL_MISSING.
+
+    At use time, accepting a signature or signer error permits use of
+    that CRL. If it has also expired, the callback runs again with
+    CRL_CERT_DATE_ERR. Accepting both errors still leaves a listed
+    certificate revoked.
+
+    \return SSL_SUCCESS returned upon successful execution of the function.
+    \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER structure is NULL.
+
+    \param cm the certificate manager.
+    \param cb the CRL error callback. NULL clears it.
+    \param ctx pointer passed to the callback.
+
+    _Example_
+    \code
+    int crl_err(int ret, WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm, void* ctx)
+    {
+        (void)cm;
+        (void)ctx;
+        (void)crl;
+        return 0;
+    }
+    wolfSSL_CertManagerSetCRL_ErrorCb(cm, crl_err, NULL);
+    \endcode
+
+    \sa wolfSSL_CertManagerLoadCRL
+*/
+int wolfSSL_CertManagerSetCRL_ErrorCb(WOLFSSL_CERT_MANAGER* cm,
+                                      crlErrorCb cb, void* ctx);
 
 /*!
     \ingroup CertManager
