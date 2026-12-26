@@ -45619,7 +45619,7 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 #ifdef RSA_PSS_TEST_WRONG_PARAMS
     int              k, l;
 #endif
-#if !defined(WOLFSSL_SE050) && !FIPS_VERSION_EQ(7,0)
+#if !defined(WOLFSSL_SE050) && !(FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0))
     int              len;
 #endif
     byte*            plain;
@@ -45813,7 +45813,6 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
      * lengths the v7.x allowlist refuses; the approved pairings were
      * covered by the matrix above. */
     ret = 0;
-    (void)len; /* only the skipped probes use it */
 #else /* !HAVE_FIPS || FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(8,0,0) */
     /* Test that a salt length of zero works. */
     digestSz = (word32)wc_HashGetDigestSize(hash[0]);
@@ -55328,7 +55327,9 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
         return WC_TEST_RET_ENC_EC(ret);
     return 0;
 #endif
-#if FIPS_VERSION_NE(7,0) || defined(FIPS_NO_WRAPPERS)
+#if !defined(HAVE_FIPS) || \
+    FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(8,0,0) || \
+    defined(FIPS_NO_WRAPPERS)
     if (ret != 0) {
         if (ret == WC_NO_ERR_TRACE(FIPS_PRIVATE_KEY_LOCKED_E)) {
             printf("    wc_PRF_TLSv12: Private key locked.\n");
@@ -55339,7 +55340,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
     if (XMEMCMP(result, ms, msSz) != 0)
         return WC_TEST_RET_ENC_NC;
     return 0;
-#endif /* FIPS_VERSION_NE(7,0) || defined(FIPS_NO_WRAPPERS) */
+#endif /* FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(8,0,0) || */
+       /* defined(FIPS_NO_WRAPPERS)                             */
 }
 #endif /* WOLFSSL_HAVE_PRF && HAVE_HKDF && !NO_HMAC && */
        /* WOLFSSL_BASE16 && !WOLFSSL_NO_TLS12 */
