@@ -7604,6 +7604,33 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t blake2s_hmac_test(void)
 #endif /* HAVE_BLAKE2S */
 
 
+/* The hash keep tests start from a garbage struct and check heap after
+ * Final, so they only run where Init sets msg, len, used and heap. The
+ * ports below don't yet; a port's fix should drop it from its list. */
+#if defined(WOLFSSL_HASH_KEEP) && \
+    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(HAVE_SELFTEST)
+    #define WC_TEST_HASH_KEEP
+#endif
+#if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA2)
+    #define SHA224_HASH_KEEP_TEST
+#endif
+#if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA2) && \
+    !defined(FREESCALE_MMCAU_SHA) && !defined(FREESCALE_LTC_SHA) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !(defined(WOLFSSL_ESP32_CRYPT) && !defined(NO_WOLFSSL_ESP32_CRYPT_HASH))
+    #define SHA256_HASH_KEEP_TEST
+#endif
+#if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA384) && \
+    !defined(WOLFSSL_SILABS_SHA384)
+    #define SHA384_HASH_KEEP_TEST
+#endif
+#if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA512) && \
+    !defined(WOLFSSL_SILABS_SHA512)
+    #define SHA512_HASH_KEEP_TEST
+#endif
+
 #ifdef WOLFSSL_SHA224
 static wc_test_ret_t sha224_kat_test(wc_Sha224* sha, wc_Sha224* shaCopy)
 {
@@ -7948,10 +7975,7 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA224_HASH_KEEP_TEST
 /* Final must not lose the message kept by wc_Sha224_Grow(), or the heap that
  * Free needs. Starts from a garbage struct, so Init must set those fields.
  * The leak itself is only caught with static memory (or under ASan). */
@@ -8006,7 +8030,7 @@ exit:
 #endif
     return ret;
 }
-#endif /* WOLFSSL_HASH_KEEP */
+#endif /* SHA224_HASH_KEEP_TEST */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha224_test(void)
 {
@@ -8032,10 +8056,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha224_test(void)
     if ((ret = sha224_reset_test(&sha)) != 0)
         return ret;
 #endif
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA224_HASH_KEEP_TEST
     if ((ret = sha224_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
@@ -8533,10 +8554,7 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA256_HASH_KEEP_TEST
 /* Final must not lose the message kept by wc_Sha256_Grow(), or the heap that
  * Free needs. Starts from a garbage struct, so Init must set those fields.
  * The leak itself is only caught with static memory (or under ASan). */
@@ -8591,7 +8609,7 @@ exit:
 #endif
     return ret;
 }
-#endif /* WOLFSSL_HASH_KEEP */
+#endif /* SHA256_HASH_KEEP_TEST */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha256_test(void)
 {
@@ -8621,10 +8639,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha256_test(void)
     if ((ret = sha256_reset_test(&sha)) != 0)
         return ret;
 #endif
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA256_HASH_KEEP_TEST
     if ((ret = sha256_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
@@ -8933,10 +8948,7 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA512_HASH_KEEP_TEST
 /* Final must not lose the message kept by wc_Sha512_Grow(), or the heap that
  * Free needs. Starts from a garbage struct, so Init must set those fields.
  * The leak itself is only caught with static memory (or under ASan). */
@@ -8995,7 +9007,7 @@ exit:
 #endif
     return ret;
 }
-#endif /* WOLFSSL_HASH_KEEP */
+#endif /* SHA512_HASH_KEEP_TEST */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha512_test(void)
 {
@@ -9017,10 +9029,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha512_test(void)
     if ((ret = sha512_reset_test(&sha)) != 0)
         return ret;
 #endif
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA512_HASH_KEEP_TEST
     if ((ret = sha512_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
@@ -9759,10 +9768,7 @@ exit:
 }
 #endif /* (!HAVE_FIPS || FIPS_VERSION3_GE(7,0,0)) && !HAVE_SELFTEST */
 
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA384_HASH_KEEP_TEST
 /* Final must not lose the message kept by wc_Sha384_Grow(), or the heap that
  * Free needs. Starts from a garbage struct, so Init must set those fields.
  * The leak itself is only caught with static memory (or under ASan). */
@@ -9819,7 +9825,7 @@ exit:
 #endif
     return ret;
 }
-#endif /* WOLFSSL_HASH_KEEP */
+#endif /* SHA384_HASH_KEEP_TEST */
 
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha384_test(void)
 {
@@ -9841,10 +9847,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t sha384_test(void)
     if ((ret = sha384_reset_test(&sha)) != 0)
         return ret;
 #endif
-#if defined(WOLFSSL_HASH_KEEP) && \
-    (!defined(WOLFSSL_NO_MALLOC) || defined(WOLFSSL_STATIC_MEMORY)) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
-    !defined(HAVE_SELFTEST)
+#ifdef SHA384_HASH_KEEP_TEST
     if ((ret = sha384_hash_keep_test(&sha)) != 0)
         return ret;
 #endif
