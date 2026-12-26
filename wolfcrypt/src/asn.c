@@ -44509,9 +44509,10 @@ int ParseX509Acert(DecodedAcert* acert, int verify)
         return ASN_SIG_OID_E;
     }
 
-    /* Parameters not allowed after ECDSA or EdDSA algorithm OID. */
+        /* Parameters not allowed after ECDSA or EdDSA algorithm OID. */
     if (IsSigAlgoNoParams(acert->signatureOID)) {
-        if ((dataASN[ACERT_IDX_SIGALGO_PARAMS_NULL].tag != 0)
+        if (((dataASN[ACERT_IDX_SIGALGO_PARAMS_NULL].tag != 0) &&
+                !IsSigAlgoLegacyNullParams(acert->signatureOID))
     #ifdef WC_RSA_PSS
             || (dataASN[ACERT_IDX_SIGALGO_PARAMS].tag != 0)
     #endif
