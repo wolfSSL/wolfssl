@@ -7423,7 +7423,7 @@ int test_wc_SignCert_ecdsa_no_params(void)
 int test_wc_ParseCert_ecdsa_legacy_null_params(void)
 {
     EXPECT_DECLS;
-#if defined(HAVE_ECC) && !defined(NO_CERTS) && \
+#if !defined(NO_ASN) && defined(HAVE_ECC) && !defined(NO_CERTS) && \
     (defined(WOLFSSL_SHA224) || \
      (defined(WOLFSSL_SHA3) && !defined(WOLFSSL_NOSHA3_256)))
     /* Self-signed P-256 certificates made with wolfSSL before this fix
