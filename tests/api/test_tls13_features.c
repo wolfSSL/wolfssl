@@ -1304,20 +1304,8 @@ int test_tls13_feat_cert_with_extern_psk_psk_ke_server(void)
 }
 
 
-/* DoTls13ServerHello(), inside the branch taken when the server chose a PSK:
- *
- *   if (ssl->echConfigs != NULL && !ssl->options.disableECH &&
- *       !ssl->options.echAccepted)
- *       return INVALID_PARAMETER;   ("ECH rejected but server negotiated PSK")
- *
- * needs the two features together -- an ECH client whose ECH was rejected AND
- * a server that answers with a pre_shared_key. The group ran ECH handshakes
- * and PSK handshakes but never one of each, so this decision had never been
- * true and none of its three operands paired. Here the server holds an
- * ECHConfig but has ECH switched off, so it answers the outer ClientHello and
- * negotiates the external PSK; the client must refuse rather than resume
- * against an unauthenticated outer handshake. */
-static int test_tls13_feat_ech_psk_round(int mode)
+/* The disabled ECH client uses its ordinary PSK path. */
+int test_tls13_feat_ech_psk_disabled_client(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
@@ -1344,37 +1332,758 @@ static int test_tls13_feat_ech_psk_round(int mode)
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
         WOLFSSL_SUCCESS);
-    /* mode 1 disables ECH on the client before the configs are installed, so
-     * echConfigs stays non-NULL while disableECH is set; mode 2 leaves the
-     * client's ECH on and switches the server's off. (An ECH handshake that
-     * is ACCEPTED and also negotiates a PSK is not a case wolfSSL supports --
-     * it fails with INVALID_PARAMETER at this very guard -- so the operand
-     * that would need it is left open rather than asserted here.) */
-    if (mode == 1)
-        wolfSSL_SetEchEnable(ssl_c, 0);
+    /* echConfigs stays non-NULL while disableECH is set. */
+    wolfSSL_SetEchEnable(ssl_c, 0);
     ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
         WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
         (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME,
-        mode == 2 ? pubName : privName,
-        (word16)XSTRLEN(mode == 2 ? pubName : privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(ssl_c->options.pskNegotiated, 1);
+    ExpectIntEQ(ssl_c->options.echAccepted, 0);
+    ExpectIntEQ(ssl_c->options.disableECH, 1);
 
-    /* mode 2: server has the ECHConfig but refuses to use it, so ECH is
-     * rejected and the decision above comes out true. */
-    if (mode == 2)
-        wolfSSL_SetEchEnable(ssl_s, 0);
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#else
+#endif
+    return EXPECT_RESULT();
+}
 
-    if (mode == 2) {
-        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
-        ExpectIntEQ(ssl_c->options.echAccepted, 0);
+/* RFC 9849 Section 6.1.2: a ServerHello selecting a PSK when ECH was
+ * rejected must make the client abort with illegal_parameter. A normal
+ * wolfSSL server first produces a valid PSK ServerHello. Changing its ECH
+ * acceptance confirmation lets the client exercise the rejection guard. */
+int test_tls13_feat_ech_rejected_with_psk(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_ALERT_HISTORY h;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+    int confirmOffset = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + VERSION_SZ +
+        RAN_LEN - ECH_ACCEPT_CONFIRMATION_SZ;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_psk_client_callback(ssl_c, test_tls13_feat_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, test_tls13_feat_psk_server_cb);
+
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(ssl_s->options.pskNegotiated, 1);
+    ExpectIntGT(test_ctx.c_len, confirmOffset + ECH_ACCEPT_CONFIRMATION_SZ);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(test_ctx.c_buff[0], handshake);
+        ExpectIntEQ(test_ctx.c_buff[RECORD_HEADER_SZ], server_hello);
     }
-    else {
-        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
-        ExpectIntEQ(ssl_c->options.pskNegotiated, 1);
-        ExpectIntEQ(ssl_c->options.echAccepted, mode == 0 ? 1 : 0);
-        ExpectIntEQ(ssl_c->options.disableECH, mode == 1 ? 1 : 0);
+    if (EXPECT_SUCCESS())
+        test_ctx.c_buff[confirmOffset] ^= 1;
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectIntEQ(ssl_c->options.echAccepted, 0);
+    ExpectIntEQ(ssl_c->options.pskNegotiated, 0);
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_c, &h), WOLFSSL_SUCCESS);
+    ExpectIntEQ(h.last_tx.level, alert_fatal);
+    ExpectIntEQ(h.last_tx.code, illegal_parameter);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* ECH together with an external PSK.
+ *
+ * RFC 9849 Section 6.1 rule 6: when the ClientHelloInner offers
+ * "pre_shared_key", the ClientHelloOuter MUST NOT advertise a PSK to the
+ * client-facing server; Section 6.1.2 has it carry a GREASE extension of the
+ * same shape instead. The real identities and their binders belong to the
+ * ClientHelloInner, where the binders cover the inner transcript.
+ *
+ * The four tests below take one handshake each:
+ *   - the first flight alone, read off the wire,
+ *   - a full handshake in which ECH is accepted and the PSK negotiated,
+ *   - the same through a HelloRetryRequest,
+ *   - the same with RFC 9973 certificate authentication and a mandatory PSK.
+ */
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+/* Index of the first occurrence of needle in hay, or -1. */
+static int test_tls13_feat_find(const byte* hay, int haySz, const char* needle)
+{
+    int needleSz = (int)XSTRLEN(needle);
+    int i;
+
+    for (i = 0; i + needleSz <= haySz; i++) {
+        if (XMEMCMP(hay + i, needle, (size_t)needleSz) == 0)
+            return i;
     }
+    return -1;
+}
+
+/* The first identity of the pre_shared_key extension in the ClientHello
+ * record at rec. Returns its length and points *id at it, or returns -1. */
+static int test_tls13_feat_outer_psk_id(const byte* rec, int recSz,
+    const byte** id)
+{
+    int idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + VERSION_SZ + RAN_LEN;
+    int end;
+    word16 type;
+    word16 len;
+    word16 idsLen;
+    word16 idLen;
+
+    if (recSz < idx + ENUM_LEN || rec[0] != handshake ||
+            rec[RECORD_HEADER_SZ] != client_hello)
+        return -1;
+    /* legacy_session_id, cipher_suites, legacy_compression_methods */
+    idx += ENUM_LEN + rec[idx];
+    if (idx + OPAQUE16_LEN > recSz)
+        return -1;
+    ato16(rec + idx, &len);
+    idx += OPAQUE16_LEN + len;
+    if (idx + ENUM_LEN > recSz)
+        return -1;
+    idx += ENUM_LEN + rec[idx];
+    if (idx + OPAQUE16_LEN > recSz)
+        return -1;
+    ato16(rec + idx, &len);
+    idx += OPAQUE16_LEN;
+    end = idx + len;
+    if (end > recSz)
+        return -1;
+
+    while (idx + OPAQUE16_LEN + OPAQUE16_LEN <= end) {
+        ato16(rec + idx, &type);
+        ato16(rec + idx + OPAQUE16_LEN, &len);
+        idx += OPAQUE16_LEN + OPAQUE16_LEN;
+        if (idx + len > end)
+            return -1;
+        if (type == TLSXT_PRE_SHARED_KEY) {
+            /* identities length, then the first identity's length */
+            if (len < OPAQUE16_LEN + OPAQUE16_LEN + OPAQUE32_LEN +
+                    OPAQUE16_LEN)
+                return -1;
+            ato16(rec + idx, &idsLen);
+            if (idsLen > len - OPAQUE16_LEN - OPAQUE16_LEN)
+                return -1;
+            ato16(rec + idx + OPAQUE16_LEN, &idLen);
+            if (idsLen < OPAQUE16_LEN + idLen + OPAQUE32_LEN)
+                return -1;
+            *id = rec + idx + OPAQUE16_LEN + OPAQUE16_LEN;
+            return (int)idLen;
+        }
+        idx += len;
+    }
+    return -1;
+}
+
+/* Read a generated outer PSK identity by position. */
+static int test_tls13_feat_outer_psk_id_at(const byte* rec, int recSz,
+    int position, const byte** id)
+{
+    const byte* first;
+    const byte* p;
+    const byte* end;
+    word16 idsLen;
+    word16 len;
+    int i;
+
+    if (position < 0 || test_tls13_feat_outer_psk_id(rec, recSz,
+            &first) < 0)
+        return -1;
+    p = first - OPAQUE16_LEN;
+    ato16(p - OPAQUE16_LEN, &idsLen);
+    end = p + idsLen;
+    if (end > rec + recSz)
+        return -1;
+    for (i = 0; i <= position && p + OPAQUE16_LEN <= end; i++) {
+        ato16(p, &len);
+        p += OPAQUE16_LEN;
+        if (end - p < OPAQUE32_LEN ||
+                len > (word32)(end - p - OPAQUE32_LEN))
+            return -1;
+        if (i == position) {
+            *id = p;
+            return len;
+        }
+        p += len + OPAQUE32_LEN;
+    }
+    return -1;
+}
+
+static const char test_tls13_feat_psk_sha256_id[] = "feat-psk-256";
+static const char test_tls13_feat_psk_sha384_id[] =
+    "feat-psk-for-sha384-with-a-different-length";
+
+static unsigned int test_tls13_feat_psk_multi_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int idMax, unsigned char* key,
+    unsigned int keyMax, const char* suite)
+{
+    const char* name = NULL;
+
+    (void)ssl;
+    (void)hint;
+#ifdef WOLFSSL_PSK_MULTI_ID_PER_CS
+    if (identity[0] != 0)
+        return 0;
+#endif
+    if (XSTRCMP(suite, "TLS13-AES128-GCM-SHA256") == 0)
+        name = test_tls13_feat_psk_sha256_id;
+    if (XSTRCMP(suite, "TLS13-AES256-GCM-SHA384") == 0)
+        name = test_tls13_feat_psk_sha384_id;
+    if (name == NULL || idMax <= XSTRLEN(name) ||
+            keyMax < sizeof(test_tls13_feat_psk))
+        return 0;
+    XSTRNCPY(identity, name, idMax);
+    XMEMCPY(key, test_tls13_feat_psk, sizeof(test_tls13_feat_psk));
+    return (unsigned int)sizeof(test_tls13_feat_psk);
+}
+
+static unsigned int test_tls13_feat_psk_multi_drop_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int idMax, unsigned char* key,
+    unsigned int keyMax, const char* suite)
+{
+    if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE &&
+            XSTRCMP(suite, "TLS13-AES128-GCM-SHA256") == 0)
+        return 0;
+    return test_tls13_feat_psk_multi_client_cb(ssl, hint, identity,
+        idMax, key, keyMax, suite);
+}
+
+/* Offers no PSK in the first ClientHello and one after HelloRetryRequest. */
+static unsigned int test_tls13_feat_psk_multi_late_client_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int idMax, unsigned char* key,
+    unsigned int keyMax, const char* suite)
+{
+    if (ssl->options.serverState != SERVER_HELLO_RETRY_REQUEST_COMPLETE)
+        return 0;
+    return test_tls13_feat_psk_multi_client_cb(ssl, hint, identity,
+        idMax, key, keyMax, suite);
+}
+
+static unsigned int test_tls13_feat_psk_multi_server_cb(WOLFSSL* ssl,
+    const char* identity, unsigned char* key, unsigned int keyMax,
+    const char** suite)
+{
+    (void)ssl;
+    if (XSTRCMP(identity, test_tls13_feat_psk_sha384_id) != 0 ||
+            keyMax < sizeof(test_tls13_feat_psk))
+        return 0;
+    *suite = "TLS13-AES256-GCM-SHA384";
+    XMEMCPY(key, test_tls13_feat_psk, sizeof(test_tls13_feat_psk));
+    return (unsigned int)sizeof(test_tls13_feat_psk);
+}
+
+/* mode bit 0: no key share in the first ClientHello (HelloRetryRequest).
+ * mode bit 1: RFC 9973 cert_with_extern_psk and wolfSSL_require_psk().
+ * mode bit 2: two PSK identities with different lengths and hash types.
+ * mode bit 3: drop the first identity after the retry chooses SHA-384. */
+static int test_tls13_feat_ech_psk_accepted_ex(int mode)
+{
+    EXPECT_DECLS;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_psk_client_callback(ssl_c, test_tls13_feat_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, test_tls13_feat_psk_server_cb);
+    if ((mode & 4) != 0) {
+        wolfSSL_set_psk_client_cs_callback(ssl_c,
+            (mode & 8) != 0 ? test_tls13_feat_psk_multi_drop_client_cb :
+                              test_tls13_feat_psk_multi_client_cb);
+        wolfSSL_set_psk_server_tls13_callback(ssl_s,
+            test_tls13_feat_psk_multi_server_cb);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+            "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s,
+            "TLS13-AES256-GCM-SHA384"), WOLFSSL_SUCCESS);
+    }
+#ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
+    if ((mode & 2) != 0) {
+        ExpectIntEQ(wolfSSL_set_cert_with_extern_psk(ssl_c, 1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cert_with_extern_psk(ssl_s, 1),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_require_psk(ssl_c), 0);
+        ExpectIntEQ(wolfSSL_require_psk(ssl_s), 0);
+    }
+    else
+#endif
+    {
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+        wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    }
+
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+#ifdef HAVE_SUPPORTED_CURVES
+    if ((mode & 1) != 0) {
+        const byte* id = NULL;
+        byte firstId[sizeof(test_tls13_feat_psk_id)];
+        byte secondId[sizeof(test_tls13_feat_psk_sha384_id)];
+        int idSz;
+        int secondSz = 0;
+
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+
+        /* First ClientHello, HelloRetryRequest, second ClientHello. The
+         * GREASE identity of the outer hello has the length of the real one
+         * and is the same in both: RFC 8446 Section 4.1.2 does not let a
+         * second ClientHello offer other identities. */
+        XMEMSET(firstId, 0, sizeof(firstId));
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        idSz = test_tls13_feat_outer_psk_id_at(test_ctx.s_buff,
+            test_ctx.s_len, 0, &id);
+        ExpectIntEQ(idSz, (int)XSTRLEN((mode & 4) != 0 ?
+            test_tls13_feat_psk_sha256_id : test_tls13_feat_psk_id));
+        if (EXPECT_SUCCESS())
+            XMEMCPY(firstId, id, (size_t)idSz);
+        if ((mode & 4) != 0) {
+            secondSz = test_tls13_feat_outer_psk_id_at(test_ctx.s_buff,
+                test_ctx.s_len, 1, &id);
+            ExpectIntEQ(secondSz,
+                (int)XSTRLEN(test_tls13_feat_psk_sha384_id));
+            if (EXPECT_SUCCESS())
+                XMEMCPY(secondId, id, (size_t)secondSz);
+        }
+        ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(ssl_s->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+        ExpectIntEQ(test_ctx.s_len, 0);
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_tls13_feat_outer_psk_id_at(test_ctx.s_buff,
+            test_ctx.s_len, 0, &id),
+            (mode & 8) != 0 ? secondSz : idSz);
+        if (EXPECT_SUCCESS())
+            ExpectIntEQ(XMEMCMP((mode & 8) != 0 ? secondId : firstId, id,
+                (size_t)((mode & 8) != 0 ? secondSz : idSz)), 0);
+        if ((mode & 4) != 0) {
+            int len = test_tls13_feat_outer_psk_id_at(test_ctx.s_buff,
+                test_ctx.s_len, 1, &id);
+            ExpectIntEQ(len, (mode & 8) != 0 ? -1 : secondSz);
+            if (EXPECT_SUCCESS() && (mode & 8) == 0)
+                ExpectIntEQ(XMEMCMP(secondId, id, (size_t)secondSz), 0);
+        }
+    }
+#endif
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_c), WOLFSSL_ECH_STATUS_ACCEPTED);
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_s), WOLFSSL_ECH_STATUS_ACCEPTED);
+    ExpectIntEQ(ssl_c->options.pskNegotiated, 1);
+    ExpectIntEQ(ssl_s->options.pskNegotiated, 1);
+#ifdef HAVE_SUPPORTED_CURVES
+    if ((mode & 1) != 0) {
+        ExpectIntEQ(ssl_c->options.serverState,
+            SERVER_FINISHED_COMPLETE);
+        ExpectIntEQ(ssl_c->options.hrrSentKeyShare, 1);
+    }
+#endif
+#ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
+    if ((mode & 2) != 0) {
+        ExpectIntEQ(ssl_c->options.certWithExternPsk, 1);
+        ExpectIntEQ(ssl_s->options.certWithExternPsk, 1);
+    }
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* The outer ClientHello must not carry the real PSK identity. The first
+ * flight is taken off the wire before the server reads it. The public name
+ * has to be there and the private name must not be, which shows that the
+ * bytes searched are the outer ClientHello of an ECH offer. */
+int test_tls13_feat_ech_psk_outer_identity(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_psk_client_callback(ssl_c, test_tls13_feat_psk_client_cb);
+
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+
+    /* The client's first flight only. */
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGT(test_ctx.s_len, 0);
+
+    ExpectIntGE(test_tls13_feat_find(test_ctx.s_buff, test_ctx.s_len,
+        pubName), 0);
+    ExpectIntEQ(test_tls13_feat_find(test_ctx.s_buff, test_ctx.s_len,
+        privName), -1);
+    /* RFC 9849 Section 6.1 rule 6. */
+    ExpectIntEQ(test_tls13_feat_find(test_ctx.s_buff, test_ctx.s_len,
+        test_tls13_feat_psk_id), -1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* ECH accepted and the external PSK negotiated in the same handshake. */
+int test_tls13_feat_ech_psk_accepted(void)
+{
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    return test_tls13_feat_ech_psk_accepted_ex(0);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* The same through a HelloRetryRequest: the second ClientHelloInner needs a
+ * binder over the transcript that holds the first one's message hash. */
+int test_tls13_feat_ech_psk_accepted_hrr(void)
+{
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    defined(HAVE_SUPPORTED_CURVES)
+    return test_tls13_feat_ech_psk_accepted_ex(1);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* The server selects the second of two differently sized identities after
+ * HRR. Both outer GREASE identities must remain unchanged across the retry. */
+int test_tls13_feat_ech_psk_multi_identity_hrr(void)
+{
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_SHA384) && \
+    !defined(WOLFSSL_PSK_ONE_ID)
+    return test_tls13_feat_ech_psk_accepted_ex(5);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+int test_tls13_feat_ech_psk_drop_identity_hrr(void)
+{
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_SHA384) && \
+    !defined(WOLFSSL_PSK_ONE_ID)
+    return test_tls13_feat_ech_psk_accepted_ex(13);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* RFC 8446 Section 4.1.2: a second ClientHello may drop PSKs but not offer
+ * new ones. A client whose first ClientHello had no "pre_shared_key" must
+ * not gain one, GREASE in the outer hello and real in the inner, after
+ * HelloRetryRequest. */
+int test_tls13_feat_ech_psk_added_after_hrr(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_SHA384) && \
+    !defined(WOLFSSL_PSK_ONE_ID)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    const byte* id = NULL;
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_psk_client_cs_callback(ssl_c,
+        test_tls13_feat_psk_multi_late_client_cb);
+    wolfSSL_set_psk_server_tls13_callback(ssl_s,
+        test_tls13_feat_psk_multi_server_cb);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c,
+        "TLS13-AES128-GCM-SHA256:TLS13-AES256-GCM-SHA384"), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, "TLS13-AES256-GCM-SHA384"),
+        WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+
+    /* The first ClientHello has no "pre_shared_key" extension. */
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntGT(test_ctx.s_len, 0);
+    ExpectIntEQ(test_tls13_feat_outer_psk_id(test_ctx.s_buff, test_ctx.s_len,
+        &id), -1);
+    ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(ssl_s->options.serverState,
+        SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+    ExpectIntEQ(test_ctx.s_len, 0);
+
+    /* The callback now offers one. The second ClientHello is refused. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
+    ExpectIntEQ(test_ctx.s_len, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The same with RFC 9973 certificate authentication and a mandatory PSK. */
+int test_tls13_feat_ech_cert_with_extern_psk(void)
+{
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    defined(WOLFSSL_CERT_WITH_EXTERN_PSK)
+    return test_tls13_feat_ech_psk_accepted_ex(2);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* The binder in the inner hello is checked: a client holding the wrong key
+ * gets as far as ECH acceptance and is then refused on the binder. */
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+static unsigned int test_tls13_feat_psk_client_wrong_key_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int id_max_len,
+    unsigned char* key, unsigned int key_max_len)
+{
+    unsigned int sz = test_tls13_feat_psk_client_cb(ssl, hint, identity,
+        id_max_len, key, key_max_len);
+
+    if (sz > 0)
+        key[0] ^= 0x01;
+    return sz;
+}
+#endif
+
+int test_tls13_feat_ech_psk_bad_binder(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_psk_client_callback(ssl_c,
+        test_tls13_feat_psk_client_wrong_key_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, test_tls13_feat_psk_server_cb);
+
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_s), WOLFSSL_ECH_STATUS_ACCEPTED);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(BAD_BINDER));
+    ExpectIntEQ(ssl_s->options.pskNegotiated, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* ECH rejected by a server that holds the PSK. The outer ClientHello offers
+ * it no PSK, so the server cannot negotiate one on the outer handshake and
+ * the client ends on the ECH rejection itself. With mode 1 the rejection
+ * comes after a HelloRetryRequest, and the second ClientHelloOuter is checked
+ * for the identity as well. */
+static int test_tls13_feat_ech_psk_rejected_ex(int mode)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_psk_client_callback(ssl_c, test_tls13_feat_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, test_tls13_feat_psk_server_cb);
+
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, pubName,
+        (word16)XSTRLEN(pubName)), WOLFSSL_SUCCESS);
+    /* The server keeps its ECHConfig but refuses to use it. */
+    wolfSSL_SetEchEnable(ssl_s, 0);
+
+#ifdef HAVE_SUPPORTED_CURVES
+    if (mode == 1) {
+        const byte* id = NULL;
+        byte firstId[sizeof(test_tls13_feat_psk_id)];
+        int idSz;
+
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+        /* First ClientHello, HelloRetryRequest, second ClientHello. */
+        XMEMSET(firstId, 0, sizeof(firstId));
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_tls13_feat_find(test_ctx.s_buff, test_ctx.s_len,
+            test_tls13_feat_psk_id), -1);
+        idSz = test_tls13_feat_outer_psk_id(test_ctx.s_buff, test_ctx.s_len,
+            &id);
+        ExpectIntEQ(idSz, (int)XSTRLEN(test_tls13_feat_psk_id));
+        if (EXPECT_SUCCESS())
+            XMEMCPY(firstId, id, (size_t)idSz);
+        ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+        ExpectIntEQ(ssl_s->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+        ExpectIntEQ(test_ctx.s_len, 0);
+        ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntGT(test_ctx.s_len, 0);
+        ExpectIntGE(test_tls13_feat_find(test_ctx.s_buff, test_ctx.s_len,
+            pubName), 0);
+        ExpectIntEQ(test_tls13_feat_find(test_ctx.s_buff, test_ctx.s_len,
+            test_tls13_feat_psk_id), -1);
+        /* The outer handshake goes on as an ordinary one: its second
+         * ClientHello offers the identity its first one did. */
+        ExpectIntEQ(test_tls13_feat_outer_psk_id(test_ctx.s_buff,
+            test_ctx.s_len, &id), idSz);
+        if (EXPECT_SUCCESS())
+            ExpectIntEQ(XMEMCMP(firstId, id, (size_t)idSz), 0);
+    }
+#endif
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(ECH_REQUIRED_E));
+    ExpectIntEQ(ssl_c->options.echAccepted, 0);
+    ExpectIntEQ(ssl_s->options.pskNegotiated, 0);
 
     wolfSSL_free(ssl_c);
     wolfSSL_CTX_free(ctx_c);
@@ -1386,14 +2095,186 @@ static int test_tls13_feat_ech_psk_round(int mode)
     return EXPECT_RESULT();
 }
 
-int test_tls13_feat_ech_psk_disabled_client(void)
+int test_tls13_feat_ech_psk_rejected_no_outer_psk(void)
 {
-    return test_tls13_feat_ech_psk_round(1);
+    return test_tls13_feat_ech_psk_rejected_ex(0);
 }
 
-int test_tls13_feat_ech_rejected_with_psk(void)
+int test_tls13_feat_ech_psk_rejected_hrr_outer_identity(void)
 {
-    return test_tls13_feat_ech_psk_round(2);
+#ifdef HAVE_SUPPORTED_CURVES
+    return test_tls13_feat_ech_psk_rejected_ex(1);
+#else
+    return TEST_SKIPPED;
+#endif
+}
+
+/* A session ticket is a PSK too. Resuming under ECH, the outer ClientHello
+ * must carry neither the ticket nor the session ID wolfSSL derives from it,
+ * and the handshake must resume with ECH accepted. */
+int test_tls13_feat_ech_ticket_resumption(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && \
+    defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+    byte readBuf[16];
+    int i;
+    int j;
+    int found;
+
+    for (i = 0; i < 2; i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+        if (i == 0) {
+            ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0,
+                0), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs,
+                &configsLen), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+            (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+            (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+
+        if (i == 1) {
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+
+            /* The first flight, before the server reads it. */
+            ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+            ExpectIntGT(test_ctx.s_len, 0);
+            ExpectIntEQ(ssl_c->options.resuming, 1);
+            ExpectIntEQ(ssl_c->session->sessionIDSz, ID_LEN);
+            ExpectIntGE(ssl_c->session->ticketLen, ID_LEN);
+            /* An ECH offer serializes an empty legacy_session_id even
+             * though the resumed session stores one internally. */
+            ExpectIntGT(test_ctx.s_len, RECORD_HEADER_SZ +
+                HANDSHAKE_HEADER_SZ + VERSION_SZ + RAN_LEN);
+            if (EXPECT_SUCCESS()) {
+                ExpectIntEQ(test_ctx.s_buff[RECORD_HEADER_SZ +
+                    HANDSHAKE_HEADER_SZ + VERSION_SZ + RAN_LEN], 0);
+            }
+            /* Neither the session ID nor the head of the ticket. */
+            found = 0;
+            for (j = 0; EXPECT_SUCCESS() && j + ID_LEN <= test_ctx.s_len;
+                    j++) {
+                if (XMEMCMP(test_ctx.s_buff + j, ssl_c->session->sessionID,
+                        ID_LEN) == 0 ||
+                    XMEMCMP(test_ctx.s_buff + j, ssl_c->session->ticket,
+                        ID_LEN) == 0) {
+                    found = 1;
+                    break;
+                }
+            }
+            ExpectIntEQ(found, 0);
+        }
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+        ExpectIntEQ(wolfSSL_GetEchStatus(ssl_c), WOLFSSL_ECH_STATUS_ACCEPTED);
+        ExpectIntEQ(wolfSSL_GetEchStatus(ssl_s), WOLFSSL_ECH_STATUS_ACCEPTED);
+        ExpectIntEQ(ssl_c->options.resuming, i);
+        ExpectIntEQ(ssl_s->options.resuming, i);
+
+        if (i == 0) {
+            /* Drain the post-handshake NewSessionTicket. */
+            ExpectIntEQ(wolfSSL_read(ssl_c, readBuf, sizeof(readBuf)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+        }
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_PSK) && !defined(WOLFSSL_PSK_ONE_ID) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && defined(WOLFSSL_SHA384) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
+static int test_tls13_feat_psk_suite_change_calls;
+
+/* Names a SHA-256 cipher suite on its first call and a SHA-384 one after. */
+static unsigned int test_tls13_feat_psk_suite_change_cb(WOLFSSL* ssl,
+    const char* hint, char* identity, unsigned int idMax, unsigned char* key,
+    unsigned int keyMax, const char** suite)
+{
+    (void)ssl;
+    (void)hint;
+    if (idMax <= XSTRLEN(test_tls13_feat_psk_id) ||
+            keyMax < sizeof(test_tls13_feat_psk))
+        return 0;
+    XSTRNCPY(identity, test_tls13_feat_psk_id, idMax);
+    XMEMCPY(key, test_tls13_feat_psk, sizeof(test_tls13_feat_psk));
+    *suite = (test_tls13_feat_psk_suite_change_calls++ == 0) ?
+        "TLS13-AES128-GCM-SHA256" : "TLS13-AES256-GCM-SHA384";
+    return (unsigned int)sizeof(test_tls13_feat_psk);
+}
+#endif
+
+/* The TLS 1.3 PSK callback is asked once when the pre_shared_key extension
+ * is built and again when its binder is derived. The extension reserves the
+ * binder's space from the first answer. A callback that then names a cipher
+ * suite with a longer hash gets a binder that does not fit: the client must
+ * refuse it and not write past the reserved space. No ECH is involved. */
+int test_tls13_feat_psk_binder_len_suite_change(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_PSK) && !defined(WOLFSSL_PSK_ONE_ID) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && defined(WOLFSSL_SHA384) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    test_tls13_feat_psk_suite_change_calls = 0;
+    wolfSSL_set_psk_client_tls13_callback(ssl_c,
+        test_tls13_feat_psk_suite_change_cb);
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(test_tls13_feat_psk_suite_change_calls, 2);
+    /* The ClientHello was not sent. */
+    ExpectIntEQ(test_ctx.s_len, 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
 }
 
 /* -------------------------------------------------------------------------
@@ -1654,6 +2535,54 @@ int test_tls13_feat_ech_rejected_with_psk(void)
     return TEST_SKIPPED;
 }
 int test_tls13_feat_ech_psk_disabled_client(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_outer_identity(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_accepted(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_accepted_hrr(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_multi_identity_hrr(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_drop_identity_hrr(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_added_after_hrr(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_cert_with_extern_psk(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_bad_binder(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_rejected_no_outer_psk(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_rejected_hrr_outer_identity(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_ticket_resumption(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_psk_binder_len_suite_change(void)
 {
     return TEST_SKIPPED;
 }
