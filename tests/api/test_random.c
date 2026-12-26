@@ -571,15 +571,18 @@ int test_wc_RNG_DRBG_Reseed(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* Good Parameters. */
-#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
-    /* credited user-class reseeds of conformant instances are refused. */
+#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE) && \
+    !defined(WC_RNG_HAVE_FIPS_RESEED_DISPATCH)
+    /* credited user-class reseeds of conformant instances are refused
+     * unless the reseed dispatch forwards them. */
     ExpectIntEQ(wc_RNG_DRBG_Reseed(rng, entropy, entropySz),
                 WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E));
 #else
     ExpectIntEQ(wc_RNG_DRBG_Reseed(rng, entropy, entropySz), 0);
 #endif
     ExpectIntEQ(wc_RNG_GenerateBlock(rng, entropy, entropySz), 0);
-#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE)
+#if defined(WC_RNG_HAVE_RBGC) && defined(WC_RNG_RBGC_STRATUM_IMMUTABLE) && \
+    !defined(WC_RNG_HAVE_FIPS_RESEED_DISPATCH)
     ExpectIntEQ(wc_RNG_DRBG_Reseed(rng, entropy, 0),
                 WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E));
 #else

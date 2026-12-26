@@ -486,6 +486,9 @@ int test_wc_ed25519_import_uncompressed(void)
     ExpectBufEQ(key.p, negEnc, ED25519_PUB_KEY_SIZE);
     wc_ed25519_free(&key);
 
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(8,0,0)
+    /* The frozen v7.x modules predate the coordinate range/canonicality
+     * checks: v8+ only. */
     /* Top bit of x set: x >= 2^255 > p. */
     in[1] |= 0x80;
     ExpectIntEQ(wc_ed25519_init(&key), 0);
@@ -516,6 +519,11 @@ int test_wc_ed25519_import_uncompressed(void)
     ExpectIntEQ(wc_ed25519_import_public_ex(in, (word32)sizeof(in), &key, 1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     wc_ed25519_free(&key);
+#else
+    /* The buffer state the skipped cases leave for the final case. */
+    XMEMCPY(in + 1, x, ED25519_PUB_KEY_SIZE);
+    XMEMCPY(in + 1 + ED25519_PUB_KEY_SIZE, p, ED25519_PUB_KEY_SIZE);
+#endif
 
     /* y == p - 1: largest canonical value, stored as is (trusted import does
      * not check the point is on the curve). x is even: sign bit clear. */
@@ -1568,8 +1576,8 @@ int test_wc_ed25519_verify_streaming(void)
         &verify_ok, &key), WC_NO_ERR_TRACE(SIG_VERIFY_E));
     ExpectIntEQ(verify_ok, 0);
 
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
-    /* v7.0's frozen ed25519.c predates the stream latch: >= 7.1 only. */
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(8,0,0)
+    /* The frozen v7.x ed25519.c predates the stream latch: v8+ only. */
     /* Fail-closed streaming state: update and final with no stream open
      * return BAD_STATE_E rather than touching a decoupled hash. */
     ExpectIntEQ(wc_ed25519_verify_msg_update(msg, sizeof(msg), &key),

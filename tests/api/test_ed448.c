@@ -705,6 +705,9 @@ int test_wc_ed448_import_uncompressed(void)
     ExpectBufEQ(key.p, negEnc, ED448_PUB_KEY_SIZE);
     wc_ed448_free(&key);
 
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(8,0,0)
+    /* The frozen v7.x modules predate the coordinate range/canonicality
+     * checks: v8+ only. */
     /* Top byte of x not zero: x >= 2^448 > p. */
     in[1] = 0x01;
     ExpectIntEQ(wc_ed448_init(&key), 0);
@@ -735,6 +738,11 @@ int test_wc_ed448_import_uncompressed(void)
     ExpectIntEQ(wc_ed448_import_public_ex(in, (word32)sizeof(in), &key, 1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     wc_ed448_free(&key);
+#else
+    /* The buffer state the skipped cases leave for the final case. */
+    XMEMCPY(in + 1, x, ED448_PUB_KEY_SIZE);
+    XMEMCPY(in + 1 + ED448_PUB_KEY_SIZE, p, ED448_PUB_KEY_SIZE);
+#endif
 
     /* y == p - 1: largest canonical value, stored as is (trusted import does
      * not check the point is on the curve). x is odd: sign bit set. */
@@ -1885,8 +1893,8 @@ int test_wc_Ed448FeatureCoverage(void)
 
 #endif /* !HAVE_FIPS || FIPS_VERSION3_GE(7,0,0) */
 
-#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)
-    /* v7.0's frozen ed448.c predates the stream latch: >= 7.1 only. */
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(8,0,0)
+    /* The frozen v7.x ed448.c predates the stream latch: v8+ only. */
     /* Fail-closed streaming state. Re-sign to get a known-good signature. */
     sigLen = sizeof(sig);
     ExpectIntEQ(wc_ed448_sign_msg(msg, msgLen, sig, &sigLen, &key, NULL, 0), 0);
