@@ -2739,6 +2739,18 @@ static int Sha512_Family_Final(wc_Sha512* sha512, byte* hash, size_t digestSz,
     XMEMCPY(hash, sha512->digest, digestSz);
 #endif
 
+#ifdef WOLFSSL_HASH_KEEP
+    /* initfp() doesn't touch msg, so free it here like SHA-384 does, or the
+     * next Grow appends to the old message */
+    if (sha512->msg != NULL) {
+        ForceZero(sha512->msg, sha512->len);
+        XFREE(sha512->msg, sha512->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        sha512->msg = NULL;
+    }
+    sha512->len = 0;
+    sha512->used = 0;
+#endif
+
     /* initialize Sha512 structure for the next use */
     return initfp(sha512);
 }
@@ -3249,6 +3261,15 @@ int wc_Sha384Final(wc_Sha384* sha384, byte* hash)
     BytesFromWordsBE64(hash, sha384->digest, WC_SHA384_DIGEST_SIZE);
 #else
     XMEMCPY(hash, sha384->digest, WC_SHA384_DIGEST_SIZE);
+#endif
+
+#ifdef WOLFSSL_HASH_KEEP
+    /* InitSha384() clears msg, so free it first or it leaks */
+    if (sha384->msg != NULL) {
+        ForceZero(sha384->msg, sha384->len);
+        XFREE(sha384->msg, sha384->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        sha384->msg = NULL;
+    }
 #endif
 
     return InitSha384(sha384);  /* reset state */

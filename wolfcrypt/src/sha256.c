@@ -2643,6 +2643,17 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         XMEMCPY(hash, sha256->digest, WC_SHA256_DIGEST_SIZE);
     #endif
 
+    /* The MMCAU and ESP32 inits don't set msg, so it may be garbage there. */
+    #if defined(WOLFSSL_HASH_KEEP) && !defined(FREESCALE_MMCAU_SHA) && \
+        !defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW)
+        /* InitSha256() clears msg, so free it first or it leaks */
+        if (sha256->msg != NULL) {
+            ForceZero(sha256->msg, sha256->len);
+            XFREE(sha256->msg, sha256->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            sha256->msg = NULL;
+        }
+    #endif
+
         return InitSha256(sha256);  /* reset state */
     }
 
@@ -3298,6 +3309,15 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
         }
     #endif
         XMEMCPY(hash, sha224->digest, WC_SHA224_DIGEST_SIZE);
+    #endif
+
+    #ifdef WOLFSSL_HASH_KEEP
+        /* InitSha224() clears msg, so free it first or it leaks */
+        if (sha224->msg != NULL) {
+            ForceZero(sha224->msg, sha224->len);
+            XFREE(sha224->msg, sha224->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            sha224->msg = NULL;
+        }
     #endif
 
         return InitSha224(sha224);  /* reset state */
