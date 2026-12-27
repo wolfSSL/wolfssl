@@ -1586,6 +1586,10 @@ static unsigned int test_tls13_feat_psk_multi_drop_client_cb(WOLFSSL* ssl,
         idMax, key, keyMax, suite);
 }
 
+#if defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_SHA384) && \
+    !defined(WOLFSSL_PSK_ONE_ID) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
 /* Offers no PSK in the first ClientHello and one after HelloRetryRequest. */
 static unsigned int test_tls13_feat_psk_multi_late_client_cb(WOLFSSL* ssl,
     const char* hint, char* identity, unsigned int idMax, unsigned char* key,
@@ -1596,6 +1600,7 @@ static unsigned int test_tls13_feat_psk_multi_late_client_cb(WOLFSSL* ssl,
     return test_tls13_feat_psk_multi_client_cb(ssl, hint, identity,
         idMax, key, keyMax, suite);
 }
+#endif
 
 static unsigned int test_tls13_feat_psk_multi_server_cb(WOLFSSL* ssl,
     const char* identity, unsigned char* key, unsigned int keyMax,
@@ -1835,7 +1840,9 @@ int test_tls13_feat_ech_psk_multi_identity_hrr(void)
 #if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
     defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_SHA384) && \
-    !defined(WOLFSSL_PSK_ONE_ID)
+    !defined(WOLFSSL_PSK_ONE_ID) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
     return test_tls13_feat_ech_psk_accepted_ex(5);
 #else
     return TEST_SKIPPED;
@@ -1847,7 +1854,9 @@ int test_tls13_feat_ech_psk_drop_identity_hrr(void)
 #if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
     defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_SHA384) && \
-    !defined(WOLFSSL_PSK_ONE_ID)
+    !defined(WOLFSSL_PSK_ONE_ID) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
     return test_tls13_feat_ech_psk_accepted_ex(13);
 #else
     return TEST_SKIPPED;
@@ -1864,7 +1873,9 @@ int test_tls13_feat_ech_psk_added_after_hrr(void)
 #if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
     !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
     defined(HAVE_SUPPORTED_CURVES) && defined(WOLFSSL_SHA384) && \
-    !defined(WOLFSSL_PSK_ONE_ID)
+    !defined(WOLFSSL_PSK_ONE_ID) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
     WOLFSSL_CTX* ctx_c = NULL;
     WOLFSSL_CTX* ctx_s = NULL;
     WOLFSSL* ssl_c = NULL;
@@ -2206,6 +2217,194 @@ int test_tls13_feat_ech_ticket_resumption(void)
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* 0-RTT under ECH. A resumed session's early data keys come from the
+ * transcript of the ClientHello. With ECH accepted that is the
+ * ClientHelloInner, the only one the server has once it opens the extension:
+ * keys taken from the ClientHelloOuter would not open the early data. */
+int test_tls13_feat_ech_ticket_early_data(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && \
+    defined(WOLFSSL_EARLY_DATA) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    !defined(NO_SESSION_CACHE) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    static const char earlyMsg[] = "early data under ECH";
+    static const char msg[] = "after the handshake";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+    char buf[64];
+    int written = 0;
+    int rd = 0;
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, MAX_EARLY_DATA_SZ), 0);
+        if (i == 0) {
+            ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0,
+                0), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs,
+                &configsLen), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+            (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+            (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+
+        if (i == 1) {
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+
+            /* The first flight and the early data behind it. */
+            ExpectIntEQ(wolfSSL_write_early_data(ssl_c, earlyMsg,
+                (int)sizeof(earlyMsg), &written), (int)sizeof(earlyMsg));
+            ExpectIntEQ(written, (int)sizeof(earlyMsg));
+
+            /* The server opens it with keys from the inner transcript. */
+            XMEMSET(buf, 0, sizeof(buf));
+            ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &rd),
+                (int)sizeof(earlyMsg));
+            ExpectIntEQ(rd, (int)sizeof(earlyMsg));
+            ExpectBufEQ(buf, earlyMsg, sizeof(earlyMsg));
+        }
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+        ExpectIntEQ(wolfSSL_GetEchStatus(ssl_c), WOLFSSL_ECH_STATUS_ACCEPTED);
+        ExpectIntEQ(wolfSSL_GetEchStatus(ssl_s), WOLFSSL_ECH_STATUS_ACCEPTED);
+        ExpectIntEQ(ssl_c->options.resuming, i);
+        ExpectIntEQ(ssl_s->options.resuming, i);
+
+        if (i == 0) {
+            /* Drain the post-handshake NewSessionTicket. */
+            ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+            ExpectIntEQ(wolfSSL_get_error(ssl_c, -1),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+        }
+        else {
+            ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+                WOLFSSL_EARLY_DATA_ACCEPTED);
+            ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
+                WOLFSSL_EARLY_DATA_ACCEPTED);
+
+            /* The handshake keys took over from the early data keys. */
+            ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)),
+                (int)sizeof(msg));
+            XMEMSET(buf, 0, sizeof(buf));
+            ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)),
+                (int)sizeof(msg));
+            ExpectBufEQ(buf, msg, sizeof(msg));
+        }
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The same with an external PSK in place of a ticket: the early data keys
+ * of the first flight come from the PSK and the ClientHelloInner. A server
+ * built with session tickets and the session cache accepts early data for a
+ * cached ticket only, with or without ECH, so this runs without them. */
+int test_tls13_feat_ech_psk_early_data(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    defined(WOLFSSL_EARLY_DATA) && \
+    (!defined(HAVE_SESSION_TICKET) || defined(NO_SESSION_CACHE)) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    static const char pubName[] = "ech-public-name.com";
+    static const char privName[] = "ech-private-name.com";
+    static const char earlyMsg[] = "early data under ECH";
+    static const char msg[] = "after the handshake";
+    byte configs[512];
+    word32 configsLen = (word32)sizeof(configs);
+    char buf[64];
+    int written = 0;
+    int rd = 0;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_psk_client_callback(ssl_c, test_tls13_feat_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, test_tls13_feat_psk_server_cb);
+    wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_NONE, NULL);
+    ExpectIntGE(wolfSSL_set_max_early_data(ssl_s, MAX_EARLY_DATA_SZ), 0);
+
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, pubName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, configs, &configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, configs, configsLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_s, WOLFSSL_SNI_HOST_NAME, privName,
+        (word16)XSTRLEN(privName)), WOLFSSL_SUCCESS);
+
+    /* The first flight and the early data behind it. The real identity
+     * stays out of the outer hello. */
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, earlyMsg,
+        (int)sizeof(earlyMsg), &written), (int)sizeof(earlyMsg));
+    ExpectIntEQ(written, (int)sizeof(earlyMsg));
+    ExpectIntEQ(test_tls13_feat_find(test_ctx.s_buff, test_ctx.s_len,
+        test_tls13_feat_psk_id), -1);
+
+    XMEMSET(buf, 0, sizeof(buf));
+    ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &rd),
+        (int)sizeof(earlyMsg));
+    ExpectIntEQ(rd, (int)sizeof(earlyMsg));
+    ExpectBufEQ(buf, earlyMsg, sizeof(earlyMsg));
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_c), WOLFSSL_ECH_STATUS_ACCEPTED);
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_s), WOLFSSL_ECH_STATUS_ACCEPTED);
+    ExpectIntEQ(ssl_c->options.pskNegotiated, 1);
+    ExpectIntEQ(ssl_s->options.pskNegotiated, 1);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+        WOLFSSL_EARLY_DATA_ACCEPTED);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
+        WOLFSSL_EARLY_DATA_ACCEPTED);
+
+    /* The handshake keys took over from the early data keys. */
+    ExpectIntEQ(wolfSSL_write(ssl_c, msg, (int)sizeof(msg)), (int)sizeof(msg));
+    XMEMSET(buf, 0, sizeof(buf));
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), (int)sizeof(msg));
+    ExpectBufEQ(buf, msg, sizeof(msg));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
@@ -2579,6 +2778,14 @@ int test_tls13_feat_ech_psk_rejected_hrr_outer_identity(void)
     return TEST_SKIPPED;
 }
 int test_tls13_feat_ech_ticket_resumption(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_ticket_early_data(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_early_data(void)
 {
     return TEST_SKIPPED;
 }
