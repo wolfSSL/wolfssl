@@ -103,6 +103,7 @@ int test_dual_alg_alt_sig_pending_msg(void);
 int test_wc_KeyPemToDer_EncPkcs8NoPkcs8(void);
 int test_dual_alg_pss_alt_sig(void);
 int test_dual_alg_partial_alt_exts(void);
+int test_asn_sig_unused_bits(void);
 
 #define TEST_ASN_DECLS                                              \
     TEST_DECL_GROUP("asn", test_SetAsymKeyDer),                     \
@@ -182,6 +183,7 @@ int test_dual_alg_partial_alt_exts(void);
     TEST_DECL_GROUP("asn", test_dual_alg_alt_sig_pending_msg),      \
     TEST_DECL_GROUP("asn", test_wc_KeyPemToDer_EncPkcs8NoPkcs8),    \
     TEST_DECL_GROUP("asn", test_dual_alg_pss_alt_sig),              \
-    TEST_DECL_GROUP("asn", test_dual_alg_partial_alt_exts)
+    TEST_DECL_GROUP("asn", test_dual_alg_partial_alt_exts),         \
+    TEST_DECL_GROUP("asn", test_asn_sig_unused_bits)
 
 #endif /* WOLFCRYPT_TEST_ASN_H */
