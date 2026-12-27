@@ -3440,11 +3440,10 @@ int ecc_map_ex(ecc_point* P, mp_int* modulus, mp_digit mp, int ct)
         else
         #endif
         {
+            /* No SP map routine for this modulus. */
             err = ECC_BAD_ARG_E;
         }
 
-        /* No SP map routine for this modulus. */
-        err = ECC_BAD_ARG_E;
         WOLFSSL_LEAVE("ecc_map_ex (SP Math)", err);
     return err;
 #endif /* WOLFSSL_SP_MATH */
