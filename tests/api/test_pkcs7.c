@@ -11911,6 +11911,46 @@ int test_wc_PKCS7_EncodeSignedData_Degenerate(void)
         ExpectIntEQ(pkcs7->certSz[0], sizeof(cert));
     }
     wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+#ifdef ASN_BER_TO_DER
+    /* stream mode: no end octets for the eContent that is not there */
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, cert, (word32)sizeof(cert)), 0);
+    ExpectIntEQ(wc_PKCS7_SetSignerIdentifierType(pkcs7, DEGENERATE_SID), 0);
+    ExpectIntEQ(wc_PKCS7_SetStreamMode(pkcs7, 1, NULL, NULL, NULL), 0);
+    if (pkcs7 != NULL) {
+        pkcs7->contentOID = DATA;
+    }
+    ExpectIntGT(outSz = wc_PKCS7_EncodeSignedData(pkcs7, out, FOURK_BUF), 0);
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+    found = 0;
+    for (i = 0; out != NULL && outSz > 0 &&
+            i + sizeof(certsOnlyEci) <= (word32)outSz; i++) {
+        if (XMEMCMP(out + i, certsOnlyEci, sizeof(certsOnlyEci)) == 0) {
+            found = 1;
+            break;
+        }
+    }
+    ExpectIntEQ(found, 1);
+    /* the certificates [0] follows the encapContentInfo */
+    ExpectIntLT((int)(i + sizeof(certsOnlyEci)), outSz);
+    if (out != NULL && i + sizeof(certsOnlyEci) < (word32)outSz) {
+        ExpectIntEQ(out[i + sizeof(certsOnlyEci)],
+            ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC | 0);
+    }
+
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+    ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, out, (word32)outSz), 0);
+    if (pkcs7 != NULL) {
+        ExpectIntEQ(pkcs7->certSz[0], sizeof(cert));
+        ExpectIntEQ(pkcs7->contentSz, 0);
+    }
+    wc_PKCS7_Free(pkcs7);
+#endif
     XFREE(out, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
     return EXPECT_RESULT();
