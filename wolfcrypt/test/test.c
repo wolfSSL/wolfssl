@@ -88880,7 +88880,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t lms_test_kat(void)
  * and siggen tests are omitted, leaning on the FIPS KATs.
  */
 #if (defined(WOLFSSL_KERNEL_MODE) || \
-     defined(BENCH_EMBEDDED)) && \
+     defined(BENCH_EMBEDDED) || \
+     defined(WOLFSSL_SLHDSA_VERIFY_ONLY_FOR_WC_TESTS)) && \
     !defined(WOLFSSL_SLHDSA_FORCE_FULL_TESTS) && \
     !defined(WOLFSSL_SLHDSA_VERIFY_ONLY)
     #define WOLFSSL_SLHDSA_VERIFY_ONLY
