@@ -39,6 +39,10 @@
     #error fips_test_7v0_kernel_shim.h is only for FIPS v7.0 in kernel mode.
 #endif
 
+#ifndef WOLFSSL_EXPERIMENTAL_SETTINGS
+    #error FIPS v7.0 with WOLFSSL_KERNEL_MODE requires WOLFSSL_EXPERIMENTAL_SETTINGS.
+#endif
+
 /* Several API calls in fips_test.c <v7.1 call the wrappers explicitly --
  * convert those explicitly too.
  */
