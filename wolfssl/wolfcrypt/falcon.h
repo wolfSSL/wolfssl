@@ -234,7 +234,10 @@ int wc_falcon_make_key(falcon_key* key, WC_RNG* rng);
 /* With WC_FALCON_CACHE_EXPANDED_KEY or WC_FALCON_CACHE_PRIV_BASIS this writes
  * to 'key': the first call fills the per-key cache, later ones read it. Such a
  * key must not be signed with from two threads at once, nor freed, re-levelled
- * or re-imported while a signature is in flight; the cache is unsynchronized. */
+ * or re-imported while a signature is in flight; the cache is unsynchronized.
+ * With WOLFSSL_CHECK_SIG_FAULTS the same holds when the public key is not set
+ * (it is derived into 'key' for the check) or with
+ * WOLFSSL_FALCON_VERIFY_NO_MALLOC (the check uses the key's verify arena). */
 WOLFSSL_API
 int wc_falcon_sign_msg(const byte* in, word32 inLen, byte* out, word32 *outLen,
                        falcon_key* key, WC_RNG* rng);

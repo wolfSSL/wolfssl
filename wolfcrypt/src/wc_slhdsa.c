@@ -6448,6 +6448,43 @@ static int slhdsakey_xmss_pk_from_sig(SlhDsaKey* key, word32 idx,
  ******************************************************************************/
 
 #ifndef WOLFSSL_SLHDSA_VERIFY_ONLY
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+/* Check an XMSS tree root against the root computed from the private key.
+ *
+ * The next layer signs the root taken from the signature, so a faulted node in
+ * the signature would be signed and still verify.
+ *
+ * @param [in]      key       SLH-DSA key.
+ * @param [in]      sk_seed   Private key seed.
+ * @param [in]      pk_seed   Public key seed.
+ * @param [in, out] adrs      HashAddress of the tree.
+ * @param [in]      root      Root computed from the XMSS signature.
+ * @param [in, out] sk_buf    Buffer for the WOTS+ chain values.
+ * @param [in, out] nodes_buf Buffer for the tree nodes.
+ * @return  0 on success.
+ * @return  SIG_VERIFY_E when the roots differ.
+ * @return  MEMORY_E on dynamic memory allocation failure.
+ * @return  SHAKE-256 error return code on digest failure.
+ */
+static int slhdsakey_xmss_root_check(SlhDsaKey* key, const byte* sk_seed,
+    const byte* pk_seed, word32* adrs, const byte* root, byte* sk_buf,
+    byte* nodes_buf)
+{
+    int ret;
+    byte node[SLHDSA_MAX_N];
+
+    ret = slhdsakey_xmss_node(key, sk_seed, 0, key->params->h_m, pk_seed, adrs,
+        node, sk_buf, nodes_buf);
+    if (ret == 0) {
+        if (XMEMCMP(node, root, key->params->n) != 0) {
+            ret = SIG_VERIFY_E;
+        }
+    }
+
+    return ret;
+}
+#endif
+
 /* Generate hypertree signature.
  *
  * FIPS 205. Section 7.1. Algorithm 12.
@@ -6521,6 +6558,12 @@ static int slhdsakey_ht_sign(SlhDsaKey* key, const byte* pk_fors,
         /* Step 4: Step hypertree signature over XMSS signature. */
         sig_ht += (h_m + len) * n;
     }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+    if (ret == 0) {
+        ret = slhdsakey_xmss_root_check(key, sk_seed, pk_seed, adrs, root,
+            sk_buf, nodes_buf);
+    }
+#endif
     if (ret == 0) {
         /* Step 6: For remaining depths. */
         for (j = 1; j < d; j++) {
@@ -6547,6 +6590,16 @@ static int slhdsakey_ht_sign(SlhDsaKey* key, const byte* pk_fors,
                     break;
                 }
             }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+            /* Verify checks the top root against the public key. */
+            if (j < d - 1) {
+                ret = slhdsakey_xmss_root_check(key, sk_seed, pk_seed, adrs,
+                    root, sk_buf, nodes_buf);
+                if (ret != 0) {
+                    break;
+                }
+            }
+#endif
             /* Step 12: Step hypertree signature over XMSS signature. */
             sig_ht += (h_m + len) * n;
         }
@@ -9579,6 +9632,78 @@ int wc_SlhDsaKey_MakeKeyWithRandom(SlhDsaKey* key, const byte* sk_seed,
     return ret;
 }
 
+#if !defined(WOLF_CRYPTO_CB_ONLY_SLHDSA) && defined(WOLFSSL_CHECK_SIG_FAULTS)
+/* Check the FORS public key against the key computed from the private key.
+ *
+ * The hypertree signs the key taken from the signature, so a faulted node in
+ * the FORS signature would be signed and still verify.
+ *
+ * @param [in]      key       SLH-DSA key.
+ * @param [in]      sk_seed   Private key seed.
+ * @param [in]      pk_seed   Public key seed.
+ * @param [in, out] adrs      FORS tree HashAddress.
+ * @param [in]      pk_fors   FORS public key computed from the signature.
+ * @param [in, out] nodes_buf Buffer for the tree nodes.
+ * @return  0 on success.
+ * @return  SIG_VERIFY_E when the keys differ.
+ * @return  MEMORY_E on dynamic memory allocation failure.
+ * @return  SHAKE-256 error return code on digest failure.
+ */
+static int slhdsakey_fors_pk_check(SlhDsaKey* key, const byte* sk_seed,
+    const byte* pk_seed, word32* adrs, const byte* pk_fors, byte* nodes_buf)
+{
+    int ret;
+    int i;
+    int j;
+    HashAddress forspk_adrs;
+    byte n = key->params->n;
+    byte a = key->params->a;
+    byte k = key->params->k;
+    byte root[SLHDSA_MAX_N];
+    byte lr[2 * SLHDSA_MAX_N];
+
+    /* T uses its own hash object, so each root is added as it is made. */
+    HA_Copy(forspk_adrs, adrs);
+    HA_SetTypeAndClearNotKPA(forspk_adrs, HA_FORS_ROOTS);
+    ret = HASH_T_START_ADDR(key, pk_seed, forspk_adrs, n);
+    if (ret == 0) {
+        /* Each tree root is the hash of its two subtrees of height a - 1. */
+        for (i = 0; i < k; i++) {
+            for (j = 0; j < 2; j++) {
+                ret = slhdsakey_fors_node_c(key, sk_seed,
+                    ((word32)i << 1) + (word32)j, (word32)a - 1U, pk_seed,
+                    adrs, lr + j * n, nodes_buf);
+                if (ret != 0) {
+                    break;
+                }
+            }
+            if (ret == 0) {
+                HA_SetTreeHeight(adrs, a);
+                HA_SetTreeIndex(adrs, i);
+                ret = HASH_H(key, pk_seed, adrs, lr, n, root);
+            }
+            if (ret == 0) {
+                ret = HASH_T_UPDATE(key, root, n);
+            }
+            if (ret != 0) {
+                break;
+            }
+        }
+        if (ret == 0) {
+            ret = HASH_T_FINAL(key, lr, n);
+        }
+        HASH_T_FREE(key);
+    }
+    if (ret == 0) {
+        if (XMEMCMP(lr, pk_fors, n) != 0) {
+            ret = SIG_VERIFY_E;
+        }
+    }
+
+    return ret;
+}
+#endif
+
 /* Generate an SLH-DSA signature.
  *
  * FIPS 205. Section 9.2. Algorithm 19.
@@ -9652,6 +9777,12 @@ static int slhdsakey_sign(SlhDsaKey* key, byte* md, byte* sig)
         /* Step 15: Move over signature data. */
         sig += key->params->k * (1 + key->params->a) * n;
     }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+    if (ret == 0) {
+        ret = slhdsakey_fors_pk_check(key, key->sk, key->sk + 2 * n, adrs,
+            pk_fors, nodes);
+    }
+#endif
     if (ret == 0) {
         /* Steps 17-18: Hypertree sign FORS public key. */
         ret = slhdsakey_ht_sign(key, pk_fors, key->sk, key->sk + 2 * n, t, l,
@@ -9780,6 +9911,14 @@ static int slhdsakey_sign_internal_msg(SlhDsaKey* key, const byte* m,
         if (ret == 0) {
             ret = slhdsakey_sign(key, md, sig);
         }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+        if (ret == 0) {
+            /* Check the signature before it is released. Verify recomputes
+             * H_msg from the released R. */
+            ret = wc_SlhDsaKey_VerifyMsg(key, m, mSz, sigOut,
+                key->params->sigLen);
+        }
+#endif
         if (ret == 0) {
             *sigSz = key->params->sigLen;
         }
@@ -9925,6 +10064,14 @@ static int slhdsakey_sign_external(SlhDsaKey* key, const byte* ctx, byte ctxSz,
             /* Alg 19. Steps 7-19 */
             ret = slhdsakey_sign(key, md, sig);
         }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+        if (ret == 0) {
+            /* Check the signature before it is released. Verify recomputes
+             * H_msg from the released R. */
+            ret = wc_SlhDsaKey_Verify(key, ctx, ctxSz, msg, msgSz, sigOut,
+                key->params->sigLen);
+        }
+#endif
         if (ret == 0) {
             /* Return the signature size generated. */
             *sigSz = key->params->sigLen;
@@ -11053,6 +11200,14 @@ static int slhdsakey_signhash_external(SlhDsaKey* key, const byte* ctx,
             /* Alg 19. Steps 7-19 */
             ret = slhdsakey_sign(key, md, sig);
         }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+        if (ret == 0) {
+            /* Check the signature before it is released. Verify recomputes
+             * H_msg from the released R. */
+            ret = wc_SlhDsaKey_VerifyHash(key, ctx, ctxSz, hash, hashSz,
+                hashType, sigOut, key->params->sigLen);
+        }
+#endif
         if (ret == 0) {
             /* Return the signature size generated. */
             *sigSz = key->params->sigLen;

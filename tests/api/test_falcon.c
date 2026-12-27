@@ -268,6 +268,128 @@ int test_wc_falcon_sign_vfy(void)
     return EXPECT_RESULT();
 }
 
+/* With WOLFSSL_CHECK_SIG_FAULTS, a private-only key signs once its public key
+ * is derived, and a signature that does not verify with the key's public key
+ * is cleared. */
+int test_wc_falcon_sign_fault_check(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_FALCON_HAVE_SIGN) && defined(WC_FALCON_HAVE_NATIVE_SIGN) && \
+    defined(WOLFSSL_CHECK_SIG_FAULTS)
+    falcon_key key;
+    falcon_key key2;
+    WC_RNG rng;
+    byte* sig = NULL;
+    byte* prv = NULL;
+    byte* pub = NULL;
+    word32 sigLen;
+    word32 prvLen;
+    word32 pubLen;
+    word32 i;
+    int res;
+    int li;
+    static const byte msg[] = "wolfSSL Falcon sign fault check";
+
+    ExpectNotNull(sig = (byte*)XMALLOC(FALCON_MAX_SIG_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(prv = (byte*)XMALLOC(FALCON_MAX_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(pub = (byte*)XMALLOC(FALCON_MAX_PUB_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    for (li = 0; (li < FALCON_NUM_LEVELS) && EXPECT_SUCCESS(); li++) {
+        byte level = falcon_levels[li];
+
+        XMEMSET(&key, 0, sizeof(key));
+        XMEMSET(&key2, 0, sizeof(key2));
+        ExpectIntEQ(wc_falcon_init(&key), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key, level), 0);
+        ExpectIntEQ(wc_falcon_make_key(&key, &rng), 0);
+        ExpectIntEQ(wc_falcon_init(&key2), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key2, level), 0);
+
+        /* A private key with no public key: derived for the check. */
+        prvLen = FALCON_MAX_KEY_SIZE;
+        ExpectIntEQ(wc_falcon_export_private_only(&key, prv, &prvLen), 0);
+        ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key2), 0);
+        sigLen = FALCON_MAX_SIG_SIZE;
+        ExpectIntEQ(wc_falcon_sign_msg(msg, (word32)sizeof(msg), sig, &sigLen,
+            &key2, &rng), 0);
+        res = 0;
+        ExpectIntEQ(wc_falcon_verify_msg(sig, sigLen, msg, (word32)sizeof(msg),
+            &res, &key), 0);
+        ExpectIntEQ(res, 1);
+        pubLen = FALCON_MAX_PUB_KEY_SIZE;
+        ExpectIntEQ(wc_falcon_export_public(&key, pub, &pubLen), 0);
+
+        /* The derived public key is not kept for a private key imported
+         * next. */
+        ExpectIntEQ(wc_falcon_make_key(&key, &rng), 0);
+        prvLen = FALCON_MAX_KEY_SIZE;
+        ExpectIntEQ(wc_falcon_export_private_only(&key, prv, &prvLen), 0);
+        ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key2), 0);
+        sigLen = FALCON_MAX_SIG_SIZE;
+        ExpectIntEQ(wc_falcon_sign_msg(msg, (word32)sizeof(msg), sig, &sigLen,
+            &key2, &rng), 0);
+        res = 0;
+        ExpectIntEQ(wc_falcon_verify_msg(sig, sigLen, msg, (word32)sizeof(msg),
+            &res, &key), 0);
+        ExpectIntEQ(res, 1);
+
+        /* A public key that does not match the private key. */
+        ExpectIntEQ(wc_falcon_import_public(pub, pubLen, &key), 0);
+        XMEMSET(sig, 0xa5, FALCON_MAX_SIG_SIZE);
+        sigLen = FALCON_MAX_SIG_SIZE;
+        ExpectIntEQ(wc_falcon_sign_msg(msg, (word32)sizeof(msg), sig, &sigLen,
+            &key, &rng), WC_NO_ERR_TRACE(SIG_VERIFY_E));
+        for (i = 0; i < FALCON_MAX_SIG_SIZE; i++) {
+            if (sig[i] != 0) {
+                break;
+            }
+        }
+        ExpectIntGE(i, sigLen);
+
+        /* A public key with a bad header fails to verify. */
+        if (EXPECT_SUCCESS()) {
+            key.p[0] ^= 0x80;
+        }
+        sigLen = FALCON_MAX_SIG_SIZE;
+        ExpectIntEQ(wc_falcon_sign_msg(msg, (word32)sizeof(msg), sig, &sigLen,
+            &key, &rng), WC_NO_ERR_TRACE(ASN_PARSE_E));
+
+        /* No public key from a private key with a bad header or f = 0. */
+        prv[0] ^= 0x80;
+        wc_falcon_free(&key2);
+        ExpectIntEQ(wc_falcon_init(&key2), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key2, level), 0);
+        ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key2), 0);
+        sigLen = FALCON_MAX_SIG_SIZE;
+        ExpectIntNE(wc_falcon_sign_msg(msg, (word32)sizeof(msg), sig, &sigLen,
+            &key2, &rng), 0);
+        prv[0] ^= 0x80;
+        XMEMSET(prv + 1, 0, prvLen - 1);
+        wc_falcon_free(&key2);
+        ExpectIntEQ(wc_falcon_init(&key2), 0);
+        ExpectIntEQ(wc_falcon_set_level(&key2, level), 0);
+        ExpectIntEQ(wc_falcon_import_private_only(prv, prvLen, &key2), 0);
+        sigLen = FALCON_MAX_SIG_SIZE;
+        ExpectIntEQ(wc_falcon_sign_msg(msg, (word32)sizeof(msg), sig, &sigLen,
+            &key2, &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+        wc_falcon_free(&key2);
+        wc_falcon_free(&key);
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    XFREE(pub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(prv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Raw import/export round-trips: public, private-only (raw), private (concat
  * priv+pub), and the combined export_key. Each imported form is exercised via

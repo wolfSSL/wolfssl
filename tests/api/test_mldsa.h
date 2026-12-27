@@ -39,6 +39,7 @@
  * directly and run under all build configurations. */
 int test_mldsa(void);
 int test_mldsa_sign_pubonly_fails(void);
+int test_mldsa_sign_fault_check(void);
 int test_mldsa_make_key(void);
 int test_mldsa_sign(void);
 int test_mldsa_verify(void);
@@ -104,6 +105,7 @@ int test_mldsa_make_key_id_dev(void);
 #define TEST_MLDSA_DECLS                                                       \
     TEST_DECL_GROUP("mldsa", test_mldsa),                                      \
     TEST_DECL_GROUP("mldsa", test_mldsa_sign_pubonly_fails),                   \
+    TEST_DECL_GROUP("mldsa", test_mldsa_sign_fault_check),                     \
     TEST_DECL_GROUP("mldsa", test_mldsa_make_key),                             \
     TEST_DECL_GROUP("mldsa", test_mldsa_sign),                                 \
     TEST_DECL_GROUP("mldsa", test_mldsa_verify),                               \

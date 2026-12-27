@@ -82389,10 +82389,16 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         sigLen = (word32)sigSz;
         ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen,
             mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), mldsa_kat_sig_seed);
+    #if defined(WOLFSSL_CHECK_SIG_FAULTS) && !defined(WC_MLDSA_NONBLOCK)
+        /* The signature is checked with the public key set before release. */
+        if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E))
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    #else
         if (ret != SEED_OK)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         if ((sigLen != freshSigLen) || (XMEMCMP(sig, freshSig, sigLen) != 0))
             ERROR_OUT(WC_TEST_RET_ENC_I(i), out);
+    #endif
         res = 0;
         ret = wc_MlDsaKey_VerifyCtx(key, otherSig, otherSigLen, NULL, 0,
             mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);

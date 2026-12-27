@@ -37,6 +37,7 @@
 int test_wc_falcon_sizes(void);
 int test_wc_falcon_make_key(void);
 int test_wc_falcon_sign_vfy(void);
+int test_wc_falcon_sign_fault_check(void);
 int test_wc_falcon_import_export(void);
 int test_wc_falcon_check_key(void);
 int test_wc_falcon_der(void);
@@ -55,6 +56,7 @@ int test_wc_falcon_make_key_id_dev(void);
     TEST_DECL_GROUP("falcon", test_wc_falcon_sizes),                          \
     TEST_DECL_GROUP("falcon", test_wc_falcon_make_key),                       \
     TEST_DECL_GROUP("falcon", test_wc_falcon_sign_vfy),                       \
+    TEST_DECL_GROUP("falcon", test_wc_falcon_sign_fault_check),               \
     TEST_DECL_GROUP("falcon", test_wc_falcon_import_export),                  \
     TEST_DECL_GROUP("falcon", test_wc_falcon_check_key),                      \
     TEST_DECL_GROUP("falcon", test_wc_falcon_der),                            \

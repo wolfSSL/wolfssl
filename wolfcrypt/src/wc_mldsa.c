@@ -153,6 +153,13 @@
  *   --enable-faultharden. Polynomials are compared on their leading values, so
  *   a fault-free call fails with a chance below 2^-64. Not applied to
  *   operations done by a crypto callback device.
+ * WOLFSSL_CHECK_SIG_FAULTS                               Default: OFF
+ *   Verify each software signature with the public key before returning it.
+ *   When the public key is not set, it is derived from the private key for
+ *   each signature and not kept. Without make key support, a key with no
+ *   public key can't sign. Set by --enable-faultharden. Needs verify
+ *   support. Not applied with WC_MLDSA_NONBLOCK or to operations done by a
+ *   crypto callback device.
  * WOLFSSL_MLDSA_SIGN_CHECK_Y                             Default: OFF
  *   Check vector y is in required range as an early check on valid vector z.
  *   Falsely reports invalid in approximately 1-2% of checks.
@@ -278,6 +285,14 @@
 #if defined(HAVE_FIPS) && (defined(WOLFSSL_MLDSA_SIGN_CHECK_Y) || \
     defined(WOLFSSL_MLDSA_SIGN_CHECK_W0))
     #error "WOLFSSL_MLDSA_SIGN_CHECK_Y/_W0 are not allowed in a FIPS build"
+#endif
+
+#if defined(WOLFSSL_CHECK_SIG_FAULTS) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    !defined(WC_MLDSA_NONBLOCK) && !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+    #ifdef WOLFSSL_MLDSA_NO_VERIFY
+        #error "WOLFSSL_CHECK_SIG_FAULTS needs ML-DSA verify"
+    #endif
+    #define MLDSA_SIGN_FAULT_CHECK
 #endif
 
 /* Non-blocking (chunked) signing/keygen/verify is built only on the
@@ -12870,6 +12885,11 @@ static int mldsa_pct(wc_MlDsaKey* key)
         ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, pct_sig, &pct_sigSz,
             pct_msg, sizeof(pct_msg), pct_seed);
     }
+#ifdef MLDSA_SIGN_FAULT_CHECK
+    if (ret == WC_NO_ERR_TRACE(SIG_VERIFY_E)) {
+        ret = ML_DSA_PCT_E;
+    }
+#endif
     if (ret == 0) {
         ret = wc_MlDsaKey_VerifyCtx(key, pct_sig, pct_sigSz, NULL, 0, pct_msg,
             sizeof(pct_msg), &pct_res);
@@ -15088,6 +15108,39 @@ static int mldsa_sign_with_seed_mu(wc_MlDsaKey* key,
 #endif
 }
 
+#ifdef MLDSA_SIGN_FAULT_CHECK
+static int mldsa_sign_fault_check(wc_MlDsaKey* key, const byte* mu,
+    const byte* sig, word32 sigLen);
+#endif
+
+/* Sign with the seed and mu. With WOLFSSL_CHECK_SIG_FAULTS, verify the
+ * signature before it is returned.
+ *
+ * @param [in, out] key     ML-DSA key.
+ * @param [in]      seedMu  Random seed || mu.
+ * @param [out]     sig     Buffer to hold signature.
+ * @param [in, out] sigLen  On in, length of buffer in bytes.
+ *                          On out, the length of the signature in bytes.
+ * @return  0 on success.
+ * @return  SIG_VERIFY_E when the signature does not verify.
+ * @return  MISSING_KEY when there is no public key and it can't be derived.
+ * @return  Other negative when an error occurs.
+ */
+static int mldsa_sign_seed_mu_checked(wc_MlDsaKey* key, const byte* seedMu,
+    byte* sig, word32 *sigLen)
+{
+    int ret = mldsa_sign_with_seed_mu(key, seedMu, sig, sigLen);
+#ifdef MLDSA_SIGN_FAULT_CHECK
+    if (ret == 0) {
+        ret = mldsa_sign_fault_check(key, seedMu + MLDSA_RND_SZ, sig, *sigLen);
+        if (ret != 0) {
+            ForceZero(sig, *sigLen);
+        }
+    }
+#endif
+    return ret;
+}
+
 /* Sign a message with the key and a seed.
  *
  * FIPS 204 Section 5.2, Algorithm 2 ML-DSA.Sign(sk, M, ctx)
@@ -15150,7 +15203,7 @@ static int mldsa_sign_ctx_msg_with_seed(wc_MlDsaKey* key,
             ctx, ctxLen, msg, msgLen, mu, MLDSA_MU_SZ);
     }
     if (ret == 0) {
-        ret = mldsa_sign_with_seed_mu(key, seedMu, sig, sigLen);
+        ret = mldsa_sign_seed_mu_checked(key, seedMu, sig, sigLen);
     }
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
@@ -15229,7 +15282,7 @@ static int mldsa_sign_msg_with_seed(wc_MlDsaKey* key, const byte* seed,
             MLDSA_MU_SZ);
     }
     if (ret == 0) {
-        ret = mldsa_sign_with_seed_mu(key, seedMu, sig, sigLen);
+        ret = mldsa_sign_seed_mu_checked(key, seedMu, sig, sigLen);
     }
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
@@ -15328,7 +15381,7 @@ static int mldsa_sign_ctx_msg(wc_MlDsaKey* key, WC_RNG* rng,
         }
     }
     if (ret == 0) {
-        ret = mldsa_sign_with_seed_mu(key, seedMu, sig, sigLen);
+        ret = mldsa_sign_seed_mu_checked(key, seedMu, sig, sigLen);
     }
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
@@ -15425,7 +15478,7 @@ static int mldsa_sign_msg(wc_MlDsaKey* key, WC_RNG* rng,
         }
     }
     if (ret == 0) {
-        ret = mldsa_sign_with_seed_mu(key, seedMu, sig, sigLen);
+        ret = mldsa_sign_seed_mu_checked(key, seedMu, sig, sigLen);
     }
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
@@ -15533,7 +15586,7 @@ static int mldsa_sign_ctx_hash_with_seed(wc_MlDsaKey* key,
         }
     }
     if (ret == 0) {
-        ret = mldsa_sign_with_seed_mu(key, seedMu, sig, sigLen);
+        ret = mldsa_sign_seed_mu_checked(key, seedMu, sig, sigLen);
     }
 #ifdef WC_MLDSA_NONBLOCK
     if (resumed && (ret == 0)) {
@@ -17566,6 +17619,58 @@ int wc_MlDsaKey_MakePublicKey(wc_MlDsaKey* key)
 #endif /* WC_MLDSA_HAVE_MAKE_PUBLIC_KEY */
 #endif
 
+#ifdef MLDSA_SIGN_FAULT_CHECK
+/* Verify a signature just made, so that a fault in signing does not release
+ * a signature that leaks information about the private key.
+ *
+ * @param [in, out] key     ML-DSA key. The public key is derived for the
+ *                          check when not set.
+ * @param [in]      mu      Message representative the signature is over.
+ * @param [in]      sig     Signature to check.
+ * @param [in]      sigLen  Length of signature in bytes.
+ * @return  0 when the signature verifies.
+ * @return  SIG_VERIFY_E when the signature does not verify.
+ * @return  MISSING_KEY when there is no public key and it can't be derived.
+ * @return  Other negative when an error occurs.
+ */
+static int mldsa_sign_fault_check(wc_MlDsaKey* key, const byte* mu,
+    const byte* sig, word32 sigLen)
+{
+    int ret = 0;
+    int res = 0;
+#ifdef WC_MLDSA_HAVE_MAKE_PUBLIC_KEY
+    int derived = 0;
+
+    /* A derived public key is not kept: a private key imported later would be
+     * checked against it. */
+    if (!key->pubKeySet) {
+        ret = mldsa_make_pub_key(key);
+        derived = (ret == 0);
+    }
+#else
+    if (!key->pubKeySet) {
+        ret = MISSING_KEY;
+    }
+#endif
+    if (ret == 0) {
+        ret = mldsa_verify_with_mu(key, mu, sig, sigLen, &res);
+    }
+    if ((ret == 0) && (res != 1)) {
+        ret = SIG_VERIFY_E;
+    }
+#ifdef WC_MLDSA_HAVE_MAKE_PUBLIC_KEY
+    if (derived) {
+        key->pubKeySet = 0;
+    #ifdef WC_MLDSA_CACHE_PUB_VECTORS
+        key->pubVecSet = 0;
+    #endif
+    }
+#endif
+
+    return ret;
+}
+#endif /* MLDSA_SIGN_FAULT_CHECK */
+
 /* Longest message SignCtx, SignCtxWithSeed and VerifyCtx accept, so every
  * signature the module makes it will also verify. */
 #define MLDSA_MAX_MSG_SZ    (WOLFSSL_MAX_32BIT / 2)
@@ -18012,7 +18117,7 @@ int wc_MlDsaKey_SignMuWithSeed(wc_MlDsaKey* key, byte* sig, word32 *sigLen,
 #ifdef WOLFSSL_CHECK_MEM_ZERO
         wc_MemZero_Add("mldsa sign_mu seedMu", seedMu, sizeof(seedMu));
 #endif
-        ret = mldsa_sign_with_seed_mu(key, seedMu, sig, sigLen);
+        ret = mldsa_sign_seed_mu_checked(key, seedMu, sig, sigLen);
         ForceZero(seedMu, sizeof(seedMu));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
         wc_MemZero_Check(seedMu, sizeof(seedMu));
