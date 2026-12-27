@@ -1700,12 +1700,6 @@ static int wolfssl_init(void)
         for (i = 0; i < FIPS_CAST_COUNT; ++i)
             fipsCastStatus_put(i, FIPS_CAST_STATE_INIT);
     }
-    #if FIPS_VERSION3_GE(7,1,0)
-    /* As in FIPS_optest_trig_common(): fipsEntry()'s entry exchange
-     * refuses any mode but UNENTERED, so the power-cycle equivalent must
-     * reset the mode from outside the boundary first. */
-    WOLFSSL_ATOMIC_STORE(*fipsMode_ptr, FIPS_MODE_UNENTERED);
-    #endif /* FIPS_VERSION3_GE(7,1,0) */
     /* fipsEntry(), not wolfCrypt_IntegrityTest_fips() -- see the
      * corresponding comment in FIPS_optest_trig_common(). */
     if (WC_SIG_IGNORE_BEGIN() >= 0) {
@@ -3249,14 +3243,6 @@ out:
         for (i = 0; i < FIPS_CAST_COUNT; ++i)
             fipsCastStatus_put(i, FIPS_CAST_STATE_INIT);
     }
-    #if FIPS_VERSION3_GE(7,1,0)
-    /* The reload-only doctrine: fipsEntry()'s entry exchange refuses a
-     * module latched FIPS_MODE_FAILED, so the power-cycle equivalent
-     * must itself reset the mode -- from outside the boundary, like
-     * conTestFailure.  fipsEntry() then restores the cause cells
-     * (fipsTerminalCause, posTransient) as on a fresh insmod. */
-    WOLFSSL_ATOMIC_STORE(*fipsMode_ptr, FIPS_MODE_UNENTERED);
-    #endif /* FIPS_VERSION3_GE(7,1,0) */
     /* fipsEntry(), not wolfCrypt_IntegrityTest_fips(): the power-cycle
      * equivalent must re-enter from scratch, whereas the integrity
      * service is an operator retest with its own semantics -- the
