@@ -8108,6 +8108,7 @@ int wc_EccPublicKeyDecode(const byte* input, word32* inOutIdx,
             tag == (ASN_SEQUENCE | ASN_CONSTRUCTED)) {
 #ifdef WOLFSSL_CUSTOM_CURVES
         ecc_set_type* curve;
+        int cofactor;
         int len;
         char* point = NULL;
 
@@ -8244,7 +8245,10 @@ int wc_EccPublicKeyDecode(const byte* input, word32* inOutIdx,
             }
         }
         if (ret == 0) {
-            curve->cofactor = GetInteger7Bit(input, inOutIdx, algEndIdx);
+            cofactor = GetInteger7Bit(input, inOutIdx, algEndIdx);
+            if (cofactor > 0) {
+                curve->cofactor = cofactor;
+            }
 
         #ifndef WOLFSSL_ECC_CURVE_STATIC
             curve->oid = NULL;
