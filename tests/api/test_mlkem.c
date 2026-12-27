@@ -1455,7 +1455,7 @@ int test_wc_mlkem_make_key_kats(void)
 #ifndef WOLFSSL_NO_ML_KEM_512
     ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_512, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, seed_512, sizeof(seed_512)),
-        WC_FIPS_SEEDED_BUT_OK);
+        WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, pubKey,
         WC_ML_KEM_512_PUBLIC_KEY_SIZE), WC_FIPS_V70_PUB_INDICATED);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, privKey,
@@ -1472,7 +1472,7 @@ int test_wc_mlkem_make_key_kats(void)
 #ifndef WOLFSSL_NO_ML_KEM_768
     ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_768, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, seed_768, sizeof(seed_768)),
-        WC_FIPS_SEEDED_BUT_OK);
+        WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, pubKey,
         WC_ML_KEM_768_PUBLIC_KEY_SIZE), WC_FIPS_V70_PUB_INDICATED);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, privKey,
@@ -1489,7 +1489,7 @@ int test_wc_mlkem_make_key_kats(void)
 #ifndef WOLFSSL_NO_ML_KEM_1024
     ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_1024, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, seed_1024,
-        sizeof(seed_1024)), WC_FIPS_SEEDED_BUT_OK);
+        sizeof(seed_1024)), WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(wc_MlKemKey_EncodePublicKey(key, pubKey,
         WC_ML_KEM_1024_PUBLIC_KEY_SIZE), WC_FIPS_V70_PUB_INDICATED);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(key, privKey,
@@ -2457,7 +2457,7 @@ int test_wc_mlkem_encapsulate_kats(void)
     ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_512, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MlKemKey_DecodePublicKey(key, ek_512, sizeof(ek_512)), 0);
     ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, seed_512,
-        sizeof(seed_512)), WC_FIPS_SEEDED_BUT_OK);
+        sizeof(seed_512)), WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(XMEMCMP(ct, c_512, WC_ML_KEM_512_CIPHER_TEXT_SIZE), 0);
     ExpectIntEQ(XMEMCMP(ss, k_512, WC_ML_KEM_SS_SZ), 0);
     wc_MlKemKey_Free(key);
@@ -2466,7 +2466,7 @@ int test_wc_mlkem_encapsulate_kats(void)
     ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_768, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MlKemKey_DecodePublicKey(key, ek_768, sizeof(ek_768)), 0);
     ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, seed_768,
-        sizeof(seed_768)), WC_FIPS_SEEDED_BUT_OK);
+        sizeof(seed_768)), WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(XMEMCMP(ct, c_768, WC_ML_KEM_768_CIPHER_TEXT_SIZE), 0);
     ExpectIntEQ(XMEMCMP(ss, k_768, WC_ML_KEM_SS_SZ), 0);
     wc_MlKemKey_Free(key);
@@ -2475,7 +2475,7 @@ int test_wc_mlkem_encapsulate_kats(void)
     ExpectIntEQ(wc_MlKemKey_Init(key, WC_ML_KEM_1024, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MlKemKey_DecodePublicKey(key, ek_1024, sizeof(ek_1024)), 0);
     ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, seed_1024,
-        sizeof(seed_1024)), WC_FIPS_SEEDED_BUT_OK);
+        sizeof(seed_1024)), WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(XMEMCMP(ct, c_1024, WC_ML_KEM_1024_CIPHER_TEXT_SIZE), 0);
     ExpectIntEQ(XMEMCMP(ss, k_1024, WC_ML_KEM_SS_SZ), 0);
     wc_MlKemKey_Free(key);
@@ -4678,7 +4678,7 @@ int test_wc_MlkemDecisionCoverage(void)
     ExpectNotNull(seedKey);
     ExpectIntEQ(wc_MlKemKey_Init(seedKey, t, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(seedKey, rndMk,
-        sizeof(rndMk)), WC_FIPS_SEEDED_BUT_OK);
+        sizeof(rndMk)), WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(wc_MlKemKey_PrivateKeySize(seedKey, &privLen), 0);
     ExpectIntEQ(wc_MlKemKey_EncodePrivateKey(seedKey, expanded, privLen),
         WC_FIPS_TAINTED_PRIV_EXPORT);
@@ -5046,7 +5046,7 @@ int test_wc_mlkem_encode_key_len_decision(void)
 } /* END test_wc_mlkem_encode_key_len_decision */
 
 /* ML-KEM keygen from caller randomness succeeds and returns
- * WC_FIPS_SEEDED_BUT_OK, the
+ * WC_FIPS_SEED_TAINTED_BUT_OK, the
  * service indicator for a seed-input call (api.h). */
 int test_wc_MlKemKey_seed_service_indicator(void)
 {
@@ -5073,7 +5073,7 @@ int test_wc_MlKemKey_seed_service_indicator(void)
     ExpectIntEQ(wc_MlKemKey_Init(key, mlkemType, NULL, INVALID_DEVID), 0);
     /* Valid key, valid randomness: performed, and reported non-approved. */
     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, rand, (int)sizeof(rand)),
-        WC_FIPS_SEEDED_BUT_OK);
+        WC_FIPS_SEED_TAINTED_BUT_OK);
 
     wc_MlKemKey_Free(key);
     XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -6092,20 +6092,21 @@ int test_wc_mlkem_operation_cleanup(void)
             for (op = 0; EXPECT_SUCCESS() && op < 5; op++) {
                 if (op == 0) {
                     ExpectIntEQ(wc_MlKemKey_MakeKeyWithRandom(key, seeds,
-                        sizeof(seeds)), WC_FIPS_SEEDED_BUT_OK);
+                        sizeof(seeds)), WC_FIPS_SEED_TAINTED_BUT_OK);
                 }
                 else if (op == 1) {
                     /* The pair was established from caller randomness: with
                      * taint tracking the mark carries onto the minted
                      * secret; otherwise only the caller-seed indication
                      * applies. */
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
                     ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct, ss,
                         seeds, WC_ML_KEM_ENC_RAND_SZ),
                         WC_FIPS_KEY_TAINTED_BUT_OK);
 #else
                     ExpectIntEQ(wc_MlKemKey_EncapsulateWithRandom(key, ct, ss,
-                        seeds, WC_ML_KEM_ENC_RAND_SZ), WC_FIPS_SEEDED_BUT_OK);
+                        seeds, WC_ML_KEM_ENC_RAND_SZ),
+                                WC_FIPS_SEED_TAINTED_BUT_OK);
 #endif
                 }
                 else if (op == 2) {

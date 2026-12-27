@@ -41,14 +41,14 @@
 
 /* A successful PQ seed-input call returns WC_FIPS_NOT_APPROVED from v7 module
  * wrappers whose fips.h defines WC_HAVE_FIPS_INDICATOR, and 0 otherwise. */
-#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* the in-tree establishing services themselves return the indication */
-    #define WC_FIPS_SEEDED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
+    #define WC_FIPS_SEED_TAINTED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
 #elif defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
-    #define WC_FIPS_SEEDED_BUT_OK  WC_FIPS_NOT_APPROVED
+    #define WC_FIPS_SEED_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
 #else
-    #define WC_FIPS_SEEDED_BUT_OK  0
+    #define WC_FIPS_SEED_TAINTED_BUT_OK  0
 #endif
 
 /* Success on a key whose SSP carries the mark (fipsNotApproved;
@@ -59,7 +59,7 @@
  * live in wolfCrypt proper (fips_test.h, WC_FIPS_KEY_TAINT_*): through the
  * fips.c service layer the indication is WC_FIPS_NOT_APPROVED, and without
  * one (fips=dev-no-post) it is FIPS_UNAPPROVED_E. */
-#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #ifdef WOLFSSL_FIPS_DEV_NO_POST
         #define WC_FIPS_TAINTED_BUT_OK  FIPS_UNAPPROVED_E
     #else
@@ -71,10 +71,10 @@
 
 /* Success on a key-object service, symmetric included, that consults the
  * key's taint mark: the in-tree taint-tracking layer attests itself
- * (WC_FIPS_HAVE_TAINT_TRACKING), and the v7.0-lineage service layer
+ * (WC_FIPS_HAVE_NATIVE_TAINT_TRACKING), and the v7.0-lineage service layer
  * delivers the same indicator by its own accounting (fips.c
  * UsedKeyResult()). */
-#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
 #elif defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
     defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)
@@ -86,7 +86,7 @@
 /* The v7.0-lineage pairing (v7.1.0 included): the indicator service layer
  * without the in-tree taint-tracking layer. */
 #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    FIPS_VERSION3_GE(7,0,0) && !defined(WC_FIPS_HAVE_TAINT_TRACKING) && \
+    FIPS_VERSION3_GE(7,0,0) && !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
     !defined(FIPS_NO_WRAPPERS)
     #define WC_FIPS_V70_PAIRING
 #endif
@@ -94,7 +94,7 @@
 /* Both regimes refuse private-key and DER export of a marked key with
  * FIPS_BAD_VALUE_E (fips-459fb79a010 KeyExportRefused() and its in-tree
  * homolog). */
-#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define WC_FIPS_TAINTED_EXPORT_REFUSED
 #endif
 
@@ -103,7 +103,7 @@
  * per-wrapper accounting and the in-tree consults adopted from it.
  * Fold it: these
  * sites assert functional results. */
-#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define WC_FIPS_V70_PUB_FOLD(x) \
         do { if ((x) == WC_FIPS_KEY_TAINTED_BUT_OK) (x) = 0; } while (0)
 #else
@@ -114,7 +114,7 @@
  * on a marked key: the v7.0-lineage per-wrapper accounting delivers the
  * indicator, and the in-tree layer consults the same way (adopted
  * census). */
-#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define WC_FIPS_V70_PUB_INDICATED  WC_FIPS_KEY_TAINTED_BUT_OK
 #else
     #define WC_FIPS_V70_PUB_INDICATED  0
@@ -124,7 +124,7 @@
  * service marks (fips.c UsedKeyResult()), a caller-randomness signature
  * included; the in-tree layer adopted the same marking, recording the
  * cause. */
-#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define WC_FIPS_V70_MARKED_BUT_OK  WC_FIPS_KEY_TAINTED_BUT_OK
 #else
     #define WC_FIPS_V70_MARKED_BUT_OK  0

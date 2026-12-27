@@ -3149,7 +3149,7 @@ enum Max_ASN {
 #endif
 
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
 /* WC_FIPS_TAINT_* bit flags for the key objects' fipsNotApproved member: why
  * the object's SSP is outside the approved envelope.  Causes only --
  * provenance and exposure classes -- never an event log: a bit is set at
@@ -3174,6 +3174,6 @@ enum Max_ASN {
                                             * a caller-controlled secret
                                             * intermediate (e.g. a staged
                                             * ECDSA k) */
-#endif /* WC_FIPS_HAVE_TAINT_TRACKING */
+#endif /* WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
 
 #endif /* WOLF_CRYPT_TYPES_H */

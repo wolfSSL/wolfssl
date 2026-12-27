@@ -132,10 +132,10 @@
  * absorbed where the LKCAPI calling contract has no ride for it. */
 #if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) &&                    \
     ((defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)) || \
-     defined(WC_FIPS_HAVE_TAINT_TRACKING))
+     defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING))
     /* Presence test, not lineage test: the gates are needed when either the
      * fips repo attests the indicator (WC_HAVE_FIPS_INDICATOR) or libwolfssl
-     * itself generates indications (WC_FIPS_HAVE_TAINT_TRACKING), since a
+     * itself generates indications (WC_FIPS_HAVE_NATIVE_TAINT_TRACKING), since a
      * fips lineage without the attestation can still pair with a taint-
      * tracking wolfCrypt that delivers WC_FIPS_NOT_APPROVED to the glue. */
     #define LKCAPI_FIPS_APPROVED_MODE_GATES

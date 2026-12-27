@@ -233,7 +233,7 @@ ECC Curve Sizes:
 
 #include <wolfssl/wolfcrypt/ecc.h>
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     #include <wolfssl/wolfcrypt/fips_test.h>
 #endif
 #include <wolfssl/wolfcrypt/asn.h>
@@ -5423,7 +5423,7 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
 #endif /* WOLFSSL_ATECC508A */
 #endif /* !WOLF_CRYPTO_CB_ONLY_ECC */
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
    /* the lab census consults both parties' marks */
    err = WC_FIPS_KEY_TAINT_RESULT(private_key, err);
    err = WC_FIPS_KEY_TAINT_RESULT(public_key, err);
@@ -6017,7 +6017,7 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
 int wc_ecc_shared_secret_ex(ecc_key* private_key, ecc_point* point,
                             byte* out, word32 *outlen)
 {
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     {
         int taint_ret = ecc_shared_secret_point(private_key, point, out,
                                                 outlen, 1);
@@ -6571,7 +6571,7 @@ int wc_ecc_make_pub_ex(ecc_key* key, ecc_point* pubOut, WC_RNG* rng)
     wc_ecc_curve_free(curve);
     FREE_CURVE_SPECS();
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     err = WC_FIPS_KEY_TAINT_RESULT(key, err);
 #endif
     return err;
@@ -7018,7 +7018,7 @@ int wc_ecc_make_key_ex2(WC_RNG* rng, int keysize, ecc_key* key, int curve_id,
     }
 #endif
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* The old SSP is being replaced: retire its mark before the keygen's
      * pairwise consistency test consults it through the sign service. */
     WC_FIPS_KEY_TAINT_CLEAR(key);
@@ -7048,7 +7048,7 @@ int wc_ecc_make_key_ex2(WC_RNG* rng, int keysize, ecc_key* key, int curve_id,
     }
 #endif
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     if (err == MP_OKAY)
         WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
 #endif
@@ -7928,7 +7928,7 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
     FREE_MP_INT_SIZE(s, key->heap, DYNAMIC_TYPE_ECC);
     FREE_MP_INT_SIZE(r, key->heap, DYNAMIC_TYPE_ECC);
 #endif /* WOLFSSL_ASYNC_CRYPT */
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     err = WC_FIPS_KEY_TAINT_RESULT(key, err);
 #endif
     return err;
@@ -8757,7 +8757,7 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
    FREE_CURVE_SPECS();
 #endif /* !WOLFSSL_SP_MATH */
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
    err = WC_FIPS_KEY_TAINT_RESULT(key, err);
 #endif
 
@@ -9176,7 +9176,7 @@ int wc_ecc_sign_set_k(const byte* k, word32 klen, ecc_key* key)
 
     wc_ecc_curve_free(curve);
     FREE_CURVE_SPECS();
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     if (ret == 0) {
         /* A caller-chosen k is a key-extraction vector (a reused or biased k
          * can disclose the private scalar through the signature): the key
@@ -10385,7 +10385,7 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
 
     /* make sure required variables are reset */
     wc_ecc_reset(key);
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     err = WC_FIPS_KEY_TAINT_RESULT(key, err);
 #endif
     return err;
@@ -11218,7 +11218,7 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
    (void)keySz;
    (void)hashlen;
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
    err = WC_FIPS_KEY_TAINT_RESULT(key, err);
 #endif
    return err;
@@ -11770,7 +11770,7 @@ int wc_ecc_export_x963(ecc_key* key, byte* out, word32* outLen)
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_EXPORT_KEY */
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     {
         int taint_ret = _ecc_export_x963(key, out, outLen);
         return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
@@ -11791,7 +11791,7 @@ int wc_ecc_export_x963_ex(ecc_key* key, byte* out, word32* outLen,
     }
 #ifdef HAVE_COMP_KEY
     else
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     {
         int taint_ret = wc_ecc_export_x963_compressed(key, out, outLen);
         return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
@@ -12620,7 +12620,7 @@ int wc_ecc_check_key(ecc_key* key)
      * configured) and otherwise runs the software/HW checks, or fails closed
      * under WOLF_CRYPTO_CB_ONLY_ECC. */
     ret = _ecc_validate_public_key(key, 0, 1);
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
 #endif
     return ret;
@@ -13120,7 +13120,7 @@ int wc_ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY */
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     {
         int taint_ret = _ecc_import_x963_ex2(in, inLen, key, curve_id,
                                              untrusted);
@@ -13376,7 +13376,7 @@ static int ecc_export_ex(ecc_key* key, byte* qx, word32* qxLen,
 int wc_ecc_export_ex(ecc_key* key, byte* qx, word32* qxLen,
                  byte* qy, word32* qyLen, byte* d, word32* dLen, int encType)
 {
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     int taint_ret;
     /* a marked key's private material never leaves the boundary */
     if ((d != NULL) && WC_FIPS_KEY_EXPORT_REFUSED(key))
@@ -13420,7 +13420,7 @@ int wc_ecc_export_private_only(ecc_key* key, byte* out, word32* outLen)
         return BAD_FUNC_ARG;
     }
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* a marked key's private material never leaves the boundary */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
         return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
@@ -13486,7 +13486,7 @@ int wc_ecc_export_public_raw(ecc_key* key, byte* qx, word32* qxLen,
 int wc_ecc_export_private_raw(ecc_key* key, byte* qx, word32* qxLen,
                               byte* qy, word32* qyLen, byte* d, word32* dLen)
 {
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* a marked key's private material never leaves the boundary */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
         return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
@@ -13846,7 +13846,7 @@ int wc_ecc_import_private_key_ex(const byte* priv, word32 privSz,
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY */
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     {
         int taint_ret = _ecc_import_private_key_ex(priv, privSz, pub, pubSz,
                                                    key, curve_id);
@@ -14297,7 +14297,7 @@ static int wc_ecc_import_raw_private(ecc_key* key, const char* qx,
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY */
 
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     {
         int taint_ret = _ecc_import_raw_private(key, qx, qy, d, curve_id,
                                                 encType);

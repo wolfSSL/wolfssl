@@ -306,7 +306,7 @@ ASN Options:
 
 #ifdef HAVE_ECC
     #include <wolfssl/wolfcrypt/ecc.h>
-    #ifdef WC_FIPS_HAVE_TAINT_TRACKING
+    #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         #include <wolfssl/wolfcrypt/fips_test.h>
     #endif
 #endif
@@ -13855,7 +13855,7 @@ enum {
  * like the module's other ToDer exports, except in a CAVP test build.  The
  * key-mark arm is wolfssl-1ad113d7e9's; the taint-tracking arm is its in-tree
  * homolog. */
-#if defined(WC_FIPS_HAVE_TAINT_TRACKING)
+#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define ECC_PUB_EXPORT_INDICATION WC_FIPS_KEY_TAINT_INDICATION
 #elif defined(WC_HAVE_FIPS_KEY_MARK) && !defined(FIPS_NO_WRAPPERS)
     #define ECC_PUB_EXPORT_INDICATION WC_FIPS_NOT_APPROVED

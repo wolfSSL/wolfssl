@@ -739,7 +739,7 @@
     #define FIPS_NO_WRAPPERS
 #endif
 
-/* SSP taint tracking: with WC_FIPS_HAVE_TAINT_TRACKING defined, the
+/* SSP taint tracking: with WC_FIPS_HAVE_NATIVE_TAINT_TRACKING defined, the
  * fipsNotApproved member carries provenance/exposure bits (fips_test.h,
  * types.h, WC_FIPS_TAINT_*), and is maintained internal to the crypto
  * implementations.  The taint tracking matches the conditions for which the
@@ -748,9 +748,9 @@
  * through its own wrapper-resident point checks instead. */
 #if ((defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0) && \
       defined(WOLFSSL_FIPS_DEV_NO_POST)) || \
-     defined(WC_FIPS_WANT_TAINT_TRACKING)) && \
-     !defined(WC_FIPS_NO_TAINT_TRACKING)
-    #define WC_FIPS_HAVE_TAINT_TRACKING
+     defined(WC_FIPS_WANT_NATIVE_TAINT_TRACKING)) && \
+     !defined(WC_FIPS_NO_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
 #endif
 
 /* FIPS <v7.1 excludes RNG extras. */
@@ -4390,7 +4390,7 @@
     #endif
 #endif
 
-#if defined(HAVE_FIPS) && !defined(WC_FIPS_HAVE_TAINT_TRACKING) && \
+#if defined(HAVE_FIPS) && !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
     defined(HAVE_AESGCM) && defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED) && \
     !defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
     /* Below v7.0 the module does not implement wc_AesGcmEncrypt() as a

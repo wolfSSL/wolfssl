@@ -182,7 +182,7 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
  * WC_FIPS_NOT_APPROVED, so the indication can only be named textually, at
  * expansion in a function body.  WC_FIPS_KEY_TAINT_RESULT() evaluates ret
  * twice: pass a plain variable, never a call. */
-#ifdef WC_FIPS_HAVE_TAINT_TRACKING
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     #ifdef WOLFSSL_FIPS_DEV_NO_POST
         /* No fips.c service layer: FIPS_UNAPPROVED_E (error-crypt.h). */
         #define WC_FIPS_KEY_TAINT_INDICATION FIPS_UNAPPROVED_E
