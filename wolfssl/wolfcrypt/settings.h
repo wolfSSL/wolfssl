@@ -739,15 +739,15 @@
     #define FIPS_NO_WRAPPERS
 #endif
 
-/* SSP taint tracking: key objects carry a fipsTainted member with
- * provenance/exposure bits (types.h, WC_FIPS_TAINT_*), and the treatments
- * live in wolfCrypt proper (fips_test.h, WC_FIPS_KEY_TAINT_*).  Tainting is
- * the v8+ (master-lineage) generation's in-boundary semantics,
- * fips=dev-no-post included; the v7.x line indicates through its own
- * wrapper-resident point checks instead.  A 7.x lineage that adopts the
- * taint layer opts in by defining WC_FIPS_HAVE_TAINT_TRACKING; opt out
- * with WC_FIPS_NO_TAINT_TRACKING. */
-#if ((defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0)) || \
+/* SSP taint tracking: with WC_FIPS_HAVE_TAINT_TRACKING defined, the
+ * fipsNotApproved member carries provenance/exposure bits (fips_test.h,
+ * types.h, WC_FIPS_TAINT_*), and is maintained internal to the crypto
+ * implementations.  The taint tracking matches the conditions for which the
+ * FIPS layer returns WC_FIPS_NOT_APPROVED, and makes these semantics available
+ * in fips=dev-no-post configurations (wrapperless).  FIPS v7.x line indicates
+ * through its own wrapper-resident point checks instead. */
+#if ((defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0) && \
+      defined(WOLFSSL_FIPS_DEV_NO_POST)) || \
      defined(WC_FIPS_WANT_TAINT_TRACKING)) && \
      !defined(WC_FIPS_NO_TAINT_TRACKING)
     #define WC_FIPS_HAVE_TAINT_TRACKING
