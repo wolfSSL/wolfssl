@@ -29,10 +29,11 @@ typedef struct {
     TEST_FUNC func;
     byte run:1;
     byte fail:1;
+    byte exclude:1;
 } TEST_CASE;
 
-#define TEST_DECL(func) { NULL, #func, func, 0, 0 }
-#define TEST_DECL_GROUP(group, func) { group, #func, func, 0, 0 }
+#define TEST_DECL(func) { NULL, #func, func, 0, 0, 0 }
+#define TEST_DECL_GROUP(group, func) { group, #func, func, 0, 0, 0 }
 
 #endif /* WOLFCRYPT_TEST_API_DECL_H */
 

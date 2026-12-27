@@ -70,6 +70,7 @@ static void UnitTest_Usage(void)
     printf(" --stopOnFail      Stops API testing on first failure.\n");
     printf(" --groups          List known group names.\n");
     printf(" --group <string>  Functions in this group are tested.\n");
+    printf(" --no-group <string>  Functions in this group are not tested.\n");
     printf(" -<number>         Run the API test identified by number.\n");
     printf("                   Can be specified multiple times.\n");
     printf(" -<string>         Run the API test identified by name.\n");
@@ -100,7 +101,8 @@ int unit_test(int argc, char** argv)
 #ifdef WOLFSSL_FORCE_MALLOC_FAIL_TEST
     /* The fail count is the first argument after the leading options. */
     for (i = 1; i < argc && argv[i][0] == '-'; i++) {
-        if (XSTRCMP(argv[i], "--group") == 0) {
+        if ((XSTRCMP(argv[i], "--group") == 0) ||
+            (XSTRCMP(argv[i], "--no-group") == 0)) {
             i++;
         }
     }
@@ -251,6 +253,19 @@ int unit_test(int argc, char** argv)
                 goto exit;
             }
             allTesting = 0;
+            argc--;
+            argv++;
+        }
+        else if (XSTRCMP(argv[1], "--no-group") == 0) {
+            if (argc == 2) {
+                fprintf(stderr, "No group name supplied\n");
+                ret = -1;
+                goto exit;
+            }
+            ret = ApiTest_ExcludeGroup(argv[2]);
+            if (ret != 0) {
+                goto exit;
+            }
             argc--;
             argv++;
         }

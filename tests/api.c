@@ -51163,6 +51163,36 @@ int ApiTest_RunGroup(char* name)
     return 0;
 }
 
+/* Exclude the named group's test cases; every other case still runs.
+ * For per-scenario coverage trims (an expensive group under valgrind)
+ * without enumerating the kept groups, and without disturbing the
+ * all-testing default.
+ *
+ * @param [in]  name  Name of group to exclude.
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when name is not a known group.
+ */
+int ApiTest_ExcludeGroup(char* name)
+{
+    int i;
+    int cnt = 0;
+
+    for (i = 0; i < TEST_CASE_CNT; i++) {
+        if ((testCases[i].group != NULL) &&
+                (XSTRCMP(testCases[i].group, name) == 0)) {
+            testCases[i].exclude = 1;
+            cnt++;
+        }
+    }
+
+    if (cnt == 0) {
+        printf("Group name not found: %s\n", name);
+        printf("Use --groups to see all test group names.\n");
+        return BAD_FUNC_ARG;
+    }
+    return 0;
+}
+
 /* Add test case with index to the list to run.
  *
  * @param [in]  idx  Index of test case to run starting at 1.
@@ -51343,8 +51373,8 @@ int ApiTest(void)
         #endif
 
             /* When not testing all cases then skip if not marked for running.
-             */
-            if (!testAll && !testCases[i].run) {
+             * An excluded case is skipped in every mode. */
+            if ((!testAll && !testCases[i].run) || testCases[i].exclude) {
                 continue;
             }
 

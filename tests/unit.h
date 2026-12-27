@@ -499,6 +499,7 @@ void ApiTest_StopOnFail(void);
 void ApiTest_PrintTestCases(void);
 void ApiTest_PrintGroups(void);
 int ApiTest_RunGroup(char* name);
+int ApiTest_ExcludeGroup(char* name);
 int ApiTest_RunIdx(int idx);
 int ApiTest_RunPartName(char* name);
 int ApiTest_RunName(char* name);
