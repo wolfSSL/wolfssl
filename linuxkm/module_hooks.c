@@ -172,13 +172,6 @@ static int wolfcrypt_inited;
 static int wolfssl_inited;
 #endif
 
-#if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
-    #define WC_LINUXKM_WOLFCRYPT_VERSION() wolfCrypt_GetVersion_fips()
-#else
-    #define WC_LINUXKM_WOLFCRYPT_VERSION() \
-        "wolfCrypt " LIBWOLFSSL_VERSION_STRING
-#endif
-
 static void wc_linuxkm_deinstall(void);
 
 static int libwolfssl_cleanup(void) {
@@ -207,7 +200,13 @@ static int libwolfssl_cleanup(void) {
     if (ret != 0)
         pr_err("ERROR: wolfCrypt_Cleanup() failed: %s\n", wc_GetErrorString(ret));
     else
-        pr_info("%s cleanup complete.\n", WC_LINUXKM_WOLFCRYPT_VERSION());
+    {
+    #if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+        pr_info("FIPS %s (libwolfssl %s) cleanup complete.\n", wolfCrypt_GetVersion_fips(), LIBWOLFSSL_VERSION_STRING);
+    #else
+        pr_info("libwolfssl %s cleanup complete.\n", LIBWOLFSSL_VERSION_STRING);
+    #endif
+    }
 
 #if defined(WOLFSSL_USE_SAVE_VECTOR_REGISTERS) && defined(HAVE_FIPS)
     wc_linuxkm_free_svr_states();
@@ -1824,28 +1823,22 @@ static int wolfssl_init(void)
     #endif
 #endif
 
-#ifdef WOLFCRYPT_ONLY
-    pr_info("%s loaded%s"
-            ".\nSee https://www.wolfssl.com/ for more information.\n"
-            "wolfCrypt Copyright (C) 2006-present wolfSSL Inc.  Licensed under " WOLFSSL_LICENSE ".\n",
-            WC_LINUXKM_WOLFCRYPT_VERSION(),
+#if defined(HAVE_FIPS) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    pr_info("FIPS %s (libwolfssl %s) loaded%s.\n",
+            wolfCrypt_GetVersion_fips(), LIBWOLFSSL_VERSION_STRING,
+#else
+    pr_info("libwolfssl %s loaded%s.\n",
+            LIBWOLFSSL_VERSION_STRING,
+#endif
 #ifdef CONFIG_MODULE_SIG
             THIS_MODULE->sig_ok ? " with valid module signature" : " without valid module signature"
 #else
             ""
 #endif
         );
-#else
-    pr_info("wolfSSL " LIBWOLFSSL_VERSION_STRING " loaded%s"
-            ".\nSee https://www.wolfssl.com/ for more information.\n"
-            "wolfSSL Copyright (C) 2006-present wolfSSL Inc.  Licensed under " WOLFSSL_LICENSE ".\n",
-#ifdef CONFIG_MODULE_SIG
-            THIS_MODULE->sig_ok ? " with valid module signature" : " without valid module signature"
-#else
-            ""
-#endif
-        );
-#endif
+
+    pr_info("See https://www.wolfssl.com/ for more information.\n"
+            "wolfSSL Copyright (C) 2006-present wolfSSL Inc.  Licensed under " WOLFSSL_LICENSE ".\n");
 
     return 0;
 }
