@@ -6965,13 +6965,15 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 
 /* One generated GCM IV per key (SP 800-38D 8.2, 8.3) -- module policy, so
  * FIPS builds only: outside FIPS, regenerating an IV under one key is random
- * IV mode (SP 800-38D 8.2.2) and stays allowed. Ports with their own
- * wc_AesGcmSetKey() never release the lock, so software GCM only. */
+ * IV mode (SP 800-38D 8.2.2) and stays allowed. Only the v7.0.0+ modules
+ * implement the lock: the frozen v5/v6 aes.[ch] predate it. Ports with
+ * their own wc_AesGcmSetKey() never release the lock, so software GCM
+ * only. */
 #if defined(HAVE_AESGCM) && !defined(NO_AES) && !defined(WC_NO_RNG) && \
     !defined(WOLFSSL_AFALG) && !defined(WOLFSSL_KCAPI_AES) && \
     !defined(WOLFSSL_DEVCRYPTO_AES) && !defined(WOLFSSL_TI_CRYPT) && \
-    defined(HAVE_FIPS) && !defined(HAVE_SELFTEST) && \
-    !defined(WC_AESGCM_IV_LOCK)
+    defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+    !defined(HAVE_SELFTEST) && !defined(WC_AESGCM_IV_LOCK)
     #define WC_AESGCM_IV_LOCK
 #endif
 
