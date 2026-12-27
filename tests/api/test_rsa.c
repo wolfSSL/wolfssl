@@ -299,8 +299,20 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
             (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
         ret = wc_RsaSSL_Verify(sig, sizeof(sig), out, sizeof(out), &small);
+
+        /* The v7.x modules refuse verify under 2048 bits (FIPS 186-5
+         * sec 5.1), as does the non-FIPS RSA_MIN_SIZE floor.  The v8
+         * (master-lineage) module admits the size for legacy use
+         * (SP 800-131Ar2 sec 3): the garbage signature fails at
+         * unpadding, not at the size gate. */
+        ret = wc_RsaSSL_Verify(sig, sizeof(sig), out, sizeof(out), &small);
+    #if defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0)
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(RSA_PAD_E));
+    #else
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
             (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+    #endif
+
         DoExpectIntEQ(wc_FreeRsaKey(&small), 0);
         DoExpectIntEQ(wc_FreeRng(&rng), 0);
     }
@@ -4040,9 +4052,16 @@ int test_wc_RsaPublicParams(void)
         sizeof(e65537), 0), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
     ExpectIntEQ(test_rsa_params_op(&rng, 384, 0x45, e65537,
         sizeof(e65537), 0), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
-    /* Verification included: FIPS 186-5 sec 5.1 scopes every RSA use. */
+    /* The v7.x modules refuse the odd size for every RSA use; the v8
+     * exemption admits verification (SP 800-131Ar2 sec 3) where the math
+     * can compute a 2049-bit modexp. */
+#if FIPS_VERSION3_GE(8,0,0) && !defined(WOLFSSL_SP_MATH)
+    ExpectIntEQ(test_rsa_params_op(&rng, 257, 0x01, e65537,
+        sizeof(e65537), 1), WC_NO_ERR_TRACE(RSA_PAD_E));
+#else
     ExpectIntEQ(test_rsa_params_op(&rng, 257, 0x01, e65537,
         sizeof(e65537), 1), WC_NO_ERR_TRACE(WC_KEY_SIZE_E));
+#endif
     ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e3, sizeof(e3), 0),
         WC_NO_ERR_TRACE(MP_EXPTMOD_E));
     ExpectIntEQ(test_rsa_params_op(&rng, 256, 0xc5, e65536,
