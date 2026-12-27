@@ -32563,7 +32563,7 @@ static wc_test_ret_t rng_drbg_flavor_flags_test(void)
  * establishing call itself delivers the indicator; where it doesn't yet,
  * the call goes direct and returns 0. */
 #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS) && defined(wc_InitRngNonce_UserSeed)
+    !defined(FIPS_NO_WRAPPERS) && FIPS_VERSION3_GE(7,1,0)
     #define USER_SEED_INIT_OK WC_FIPS_NOT_APPROVED
 #else
     #define USER_SEED_INIT_OK 0
