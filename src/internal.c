@@ -43426,7 +43426,7 @@ static int DoSessionTicket(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 const byte* MaskCurve25519PeerKey(const byte* pub, word32 pubSz,
                                   byte maskBuf[CURVE25519_KEYSIZE])
 {
-    if (pubSz != CURVE25519_KEYSIZE) {
+    if (pub == NULL || pubSz != CURVE25519_KEYSIZE) {
         return pub;
     }
 
