@@ -71539,6 +71539,17 @@ static wc_test_ret_t ed448_kat_test(ed448_key* key, ed448_key* key2)
 #endif /* HAVE_ED448_VERIFY */
 
         /* test api for import/exporting keys */
+
+        /* As in ed25519_kat_test(): clear key2's unrelated private
+         * key before the public-only round-trip -- the v7.x boundary
+         * checks an imported public key against any resident private
+         * key, trusted or not.  (Before the export buffers are set up:
+         * an ERROR_OUT here would leak them.) */
+        wc_ed448_free(key2);
+        ret = wc_ed448_init(key2);
+        if (ret != 0)
+            ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_ed448_kat);
+
         {
             word32 exportPSz = ED448_KEY_SIZE;
             word32 exportSSz = ED448_KEY_SIZE;
@@ -71558,14 +71569,6 @@ static wc_test_ret_t ed448_kat_test(ed448_key* key, ed448_key* key2)
             }
 #endif
 
-            /* As in ed25519_kat_test(): clear key2's unrelated private
-             * key before the public-only round-trip -- the v7.x boundary
-             * checks an imported public key against any resident private
-             * key, trusted or not. */
-            wc_ed448_free(key2);
-            ret = wc_ed448_init(key2);
-            if (ret != 0)
-                ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_ed448_kat);
             do {
                 if (wc_ed448_export_public(key, exportPKey, &exportPSz) != 0) {
                     ret = WC_TEST_RET_ENC_I(i);
