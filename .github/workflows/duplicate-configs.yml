@@ -64,6 +64,9 @@ jobs:
           packages: autoconf automake libtool build-essential bubblewrap ccache gcc-multilib libpcap-dev zlib1g-dev
           ghcr-debs-tag: ubuntu-24.04-minimal
 
+      - name: Allow unprivileged user namespaces (for bwrap)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
       - name: Find duplicate configs
         run: |
           .github/scripts/find-duplicate-configs.py -o duplicate-configs \
