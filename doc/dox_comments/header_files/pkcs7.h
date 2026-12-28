@@ -361,6 +361,11 @@ int wc_PKCS7_EncodeSignedData_ex(wc_PKCS7* pkcs7, const byte* hashBuf,
     memory.
     Empty content is a NULL pkcs7->content with a contentSz of 0; a non-NULL
     content with a contentSz of 0 is rejected with BAD_FUNC_ARG.
+    A constructed eContent OCTET STRING needs at least one part, and each part
+    must be a primitive OCTET STRING. One whose parts do not end where its
+    length or its end-of-contents octets say is rejected with ASN_PARSE_E. With
+    NO_PKCS7_STREAM an indefinite-length eContent is supported only with
+    ASN_BER_TO_DER, and when every length around it is indefinite too.
 
     \return 0 Returned on successfully extracting the information
     from the message
