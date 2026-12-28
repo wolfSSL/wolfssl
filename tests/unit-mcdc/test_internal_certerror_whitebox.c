@@ -57,6 +57,7 @@
     !defined(ALLOW_INVALID_CERTSIGN) && !defined(AllocDer)
 #define WB_CHAIN_USAGE
 static int wb_usage_row;
+enum { WB_DER_NORMAL, WB_DER_FAILED, WB_DER_EMPTY };
 static int wb_der_error;
 
 /* Preserve the parsed CA and its public key. Vary only the decoded
@@ -74,7 +75,9 @@ static int wb_parse_ca(DecodedCert* cert, int type, int verify,
 }
 #define ParseCertEx wb_parse_ca
 #define AllocDer(out, len, type, heap) \
-    (wb_der_error ? MEMORY_E : AllocDer(out, len, type, heap))
+    (wb_der_error == WB_DER_FAILED ? MEMORY_E : \
+     wb_der_error == WB_DER_EMPTY ? (*(out) = NULL, 0) : \
+     AllocDer(out, len, type, heap))
 #endif
 #include <src/internal.c>
 #ifdef WB_CHAIN_USAGE
@@ -285,13 +288,16 @@ static int wb_chain_signers(WOLFSSL_CTX* ctx)
 #ifdef WB_CHAIN_USAGE
     {
         int row;
-        for (row = 1; row <= 5; ++row) {
+        for (row = 1; row <= 6; ++row) {
             Signer* signer = NULL;
             int created;
             int ret;
 
-            wb_usage_row = row == 5 ? 4 : row;
-            wb_der_error = row == 5;
+            /* The last two rows distinguish an allocator error from a
+             * successful return with no buffer. Neither installs a signer. */
+            wb_usage_row = row > 4 ? 4 : row;
+            wb_der_error = row == 6 ? WB_DER_EMPTY :
+                          (row == 5 ? WB_DER_FAILED : WB_DER_NORMAL);
             ret = ProcessPeerCertMakeChainSigner(ssl, &ca, WOLFSSL_TEMP_CA,
                                                   &signer);
             wb_usage_row = wb_der_error = 0;
@@ -300,7 +306,7 @@ static int wb_chain_signers(WOLFSSL_CTX* ctx)
                 wc_local_FreeSigner(signer, SSL_CM(ssl)->heap);
             if (ret != (row == 1 ? WC_NO_ERR_TRACE(NOT_CA_ERROR) :
                        (row == 5 ? WC_NO_ERR_TRACE(MEMORY_E) : 0)) ||
-                created != (row != 1 && row != 5))
+                created != (row > 1 && row <= 4))
                 goto done;
         }
     }
@@ -370,6 +376,60 @@ done:
 
 #ifndef NO_WOLFSSL_CLIENT
 #if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER)
+static int wb_cert_want_write(WOLFSSL* ssl, char* buf, int size, void* ctx)
+{
+    (void)ssl;
+    (void)buf;
+    (void)size;
+    (void)ctx;
+    return WOLFSSL_CBIO_ERR_WANT_WRITE;
+}
+
+/* A chain alone must not be copied when an application supplies an empty
+ * leaf buffer. Stop at the first write and check the queued bytes. */
+static int wb_empty_leaf(WOLFSSL_CTX* ctx)
+{
+    byte data[] = { 0x30, 0x00 };
+    byte issuer[] = { 0, 0, 2, 0x30, 0x00 };
+    DerBuffer leaf, chain;
+    int row;
+
+    XMEMSET(&leaf, 0, sizeof(leaf));
+    XMEMSET(&chain, 0, sizeof(chain));
+    leaf.buffer = data;
+    chain.buffer = issuer;
+    chain.length = sizeof(issuer);
+    for (row = 0; row < 2; ++row) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int failed;
+        word32 hdr = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
+        word32 expected = hdr + CERT_HEADER_SZ;
+        if (row)
+            expected += CERT_HEADER_SZ + sizeof(data) + sizeof(issuer);
+
+        if (ssl == NULL)
+            return 1;
+        ssl->version = MakeTLSv1_2();
+        ssl->options.tls1_3 = 0;
+        ssl->options.groupMessages = 0;
+        ssl->CBIOSend = wb_cert_want_write;
+        ssl->options.sendVerify = SEND_CERT;
+        leaf.length = row ? sizeof(data) : 0;
+        ssl->buffers.certificate = &leaf;
+        ssl->buffers.certChain = &chain;
+        failed = SendCertificate(ssl) != WC_NO_ERR_TRACE(WANT_WRITE) ||
+            ssl->buffers.outputBuffer.length != expected ||
+            (row && XMEMCMP(ssl->buffers.outputBuffer.buffer +
+                expected - sizeof(issuer), issuer, sizeof(issuer)) != 0);
+        ssl->buffers.certificate = NULL;
+        ssl->buffers.certChain = NULL;
+        wolfSSL_free(ssl);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+
 /* No certificate was installed. Both certificate formats must report the
  * missing buffer, and anonymous handshakes must omit CertificateRequest. */
 static int wb_cert_selection(WOLFSSL_CTX* ctx)
@@ -740,7 +800,7 @@ int main(void)
     failed = 0;
 #ifndef NO_WOLFSSL_CLIENT
 #if !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_SERVER)
-    if (wb_cert_selection(ctx)) {
+    if (wb_empty_leaf(ctx) || wb_cert_selection(ctx)) {
         puts("unexpected certificate selection");
         failed = 1;
     }

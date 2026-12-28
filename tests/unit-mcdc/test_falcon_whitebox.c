@@ -47,8 +47,7 @@
  * correctly-sized buffers. Decisions whose remaining half is only reachable from
  * a genuine mid-computation error (PRNG squeeze failure, bigint overflow, an
  * out-of-range coefficient the sampler bounds forbid, a degenerate/non-invertible
- * key) are documented as WB_NOTE residuals rather than forced unsafely. main()
- * always returns 0 so the harness keeps the variant.
+ * key) are documented as WB_NOTE residuals. Failures invalidate the run.
  */
 
 #include <wolfssl/wolfcrypt/settings.h>
@@ -88,7 +87,39 @@ static int wb_falcon_squeeze(wc_Shake* shake, byte* out, word32 blocks)
 #define WB_FALCON_DRAW_TEST
 #define wc_Shake256_SqueezeBlocks wb_falcon_squeeze
 #endif
+#if defined(HAVE_FALCON) && !defined(WOLFSSL_FALCON_VERIFY_ONLY) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_FALCON_IFFT
+/* The backend and its callers share a translation unit. Leave the
+ * prototype and definition (second argument "unsigned logn") intact
+ * and redirect calls (second argument "logn") to the wrapper. */
+static void wb_ifft(word64* data, unsigned logn);
+#define WB_PARAM_unsigned unused, falcon_iFFT,
+#define WB_IFFT_NAME(first, name, ...) name
+#define WB_IFFT_SELECT(arg) WB_IFFT_NAME(arg, wb_ifft, unused)
+#define falcon_iFFT(data, n) WB_IFFT_SELECT(WB_PARAM_ ## n)(data, n)
+#endif
 #include <wolfcrypt/src/falcon.c>
+#ifdef WB_FALCON_IFFT
+#undef falcon_iFFT
+#undef WB_IFFT_SELECT
+#undef WB_IFFT_NAME
+#undef WB_PARAM_unsigned
+
+/* Only the first inverse transform at the requested depth reports a
+ * conversion boundary. All other transforms use the real backend. */
+static unsigned wb_fault_logn;
+static fpr wb_fault_value;
+
+static void wb_ifft(word64* data, unsigned logn)
+{
+    falcon_iFFT(data, logn);
+    if (wb_fault_logn != 0 && wb_fault_logn == logn) {
+        data[0] = wb_fault_value;
+        wb_fault_logn = 0;
+    }
+}
+#endif
 #ifdef WB_FALCON_DRAW_TEST
 #undef wc_Shake256_SqueezeBlocks
 #endif
@@ -1507,6 +1538,22 @@ static void wb_solve_ntru_lim(WC_RNG* rng)
         WB_FAIL("solve_NTRU: keygen(logn=5) failed; lim vectors skipped");
     }
     else {
+#ifdef WB_FALCON_IFFT
+        /* The same test key must succeed normally and be rejected at
+         * either conversion limit reported by the depth-one backend. */
+        int row;
+        if (solve_NTRU(logn, Fout, Gout, f, g, 127, (word32*)tmpbuf) != 1)
+            WB_FAIL("solve_NTRU control failed");
+        for (row = 0; row < 2; row++) {
+            wb_fault_logn = logn - 1;
+            wb_fault_value = row ? fpr_ptwo63m1 : fpr_mtwo63m1;
+            if (solve_NTRU(logn, Fout, Gout, f, g, 127,
+                    (word32*)tmpbuf) != 0 || wb_fault_logn != 0) {
+                WB_FAIL("inverse transform limit was not rejected");
+            }
+            wb_fault_logn = 0;
+        }
+#endif
         /* cond0 TRUE: no coefficient of F can fit in [-0, 0]. */
         if (solve_NTRU(logn, Fout, Gout, f, g, 0, (word32*)tmpbuf) != 0) {
             WB_FAIL("solve_NTRU(lim=0) expected the range rejection");
@@ -2371,25 +2418,6 @@ static void wb_getkeyoid_set_level_oom(WC_RNG* rng)
  * ------------------------------------------------------------------ */
 static void wb_residuals(void)
 {
-    /* Re-examined in step 7 (2026-08-20); still open, and the reasoning is in
-     * the exclusion record so it is not redone. Two dead ends were ruled out for
-     * good: an all-zero (f, g) makes the denominator exactly 0, and 0/0 gives
-     * NaN, whose comparison makes the FIRST operand true -- a row that is
-     * already covered; and the wb_solve_ntru_babai_clamp trick above (256
-     * keygens at logn = 3) does not transfer, because that clamp is at
-     * +-(2^31-1) on a RESCALED coefficient while this one is at +-(2^63-1) on
-     * an unscaled ratio, which at logn = 3 would need ||(f,g)(zeta)||^2 near
-     * 1e-15 -- excluded by the field-norm floor (the norm is a non-zero
-     * integer, so one tiny slot forces the others large). The norm floor is
-     * also why this is NOT an exclusion: at the production degrees it only
-     * bounds the slot below by about 2^-10000, i.e. it bounds |z| by nothing
-     * useful. */
-    WB_NOTE("residual: solve_NTRU_binary_depth1 !fpr_lt(z,+-2^63) halves: the "
-            "Babai coefficient is bounded by sqrt(|F|^2+|G|^2)/sqrt(|f|^2+"
-            "|g|^2) with |F|,|G| < 2^61 (2-word CRT limbs), so |z| >= 2^63 "
-            "needs both depth-1 field norms to nearly vanish at one FFT slot; "
-            "x^n+1 is irreducible over Q so they never vanish exactly, but no "
-            "usable lower bound exists either -- see the exclusion record");
 #if defined(WOLFSSL_FALCON_VERIFY_ONLY) || defined(WOLFSSL_NO_FALCON_LEVEL1)
     WB_NOTE("residual: check_key ft[i]==0 half: the vector is a decoded "
             "Falcon-512 key with a nowhere-invertible f, which this build "
@@ -2510,6 +2538,6 @@ int main(void)
     }
     printf("done (%d note%s, %s)\n", wb_notes, (wb_notes == 1) ? "" : "s",
         wb_fail ? "with failures" : "ok");
-    return 0;
+    return wb_fail;
 #endif
 }

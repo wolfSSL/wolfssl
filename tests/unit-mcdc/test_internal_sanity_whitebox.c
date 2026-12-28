@@ -64,7 +64,55 @@
 
 #include <wolfssl/options.h>
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/internal.h>
+
+#if !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_WOLFSSL_CLIENT)
+#ifdef WOLFSSL_TLS13
+/* The real parser rejects the version that selects this dispatcher.
+ * Model a successful handoff for just the control connection. */
+static WOLFSSL* wb_accepted;
+static int wb_hello_result(WOLFSSL* ssl, const byte* input, word32* idx,
+    word32 sz, byte* type)
+{
+    if (ssl == wb_accepted) {
+        *idx += sz;
+        return 0;
+    }
+    return DoTls13ServerHello(ssl, input, idx, sz, type);
+}
+#define DoTls13ServerHello wb_hello_result
+#endif
+#ifdef WOLFSSL_DTLS
+/* Intercept only the call with the literal change_cipher_hs argument.
+ * Keep the static definition and all other callers unchanged. */
+static int wb_ccs_check(WOLFSSL* ssl, byte type);
+#define WB_CCS_change_cipher_hs unused, wb_ccs_check,
+#define WB_CHECK_NAME(first, name, ...) name
+#define WB_CHECK_SELECT(arg) WB_CHECK_NAME(arg, SanityCheckMsgReceived, unused)
+#define SanityCheckMsgReceived(s, t) WB_CHECK_SELECT(WB_CCS_ ## t)(s, t)
+#endif
+#endif
+
 #include <src/internal.c>
+#ifdef DoTls13ServerHello
+#undef DoTls13ServerHello
+#endif
+#ifdef WB_CCS_change_cipher_hs
+#undef SanityCheckMsgReceived
+#undef WB_CHECK_SELECT
+#undef WB_CHECK_NAME
+#undef WB_CCS_change_cipher_hs
+#define WB_CCS_CHECK
+static WOLFSSL* wb_ccs_fault;
+static int wb_ccs_check(WOLFSSL* ssl, byte type)
+{
+    if (ssl == wb_ccs_fault)
+        return WC_NO_ERR_TRACE(SANITY_MSG_E);
+    return SanityCheckMsgReceived(ssl, type);
+}
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -1128,7 +1176,7 @@ static int wb_server_hello_alert(WOLFSSL_CTX* ctx)
 {
     int row;
     int failed = 0;
-    for (row = 0; row < 2; row++) {
+    for (row = 0; row < 3; row++) {
         byte msg[2 + RAN_LEN + 1] = { SSLv3_MAJOR, TLSv1_3_MINOR };
         word32 idx = 0;
         WOLFSSL* ssl = wolfSSL_new(ctx);
@@ -1137,12 +1185,19 @@ static int wb_server_hello_alert(WOLFSSL_CTX* ctx)
             return 1;
         ssl->CBIOSend = wb_send_sink;
         ssl->version.minor = TLSv1_3_MINOR;
-        if (row) {
+        if (row == 1) {
             ssl->alert_history.last_tx.level = alert_fatal;
             ssl->alert_history.last_tx.code = handshake_failure;
         }
+        wb_accepted = row == 2 ? ssl : NULL;
         ret = DoServerHello(ssl, msg, &idx, sizeof(msg));
-        if (ret != WC_NO_ERR_TRACE(VERSION_ERROR) ||
+        wb_accepted = NULL;
+        if (row == 2) {
+            if (ret != 0 || idx != sizeof(msg) ||
+                    ssl->alert_history.last_tx.level != -1)
+                failed = 1;
+        }
+        else if (ret != WC_NO_ERR_TRACE(VERSION_ERROR) ||
                 ssl->alert_history.last_tx.level != alert_fatal ||
                 ssl->alert_history.last_tx.code !=
                     (row ? handshake_failure :
@@ -1284,6 +1339,38 @@ static int wb_hello_options(WOLFSSL_CTX* ctx)
 #endif
 #endif
 
+#ifdef WB_CCS_CHECK
+/* DTLS ignores duplicates and out-of-order CCS messages. Any other
+ * failure from the ordering check must reach the caller. */
+static int wb_ccs_errors(WOLFSSL_CTX* ctx)
+{
+    int row;
+    int failed = 0;
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+        if (ssl == NULL || GrowInputBuffer(ssl, 1, 0) != 0) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        ssl->buffers.inputBuffer.buffer[0] = 1;
+        ssl->buffers.inputBuffer.length = ssl->curSize = 1;
+        ssl->msgsReceived.got_change_cipher = row == 0;
+        wb_ccs_fault = row == 2 ? ssl : NULL;
+        ret = DoChangeCipherSpecTls12(ssl);
+        wb_ccs_fault = NULL;
+        if (ret != (row == 2 ? WC_NO_ERR_TRACE(SANITY_MSG_E) : 0) ||
+                ssl->buffers.inputBuffer.idx != 1 ||
+                ssl->msgsReceived.got_change_cipher != (row == 0)) {
+            printf("DTLS CCS row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+#endif
+
 int main(void)
 {
     /* Every message type with an arm, plus one with none, for the default. */
@@ -1381,6 +1468,10 @@ int main(void)
     !defined(NO_RSA)
         if (dtlsCtx != NULL)
             failed |= wb_message_order(dtlsCtx, 1);
+#endif
+#ifdef WB_CCS_CHECK
+        if (dtlsCtx != NULL)
+            failed |= wb_ccs_errors(dtlsCtx);
 #endif
         wolfSSL_CTX_free(dtlsCtx);
     }

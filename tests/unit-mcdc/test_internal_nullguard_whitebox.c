@@ -2317,6 +2317,23 @@ static int wb_ticket_size(void)
     wolfSSL_CTX_free(ctx);
     if (ssl == NULL)
         return 1;
+#ifdef WOLFSSL_TLS13
+    /* An ID-sized identity may name a session only on TLS 1.3. Disable
+     * the cache so that a lookup misses and no ticket is consumed. */
+    for (row = 0; row <= 1; row++) {
+        byte id[ID_LEN] = { 0 };
+        PreSharedKey psk;
+        XMEMSET(&psk, 0, sizeof(psk));
+        ssl->options.sessionCacheOff = 1;
+        ssl->version.minor = row ? TLSv1_3_MINOR : TLSv1_2_MINOR;
+        psk.identity = id;
+        psk.identityLen = sizeof(id);
+        if (DoClientTicket_ex(ssl, &psk, 0) != WOLFSSL_TICKET_RET_REJECT ||
+                psk.decryptRet != PSK_DECRYPT_FAIL || psk.it != NULL)
+            failed = 1;
+    }
+    ssl->version.minor = TLSv1_2_MINOR;
+#endif
     ssl->options.createTicket = 0;
     ssl->keys.encryptionOn = 1;
     ssl->encrypt.setup = 1;
@@ -2334,6 +2351,27 @@ static int wb_ticket_size(void)
         if (ret != WC_NO_ERR_TRACE(MEMORY_E) || wb_ticket_bytes != expected)
             failed = 1;
     }
+#ifndef WOLFSSL_NO_DEF_TICKET_ENC_CB
+    /* With an excessive lifetime hint a fresh ticket is suppressed. A
+     * retry retains the already prepared ticket, even with that hint. */
+    ssl->ctx->ticketEncCb = DefTicketEncCb;
+    ssl->ctx->ticketHint = WOLFSSL_TICKET_KEY_LIFETIME;
+    for (row = 0; row < 3; row++) {
+        int ret;
+        ssl->options.createTicket = row != 0;
+        ssl->options.buildingMsg = row == 2;
+        ssl->session->ticketLen = 1;
+        mcdc_fa_install();
+        (void)wolfSSL_SetAllocators(wb_ticket_alloc, mcdc_fa_free,
+            mcdc_fa_realloc);
+        ret = SendTicket(ssl);
+        mcdc_fa_restore();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) ||
+                ssl->session->ticketLen != (row != 1))
+            failed = 1;
+    }
+    ssl->session->ticketLen = 0;
+#endif
     ssl->encrypt.setup = 0;
     ssl->keys.encryptionOn = 0;
     wolfSSL_free(ssl);

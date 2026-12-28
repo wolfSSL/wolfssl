@@ -37,8 +37,7 @@
  * same justification the campaign uses for the 200 static functions in tls.c.
  *
  * Rules this file must satisfy, each learned the hard way:
- *   - main() ALWAYS returns 0. A non-zero exit marks the variant failed and
- *     discards its entire profile, including the parts that worked.
+ *   - Return a failure if an assertion fails so the profile is discarded.
  *   - Vectors come in pairs in ONE binary. A rejection with no accepting
  *     partner demonstrates no independence pair and adds no coverage.
  *   - It compiles under every variant of the module, with a skip stub for the
@@ -73,7 +72,38 @@ static int wb_cookie_error;
 #define wc_HmacInit(h, heap, dev) \
     (wb_cookie_error ? WC_HW_E : wc_HmacInit(h, heap, dev))
 #endif
+#if defined(WOLFSSL_DTLS13) && defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_PSK)
+static const WOLFSSL* wb_share_ssl;
+static byte wb_searched;
+static int wb_choices;
+static int wb_retries;
+
+/* A retry can reuse a previous key share without searching again. An
+ * unsuccessful fresh search must request a group in HelloRetryRequest. */
+static int wb_choose_share(const WOLFSSL* ssl, TLSX* ext, byte first,
+    byte second, KeyShareEntry** share, byte* searched)
+{
+    if (ssl != wb_share_ssl)
+        return TLSX_KeyShare_Choose(ssl, ext, first, second, share, searched);
+    wb_choices++;
+    *share = NULL;
+    *searched = wb_searched;
+    return 0;
+}
+
+static int wb_retry_group(const WOLFSSL* ssl, TLSX** ext)
+{
+    if (ssl == wb_share_ssl)
+        wb_retries++;
+    return TLSX_KeyShare_SetSupported(ssl, ext);
+}
+#define TLSX_KeyShare_Choose wb_choose_share
+#define TLSX_KeyShare_SetSupported wb_retry_group
+#endif
 #include <src/dtls.c>
+#undef TLSX_KeyShare_Choose
+#undef TLSX_KeyShare_SetSupported
 #undef wc_HmacInit
 
 #include <stdio.h>
@@ -396,6 +426,20 @@ static void wb_stateless_reply_psk(WOLFSSL* ssl)
         ext_modes_dhe);
     XMEMCPY(exts + n, ext_psk, sizeof(ext_psk)); n += sizeof(ext_psk);
     wb_psk_send(ssl, exts, n, 0x13, 0x01);
+
+#ifdef HAVE_SUPPORTED_CURVES
+    wb_share_ssl = ssl;
+    for (wb_searched = 0; wb_searched <= 1; wb_searched++) {
+        wb_choices = wb_retries = 0;
+        wb_psk_send(ssl, exts, n, 0x13, 0x01);
+        if (wb_choices != 1 || wb_retries != wb_searched) {
+            printf("PSK search %d got %d choices and %d retries\n",
+                wb_searched, wb_choices, wb_retries);
+            g_fail = 1;
+        }
+    }
+    wb_share_ssl = NULL;
+#endif
 
     /* V2: PSK + PSK_KE + all exts -> 845 c0-F, 863 c0-T c1-T */
     n = 0;

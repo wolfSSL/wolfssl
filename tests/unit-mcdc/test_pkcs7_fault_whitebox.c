@@ -53,7 +53,84 @@
  * per-guard comments below and the final report for what is targeted here.
  */
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/wolfcrypt/pkcs7.h>
+
+#if !defined(NO_PKCS7_STREAM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#include <wolfssl/wolfcrypt/asn.h>
+
+/* Model a successful tag length parse with a cursor past the input. */
+static const byte* wb_tag;
+static int wb_tag_length(const byte* in, word32* idx, int* len, word32 sz,
+    int check)
+{
+    int ret = GetLength_ex(in, idx, len, sz, check);
+    if (ret >= 0 && in == wb_tag && wb_tag != NULL) {
+        wb_tag = NULL;
+        *idx = sz + 1;
+    }
+    return ret;
+}
+#define GetLength_ex wb_tag_length
+
+/* Both helpers are private to pkcs7.c. Select calls with first argument
+ * pkcs7, leaving their definitions (first argument wc_PKCS7*) intact. */
+static int wb_end(wc_PKCS7*, word32*, word32*);
+static int wb_read(wc_PKCS7*, byte*, word32, word32, byte**, word32*);
+#define WB_CALL_pkcs7 unused, WB_USE,
+#define WB_CHOOSE(first, which, ...) which
+#define WB_IS_CALL(arg) WB_CHOOSE(arg, WB_DEF, unused)
+#define WB_DEF(mock, real) real
+#define WB_USE(mock, real) mock
+#define wc_PKCS7_StreamEndCase(p, a, b) \
+    WB_IS_CALL(WB_CALL_ ## p)(wb_end, wc_PKCS7_StreamEndCase)(p, a, b)
+#define wc_PKCS7_AddDataToStream(p, a, b, c, d, e) \
+    WB_IS_CALL(WB_CALL_ ## p)(wb_read, wc_PKCS7_AddDataToStream)(p, a, b, c, d, e)
+#endif
+
 #include <wolfcrypt/src/pkcs7.c>
+
+#ifdef WB_CALL_pkcs7
+#undef GetLength_ex
+#undef wc_PKCS7_AddDataToStream
+#undef wc_PKCS7_StreamEndCase
+#undef WB_CALL_pkcs7
+#undef WB_CHOOSE
+#undef WB_IS_CALL
+#undef WB_DEF
+#undef WB_USE
+
+static wc_PKCS7* wb_stream;
+static word32 wb_fail_end;
+static word32 wb_read_offset;
+static int wb_short_read;
+static int wb_fired;
+
+static int wb_end(wc_PKCS7* p, word32* start, word32* idx)
+{
+    if (p == wb_stream && wb_fail_end != 0 && *idx == wb_fail_end) {
+        wb_fired++;
+        return WC_NO_ERR_TRACE(BUFFER_E);
+    }
+    return wc_PKCS7_StreamEndCase(p, start, idx);
+}
+
+static int wb_read(wc_PKCS7* p, byte* in, word32 sz, word32 need,
+    byte** data, word32* idx)
+{
+    int ret;
+    if (p == wb_stream && wb_short_read && need > sz) {
+        wb_fired++;
+        need = sz;
+    }
+    ret = wc_PKCS7_AddDataToStream(p, in, sz, need, data, idx);
+    if (ret == 0 && p == wb_stream && wb_read_offset != 0) {
+        *idx = wb_read_offset;
+        wb_fired++;
+    }
+    return ret;
+}
+#endif
 
 #include "mcdc_fault_alloc.h"
 
@@ -1293,6 +1370,260 @@ static int wb_content_capacity(void)
 #endif
 
 #if !defined(NO_PKCS7_STREAM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#ifndef NO_RSA
+/* A rejected version consumes three bytes. The next recipient has a
+ * valid sequence header. Model a stream accounting failure there and
+ * check it takes precedence over the earlier version error. */
+static int wb_recipient_join(void)
+{
+    int row;
+    for (row = 0; row < 2; row++) {
+        wc_PKCS7 p;
+        byte input[] = { 2, 1, 3, 0x30, 5, 2, 1, 3, 5, 0 };
+        byte key[MAX_CONTENT_KEY_LEN];
+        word32 keySz = sizeof(key), idx = 0, end = sizeof(input);
+        int found = 0;
+        int ret;
+
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.state = WC_PKCS7_DECRYPT_KTRI;
+        p.stream->maxLen = end;
+        wb_fired = 0;
+        wb_stream = &p;
+        wb_fail_end = row ? 5 : 0;
+        ret = wc_PKCS7_DecryptRecipientInfos(&p, input, sizeof(input), &idx,
+            key, &keySz, &found, &end);
+        wb_stream = NULL;
+        wb_fail_end = 0;
+        wc_PKCS7_FreeStream(&p);
+        if (ret != (row ? WC_NO_ERR_TRACE(BUFFER_E) :
+                          WC_NO_ERR_TRACE(ASN_VERSION_E)) ||
+                wb_fired != row || idx != (row ? 5U : 8U) || found ||
+                keySz != sizeof(key)) {
+            printf("recipient join row %d returned %d\n", row, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(ASN_BER_TO_DER) && !defined(NO_SHA256)
+/* A restored zero length must not cause a stale caller pointer to
+ * count as detached content. Check both the initial detached test and
+ * the final empty signer set. */
+static int wb_saved_content(void)
+{
+    static const int expected[] = {
+        WC_NO_ERR_TRACE(SIG_VERIFY_E), WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
+        0, WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E)
+    };
+    byte input[] = { 0x30, 11, 6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7,
+                     0x0d, 1, 7, 1, 0x31, 0 };
+    int row;
+    for (row = 0; row < 4; row++) {
+        wc_PKCS7 p;
+        byte content = 1;
+        int ret;
+        int footer = row >= 2;
+        word32 len = footer ? 2 : sizeof(input);
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.state = footer ? WC_PKCS7_VERIFY_STAGE6 : WC_PKCS7_VERIFY_STAGE2;
+        p.stream->expected = p.stream->maxLen = len;
+        if (footer) {
+            p.stream->nonce = (byte*)XMALLOC(11, p.heap, DYNAMIC_TYPE_PKCS7);
+            if (p.stream->nonce == NULL) {
+                wc_PKCS7_Free(&p);
+                return 1;
+            }
+            p.stream->nonceSz = 11;
+            XMEMCPY(p.stream->nonce, input + 2, 11);
+        }
+        p.stream->callerContent = p.content = &content;
+        p.stream->callerContentSz = p.contentSz = row & 1;
+        ret = PKCS7_VerifySignedData(&p, NULL, 0, input + (footer ? 13 : 0),
+            len, NULL, 0);
+        if (ret != expected[row] ||
+                (row == 1 && (p.state != WC_PKCS7_VERIFY_STAGE4 ||
+                    !p.stream->detached))) {
+            printf("saved content row %d returned %d\n", row, ret);
+            wc_PKCS7_Free(&p);
+            return 1;
+        }
+        wc_PKCS7_Free(&p);
+    }
+    return 0;
+}
+
+/* Resume with a split footer containing one non-X.509 choice. An
+ * over-reported set length must be clamped to the available bytes.
+ * Stop on the subsequent accounting check in both cases. */
+static int wb_footer_set(void)
+{
+    int row;
+    for (row = 0; row < 2; row++) {
+        wc_PKCS7 p;
+        byte footer[] = { 0xa1, 4, 0, 0, 0, 0 };
+        int ret;
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.state = WC_PKCS7_VERIFY_STAGE5;
+        p.stream->maxLen = p.stream->expected = sizeof(footer);
+        p.stream->flagOne = 1;
+        wc_PKCS7_StreamStoreVar(&p, sizeof(footer), 0,
+            (int)sizeof(footer) + row);
+        ret = PKCS7_VerifySignedData(&p, NULL, 0, NULL, 0, footer,
+            sizeof(footer));
+        wc_PKCS7_Free(&p);
+        if (ret != WC_NO_ERR_TRACE(BUFFER_E)) {
+            printf("certificate footer row %d returned %d\n", row, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Model a restored certificate read with a missing source. The control
+ * supplies a complete but malformed certificate. */
+static int wb_missing_cert(void)
+{
+    int row;
+    for (row = 0; row < 2; row++) {
+        wc_PKCS7 p;
+        byte input[4] = { 0 };
+        int ret;
+
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.state = WC_PKCS7_VERIFY_STAGE5;
+        p.stream->maxLen = sizeof(input);
+        wc_PKCS7_StreamStoreVar(&p, sizeof(input), 0, sizeof(input));
+        ret = PKCS7_VerifySignedData(&p, NULL, 0, row ? NULL : input,
+            row ? 0 : sizeof(input), NULL, 0);
+        wc_PKCS7_Free(&p);
+        if (ret != (row ? WC_NO_ERR_TRACE(MEMORY_E) :
+                          WC_NO_ERR_TRACE(BUFFER_E))) {
+            printf("certificate source row %d returned %d\n", row, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+#endif
+
+#if defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && defined(ASN_BER_TO_DER)
+/* Stop the in-bounds control at the decryption callback. */
+static int wb_stop_content(wc_PKCS7* p, int oid, byte* iv, int ivSz,
+    byte* aad, word32 aadSz, byte* tag, word32 tagSz, byte* in, int sz,
+    byte* out, void* ctx)
+{
+    (void)p;
+    (void)oid;
+    (void)iv;
+    (void)ivSz;
+    (void)aad;
+    (void)aadSz;
+    (void)tag;
+    (void)tagSz;
+    (void)in;
+    (void)sz;
+    (void)out;
+    (*(int*)ctx)++;
+    return WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+}
+
+static int wb_tag_cursor(void)
+{
+    int row;
+    for (row = 0; row < 2; row++) {
+        wc_PKCS7 p;
+        byte input[18] = { ASN_OCTET_STRING, 16 };
+        byte out = 0xff;
+        int ret;
+        int calls = 0;
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.state = WC_PKCS7_AUTHENV_ATRBEND;
+        p.stream->maxLen = p.stream->expected = sizeof(input);
+        p.stream->icvSz = 16;
+        wc_PKCS7_StreamStoreVar(&p, AES128GCMb, 16, 0);
+        p.decryptionCb = wb_stop_content;
+        p.decryptionCtx = &calls;
+        wb_tag = row ? input : NULL;
+        ret = wc_PKCS7_DecodeAuthEnvelopedData(&p, input, sizeof(input),
+            &out, sizeof(out));
+        wc_PKCS7_Free(&p);
+        if (ret != (row ? WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E) :
+                          WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
+                calls != !row || out != 0xff || wb_tag != NULL) {
+            wb_tag = NULL;
+            printf("tag cursor row %d returned %d\n", row, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Model offsets beyond the available span, including addition overflow.
+ * The short fragment read omits the two terminating bytes. */
+static int wb_stream_offsets(void)
+{
+    int row;
+    static const byte untouched[32] = { 0xff };
+    for (row = 0; row < 5; row++) {
+        wc_PKCS7 p;
+        byte out[sizeof(untouched)] = { 0xff };
+        byte input[20] = { ASN_OCTET_STRING, 18 };
+        int calls = 0;
+        int ret;
+
+        XMEMSET(&p, 0, sizeof(p));
+        if (wc_PKCS7_CreateStream(&p) != 0)
+            return 1;
+        p.stream->maxLen = p.stream->expected = sizeof(input);
+        p.decryptionCb = wb_stop_content;
+        p.decryptionCtx = &calls;
+        wb_stream = &p;
+        wb_fired = 0;
+        wb_read_offset = row == 1 ? 1 :
+            (row == 2 || row == 3 ? WOLFSSL_MAX_32BIT - 7 : 0);
+        wb_short_read = row == 4;
+        if (row == 3) {
+            p.state = WC_PKCS7_AUTHENV_5;
+            wc_PKCS7_StreamStoreVar(&p, AES128GCMb, 16, sizeof(input));
+            ret = wc_PKCS7_DecodeAuthEnvelopedData(&p, input, sizeof(input),
+                out, sizeof(out));
+        }
+        else {
+            p.state = WC_PKCS7_ENV_5;
+            wc_PKCS7_StreamStoreVar(&p, AES128GCMb, 16, row == 4);
+            ret = wc_PKCS7_DecodeEnvelopedData(&p, input, sizeof(input),
+                out, row == 4 ? 1 : (word32)sizeof(out));
+        }
+        wb_stream = NULL;
+        wb_read_offset = 0;
+        wb_short_read = 0;
+        wc_PKCS7_Free(&p);
+        if (ret != (row ? WC_NO_ERR_TRACE(BUFFER_E) :
+                          WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
+                wb_fired != (row != 0) || calls != !row ||
+                XMEMCMP(out, untouched, sizeof(out)) != 0) {
+            printf("stream offset row %d returned %d\n", row, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 #if !defined(NO_RSA) && !defined(MCDC_FA_UNAVAILABLE) && !defined(XMALLOC_USER)
 /* A resumed key transport recipient and a fresh SET walk use separate
  * retry filters. Fail while reading the version, before using a key. */
@@ -1561,16 +1892,22 @@ int main(void)
     printf("pkcs7.c fault/baseline white-box MC/DC supplement\n");
 
 #if !defined(NO_PKCS7_STREAM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#ifndef NO_RSA
+    if (wb_recipient_join() != 0)
+        return 1;
+#endif
 #if !defined(NO_RSA) && !defined(MCDC_FA_UNAVAILABLE) && !defined(XMALLOC_USER)
     if (wb_recipient_errors() != 0)
         return 1;
 #endif
 #if defined(ASN_BER_TO_DER) && !defined(NO_SHA256)
-    if (wb_stream_content() != 0)
+    if (wb_saved_content() || wb_footer_set() || wb_missing_cert() ||
+            wb_stream_content() != 0)
         return 1;
 #endif
 #if defined(HAVE_AESGCM) && defined(WOLFSSL_AES_128) && defined(ASN_BER_TO_DER)
-    if (wb_envelope_headers() != 0 || wb_fragment_limits() != 0)
+    if (wb_tag_cursor() || wb_stream_offsets() ||
+            wb_envelope_headers() != 0 || wb_fragment_limits() != 0)
         return 1;
 #endif
 #endif
@@ -1595,9 +1932,5 @@ int main(void)
 #endif
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    /* Always return 0: a nonzero exit discards this variant's coverage
-     * entirely in the test harness. Failures are surfaced via the
-     * printed [FAIL] lines instead. */
-    (void)wb_fail;
-    return 0;
+    return wb_fail;
 }

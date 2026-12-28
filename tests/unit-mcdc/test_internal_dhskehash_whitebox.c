@@ -842,9 +842,24 @@ static int wb_x448_keygen(WOLFSSL* ssl, curve448_key* key,
 }
 #endif
 
+#ifndef NO_ECC256
+static int wb_ecc_keygen(WOLFSSL* ssl, ecc_key* key, unsigned int sz,
+    int curve, void* ctx)
+{
+    (void)ssl;
+    (void)key;
+    (void)sz;
+    (void)curve;
+    return *(int*)ctx;
+}
+#endif
+
 static int wb_server_keygen(void)
 {
     static const int curves[] = {
+#ifndef NO_ECC256
+        ECC_SECP256R1_OID,
+#endif
 #ifdef HAVE_CURVE25519
         ECC_X25519_OID,
 #endif
@@ -872,6 +887,10 @@ static int wb_server_keygen(void)
             ssl->options.side = WOLFSSL_SERVER_END;
             ssl->specs.kea = ecdhe_psk_kea;
             ssl->ecdhCurveOID = curves[i];
+#ifndef NO_ECC256
+            wolfSSL_CTX_SetEccKeyGenCb(ctx, row ? wb_ecc_keygen : NULL);
+            wolfSSL_SetEccKeyGenCtx(ssl, &result);
+#endif
             ssl->options.groupMessages = 1;
 #ifdef HAVE_CURVE25519
             wolfSSL_CTX_SetX25519KeyGenCb(ctx, row ? wb_x25519_keygen : NULL);
@@ -882,7 +901,12 @@ static int wb_server_keygen(void)
             wolfSSL_SetX448KeyGenCtx(ssl, &result);
 #endif
             ret = SendServerKeyExchange(ssl);
-            if (ret != result || (ssl->eccTempKey != NULL) != (row != 2) ||
+            /* The generic ECC path keeps the allocation for cleanup.
+             * Only a successful or pending generation marks it present. */
+            if (ret != result ||
+                    (row != 2 && ssl->eccTempKey == NULL) ||
+                    (row == 2 && curves[i] != ECC_SECP256R1_OID &&
+                        ssl->eccTempKey != NULL) ||
                     (ssl->eccTempKeyPresent != 0) != (row != 2)) {
                 printf("server keygen curve %d row %d returned %d, key %d/%d\n",
                     curves[i], row, ret, ssl->eccTempKey != NULL,

@@ -24,10 +24,9 @@
  * every MC/DC pair below is completed WITHIN THIS FILE; nothing here leans on
  * the API tests to supply the other half of a pair.
  *
- * main() always returns 0: the harness treats a nonzero exit as a failed
- * white-box and discards its coverage, so setup problems are printed as skips.
- * A check that does not hold is counted in wb_fail instead, and the closing
- * "done (with failures)" line is what run-whitebox-smoke.sh fails on.
+ * A failed check sets wb_fail and causes a nonzero exit so the harness
+ * discards the profile. The closing line also reports failures to the
+ * white-box smoke test.
  */
 
 /* Pull tls13.c in verbatim so its file-static helpers are in scope and
@@ -69,18 +68,61 @@ static int wb_parse_hello(WOLFSSL* ssl, const byte* input, word16 len,
 #define wolfssl_local_TLSX_Parse wb_parse_hello
 
 #ifdef HAVE_ECH
-/* Only the ClientHello lookup sees this unlinked extension. */
+/* Only the next hello lookup sees this unlinked extension. */
 static TLSX* wb_ech_entry;
+#endif
+#if defined(WOLFSSL_CERT_WITH_EXTERN_PSK) && !defined(WOLFSSL_PSK_ONE_ID)
+#define WB_PSK_LOOKUP
+static PreSharedKey* wb_selected_psk;
+static TLSX* wb_psk_view;
+#endif
+#if defined(HAVE_ECH) || defined(WB_PSK_LOOKUP)
 static TLSX* wb_find_extension(TLSX* list, TLSX_Type type)
 {
+#ifdef WB_PSK_LOOKUP
+    /* Only the post-selection lookup sees the alternate view. The binder
+     * and identity selection run against the original list. */
+    if (type == TLSX_PRE_SHARED_KEY && wb_selected_psk != NULL &&
+            wb_selected_psk->chosen) {
+        wb_selected_psk = NULL;
+        return wb_psk_view;
+    }
+#endif
+#ifdef HAVE_ECH
     if (type == TLSX_ECH && wb_ech_entry != NULL) {
         TLSX* entry = wb_ech_entry;
         wb_ech_entry = NULL;
         return entry;
     }
+#endif
     return TLSX_Find(list, type);
 }
 #define TLSX_Find wb_find_extension
+#endif
+
+#if !defined(NO_SHA256) && defined(WC_RSA_PSS) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(WOLFSSL_ASYNC_CRYPT)
+#define WB_VERIFY_RESERVE
+static WOLFSSL* wb_short_ssl;
+static word32 wb_short_size;
+static word32 wb_reserved;
+
+static int wb_reserve_output(WOLFSSL* ssl, int size)
+{
+    int ret = CheckAvailableSize(ssl, size);
+    if (ret == 0 && ssl == wb_short_ssl) {
+        wb_short_ssl = NULL;
+        wb_reserved = ssl->buffers.outputBuffer.bufferSize;
+        if (wb_short_size != 0)
+            ssl->buffers.outputBuffer.bufferSize = wb_short_size;
+    }
+    return ret;
+}
+#define CheckAvailableSize wb_reserve_output
+/* Stop the full-size control at the transcript read, before signing. */
+static wc_Sha256* wb_stop_hash;
+#define wc_Sha256GetHash(hash, out) \
+    ((hash) == wb_stop_hash ? WC_HW_E : wc_Sha256GetHash(hash, out))
 #endif
 #endif
 
@@ -332,8 +374,10 @@ static int wb_pick_sig_algo(WOLFSSL* ssl, const byte* algorithms,
 #include <src/tls13.c>
 #ifdef WB_HELLO_EXTENSIONS
 #undef wolfssl_local_TLSX_Parse
-#ifdef HAVE_ECH
 #undef TLSX_Find
+#undef CheckAvailableSize
+#ifdef WB_VERIFY_RESERVE
+#undef wc_Sha256GetHash
 #endif
 #endif
 #undef TicketSniHash
@@ -4756,12 +4800,17 @@ static void wb_external_psk_modes(void)
         byte sigAlgsLen;
         int sigSelections;
         int result;
+        byte alternate;
     } cases[] = {
-        { 0, PSK_DHE_KE, 1, 2, 1, 0 },
-        { 1, PSK_DHE_KE, 1, 2, 1, 0 },
-        { 0, PSK_KE,     1, 2, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR) },
-        { 0, PSK_DHE_KE, 0, 2, 1, WC_NO_ERR_TRACE(EXT_MISSING) },
-        { 0, PSK_DHE_KE, 1, 0, 0, WC_NO_ERR_TRACE(MISSING_HANDSHAKE_DATA) }
+        { 0, PSK_DHE_KE, 1, 2, 1, 0, 0 },
+        { 1, PSK_DHE_KE, 1, 2, 1, 0, 0 },
+        { 0, PSK_KE,     1, 2, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR), 0 },
+        { 0, PSK_DHE_KE, 0, 2, 1, WC_NO_ERR_TRACE(EXT_MISSING), 0 },
+        { 0, PSK_DHE_KE, 1, 0, 0, WC_NO_ERR_TRACE(MISSING_HANDSHAKE_DATA), 0 },
+#ifdef WB_PSK_LOOKUP
+        { 0, PSK_DHE_KE, 1, 2, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR), 1 },
+        { 0, PSK_DHE_KE, 1, 2, 0, WC_NO_ERR_TRACE(PSK_KEY_ERROR), 2 }
+#endif
     };
     size_t i;
 
@@ -4770,6 +4819,10 @@ static void wb_external_psk_modes(void)
     for (i = 0; i < XELEM_CNT(cases); i++) {
         WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
         PreSharedKey *psk = NULL, *unknown = NULL;
+#ifdef WB_PSK_LOOKUP
+        TLSX view;
+        PreSharedKey alternate;
+#endif
         TLSX* early;
         Suites suites;
         byte hello[HANDSHAKE_HEADER_SZ + OPAQUE16_LEN +
@@ -4819,10 +4872,32 @@ static void wb_external_psk_modes(void)
         wb_pick_sig_calls = 0;
         ret = TLSX_PreSharedKey_WriteBinders(unknown != NULL ? unknown : psk,
             hello + HANDSHAKE_HEADER_SZ, client_hello, &binderSz);
+#ifdef WB_PSK_LOOKUP
+        if (cases[i].alternate) {
+            /* The chosen entry disappeared or became a resumption ticket.
+             * Neither is a valid certificate-backed external identity. */
+            XMEMSET(&view, 0, sizeof(view));
+            XMEMSET(&alternate, 0, sizeof(alternate));
+            alternate.chosen = cases[i].alternate == 2;
+            alternate.resumption = alternate.chosen;
+            view.type = TLSX_PRE_SHARED_KEY;
+            view.data = &alternate;
+            wb_psk_view = &view;
+            wb_selected_psk = psk;
+        }
+#endif
         if (ret == 0) {
             ret = CheckPreSharedKeys(ssl, hello + HANDSHAKE_HEADER_SZ,
                 binderSz, &suites, &used);
         }
+#ifdef WB_PSK_LOOKUP
+        if (wb_selected_psk != NULL) {
+            WB_NOTE("missing post-selection PSK lookup");
+            wb_selected_psk = NULL;
+            wb_fail = 1;
+        }
+        wb_psk_view = NULL;
+#endif
         wb_pick_sig_ssl = NULL;
         if (ret != cases[i].result || used != (cases[i].result == 0 ? 2 : 1) ||
                 !psk->chosen || (unknown != NULL && unknown->chosen) ||
@@ -6200,7 +6275,9 @@ static void wb_resume_hello_retry(void)
         { 0, 1, 1, 0, INVALID_PARAMETER },
         { 0, 1, 1, 1, 0 },
         { 1, 0, 1, 0, BAD_HELLO },
-        { 1, 1, 0, 0, 0 }
+        { 1, 1, 0, 0, 0 },
+        /* A stale terminal state must fail before cookie or CID handling. */
+        { 1, 1, 0, 0, INPUT_CASE_ERROR }
     };
     unsigned int i;
     if (wb_ctx_c == NULL)
@@ -6210,6 +6287,7 @@ static void wb_resume_hello_retry(void)
         byte msg[HANDSHAKE_HEADER_SZ] = { client_hello };
         word32 idx = 0;
         Dch13Args* args;
+        WC_ASYNC_DEV dev;
         int ret;
         if (ssl != NULL && ssl->async == NULL)
             ssl->async = (struct WOLFSSL_ASYNC*)XMALLOC(sizeof(*ssl->async),
@@ -6224,6 +6302,14 @@ static void wb_resume_hello_retry(void)
         args->idx = sizeof(msg);
         args->usingPSK = 1;
         ssl->options.asyncState = TLS_ASYNC_FINALIZE;
+        if (cases[i].expected == INPUT_CASE_ERROR) {
+            /* A completed event without CALL_AGAIN advances past the
+             * last valid ClientHello stage, unlike an ordinary replay. */
+            XMEMSET(&dev, 0, sizeof(dev));
+            dev.event.type = WOLF_EVENT_TYPE_ASYNC_WOLFSSL;
+            dev.event.state = WOLF_EVENT_STATE_DONE;
+            ssl->asyncDev = &dev;
+        }
         ssl->options.side = WOLFSSL_SERVER_END;
         ssl->options.dtls = cases[i].dtls;
         ssl->options.sendCookie = 1;
@@ -6232,8 +6318,21 @@ static void wb_resume_hello_retry(void)
             SERVER_HELLO_RETRY_REQUEST_COMPLETE : NULL_STATE;
         ssl->options.acceptState = cases[i].firstReply ?
             TLS13_ACCEPT_FIRST_REPLY_DONE : TLS13_ACCEPT_BEGIN;
+#ifdef WOLFSSL_DTLS_CID
+        if (cases[i].dtls && wolfSSL_dtls_cid_use(ssl) != WOLFSSL_SUCCESS)
+            wb_fail = 1;
+#endif
         ret = DoTls13ClientHello(ssl, msg, &idx, 0);
-        if (ret != cases[i].expected || idx != sizeof(msg) ||
+#ifdef WOLFSSL_DTLS_CID
+        if (cases[i].dtls && wolfSSL_dtls_cid_is_enabled(ssl) != (ret != 0))
+            wb_fail = 1;
+#endif
+        if (ssl->asyncDev != NULL) {
+            wb_fail = 1;
+            ssl->asyncDev = NULL;
+        }
+        if (ret != cases[i].expected || idx !=
+                (cases[i].expected == INPUT_CASE_ERROR ? 0 : sizeof(msg)) ||
                 ssl->options.asyncState != TLS_ASYNC_BEGIN ||
                 (cases[i].firstReply &&
                  ssl->options.serverState != NULL_STATE)) {
@@ -6471,6 +6570,107 @@ static void wb_dtls_cookie_transcript(void)
 static void wb_dtls_cookie_transcript(void) { }
 #endif
 
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WB_HELLO_EXTENSIONS) && \
+    defined(HAVE_ECH)
+/* A lookup without an ECH object must leave the ordinary ServerHello
+ * intact, just like an extension that carries no acceptance. */
+static void wb_server_hello_ech_data(void)
+{
+    int row;
+
+    if (wb_ctx_c == NULL)
+        return;
+    for (row = 0; row < 2; row++) {
+        WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
+        WOLFSSL_ECH ech;
+        TLSX ext;
+        int ret;
+
+        if (ssl == NULL) {
+            wb_fail = 1;
+            return;
+        }
+        XMEMSET(&ext, 0, sizeof(ext));
+        XMEMSET(&ech, 0, sizeof(ech));
+        ech.state = ECH_WRITE_NONE;
+        ext.type = TLSX_ECH;
+        ext.data = row ? &ech : NULL;
+        ssl->options.disableECH = 0;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.groupMessages = 1;
+        ssl->options.cipherSuite0 = TLS13_BYTE;
+        ssl->options.cipherSuite = TLS_AES_128_GCM_SHA256;
+        ret = SetCipherSpecs(ssl);
+        wb_ech_entry = &ext;
+        if (ret == 0)
+            ret = SendTls13ServerHello(ssl, server_hello);
+        if (wb_ech_entry != NULL || ret != 0 ||
+                ssl->options.serverState != SERVER_HELLO_COMPLETE ||
+                ssl->buffers.outputBuffer.length <= RECORD_HEADER_SZ ||
+                ssl->buffers.outputBuffer.buffer[RECORD_HEADER_SZ] !=
+                    server_hello) {
+            printf("  [wb] ServerHello ECH row %d returned %d\n", row, ret);
+            wb_fail = 1;
+        }
+        wb_ech_entry = NULL;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+    }
+}
+#else
+static void wb_server_hello_ech_data(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WB_VERIFY_RESERVE)
+/* Retain a real allocation while reporting a reservation short of the
+ * handshake header, then one large enough only for the header. */
+static void wb_short_verify_reservation(void)
+{
+    int row;
+
+    if (wb_ctx_c == NULL)
+        return;
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
+        int ret;
+
+        if (ssl == NULL || wolfSSL_use_PrivateKey_file(ssl,
+                "certs/server-key.der", WOLFSSL_FILETYPE_ASN1) !=
+                WOLFSSL_SUCCESS) {
+            WB_NOTE("CertificateVerify key setup failed");
+            wb_fail = 1;
+            wolfSSL_free(ssl);
+            return;
+        }
+        ssl->options.sendVerify = SEND_CERT;
+        ssl->options.hashAlgo = sha256_mac;
+        ssl->options.cipherSuite0 = TLS13_BYTE;
+        ssl->options.cipherSuite = TLS_AES_128_GCM_SHA256;
+        ret = SetCipherSpecs(ssl);
+        wb_short_ssl = ssl;
+        wb_short_size = row == 2 ? 0 :
+            RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ - 1 + row;
+        wb_stop_hash = &ssl->hsHashes->hashSha256;
+        if (ret == 0)
+            ret = SendTls13CertificateVerify(ssl);
+        wb_stop_hash = NULL;
+        if (wb_short_ssl == NULL)
+            ssl->buffers.outputBuffer.bufferSize = wb_reserved;
+        if (wb_short_ssl != NULL ||
+                ret != (row == 2 ? WC_NO_ERR_TRACE(WC_HW_E) :
+                                   WC_NO_ERR_TRACE(BUFFER_E)) ||
+                ssl->buffers.outputBuffer.length != 0) {
+            printf("  [wb] short reservation row %d returned %d\n", row, ret);
+            wb_fail = 1;
+        }
+        wb_short_ssl = NULL;
+        wolfSSL_free(ssl);
+    }
+}
+#else
+static void wb_short_verify_reservation(void) { }
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -6526,6 +6726,8 @@ int main(void)
     wb_client_stapling_requests();
     wb_certificate_verify_peer_key();
     wb_signature_capacity();
+    wb_short_verify_reservation();
+    wb_server_hello_ech_data();
     wb_dtls_cookie_transcript();
     wb_certificate_verify_rsa_slot();
     wb_finished_client_auth();
@@ -6558,7 +6760,5 @@ int main(void)
 #endif
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    /* Always 0: a nonzero exit is scored as a failed white-box and its
-     * coverage is discarded. */
-    return 0;
+    return wb_fail;
 }

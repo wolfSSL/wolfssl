@@ -62,6 +62,23 @@
     !defined(WOLFSSL_RW_THREADED) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
     !defined(WOLFSSL_ASYNC_CRYPT)
 #define WB_HANDSHAKE_RESULT
+/* Simulate a size-only callback that reports no record overhead. Keep the
+ * real builder for every write, including the control measurement. */
+static WOLFSSL* wb_sizing_ssl;
+static int wb_size_calls;
+static int wb_size_probe(WOLFSSL* ssl, byte* out, int outSz, const byte* in,
+    int inSz, int type, int hash, int sizeOnly, int async)
+{
+    if (ssl == wb_sizing_ssl && sizeOnly) {
+        wb_size_calls++;
+        return inSz;
+    }
+    return BuildTls13Message(ssl, out, outSz, in, inSz, type, hash, sizeOnly,
+        async);
+}
+#undef BuildTls13Message
+#define BuildTls13Message wb_size_probe
+
 static WOLFSSL* wb_reply_ssl;
 static int wb_reply_result;
 static int wb_reply_reset;
@@ -95,11 +112,28 @@ static int wb_negotiate(WOLFSSL* ssl)
 #define wolfSSL_negotiate wb_negotiate
 #endif
 
+#ifdef WB_SCR_READ
+/* Simulate a provider that advertises support without creating a local
+ * extension. An ordinary call still uses the real extension setup. */
+static WOLFSSL* wb_reneg_ssl;
+static int wb_reneg_calls;
+static int wb_use_reneg(WOLFSSL* ssl)
+{
+    if (ssl != wb_reneg_ssl)
+        return wolfSSL_UseSecureRenegotiation(ssl);
+    wb_reneg_calls++;
+    return WOLFSSL_SUCCESS;
+}
+#define wolfSSL_UseSecureRenegotiation wb_use_reneg
+#endif
+
 #include <src/internal.c>
 #ifdef WB_SCR_READ
 #undef wolfSSL_negotiate
+#undef wolfSSL_UseSecureRenegotiation
 #endif
 #ifdef WB_HANDSHAKE_RESULT
+#undef BuildTls13Message
 #undef DoTls13HandShakeMsg
 #undef wolfssl_local_Dtls13HandshakeRecv
 
@@ -1414,6 +1448,32 @@ static int wb_no_more_records(WOLFSSL* ssl, char* buf, int sz, void* ctx)
 }
 
 #ifdef WB_SCR_READ
+static int wb_reneg_setup(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    WOLFSSL* ssl;
+    int failed;
+
+    if (ctx == NULL)
+        return 1;
+    ctx->useSecureReneg = 1;
+    wb_reneg_ssl = ssl = wolfSSL_new(ctx);
+    wolfSSL_CTX_free(ctx);
+    if (ssl == NULL)
+        return 1;
+    wb_reneg_calls = 0;
+    ssl->secure_renegotiation = NULL;
+    failed = SetupClientSecureRenegotiation(ssl) != WOLFSSL_SUCCESS ||
+        wb_reneg_calls != 1 || ssl->secure_renegotiation != NULL;
+    wb_reneg_ssl = NULL;
+    if (SetupClientSecureRenegotiation(ssl) != WOLFSSL_SUCCESS ||
+            ssl->secure_renegotiation == NULL ||
+            ssl->secure_renegotiation->advertiseOnly)
+        failed = 1;
+    wolfSSL_free(ssl);
+    return failed;
+}
+
 /* An alert can leave a secure renegotiation in progress with no pending
  * plaintext. Once close_notify has been sent no more writes are allowed. */
 static int wb_scr_read(void)
@@ -1477,6 +1537,71 @@ static int wb_scr_read(void)
     !defined(NO_AES_128) && !defined(NO_AES_DECRYPT) && !defined(WC_NO_RNG) && \
     !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
     defined(HAVE_SECURE_RENEGOTIATION)
+#ifdef HAVE_ENCRYPT_THEN_MAC
+/* Re-enter at the two MAC stages with a completed operation. A record
+ * whose MAC was already verified must not be checked twice. Use a failing
+ * HMAC callback to detect any extra work and for the unverified controls. */
+static int wb_record_mac_resume(void)
+{
+    static const struct {
+        byte stage;
+        byte etm;
+        byte decrypted;
+        int macCalls;
+    } cases[] = {
+        { verifyEncryptedMessage, 1, 0, 1 },
+        { verifyEncryptedMessage, 1, 1, 0 },
+        { verifyMessage,          0, 0, 1 },
+        { verifyMessage,          1, 0, 0 }
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    int failed = ctx == NULL;
+    unsigned i;
+
+    for (i = 0; i < XELEM_CNT(cases) && !failed; i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+
+        if (ssl == NULL || GrowInputBuffer(ssl, 48, 0) != 0) {
+            wolfSSL_free(ssl);
+            failed = 1;
+            break;
+        }
+        ssl->options.handShakeDone = 1;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->options.processReply = cases[i].stage;
+        ssl->options.startedETMRead = cases[i].etm;
+        ssl->keys.decryptedCur = cases[i].decrypted;
+        ssl->decrypt.setup = ssl->keys.encryptionOn = 1;
+        ssl->specs.cipher_type = block;
+        ssl->specs.hash_size = WC_SHA256_DIGEST_SIZE;
+        ssl->curRL.type = application_data;
+        ssl->curSize = 48;
+        ssl->buffers.inputBuffer.length = ssl->curSize;
+        XMEMSET(ssl->buffers.inputBuffer.buffer, 0, ssl->curSize);
+        ssl->CBIOSend = wb_alert_write;
+        ssl->CBIORecv = wb_no_more_records;
+        ssl->hmac = wb_record_hmac;
+        wb_mac_status = BAD_STATE_E;
+        wb_mac_calls = 0;
+        ret = DoProcessReplyEx(ssl, 0);
+        wb_mac_status = 0;
+        if (wb_mac_calls != cases[i].macCalls ||
+                ret != (cases[i].macCalls ? WC_NO_ERR_TRACE(DECRYPT_ERROR) : 0) ||
+                ssl->buffers.clearOutputBuffer.length !=
+                    (cases[i].macCalls ? 0U : 16U)) {
+            printf("MAC resume row %u got %d, calls %d, bytes %u\n",
+                i, ret, wb_mac_calls, (unsigned)ssl->buffers.clearOutputBuffer.length);
+            failed = 1;
+        }
+        ssl->decrypt.setup = ssl->keys.encryptionOn = 0;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 /* Use the same test keys in both directions. Check the receive offset with
  * an implicit IV and with a separate IV block. For DTLS, retransmit with
  * the previous epoch before and after the current write keys change. */
@@ -1487,6 +1612,9 @@ static int wb_cbc_record(void)
     int failed = tls == NULL || dtls == NULL;
     int i;
 
+#ifdef HAVE_ENCRYPT_THEN_MAC
+    failed |= wb_record_mac_resume();
+#endif
     for (i = 0; i < 4 && !failed; i++) {
         WOLFSSL* ssl = wolfSSL_new(i < 2 ? tls : dtls);
         SecureRenegotiation scr;
@@ -1570,10 +1698,36 @@ static int wb_cbc_record(void) { return 0; }
 #endif
 
 #ifdef WB_HANDSHAKE_RESULT
+static int wb_size_cache(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    int failed;
+    int size;
+
+    wolfSSL_CTX_free(ctx);
+    if (ssl == NULL)
+        return 1;
+    ssl->specs.cipher_type = aead;
+    ssl->options.tls1_3 = 1;
+    ssl->specs.aead_mac_size = 16;
+    wb_size_calls = 0;
+    wb_sizing_ssl = ssl;
+    size = wolfssl_local_GetRecordSize(ssl, 32, 1);
+    wb_sizing_ssl = NULL;
+    failed = size != 32 || wb_size_calls != 1 || ssl->recordSzOverhead != 0;
+    size = wolfssl_local_GetRecordSize(ssl, 32, 1);
+    if (size != 32 + RECORD_HEADER_SZ + 1 + 16 ||
+            ssl->recordSzOverhead != (word32)(size - 32))
+        failed = 1;
+    wolfSSL_free(ssl);
+    return failed;
+}
+
 static int wb_reply_position(void)
 {
-    enum { TLS_RETRY, TLS_RETAIN, TLS_READ, DTLS_RETRY, DTLS_GROWN,
-           DTLS_OK, DTLS_ERROR, DTLS_OCSP };
+    enum { TLS_RETRY, TLS_RETAIN, TLS_READ, TLS_KDF, DTLS_RETRY, DTLS_GROWN,
+           DTLS_OK, DTLS_ERROR, DTLS_OCSP, DTLS_PENDING };
     static const struct {
         byte mode;
         int handler;
@@ -1587,6 +1741,8 @@ static int wb_reply_position(void)
         { DTLS_GROWN, WANT_WRITE, WANT_READ, doProcessInit },
         { DTLS_OK, 0, WANT_READ, doProcessInit },
         { DTLS_ERROR, MEMORY_E, MEMORY_E, runProcessingOneMessage },
+        { DTLS_PENDING, WC_PENDING_E, WC_PENDING_E, runProcessingOneMessage },
+        { TLS_KDF, WANT_WRITE, WANT_WRITE, doProcessInit },
     #ifdef WOLFSSL_NONBLOCK_OCSP
         { DTLS_OCSP, OCSP_WANT_READ, OCSP_WANT_READ, doProcessInit },
     #endif
@@ -1618,12 +1774,19 @@ static int wb_reply_position(void)
          * the next record, so only a completed record may be compacted. */
         ssl->buffers.inputBuffer.length = len + datagram;
         XMEMSET(ssl->buffers.inputBuffer.buffer, 0, len + datagram);
+        /* A pending handshake resets the datagram timer. In the TLS
+         * case a suspended key derivation owns the completed record. */
+        ssl->dtls_timeout_init = 2;
+        ssl->dtls_timeout = 8;
+        if (cases[i].mode == TLS_KDF)
+            ssl->kdfMsgStep = TLS13_MSG_KDF_SH_ENTERED;
         wb_reply_ssl = ssl;
         wb_reply_reset = cases[i].mode != TLS_RETAIN;
         wb_reply_result = WC_NO_ERR_TRACE(cases[i].handler);
         ret = DoProcessReplyEx(ssl, 0);
         wb_reply_ssl = NULL;
         if (ret != WC_NO_ERR_TRACE(cases[i].expected) ||
+                (cases[i].mode == DTLS_PENDING && ssl->dtls_timeout != 2) ||
                 (!datagram && ssl->buffers.inputBuffer.idx !=
                     HANDSHAKE_HEADER_SZ) ||
                 ssl->options.processReply != cases[i].state) {
@@ -2421,9 +2584,11 @@ int main(void)
     failed |= wb_cbc_record();
 #ifdef WB_SCR_READ
     failed |= wb_scr_read();
+    failed |= wb_reneg_setup();
 #endif
 #ifdef WB_HANDSHAKE_RESULT
     failed |= wb_reply_position();
+    failed |= wb_size_cache();
 #endif
 #endif
     if (wb_buffered_read(ctx, ssl)) {

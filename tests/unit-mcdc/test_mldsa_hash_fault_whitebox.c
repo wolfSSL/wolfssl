@@ -86,7 +86,7 @@
  *     longer entry to check the destination size guard.
  *
  * VARIANT COVERAGE (HARD RULE 2): every row is behind the feature guard of the
- * entry point it drives, with an #else skip stub, and main() always returns 0.
+ * entry point it drives. A failed assertion invalidates the run.
  * Determinism (HARD RULE 3): fixed seeds, fixed message, and a sweep bounded by
  * a vector COUNT -- there is no wall clock anywhere in this file.
  */
@@ -987,6 +987,46 @@ static void wb_helper_errors(void)
 #endif
 }
 
+#if defined(WOLFSSL_MLDSA_CHECK_KEY) && !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+/* A mismatch must not mask an earlier provider error. The mismatched
+ * public seed stops CheckKey before the final tr hash. Its last provider
+ * call on a SIMD build is then the register save for vector normalization. */
+static void wb_check_provider_error(wc_MlDsaKey* key)
+{
+    int ret;
+
+    mcdc_fh_disarm();
+    if (wc_MlDsaKey_CheckKey(key) != 0) {
+        WB_NOTE("CheckKey rejected the test key");
+        wb_fail = 1;
+        return;
+    }
+    key->p[0] ^= 1;
+    mcdc_fh_disarm();
+    ret = wc_MlDsaKey_CheckKey(key);
+    if (ret != WC_NO_ERR_TRACE(PUBLIC_KEY_E)) {
+        WB_NOTE("CheckKey missed a public seed mismatch");
+        wb_fail = 1;
+    }
+#if defined(USE_INTEL_SPEEDUP) && defined(SAVE_VECTOR_REGISTERS2_DOES_NOTHING)
+    else if (IS_INTEL_AVX2(mldsa_cpuid_flags()) && mcdc_fh_seen() > 0) {
+        mcdc_fh_arm(mcdc_fh_seen());
+        ret = wc_MlDsaKey_CheckKey(key);
+        if (ret != WC_NO_ERR_TRACE(MCDC_FH_ERR)) {
+            WB_NOTE("CheckKey lost the vector save error");
+            wb_fail = 1;
+        }
+    }
+#endif
+    mcdc_fh_disarm();
+    key->p[0] ^= 1;
+    if (wc_MlDsaKey_CheckKey(key) != 0) {
+        WB_NOTE("CheckKey failed after restoring the test key");
+        wb_fail = 1;
+    }
+}
+#endif
+
 int main(void)
 {
     wc_MlDsaKey key;
@@ -1017,6 +1057,9 @@ int main(void)
 #ifdef WB_MLDSA_KEY_PARTS
         wb_test_key_parts(&key);
 #endif
+#if defined(WOLFSSL_MLDSA_CHECK_KEY) && !defined(WOLF_CRYPTO_CB_ONLY_MLDSA)
+        wb_check_provider_error(&key);
+#endif
         wb_sweep_sign(&key);
         wb_sweep_verify(&key, sigLen);
     }
@@ -1032,8 +1075,7 @@ int main(void)
 
     mcdc_fh_disarm();
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    /* A non-zero exit makes the harness discard this binary's coverage. */
-    return 0;
+    return wb_fail;
 }
 
 #endif /* WOLFSSL_HAVE_MLDSA */

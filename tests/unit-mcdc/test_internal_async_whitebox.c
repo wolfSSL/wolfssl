@@ -140,14 +140,236 @@ static void wb_push_rows(void)
     wolfEventQueue_Free(queue);
 }
 
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_RW_THREADED)
+static int wb_async_send(WOLFSSL* ssl, char* data, int length, void* ctx)
+{
+    (void)ssl;
+    (void)data;
+    (void)ctx;
+    return length;
+}
+
+/* Resume verification with a previously reported leaf verdict. The same
+ * error must not be reported twice. A different late error is reported. */
+static int wb_leaf_calls;
+static int wb_leaf_cb(int ok, WOLFSSL_X509_STORE_CTX* store)
+{
+    (void)store;
+    wb_leaf_calls++;
+    return ok;
+}
+
+static void wb_leaf_completion(WOLFSSL_CTX* ctx)
+{
+    int row;
+
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        WC_ASYNC_DEV dev;
+        ProcPeerCertArgs* args;
+        byte msg[OPAQUE24_LEN] = { 0 };
+        word32 idx = 0;
+        int ret;
+        int expected = row ? WC_NO_ERR_TRACE(ASN_VERSION_E) : 0;
+        int calls = row == 2;
+
+        if (ssl != NULL && ssl->async == NULL)
+            ssl->async = (struct WOLFSSL_ASYNC*)XMALLOC(sizeof(*ssl->async),
+                ssl->heap, DYNAMIC_TYPE_ASYNC);
+        if (ssl == NULL || ssl->async == NULL) {
+            wb_check(0, "leaf completion setup");
+            wolfSSL_free(ssl);
+            return;
+        }
+        wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, wb_leaf_cb);
+        ssl->CBIOSend = wb_async_send;
+        XMEMSET(ssl->async, 0, sizeof(*ssl->async));
+        args = (ProcPeerCertArgs*)ssl->async->args;
+        args->lastErr = expected;
+        args->leafVerifyErr = row == 2 ? WC_NO_ERR_TRACE(ASN_AFTER_DATE_E) :
+                                        expected;
+        XMEMSET(&dev, 0, sizeof(dev));
+        dev.event.type = WOLF_EVENT_TYPE_ASYNC_WOLFSSL;
+        dev.event.state = WOLF_EVENT_STATE_DONE;
+        ssl->asyncDev = &dev;
+        ssl->options.asyncState = TLS_ASYNC_VERIFY;
+        wb_leaf_calls = 0;
+        ret = ProcessPeerCerts(ssl, msg, &idx, sizeof(msg));
+#ifdef WOLFSSL_ALWAYS_VERIFY_CB
+        if (!row)
+            calls = 1;
+#endif
+        wb_check(ret == expected && ssl->asyncDev == NULL &&
+            wb_leaf_calls == calls, "leaf callback delivery after completion");
+        ssl->asyncDev = NULL;
+        wolfSSL_free(ssl);
+    }
+}
+
+#if defined(WOLFSSL_TRUST_PEER_CERT) && !defined(IGNORE_KEY_EXTENSIONS) && \
+    !defined(WOLFSSL_ASYNC_CERT_YIELD) && !defined(NO_RSA) && \
+    !defined(NO_SHA256) && !defined(WOLFSSL_SMALL_CERT_VERIFY)
+#ifndef USE_CERT_BUFFERS_2048
+    #define USE_CERT_BUFFERS_2048
+#endif
+#include <wolfssl/certs_test.h>
+#define WB_SAVED_LEAF
+/* Model a provider completing a trusted leaf with a saved chain rejection.
+ * If its error code was lost, the rejection must still prevent the peer
+ * copy. Use an incompatible key usage to give the later check a distinct
+ * error. The control has no saved rejection. */
+static void wb_saved_leaf(WOLFSSL_CTX* ctx)
+{
+    int row;
+
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        WC_ASYNC_DEV dev;
+        ProcPeerCertArgs* args;
+        DecodedCert cert;
+        buffer der;
+        byte msg[OPAQUE24_LEN] = { 0 };
+        word32 idx = 0;
+        int ret;
+
+        if (ssl != NULL && ssl->async == NULL)
+            ssl->async = (struct WOLFSSL_ASYNC*)XMALLOC(sizeof(*ssl->async),
+                ssl->heap, DYNAMIC_TYPE_ASYNC);
+        if (ssl == NULL || ssl->async == NULL) {
+            wb_check(0, "saved leaf setup");
+            wolfSSL_free(ssl);
+            return;
+        }
+        wolfSSL_set_verify(ssl, WOLFSSL_VERIFY_PEER, NULL);
+        ssl->CBIOSend = wb_async_send;
+        ssl->specs.kea = rsa_kea;
+        XMEMSET(ssl->async, 0, sizeof(*ssl->async));
+        args = (ProcPeerCertArgs*)ssl->async->args;
+        XMEMSET(&der, 0, sizeof(der));
+        der.buffer = (byte*)server_cert_der_2048;
+        der.length = sizeof_server_cert_der_2048;
+        InitDecodedCert(&cert, der.buffer, der.length, ssl->heap);
+        ret = ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL);
+        if (ret != 0) {
+            wb_check(0, "decode saved leaf");
+            FreeDecodedCert(&cert);
+            wolfSSL_free(ssl);
+            return;
+        }
+        cert.extKeyUsageSet = 1;
+        cert.extKeyUsage = KEYUSE_DIGITAL_SIG;
+        args->certs = &der;
+        args->dCert = &cert;
+        args->dCertInit = 1;
+        args->count = args->totalCerts = 1;
+        args->haveTrustPeer = 1;
+        args->verifyErr = row != 0;
+        args->lastErr = row == 2 ? WC_NO_ERR_TRACE(ASN_VERSION_E) : 0;
+        XMEMSET(&dev, 0, sizeof(dev));
+        dev.event.type = WOLF_EVENT_TYPE_ASYNC_WOLFSSL;
+        dev.event.state = WOLF_EVENT_STATE_DONE;
+        ssl->asyncDev = &dev;
+        ssl->options.asyncState = TLS_ASYNC_BUILD;
+        ret = ProcessPeerCerts(ssl, msg, &idx, sizeof(msg));
+        wb_check(ret == (row == 2 ? WC_NO_ERR_TRACE(ASN_VERSION_E) :
+                                   WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E)) &&
+            ssl->options.havePeerCert == (row == 0),
+            "saved rejection and key usage error precedence");
+        ssl->asyncDev = NULL;
+        FreeDecodedCert(&cert);
+        wolfSSL_free(ssl);
+    }
+}
+#endif
+
+/* A pending verification replays from the handshake header. A replay
+ * already at offset zero must not rewind the cursor a second time. */
+static void wb_pending_certificate(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    int row;
+
+    if (ctx == NULL) {
+        wb_check(0, "DTLS certificate setup");
+        return;
+    }
+    for (row = 0; row < 4; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        WC_ASYNC_DEV dev;
+        byte* msg;
+        int ret;
+
+        if (ssl == NULL || GrowInputBuffer(ssl, 32, 0) != 0) {
+            wb_check(0, "DTLS certificate buffer");
+            wolfSSL_free(ssl);
+            break;
+        }
+        ssl->CBIOSend = wb_async_send;
+        ssl->options.serverState = SERVER_HELLO_COMPLETE;
+        ssl->msgsReceived.got_server_hello = 1;
+        ssl->options.processReply = runProcessingOneMessage;
+        ssl->curRL.type = handshake;
+        ssl->curRL.pvMajor = ssl->version.major;
+        ssl->curRL.pvMinor = ssl->version.minor;
+        ssl->curSize = DTLS_HANDSHAKE_HEADER_SZ + OPAQUE24_LEN;
+        ssl->buffers.inputBuffer.length = ssl->curSize;
+        msg = ssl->buffers.inputBuffer.buffer;
+        XMEMSET(msg, 0, ssl->curSize);
+        msg[0] = certificate;
+        msg[3] = msg[11] = OPAQUE24_LEN;
+        XMEMSET(&dev, 0, sizeof(dev));
+        dev.event.type = WOLF_EVENT_TYPE_ASYNC_WOLFSSL;
+        dev.event.state = WOLF_EVENT_STATE_PENDING;
+        ssl->asyncDev = &dev;
+        ssl->dtls_timeout_init = 2;
+        ssl->dtls_timeout = 8;
+        if (row < 2) {
+            word32 idx = row ? DTLS_HANDSHAKE_HEADER_SZ : 0;
+            ssl->error = WC_NO_ERR_TRACE(WC_PENDING_E);
+            ret = DoHandShakeMsgType(ssl, msg, &idx, certificate, OPAQUE24_LEN,
+                                      ssl->curSize);
+            wb_check(ret == WC_NO_ERR_TRACE(WC_PENDING_E) && idx == 0,
+                     "suspended message cursor");
+        }
+        else {
+            if (row == 3) {
+                dev.event.state = WOLF_EVENT_STATE_DONE;
+                dev.event.ret = WC_NO_ERR_TRACE(MEMORY_E);
+            }
+            ret = DoProcessReplyEx(ssl, 0);
+            wb_check(ret == (row == 2 ? WC_NO_ERR_TRACE(WC_PENDING_E) :
+                                       WC_NO_ERR_TRACE(MEMORY_E)) &&
+                     ssl->dtls_timeout == (row == 2 ? 2 : 8),
+                     "pending and failed certificate timeout");
+        }
+        ssl->asyncDev = NULL;
+        wolfSSL_free(ssl);
+    }
+    wb_leaf_completion(ctx);
+#ifdef WB_SAVED_LEAF
+    wb_saved_leaf(ctx);
+#endif
+    wolfSSL_CTX_free(ctx);
+}
+#endif
+
 int main(void)
 {
     wb_slot_busy_rows();
     wb_push_rows();
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_CERTS) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_RW_THREADED)
+    wb_check(wolfSSL_Init() == WOLFSSL_SUCCESS, "wolfSSL_Init");
+    wb_pending_certificate();
+    wolfSSL_Cleanup();
+#endif
 
     printf("internal async white-box: %d rows%s\n", g_rows,
            (g_failed != 0) ? ", with failures" : "");
-    return 0;
+    return g_failed != 0;
 }
 
 #else
