@@ -5129,7 +5129,8 @@ int test_TLSX_KeyShare_skip_pre_tls13_groups(void)
     static const word16 offers[][2] = {
     #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
         !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 224 && \
-        defined(HAVE_FFDHE_2048) && !defined(NO_DH)
+        defined(HAVE_FFDHE_2048) && !defined(NO_DH) && \
+        WOLFSSL_MIN_DHKEY_BITS <= 2048 && WOLFSSL_MAX_DHKEY_BITS >= 2048
         { WOLFSSL_ECC_SECP224R1, WOLFSSL_FFDHE_2048 },
     #endif
     #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
@@ -5147,25 +5148,35 @@ int test_TLSX_KeyShare_skip_pre_tls13_groups(void)
     };
     int i;
 
-    for (i = 0; offers[i][0] != WOLFSSL_NAMED_GROUP_INVALID; i++) {
+    /* Each pair runs twice: the server chooses the group, then the client. */
+    for (i = 0; offers[i / 2][0] != WOLFSSL_NAMED_GROUP_INVALID; i++) {
+        int groups[2];
         struct test_memio_ctx test_ctx;
         WOLFSSL_CTX* ctx_c = NULL;
         WOLFSSL_CTX* ctx_s = NULL;
         WOLFSSL* ssl_c = NULL;
         WOLFSSL* ssl_s = NULL;
 
+        groups[0] = offers[i / 2][0];
+        groups[1] = offers[i / 2][1];
+
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
                     &ssl_s, wolfTLSv1_3_client_method,
                     wolfTLSv1_3_server_method), 0);
-        ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, offers[i][0]),
-                    WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, offers[i][1]),
-                    WOLFSSL_SUCCESS);
-        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+        if ((i % 2) == 0) {
+            ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, (word16)groups[0]),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, (word16)groups[1]),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 2), WOLFSSL_SUCCESS);
+        }
         ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
         if (ssl_s != NULL)
-            ExpectIntEQ(ssl_s->namedGroup, offers[i][1]);
+            ExpectIntEQ(ssl_s->namedGroup, groups[1]);
 
         wolfSSL_free(ssl_c);
         wolfSSL_free(ssl_s);

@@ -17636,12 +17636,11 @@ int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
                     int set = 0;
                     int i, j;
 
-                    /* Find the first element of ssl->group[] that is also
-                     * present in preferredGroup[]. The user's ranking wins;
-                     * if nothing intersects, send no key share and let the
-                     * server drive group selection via HRR. */
+                    /* Use the user's first group that TLS 1.3 can use. */
                     namedGroup = WOLFSSL_NAMED_GROUP_INVALID;
                     for (i = 0; i < ssl->numGroups && !set; i++) {
+                        if (TLSX_GroupIsPreTls13(ssl->group[i]))
+                            continue;
                         for (j = 0; preferredGroup[j] != WOLFSSL_NAMED_GROUP_INVALID; j++) {
                             if (preferredGroup[j] == ssl->group[i]) {
                                 namedGroup = ssl->group[i];
