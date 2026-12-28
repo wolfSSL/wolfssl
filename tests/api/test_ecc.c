@@ -1366,11 +1366,21 @@ int test_wc_ecc_deterministic_hash_type(void)
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(wc_ecc_make_key(&rng, KEY32, &key), 0);
 
-    /* SHA-256 hash type with a SHA-256 sized digest. */
+    /* SHA-256 hash type with a SHA-256 sized digest.  Without a
+     * deterministic-ECDSA CAST, the in-tree taint-tracking layer classifies
+     * the RFC 6979 signature as a non-approved use (FIPS 140-3 IG 10.3.A)
+     * and indicates; the v7.x service layer has no deterministic-k check,
+     * so those pairings sign clean. */
     ExpectIntEQ(wc_ecc_set_deterministic_ex(&key, 1, WC_HASH_TYPE_SHA256), 0);
     sigLen = (word32)sizeof(sig);
+#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+    ExpectIntEQ(wc_ecc_sign_hash(digest, WC_SHA256_DIGEST_SIZE, sig, &sigLen,
+        &rng, &key), WC_FIPS_SVC_INDICATED_BUT_OK);
+#else
     ExpectIntEQ(wc_ecc_sign_hash(digest, WC_SHA256_DIGEST_SIZE, sig, &sigLen,
         &rng, &key), 0);
+#endif
 
     /* SHA-256 hash type with a SHA-384 sized digest. */
     sigLen = (word32)sizeof(sig);
@@ -1934,8 +1944,7 @@ int test_wc_ecc_shared_secret_at_infinity(void)
 #ifdef TEST_ECC_SHARED_SECRET_AT_INFINITY
 #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
     (ECC_MIN_KEY_SZ <= 224) && !defined(WOLFSSL_SP_MATH) && \
-    !(FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-      !defined(FIPS_NO_WRAPPERS))
+    !defined(WC_FIPS_V7_PAIRING)
     /* secp224r1 is not single precision accelerated, so this drives the
      * software ECDH path even in SP builds that offload P-256.  The v7
      * module refuses ECDH on P-224 (outside its KAS-ECC-SSC curve set), so
@@ -3344,7 +3353,7 @@ int test_wc_ecc_import_x963_off_curve(void)
     (!defined(WOLFSSL_SP_MATH) || defined(WOLFSSL_SP_521))
     XMEMSET(&pubKey, 0, sizeof(ecc_key));
     ExpectIntEQ(wc_ecc_init(&pubKey), 0);
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
     /* The v7.0 boundary's P-521 math rejects this valid div-64 point with
      * MP_VAL.  (Upstream report candidate: arithmetic defect.) */
     ExpectIntEQ(wc_ecc_import_x963_ex(p521Div64Valid,

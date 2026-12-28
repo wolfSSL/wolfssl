@@ -1369,7 +1369,7 @@ int test_wc_slhdsa_sign_hash(void)
             WC_FIPS_SEED_TAINTED_BUT_OK);
         ExpectIntEQ(wc_SlhDsaKey_VerifyHash(&key, ctx, sizeof(ctx), hash,
             TEST_SLHDSA_PH_SZ, TEST_SLHDSA_PH, sig, sigLen),
-            WC_FIPS_V70_MARKED_BUT_OK);
+            WC_FIPS_V7_MARKED_BUT_OK);
     }
 
 #ifdef WOLFSSL_SHA512
@@ -1377,10 +1377,10 @@ int test_wc_slhdsa_sign_hash(void)
     sigLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignHash(&key, ctx, sizeof(ctx), hash, 64,
         WC_HASH_TYPE_SHA512, sig, &sigLen, &rng),
-        WC_FIPS_V70_MARKED_BUT_OK);
+        WC_FIPS_V7_MARKED_BUT_OK);
     ExpectIntEQ(wc_SlhDsaKey_VerifyHash(&key, ctx, sizeof(ctx), hash, 64,
         WC_HASH_TYPE_SHA512, sig, sigLen),
-        WC_FIPS_V70_MARKED_BUT_OK);
+        WC_FIPS_V7_MARKED_BUT_OK);
     /* SHA-512 must also reject the wrong digest length. */
     ExpectIntEQ(wc_SlhDsaKey_SignHash(&key, ctx, sizeof(ctx), hash, 32,
         WC_HASH_TYPE_SHA512, sig, &sigLen, &rng),
@@ -1392,10 +1392,10 @@ int test_wc_slhdsa_sign_hash(void)
     sigLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignHash(&key, ctx, sizeof(ctx), hash, 32,
         WC_HASH_TYPE_SHAKE128, sig, &sigLen, &rng),
-        WC_FIPS_V70_MARKED_BUT_OK);
+        WC_FIPS_V7_MARKED_BUT_OK);
     ExpectIntEQ(wc_SlhDsaKey_VerifyHash(&key, ctx, sizeof(ctx), hash, 32,
         WC_HASH_TYPE_SHAKE128, sig, sigLen),
-        WC_FIPS_V70_MARKED_BUT_OK);
+        WC_FIPS_V7_MARKED_BUT_OK);
     /* SignHash and VerifyHash both reject mismatched digest length. */
     ExpectIntEQ(wc_SlhDsaKey_SignHash(&key, ctx, sizeof(ctx), hash, 64,
         WC_HASH_TYPE_SHAKE128, sig, &sigLen, &rng),
@@ -1410,10 +1410,10 @@ int test_wc_slhdsa_sign_hash(void)
     sigLen = WC_SLHDSA_MAX_SIG_LEN;
     ExpectIntEQ(wc_SlhDsaKey_SignHash(&key, ctx, sizeof(ctx), hash, 64,
         WC_HASH_TYPE_SHAKE256, sig, &sigLen, &rng),
-        WC_FIPS_V70_MARKED_BUT_OK);
+        WC_FIPS_V7_MARKED_BUT_OK);
     ExpectIntEQ(wc_SlhDsaKey_VerifyHash(&key, ctx, sizeof(ctx), hash, 64,
         WC_HASH_TYPE_SHAKE256, sig, sigLen),
-        WC_FIPS_V70_MARKED_BUT_OK);
+        WC_FIPS_V7_MARKED_BUT_OK);
     /* SignHash and VerifyHash both reject mismatched digest length. */
     ExpectIntEQ(wc_SlhDsaKey_SignHash(&key, ctx, sizeof(ctx), hash, 32,
         WC_HASH_TYPE_SHAKE256, sig, &sigLen, &rng),
@@ -1503,7 +1503,7 @@ int test_wc_slhdsa_sign_msg(void)
     ExpectIntEQ(wc_SlhDsaKey_SignMsgWithRandom(&key, mprime, sizeof(mprime),
         sig, &sigLen, addRnd), WC_FIPS_SEED_TAINTED_BUT_OK);
     ExpectIntEQ(wc_SlhDsaKey_VerifyMsg(&key, mprime, sizeof(mprime), sig,
-        sigLen), WC_FIPS_V70_MARKED_BUT_OK);
+        sigLen), WC_FIPS_V7_MARKED_BUT_OK);
 
     /* VerifyMsg NULL-arg checks. */
     ExpectIntEQ(wc_SlhDsaKey_VerifyMsg(NULL, mprime, sizeof(mprime), sig,
@@ -1541,12 +1541,12 @@ int test_wc_slhdsa_sign_msg(void)
 
         sigLen = WC_SLHDSA_MAX_SIG_LEN;
         ExpectIntEQ(wc_SlhDsaKey_SignMsgDeterministic(&key, built_mprime,
-            idx, sig, &sigLen), WC_FIPS_V70_MARKED_BUT_OK);
+            idx, sig, &sigLen), WC_FIPS_V7_MARKED_BUT_OK);
 
         /* The same signature must verify via the HashSLH-DSA external API. */
         ExpectIntEQ(wc_SlhDsaKey_VerifyHash(&key, NULL, 0, digest,
             sizeof(digest), TEST_SLHDSA_PH, sig, sigLen),
-            WC_FIPS_V70_MARKED_BUT_OK);
+            WC_FIPS_V7_MARKED_BUT_OK);
 
         /* And the deterministic HashSLH-DSA path must produce the SAME
          * signature bytes (this is the strongest interop check). */
@@ -1557,7 +1557,7 @@ int test_wc_slhdsa_sign_msg(void)
             ExpectNotNull(sig2);
             ExpectIntEQ(wc_SlhDsaKey_SignHashDeterministic(&key, NULL, 0,
                 digest, sizeof(digest), TEST_SLHDSA_PH, sig2,
-                &sigLen2), WC_FIPS_V70_MARKED_BUT_OK);
+                &sigLen2), WC_FIPS_V7_MARKED_BUT_OK);
             ExpectIntEQ(sigLen2, sigLen);
             ExpectIntEQ(XMEMCMP(sig2, sig, sigLen), 0);
             XFREE(sig2, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -1639,9 +1639,9 @@ int test_wc_slhdsa_sign_addrnd(void)
     /* Both must verify through their own interface. */
     ExpectIntEQ(wc_SlhDsaKey_Verify(&key, ctx, (byte)sizeof(ctx), msg,
         (word32)sizeof(msg) - 1, sigExt, sigExtLen),
-        WC_FIPS_V70_PUB_INDICATED);
+        WC_FIPS_V7_PUB_INDICATED);
     ExpectIntEQ(wc_SlhDsaKey_VerifyMsg(&key, mprime, idx, sigInt, sigIntLen),
-        WC_FIPS_V70_PUB_INDICATED);
+        WC_FIPS_V7_PUB_INDICATED);
 
     /* A different addRnd must change the signature. This is what proves the
      * value is honoured rather than replaced with fresh randomness. */
@@ -1653,7 +1653,7 @@ int test_wc_slhdsa_sign_addrnd(void)
     ExpectIntNE(XMEMCMP(sigInt, sigExt, sigExtLen), 0);
     ExpectIntEQ(wc_SlhDsaKey_Verify(&key, ctx, (byte)sizeof(ctx), msg,
         (word32)sizeof(msg) - 1, sigInt, sigIntLen),
-        WC_FIPS_V70_PUB_INDICATED);
+        WC_FIPS_V7_PUB_INDICATED);
 
     /* The same explicit addRnd on the internal interface reproduces it. */
     sigExtLen = WC_SLHDSA_MAX_SIG_LEN;
@@ -2542,7 +2542,7 @@ int test_wc_slhdsa_der_negative(void)
         cases[5].trailing = tPub;
         cases[5].trailingLen = (word32)sizeof(tPub);
         cases[5].version = 1;
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
         /* The v7.0 decoder predates the v2 [1] publicKey handling. */
         cases[5].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
 #else
@@ -2557,7 +2557,7 @@ int test_wc_slhdsa_der_negative(void)
         cases[7].trailing = tPubA1;
         cases[7].trailingLen = (word32)sizeof(tPubA1);
         cases[7].version = 1;
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
         /* The v7.0 decoder accepts the malformed constructed [1] tag.
          * (Upstream report candidate.) */
         cases[7].expRet = 0;
@@ -2578,7 +2578,7 @@ int test_wc_slhdsa_der_negative(void)
         cases[10].trailing = tPubBad;
         cases[10].trailingLen = (word32)sizeof(tPubBad);
         cases[10].version = 1;
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
         /* The v7.0 decoder predates the v2 [1] publicKey handling. */
         cases[10].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
 #else
@@ -2588,7 +2588,7 @@ int test_wc_slhdsa_der_negative(void)
         cases[11].trailing = tAttrPub;
         cases[11].trailingLen = (word32)sizeof(tAttrPub);
         cases[11].version = 1;
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
         /* The v7.0 decoder predates the v2 [1] publicKey handling. */
         cases[11].expRet = WC_NO_ERR_TRACE(ASN_PARSE_E);
 #else

@@ -19992,6 +19992,12 @@ int wc_MlDsaKey_ImportKey(wc_MlDsaKey* key, const byte* priv, word32 privSz,
     if ((ret == 0) && (pub != NULL)) {
         /* Import public key. */
         ret = wc_MlDsaKey_ImportPubRaw(key, pub, pubSz);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* Internal step of this re-genesis: fold a pre-existing mark's
+         * indication from the public-side consult -- the entry retires
+         * the mark below. */
+        WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
     }
     if (ret == 0) {
         ret = mldsa_set_priv_key(priv, privSz, key);
@@ -20032,11 +20038,6 @@ int wc_MlDsaKey_ExportPrivRaw(wc_MlDsaKey* key, byte* out,
     if ((ret == 0) && (!key->prvKeySet)) {
         ret = BAD_FUNC_ARG;
     }
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
-    if ((ret == 0) && WC_FIPS_KEY_EXPORT_REFUSED(key))
-        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
-#endif
 
     if (ret == 0) {
         privLen = wc_MlDsaKey_Size(key);
@@ -20134,11 +20135,6 @@ int wc_MlDsaKey_ExportKey(wc_MlDsaKey* key, byte* priv, word32 *privSz,
     if (ret == 0) {
         ret = mldsa_check_key_pair(key);
     }
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
-    if ((ret == 0) && WC_FIPS_KEY_EXPORT_REFUSED(key))
-        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
-#endif
     if (ret == 0) {
         /* The private key is set, so the level is and both sizes are
          * positive. */
@@ -20990,7 +20986,7 @@ int wc_MlDsaKey_KeyToDer(wc_MlDsaKey* key, byte* output, word32 len)
         ret = mldsa_check_key_pair(key);
     }
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
+    /* a marked key never enters a certifiable DER form */
     if ((ret == 0) && WC_FIPS_KEY_EXPORT_REFUSED(key))
         ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
 #endif
@@ -21051,7 +21047,7 @@ int wc_MlDsaKey_PrivateKeyToDer(wc_MlDsaKey* key, byte* output, word32 len)
     int ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
 
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
+    /* a marked key never enters a certifiable DER form */
     if ((key != NULL) && WC_FIPS_KEY_EXPORT_REFUSED(key))
         return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
 #endif

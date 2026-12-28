@@ -27,6 +27,9 @@
 #include <wolfssl/wolfcrypt/rc2.h>
 #include <wolfssl/wolfcrypt/arc4.h>
 #include <wolfssl/wolfcrypt/wc_encrypt.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/coding.h>
 #include <wolfssl/wolfcrypt/pwdbased.h>
@@ -239,10 +242,13 @@ int wc_BufferKeyDecrypt(EncryptedInfo* info, byte* der, word32 derSz,
 #ifndef NO_PWDBASED
     ret = wc_PBKDF1(key, password, passwordSz, info->iv, PKCS5_SALT_SZ, 1,
                                         (int)info->keySz, hashType);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only):
-     * the key is derived, with the expected indicator. */
+     * the key is derived, with the expected indication. */
+    WC_FIPS_SERVICE_ABSORB(ret);
+#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* The same, through the v7.x service layer. */
     if (ret == WC_FIPS_NOT_APPROVED)
         ret = 0;
 #endif
@@ -317,10 +323,13 @@ int wc_BufferKeyEncrypt(EncryptedInfo* info, byte* der, word32 derSz,
 #ifndef NO_PWDBASED
     ret = wc_PBKDF1(key, password, passwordSz, info->iv, PKCS5_SALT_SZ, 1,
                                         (int)info->keySz, hashType);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only):
-     * the key is derived, with the expected indicator. */
+     * the key is derived, with the expected indication. */
+    WC_FIPS_SERVICE_ABSORB(ret);
+#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+    /* The same, through the v7.x service layer. */
     if (ret == WC_FIPS_NOT_APPROVED)
         ret = 0;
 #endif
@@ -508,10 +517,19 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
                 ret = wc_PBKDF2(key, (const byte*)password, passwordSz,
                                 salt, saltSz, iterations, (int)derivedLen, typeH);
                 PRIVATE_KEY_LOCK();
-            #if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-                !defined(FIPS_NO_WRAPPERS)
+            #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
                 /* Key is derived; a salt under 128 bits is the expected
-                 * indicator (SP 800-132 sec 5.1). Any other one fails. */
+                 * indication (SP 800-132 sec 5.1). Any other one fails. */
+                if (ret == WC_FIPS_SERVICE_INDICATION && saltSz < 16)
+                    ret = 0;
+                else if (ret == WC_FIPS_SERVICE_INDICATION) {
+                    ret = FIPS_UNAPPROVED_E;
+                    WOLFSSL_ERROR_VERBOSE(ret);
+                }
+            #elif FIPS_VERSION3_GE(7,0,0) && \
+                defined(WC_HAVE_FIPS_INDICATOR) && \
+                !defined(FIPS_NO_WRAPPERS)
+                /* The same, through the v7.x service layer. */
                 if (ret == WC_FIPS_NOT_APPROVED && saltSz < 16)
                     ret = 0;
                 else if (ret == WC_FIPS_NOT_APPROVED) {
@@ -525,10 +543,13 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
             case PKCS5:
                 ret = wc_PBKDF1(key, (const byte*)password, passwordSz,
                                 salt, saltSz, iterations, (int)derivedLen, typeH);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-                /* PBKDF1: derived, with the expected indicator (not an
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+                /* PBKDF1: derived, with the expected indication (not an
                  * approved KDF; SP 800-132 approves PBKDF2 only). */
+                WC_FIPS_SERVICE_ABSORB(ret);
+#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+                /* The same, through the v7.x service layer. */
                 if (ret == WC_FIPS_NOT_APPROVED)
                     ret = 0;
 #endif

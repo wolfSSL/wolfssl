@@ -43,6 +43,9 @@
 
 #include <wolfssl/wolfcrypt/hmac.h>
 #include <wolfssl/wolfcrypt/kdf.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #if defined(WC_SRTP_KDF) || defined(HAVE_CMAC_KDF)
     #include <wolfssl/wolfcrypt/aes.h>
 #endif
@@ -360,6 +363,14 @@ int wc_PRF_TLS(byte* digest, word32 digLen, const byte* secret, word32 secLen,
 #ifdef WOLFSSL_DEBUG_TLS
     WOLFSSL_DEBUG_TLS_SECRET("  digest", digest, digLen);
     WOLFSSL_MSG_EX("hash_type %d", hash_type);
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 140-3 IG D.Q: TLS 1.2 key derivation is approved only for the
+     * extended master secret (RFC 7627): an RFC 5246 "master secret"
+     * derivation is computed, with the non-approved indication. */
+    if ((labLen == 13) && (XMEMCMP(label, "master secret", 13) == 0))
+        ret = WC_FIPS_SERVICE_RESULT(ret);
 #endif
 
     return ret;
@@ -1060,6 +1071,14 @@ int wc_SSH_KDF_ex(byte hashId, byte keyId, byte* key, word32 keySz,
     if (ret != 0) {
         ForceZero(key, keySz);
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The string K encoding carries a hybrid KEX's K = HASH(K_PQ || K_CL),
+     * which is not an approved combiner: computed, with the non-approved
+     * indication. */
+    if (kEncoding == WC_SSH_KDF_K_STRING)
+        ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
     return ret;
 }

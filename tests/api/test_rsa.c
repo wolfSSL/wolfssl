@@ -1284,7 +1284,7 @@ int test_wc_RsaPublicEncryptDecrypt(void)
         XMEMSET(plain, 0xa5, plainLen);
         ExpectIntEQ(wc_RsaPrivateDecrypt(cipher, cipherLenResult, plain, 0,
             &key), WC_NO_ERR_TRACE(RSA_BUFFER_E));
-#ifndef WC_FIPS_V70_PAIRING
+#ifndef WC_FIPS_V7_PAIRING
         /* The v7.0 boundary zeroizes into the output buffer on this error
          * path despite the zero stated capacity.  (Upstream report
          * candidate: out-of-contract write.) */
@@ -3958,7 +3958,7 @@ int test_wc_RsaPad_PkcsV15BlockLen(void)
     word32 i;
 
     XMEMSET(block, 0, sizeof(block));
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
     /* The v7.0 boundary predates the minimum-pad-length check and pads
      * into the undersized block.  (Upstream report candidate.) */
     ExpectIntEQ(wc_RsaPad_ex(in, 1, block, RSA_MIN_PAD_SZ - 1,

@@ -308,13 +308,15 @@ static void km_mlkem_exit(struct crypto_kpp *tfm)
  *         four lengths are pairwise distinct for every set.
  * len     Buffer length
  */
-/* Module-internal stash of the expanded decapsulation key: the CSP never
- * leaves the module boundary, so the private-export service policy on a
- * caller-seeded key (v7.1+ taint indication, v7.0 refusal) does not apply
- * to it.  Call the primitive, around the fips.h service mapping; admission
- * policy for the seed form rides the keygen indicator at the call site. */
+/* Module-internal stash of the expanded decapsulation key.  In FIPS v7.1+
+ * the raw private export service delivers the key with the indicator,
+ * which the call site absorbs, so the stash uses the fips.h service
+ * mapping like any other caller.  The frozen v7.0 line refuses the export
+ * outright, so an experimental bypass of the mapping, calling the
+ * primitive directly, preserves the stash there. */
 #if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
-    defined(wc_MlKemKey_EncodePrivateKey)
+    defined(wc_MlKemKey_EncodePrivateKey) && FIPS_VERSION_EQ(7,0) && \
+    defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
 #define wc_MlKemKey_EncodePrivateKey_HAS_WRAPPER
 #pragma push_macro("wc_MlKemKey_EncodePrivateKey")
 #undef wc_MlKemKey_EncodePrivateKey
@@ -325,7 +327,11 @@ WOLFSSL_API int wc_MlKemKey_EncodePrivateKey(MlKemKey* key,
 #endif
 static int km_mlkem_stash_dk(MlKemKey* key, byte* dk, word32 dk_len)
 {
-    return wc_MlKemKey_EncodePrivateKey(key, dk, dk_len);
+    int ret;
+    PRIVATE_KEY_UNLOCK();
+    ret = wc_MlKemKey_EncodePrivateKey(key, dk, dk_len);
+    PRIVATE_KEY_LOCK();
+    return ret;
 }
 #ifdef wc_MlKemKey_EncodePrivateKey_HAS_WRAPPER
 #pragma pop_macro("wc_MlKemKey_EncodePrivateKey")

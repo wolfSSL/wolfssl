@@ -71,6 +71,9 @@ on the specific device platform.
 #endif
 
 #include <wolfssl/wolfcrypt/sha256.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/cpuid.h>
 #include <wolfssl/wolfcrypt/hash.h>
 
@@ -2598,7 +2601,13 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         XMEMCPY(hash, sha256->digest, WC_SHA256_DIGEST_SIZE);
     #endif
 
+    #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* FIPS 180-4 sec 6: the chaining value without padding is not a
+         * digest: computed, with the non-approved indication. */
+        return WC_FIPS_SERVICE_INDICATION;
+    #else
         return 0;
+    #endif
     }
 #endif /* !WOLF_CRYPTO_CB_ONLY_SHA256 */
 
@@ -2692,7 +2701,12 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         (defined(WOLFSSL_PPC64_ASM) && defined(LITTLE_ENDIAN_ORDER))
         #ifdef __aarch64__
         if (Transform_Sha256_Len_p == Transform_Sha256_Len) {
+        #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            int tr_ret = Transform_Sha256(sha256, data);
+            return WC_FIPS_SERVICE_RESULT(tr_ret);
+        #else
             return Transform_Sha256(sha256, data);
+        #endif
         }
         else
         #endif
@@ -2714,10 +2728,23 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         #ifdef WOLFSSL_CHECK_MEM_ZERO
             wc_MemZero_Check(buffer, sizeof(buffer));
         #endif
+        #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            tret = WC_FIPS_SERVICE_RESULT(tret);
+        #endif
             return tret;
         }
     #else
+    #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* FIPS 180-4 sec 6: one raw compression of one caller-supplied
+         * block is not a digest of anything: computed, with the
+         * non-approved indication. */
+        {
+            int tr_ret = Transform_Sha256(sha256, data);
+            return WC_FIPS_SERVICE_RESULT(tr_ret);
+        }
+    #else
         return Transform_Sha256(sha256, data);
+    #endif
     #endif
     }
 #endif /* OPENSSL_EXTRA || HAVE_CURL */

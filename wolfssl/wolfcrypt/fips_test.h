@@ -258,20 +258,42 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
                 (keyp)->fipsNotApproved = (var);              \
         } while (0)
 
-    /* A marked key leaves only as a raw public key carrying the
-     * indication; FIPS 203 sec 3.3 keeps seeded interfaces for testing,
-     * so a CAVP build exports.  Use sites refuse with FIPS_BAD_VALUE_E
-     * before any output is written. */
+    /* A marked key's raw exports, private included, are computed and
+     * delivered with the indication (WC_FIPS_KEY_TAINT_RESULT() at the
+     * export tails, matching the v7.1 service layer's MarkedResult());
+     * only certifiable DER forms are refused, with FIPS_BAD_VALUE_E
+     * before any output is written.  FIPS 203 sec 3.3 keeps seeded
+     * interfaces for testing, so a CAVP build is never refused. */
     #ifdef WOLFSSL_FIPS_CAVP_TESTING
         #define WC_FIPS_KEY_EXPORT_REFUSED(keyp) 0
     #else
         #define WC_FIPS_KEY_EXPORT_REFUSED(keyp) WC_FIPS_KEY_TAINTED(keyp)
     #endif
+
+    /* Stateless service classifications: a service that is computed but is
+     * not approved as called delivers the indication with its success, no
+     * SSP mark involved -- the in-tree homolog of the v7.x wrappers' point
+     * checks (fips.c NotApprovedResult()).  WC_FIPS_SERVICE_RESULT()
+     * evaluates ret twice: pass a plain variable, never a call. */
+    #define WC_FIPS_SERVICE_INDICATION WC_FIPS_KEY_TAINT_INDICATION
+    #define WC_FIPS_SERVICE_RESULT(ret) \
+        (((ret) == 0) ? WC_FIPS_SERVICE_INDICATION : (ret))
+
+    /* An internal (non-service) use of an indicating service folds the
+     * indication back to success: the enclosing service's own accounting
+     * governs. */
+    #define WC_FIPS_SERVICE_ABSORB(ret)              \
+        do {                                         \
+            if ((ret) == WC_FIPS_SERVICE_INDICATION) \
+                (ret) = 0;                           \
+        } while (0)
 #else
     #define WC_FIPS_KEY_TAINTED(keyp) 0
     #define WC_FIPS_KEY_TAINT_RESULT(keyp, ret) (ret)
     #define WC_FIPS_KEY_TAINT_SET(keyp, bits) WC_DO_NOTHING
     #define WC_FIPS_KEY_TAINT_CLEAR(keyp) WC_DO_NOTHING
+    #define WC_FIPS_SERVICE_RESULT(ret) (ret)
+    #define WC_FIPS_SERVICE_ABSORB(ret) WC_DO_NOTHING
 #endif
 
 #ifdef __cplusplus

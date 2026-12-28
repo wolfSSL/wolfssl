@@ -90,6 +90,9 @@
 #endif
 
 #include <wolfssl/wolfcrypt/sha512.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/cpuid.h>
 #include <wolfssl/wolfcrypt/hash.h>
 
@@ -2712,7 +2715,13 @@ static int Sha512FinalRaw(wc_Sha512* sha512, byte* hash, word32 digestSz)
     XMEMCPY(hash, sha512->digest, digestSz);
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 180-4 sec 6: the chaining value without padding is not a digest:
+     * computed, with the non-approved indication. */
+    return WC_FIPS_SERVICE_INDICATION;
+#else
     return 0;
+#endif
 }
 
 int wc_Sha512FinalRaw(wc_Sha512* sha512, byte* hash)
@@ -2960,6 +2969,12 @@ int wc_Sha512Transform(wc_Sha512* sha, const unsigned char* data)
 #endif
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SMALL_STACK_CACHE)
     XFREE(buffer, sha->heap, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 180-4 sec 6: one raw compression of one caller-supplied block is
+     * not a digest of anything: computed, with the non-approved
+     * indication. */
+    ret = WC_FIPS_SERVICE_RESULT(ret);
 #endif
     return ret;
 }
@@ -3249,7 +3264,13 @@ int wc_Sha384FinalRaw(wc_Sha384* sha384, byte* hash)
     XMEMCPY(hash, sha384->digest, WC_SHA384_DIGEST_SIZE);
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 180-4 sec 6: the chaining value without padding is not a digest:
+     * computed, with the non-approved indication. */
+    return WC_FIPS_SERVICE_INDICATION;
+#else
     return 0;
+#endif
 }
 
 int wc_Sha384Final(wc_Sha384* sha384, byte* hash)

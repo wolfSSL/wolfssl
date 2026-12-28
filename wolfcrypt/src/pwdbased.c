@@ -207,6 +207,12 @@ int wc_PBKDF1_ex(byte* key, int keyLen, byte* iv, int ivLen,
     if (keyOutput != (keyLen + ivLen))
         return BUFFER_E;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only):
+     * computed, with the non-approved indication. */
+    err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+
     return err;
 }
 
@@ -395,6 +401,14 @@ int wc_PBKDF2_ex(byte* output, const byte* passwd, int pLen, const byte* salt,
 #endif
     WC_FREE_VAR_EX(buffer, heap, DYNAMIC_TYPE_TMP_BUFFER);
     WC_FREE_VAR_EX(hmac, heap, DYNAMIC_TYPE_HMAC);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* SP 800-132 sec 5.1: the salt shall be at least 128 bits: a shorter
+     * salt is computed, with the non-approved indication (FIPS 140-3
+     * IG 2.4.C). */
+    if (sLen < 16)
+        ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
     return ret;
 }

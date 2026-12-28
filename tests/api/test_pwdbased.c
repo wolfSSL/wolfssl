@@ -85,23 +85,22 @@ int test_wc_PBKDF1DecisionCoverage(void)
                                    0x5d, 0x63, 0xcb, 0x06 };
     byte derived[16] = {0};
     int  prevMax;
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only): a
-     * valid derivation delivers the WC_FIPS_NOT_APPROVED indicator. */
-    #define PBKDF1_DERIVE_OK WC_FIPS_NOT_APPROVED
+     * valid derivation delivers the non-approved indication. */
+    #define PBKDF1_DERIVE_OK WC_FIPS_SVC_INDICATED_BUT_OK
 #else
     #define PBKDF1_DERIVE_OK 0
 #endif
-#if !defined(NO_MD5) && defined(WC_FIPS_V70_PAIRING)
+#if !defined(NO_MD5) && defined(WC_FIPS_V7_PAIRING)
     /* The v7.0 service layer allowlists the inner hash to the algorithms
      * the module holds (fips.c wc_PBKDF1_ex_fips()): MD5 is refused
      * outright rather than indicated. */
     const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
-#elif !defined(NO_MD5) && FIPS_VERSION3_GE(7,0,0) && \
-    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
-    /* The v7 indicator module admits MD5 inside PBKDF1: the service is
-     * already non-approved as a whole (see PBKDF1_DERIVE_OK above). */
+#elif !defined(NO_MD5) && defined(HAVE_FIPS) && \
+    defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* The native regime admits MD5 inside PBKDF1: the service is already
+     * non-approved as a whole (see PBKDF1_DERIVE_OK above). */
     const int md5Ret = PBKDF1_DERIVE_OK;
 #elif !defined(NO_MD5) && defined(HAVE_FIPS) && \
     FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
@@ -201,8 +200,7 @@ int test_wc_PBKDF2DecisionCoverage(void)
                                    0x5d, 0x63, 0xcb, 0x06 };
     byte derived[24] = {0};
     int  prevMax;
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     static const byte salt16[16] = { 0x78, 0x57, 0x8E, 0x5a, 0x5d, 0x63,
                                      0xcb, 0x06, 0x78, 0x57, 0x8E, 0x5a,
                                      0x5d, 0x63, 0xcb, 0x06 };
@@ -248,18 +246,19 @@ int test_wc_PBKDF2DecisionCoverage(void)
                 WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* valid derivation */
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* The 8-byte salt is below the SP 800-132 Section 5.1 minimum of 128
-     * bits, so the v7 module derives the key and flags it not approved. */
+     * bits, so the regime derives the key and flags it not approved. */
     ExpectIntEQ(wc_PBKDF2_ex(derived, passwd, (int)sizeof(passwd),
                     salt, (int)sizeof(salt), 2, (int)sizeof(derived),
-                    WC_SHA256, HEAP_HINT, INVALID_DEVID), WC_FIPS_NOT_APPROVED);
-    /* wc_CryptKey and the EVP PBKDF2 calls clear the indicator only under
-     * 16 bytes, so the module must flag 15 and not 16. */
+                    WC_SHA256, HEAP_HINT, INVALID_DEVID),
+                WC_FIPS_SVC_INDICATED_BUT_OK);
+    /* wc_CryptKey and the EVP PBKDF2 calls clear the indication only under
+     * 16 bytes, so the regime must flag 15 and not 16. */
     ExpectIntEQ(wc_PBKDF2_ex(derived, passwd, (int)sizeof(passwd),
                     salt16, (int)sizeof(salt16) - 1, 2, (int)sizeof(derived),
-                    WC_SHA256, HEAP_HINT, INVALID_DEVID), WC_FIPS_NOT_APPROVED);
+                    WC_SHA256, HEAP_HINT, INVALID_DEVID),
+                WC_FIPS_SVC_INDICATED_BUT_OK);
     ExpectIntEQ(wc_PBKDF2_ex(derived, passwd, (int)sizeof(passwd),
                     salt16, (int)sizeof(salt16), 2, (int)sizeof(derived),
                     WC_SHA256, HEAP_HINT, INVALID_DEVID), 0);

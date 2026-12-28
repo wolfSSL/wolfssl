@@ -461,13 +461,15 @@ static int km_mldsa_set_pub(struct mldsa_tfm_type *tfm, const void *key,
  * keylen  key length
  */
 #ifdef LINUXKM_MLDSA_SIGN
-/* Module-internal stash of the expanded private key: the CSP never leaves
- * the module boundary, so the private-export service policy on a
- * caller-seeded key (v7.1+ taint indication, v7.0 refusal) does not apply
- * to it.  Call the primitive, around the fips.h service mapping; admission
- * policy for the seed form rides the keygen indicator at the call site. */
+/* Module-internal stash of the expanded private key.  In FIPS v7.1+ the
+ * raw private export service delivers the key with the indicator, which
+ * the call site absorbs, so the stash uses the fips.h service mapping
+ * like any other caller.  The frozen v7.0 line refuses the export
+ * outright, so an experimental bypass of the mapping, calling the
+ * primitive directly, preserves the stash there. */
 #if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
-    defined(wc_MlDsaKey_ExportPrivRaw)
+    defined(wc_MlDsaKey_ExportPrivRaw) && FIPS_VERSION_EQ(7,0) && \
+    defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
 #define wc_MlDsaKey_ExportPrivRaw_HAS_WRAPPER
 #pragma push_macro("wc_MlDsaKey_ExportPrivRaw")
 #undef wc_MlDsaKey_ExportPrivRaw
@@ -478,7 +480,11 @@ int wc_MlDsaKey_ExportPrivRaw(wc_MlDsaKey* key, byte* out, word32* outLen);
 #endif
 static int km_mldsa_stash_priv(wc_MlDsaKey* key, byte* out, word32* outLen)
 {
-    return wc_MlDsaKey_ExportPrivRaw(key, out, outLen);
+    int ret;
+    PRIVATE_KEY_UNLOCK();
+    ret = wc_MlDsaKey_ExportPrivRaw(key, out, outLen);
+    PRIVATE_KEY_LOCK();
+    return ret;
 }
 #ifdef wc_MlDsaKey_ExportPrivRaw_HAS_WRAPPER
 #pragma pop_macro("wc_MlDsaKey_ExportPrivRaw")

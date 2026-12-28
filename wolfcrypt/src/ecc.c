@@ -7898,6 +7898,11 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
 #else
     err = wc_ecc_sign_hash_ex(in, inlen, rng, key, r, s);
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use of the r/s service: this one-shot service re-delivers
+     * the indication at its own tail, after the DER encode */
+    WC_FIPS_SERVICE_ABSORB(err);
+#endif
     if (err < 0) {
         mp_clear(r);
         mp_clear(s);
@@ -7929,6 +7934,14 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
 #endif /* WOLFSSL_ASYNC_CRYPT */
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#if (defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
+     defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+    /* FIPS 140-3 IG 10.3.A: without a deterministic-ECDSA CAST an RFC 6979
+     * signature is a non-approved use: computed, with the indication. */
+    if (key->deterministic)
+        err = WC_FIPS_SERVICE_RESULT(err);
+#endif
 #endif
     return err;
 #endif /* !WOLF_CRYPTO_CB_ONLY_ECC */
@@ -8576,6 +8589,17 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
            ecc_sign_k_forcezero(key);
    #endif
        }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+       /* the SP dispatch exits here: same treatments as the software
+        * tail below */
+       err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#if (defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
+     defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+       if (key->deterministic)
+           err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+#endif
        return err;
    }
 #else
@@ -8758,6 +8782,14 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
    err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#if (defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
+     defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+   /* FIPS 140-3 IG 10.3.A: without a deterministic-ECDSA CAST an RFC 6979
+    * signature is a non-approved use: computed, with the indication. */
+   if (key->deterministic)
+       err = WC_FIPS_SERVICE_RESULT(err);
+#endif
 #endif
 
    return err;
@@ -13377,9 +13409,6 @@ int wc_ecc_export_ex(ecc_key* key, byte* qx, word32* qxLen,
 {
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     int taint_ret;
-    /* a marked key's private material never leaves the boundary */
-    if ((d != NULL) && WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
     taint_ret = ecc_export_ex(key, qx, qxLen, qy, qyLen, d, dLen, encType, 0);
     return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
 #else
@@ -13420,10 +13449,6 @@ int wc_ecc_export_private_only(ecc_key* key, byte* out, word32* outLen)
     }
 
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
-    if (WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
-
     {
         int taint_ret = ecc_export_private(key, out, outLen, 0);
         return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
@@ -13486,10 +13511,6 @@ int wc_ecc_export_private_raw(ecc_key* key, byte* qx, word32* qxLen,
                               byte* qy, word32* qyLen, byte* d, word32* dLen)
 {
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
-    if (WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
-
     {
         int taint_ret = wc_ecc_export_ex(key, qx, qxLen, qy, qyLen, d, dLen,
             WC_TYPE_UNSIGNED_BIN);
@@ -17550,6 +17571,10 @@ int wc_ecc_encrypt_ex(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
                 ret = BAD_FUNC_ARG;
                 break;
         }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* internal use: ECIES carries its own approval accounting */
+        WC_FIPS_SERVICE_ABSORB(ret);
+#endif
     }
 
     if (ret == 0) {
@@ -18087,6 +18112,10 @@ int wc_ecc_decrypt(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
                 ret = BAD_FUNC_ARG;
                 break;
          }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* internal use: ECIES carries its own approval accounting */
+        WC_FIPS_SERVICE_ABSORB(ret);
+#endif
     }
 
     if (ret == 0 && ecc_is_gcm(ctx->encAlgo)) {
@@ -19119,6 +19148,12 @@ int wc_X963_KDF(enum wc_HashType type, const byte* secret, word32 secretSz,
     wc_HashFree(hash, type);
 
      WC_FREE_VAR_EX(hash, NULL, DYNAMIC_TYPE_HASHES);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 140-3 IG 2.4.C: the X9.63 KDF's use context cannot be verified
+     * here: computed, with the non-approved indication. */
+    ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
     return ret;
 }

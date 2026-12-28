@@ -11971,12 +11971,6 @@ int wc_SlhDsaKey_ExportPrivate(SlhDsaKey* key, byte* priv, word32* privLen)
     else if ((key->flags & WC_SLHDSA_FLAG_PRIVATE) == 0) {
         ret = MISSING_KEY;
     }
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
-    else if (WC_FIPS_KEY_EXPORT_REFUSED(key)) {
-        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
-    }
-#endif
     /* Check private key buffer length. */
     else if (*privLen < (word32)key->params->n * 4U) {
         ret = BAD_LENGTH_E;
@@ -12769,7 +12763,7 @@ int wc_SlhDsaKey_KeyToDer(SlhDsaKey* key, byte* output, word32 inLen)
     }
 
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
+    /* a marked key never enters a certifiable DER form */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
         return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
 #endif

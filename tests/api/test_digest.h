@@ -214,21 +214,20 @@ do {                                                                           \
     /* Test good args. */                                                      \
     wc_##name##Final(&dgst, hash);                                             \
 
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-/* FIPS 180-4: the chaining value without padding is not a digest, so the v7
- * module computes it and delivers the WC_FIPS_NOT_APPROVED indicator. */
-#define DIGEST_FINAL_RAW_EXPECT WC_FIPS_NOT_APPROVED
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+/* FIPS 180-4: the chaining value without padding is not a digest, so the
+ * regime computes it and delivers the non-approved indication. */
+#define DIGEST_FINAL_RAW_EXPECT WC_FIPS_SVC_INDICATED_BUT_OK
 #else
 #define DIGEST_FINAL_RAW_EXPECT 0
 #endif
 
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
 /* FIPS 180-4 sec 6: one raw compression of one caller-supplied block is
- * not a digest of anything, so the v7 module computes it and delivers
- * the WC_FIPS_NOT_APPROVED indicator (RawCompressionResult(), fips.c). */
-#define DIGEST_TRANSFORM_EXPECT WC_FIPS_NOT_APPROVED
+ * not a digest of anything, so the regime computes it and delivers the
+ * non-approved indication (RawCompressionResult() in the v7.x fips.c, the
+ * in-tree WC_FIPS_SERVICE_RESULT() under native tracking). */
+#define DIGEST_TRANSFORM_EXPECT WC_FIPS_SVC_INDICATED_BUT_OK
 #else
 #define DIGEST_TRANSFORM_EXPECT 0
 #endif

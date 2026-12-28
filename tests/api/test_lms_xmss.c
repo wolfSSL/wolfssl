@@ -2000,7 +2000,7 @@ static int rfc9802_xmss_import_negative(void)
         ExpectIntEQ(wc_XmssKey_SetParamStr(&key, "XMSS-SHA2_10_256"), 0);
         XMEMSET(mismatch, 0, sizeof(mismatch));
         mismatch[3] = 0x77; /* nonsense OID */
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
         /* The v7.0 boundary's plain ImportPubRaw wrapper predates the
          * OID-prefix check and accepts the bogus OID (upstream report
          * candidate); its _ex wrapper refuses as ours does, so the pair
@@ -2020,7 +2020,7 @@ static int rfc9802_xmss_import_negative(void)
         mismatch[3] = 0x01; /* WC_XMSS_OID_SHA2_10_256 */
         ExpectIntEQ(wc_XmssKey_ImportPubRaw_ex(&key, mismatch,
             sizeof(mismatch), 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
         /* The accepted bogus import above advanced the key out of PARMSET:
          * the matching-OID import is refused as a state error. */
         ExpectIntEQ(wc_XmssKey_ImportPubRaw(&key, mismatch,

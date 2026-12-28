@@ -70,6 +70,9 @@
 #endif
 
 #include <wolfssl/wolfcrypt/sha.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/hash.h>
 
 #if defined(WOLFSSL_ARMASM) && defined(__aarch64__)
@@ -1192,7 +1195,13 @@ int wc_ShaFinalRaw(wc_Sha* sha, byte* hash)
     XMEMCPY(hash, sha->digest, WC_SHA_DIGEST_SIZE);
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 180-4 sec 6: the chaining value without padding is not a digest:
+     * computed, with the non-approved indication. */
+    return WC_FIPS_SERVICE_INDICATION;
+#else
     return 0;
+#endif
 }
 
 /*
@@ -1463,10 +1472,27 @@ int wc_ShaTransform(wc_Sha* sha, const unsigned char* data)
     #ifdef LITTLE_ENDIAN_ORDER
         ByteReverseWords(buffer, buffer, WC_SHA_BLOCK_SIZE);
     #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        {
+            int tr_ret = Transform_Sha_aarch64(sha, (const byte*)buffer);
+            return WC_FIPS_SERVICE_RESULT(tr_ret);
+        }
+#else
         return Transform_Sha_aarch64(sha, (const byte*)buffer);
+#endif
     }
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 180-4 sec 6: one raw compression of one caller-supplied block is
+     * not a digest of anything: computed, with the non-approved
+     * indication. */
+    {
+        int tr_ret = Transform(sha, data);
+        return WC_FIPS_SERVICE_RESULT(tr_ret);
+    }
+#else
     return (Transform(sha, data));
+#endif
 }
 #endif
 

@@ -40,14 +40,9 @@
  * wc_PBKDF1_ex_fips()) and refuses MD5 outright; the v7.1+ taint-layer
  * module admits it with the non-approved indication (PBKDF1 is
  * non-approved as a whole), which the compat layer carries as success. */
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(WC_HAVE_FIPS_TAINT) && !defined(FIPS_NO_WRAPPERS) && \
-    !defined(NO_MD5)
+#if defined(WC_FIPS_V7_PAIRING) && !defined(NO_MD5)
     /* The v7.0 pairing: indicator service layer without the taint layer. */
     #define PEM_ENC_RET 0
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS) && !defined(NO_MD5)
-    #define PEM_ENC_RET 1
 #elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
     !defined(FIPS_NO_WRAPPERS) && !defined(NO_MD5)
     #define PEM_ENC_RET 0

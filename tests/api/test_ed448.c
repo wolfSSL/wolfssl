@@ -514,7 +514,7 @@ int test_wc_ed448_import_public(void)
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(wc_ed448_make_key(&rng, ED448_KEY_SIZE, &pubKey), 0);
 
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
     /* The v7.0 boundary checks a trusted public key whenever a private key is
      * resident (wrong-pub scalar-leak hardening): the unit-test strings are
      * refused and the resident key is untouched. */
@@ -540,7 +540,7 @@ int test_wc_ed448_import_public(void)
      * also exercises the compressed-prefix (in[0] == 0x40 &&
      * inLen > PUB_KEY_SIZE) and uncompressed-prefix (in[0] == 0x04 &&
      * inLen > 2*PUB_KEY_SIZE) branches that no other test reaches. */
-#ifndef WC_FIPS_V70_PAIRING
+#ifndef WC_FIPS_V7_PAIRING
     /* (The whole block imports arbitrary bytes as trusted beside the
      * resident private key, which the v7.0 boundary refuses.) */
     {
@@ -583,7 +583,7 @@ int test_wc_ed448_import_public(void)
         ExpectIntEQ(wc_ed448_import_public_ex(uncompressed,
             ED448_PUB_KEY_SIZE, &pubKey, 1), 0);
     }
-#endif /* !WC_FIPS_V70_PAIRING */
+#endif /* !WC_FIPS_V7_PAIRING */
 #endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
@@ -774,7 +774,7 @@ int test_wc_ed448_import_private_key(void)
         "Ed448PublicKeyUnitTest.................................\n";
     word32     privKeySz = sizeof(privKey);
     word32     pubKeySz = sizeof(pubKey);
-#if defined(HAVE_ED448_KEY_EXPORT) && !defined(WC_FIPS_V70_PAIRING)
+#if defined(HAVE_ED448_KEY_EXPORT) && !defined(WC_FIPS_V7_PAIRING)
     byte       bothKeys[sizeof(privKey) + sizeof(pubKey)];
     word32     bothKeysSz = sizeof(bothKeys);
 #endif
@@ -786,7 +786,7 @@ int test_wc_ed448_import_private_key(void)
     ExpectIntEQ(wc_InitRng(&rng), 0);
     ExpectIntEQ(wc_ed448_make_key(&rng, ED448_KEY_SIZE, &key), 0);
 
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
     /* The v7.0 boundary checks a trusted public key whenever a private key is
      * resident (wrong-pub scalar-leak hardening): the unit-test strings are
      * refused and the resident key is untouched. */
@@ -807,7 +807,7 @@ int test_wc_ed448_import_private_key(void)
     ExpectIntEQ(XMEMCMP(pubKey, key.p, privKeySz), 0);
     ExpectIntEQ(XMEMCMP(privKey, key.k, pubKeySz), 0);
 #endif
-#endif /* WC_FIPS_V70_PAIRING */
+#endif /* WC_FIPS_V7_PAIRING */
 
     /* Test bad args. */
     ExpectIntEQ(wc_ed448_import_private_key(NULL, privKeySz, pubKey, pubKeySz,
@@ -1273,7 +1273,7 @@ int test_wc_Ed448PrivateKeyDecode_ex(void)
 
     /* Trusted decode skips the check. */
     idx = 0;
-#ifdef WC_FIPS_V70_PAIRING
+#ifdef WC_FIPS_V7_PAIRING
     /* trusted is ignored by the v7.0 boundary: refused here too. */
     ExpectIntEQ(wc_Ed448PrivateKeyDecode_ex(der, &idx, &key2,
         (word32)derSz, 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));

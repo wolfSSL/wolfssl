@@ -1445,7 +1445,8 @@ static wc_test_ret_t keyid_test(void);
  * provenance/exposure cause bits under taint tracking,
  * wolfssl/wolfcrypt/types.h): consulting services -- verification and
  * public-side exports included, per the fips-459fb79a010 census -- succeed
- * with the indication, and DER/private exports are refused.  The treatments
+ * with the indication, raw private exports are delivered with it too,
+ * and certifiable DER exports are refused.  The treatments
  * live in wolfCrypt proper (fips_test.h, WC_FIPS_KEY_TAINT_*): through the
  * fips.c service layer the indication is WC_FIPS_NOT_APPROVED, and without
  * one (fips=dev-no-post) it is FIPS_UNAPPROVED_E. */
@@ -1466,9 +1467,9 @@ static wc_test_ret_t keyid_test(void);
  * indicator by its own accounting -- any service that returns the
  * indicator marks the key it used (fips.c UsedKeyResult()), symmetric
  * SSPs included, so the admitted short HMAC key indicates on every later
- * service in both pairings.  The pairings still diverge for private-key
- * export of a marked key, which v7.0 refuses rather than indicates
- * (WC_FIPS_TAINTED_EXPORT_REFUSED below). */
+ * service in both pairings, raw private export of a marked key included
+ * (MarkedResult() / the in-tree WC_FIPS_KEY_TAINT_RESULT() tails); only
+ * certifiable DER forms are refused. */
 #if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
 #elif defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
@@ -1483,14 +1484,28 @@ static wc_test_ret_t keyid_test(void);
 #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     FIPS_VERSION3_GE(7,0,0) && !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
     !defined(FIPS_NO_WRAPPERS)
-    #define WC_FIPS_V70_PAIRING
+    #define WC_FIPS_V7_PAIRING
 #endif
 
-/* Both regimes refuse private-key and DER export of a marked key with
- * FIPS_BAD_VALUE_E (fips-459fb79a010 KeyExportRefused() and its in-tree
- * homolog). */
-#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
-    #define WC_FIPS_TAINTED_EXPORT_REFUSED
+/* Success from a stateless non-approved (or non-approved-as-called)
+ * service: both regimes compute and deliver the indication -- the v7.x
+ * service layer by wrapper point checks (fips.c NotApprovedResult()), the
+ * native layer in-tree (fips_test.h WC_FIPS_SERVICE_RESULT()). */
+#if defined(WC_FIPS_V7_PAIRING)
+    #define WC_FIPS_SVC_INDICATED_BUT_OK  WC_FIPS_NOT_APPROVED
+#elif defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_SVC_INDICATED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
+#else
+    #define WC_FIPS_SVC_INDICATED_BUT_OK  0
+#endif
+
+/* Raw private-key export of a marked key: the frozen v7.0.0 module
+ * refuses it (fips-459fb79a010 KeyExportRefused()); v7.1.0+ and the
+ * in-tree layer compute and deliver it with the indication (MarkedResult()
+ * / the WC_FIPS_KEY_TAINT_RESULT() tails).  All regimes refuse the
+ * certifiable DER forms (FIPS_BAD_VALUE_E). */
+#if defined(WC_FIPS_V7_PAIRING) && FIPS_VERSION3_LT(7,1,0)
+    #define WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED
 #endif
 
 /* Public-side services (public-key export/import, verify) on a marked
@@ -1500,11 +1515,11 @@ static wc_test_ret_t keyid_test(void);
  * and the indication's delivery contract is pinned at dedicated sites --
  * encapsulation against a marked pair included (the minted shared secret
  * chains through the pair). */
-#if defined(WC_FIPS_V70_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
-    #define WC_FIPS_V70_PUB_FOLD(x) \
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_V7_PUB_FOLD(x) \
         do { if ((x) == WC_FIPS_KEY_TAINTED_BUT_OK) (x) = 0; } while (0)
 #else
-    #define WC_FIPS_V70_PUB_FOLD(x) WC_DO_NOTHING
+    #define WC_FIPS_V7_PUB_FOLD(x) WC_DO_NOTHING
 #endif
 
 void wc_test_render_error_message(const char* msg, wc_test_ret_t es)
@@ -13262,8 +13277,7 @@ out:
 #if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(6,0,0)
     if ((ret = wc_HmacSizeByType(WC_SHA256)) != WC_SHA256_DIGEST_SIZE)
         return WC_TEST_RET_ENC_EC(ret);
-#if FIPS_VERSION3_GE(6,0,0) && \
-    !(FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR)) && \
+#if FIPS_VERSION3_GE(6,0,0) && !defined(WC_FIPS_V7_PAIRING) && \
     !defined(WOLFSSL_FIPS_DEV_NO_POST)
     if ((ret = wc_HmacSizeByType(21)) != WC_NO_ERR_TRACE(HMAC_KAT_FIPS_E))
 #else
@@ -32552,8 +32566,7 @@ static wc_test_ret_t rng_drbg_flavor_flags_test(void)
  * stratum in the v7.x wrappers (fips.c RngSeedResult(), SP 800-90Ar1 sec
  * 8.6.5) and deliver the caller-seeded non-approval indicator on an
  * instance at the user-seed stratum. */
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
-    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
+#ifdef WC_FIPS_V7_PAIRING
     #define USER_SEED_SVC_OK WC_FIPS_NOT_APPROVED
 #else
     #define USER_SEED_SVC_OK 0
@@ -32562,8 +32575,7 @@ static wc_test_ret_t rng_drbg_flavor_flags_test(void)
  * wc_InitRngNonce_UserSeed() -- attested by the fips.h rename -- the
  * establishing call itself delivers the indicator; where it doesn't yet,
  * the call goes direct and returns 0. */
-#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS) && FIPS_VERSION3_GE(7,1,0)
+#if defined(WC_FIPS_V7_PAIRING) && FIPS_VERSION3_GE(7,1,0)
     #define USER_SEED_INIT_OK WC_FIPS_NOT_APPROVED
 #else
     #define USER_SEED_INIT_OK 0
@@ -54410,13 +54422,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t pbkdf2_test(void)
                        salt, (int)sizeof(salt), iterations,
                        kLen, WC_SHA256, HEAP_HINT, devId);
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* 8-byte salt: computed, but the module must deliver the
-     * WC_FIPS_NOT_APPROVED indicator to the caller per SP 800-132
-     * Section 5.1 ("shall be at least 128 bits") and FIPS 140-3 IG 2.4.C;
-     * the test fails if the indicator is missing. */
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* 8-byte salt: computed, but the regime must deliver the non-approved
+     * indication to the caller per SP 800-132 Section 5.1 ("shall be at
+     * least 128 bits") and FIPS 140-3 IG 2.4.C; the test fails if the
+     * indication is missing. */
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #endif
@@ -54481,11 +54492,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t pbkdf1_test(void)
              (int)XSTRLEN(passwd), salt, (int)sizeof(salt), iterations, WC_SHA,
              HEAP_HINT);
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only); the
-     * module computes it and delivers the WC_FIPS_NOT_APPROVED indicator. */
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only):
+     * computed, with the non-approved indication. */
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #endif
@@ -54759,9 +54769,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
  * active (HkdfDigestAllowed() in fips.c) -- but only through the wrappers,
  * so unwrapped builds (FIPS_NO_WRAPPERS, e.g. dev-no-post) still run it
  * and still need res1. */
-#if !defined(NO_SHA) && !(defined(HAVE_FIPS) && \
-    FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS))
+#if !defined(NO_SHA) && !defined(WC_FIPS_V7_PAIRING)
     byte res1[42] = { 0x0a, 0xc1, 0xaf, 0x70, 0x02, 0xb3, 0xd7, 0x61,
                       0xd1, 0xe5, 0x52, 0x98, 0xda, 0x9d, 0x05, 0x06,
                       0xb9, 0xae, 0x52, 0x05, 0x72, 0x20, 0xa3, 0x06,
@@ -54798,9 +54806,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
     XMEMSET(okm1, 0, sizeof(okm1));
     L = (int)sizeof(okm1);
 
-#if !defined(NO_SHA) && !(defined(HAVE_FIPS) && \
-    FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS))
+#if !defined(NO_SHA) && !defined(WC_FIPS_V7_PAIRING)
     PRIVATE_KEY_UNLOCK();
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7,0))
     ret = wc_HKDF_ex(WC_SHA, ikm1, (word32)sizeof(ikm1), NULL, 0, NULL, 0,
@@ -54874,8 +54880,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
 #endif /* !NO_SHA256 */
 
 #ifndef NO_SHA
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#ifdef WC_FIPS_V7_PAIRING
     /* SP 800-56C Rev. 2 Section 4 approves the HKDF auxiliary function only
      * with an approved hash and the module's key-derivation coverage is
      * SHA-256/384/512, so the generic wrappers refuse SHA-1 (see
@@ -55310,13 +55315,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t tls12_kdf_test(void)
             (const byte*)label, (word32)XSTRLEN(label), seed, seedSz,
             1, sha256_mac, NULL, devId);
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(8,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* An RFC 5246 "master secret" derivation: computed, but the module
-     * must deliver the WC_FIPS_NOT_APPROVED indicator per FIPS 140-3
-     * IG D.Q (TLS 1.2 approves the extended master secret, RFC 7627,
-     * only); the test fails if the indicator is missing. */
-    if (ret != WC_FIPS_NOT_APPROVED)
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* An RFC 5246 "master secret" derivation: computed, but the v8 regime
+     * must deliver the non-approved indication per FIPS 140-3 IG D.Q
+     * (TLS 1.2 approves the extended master secret, RFC 7627, only); the
+     * test fails if the indication is missing. */
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0) && \
@@ -56158,12 +56162,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t x963kdf_test(void)
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA, Z, sizeof(Z), NULL, 0,
                       kek, sizeof(verify));
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* The module cannot verify the X9.63 KDF's use context, so it computes
-     * the result and delivers the WC_FIPS_NOT_APPROVED indicator per
-     * FIPS 140-3 IG 2.4.C; the test fails if the indicator is missing. */
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* The X9.63 KDF's use context cannot be verified by the regime, so the
+     * result is computed, with the non-approved indication, per FIPS 140-3
+     * IG 2.4.C; the test fails if the indication is missing. */
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #endif
@@ -56179,9 +56182,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t x963kdf_test(void)
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA256, Z2, sizeof(Z2), NULL, 0,
                       kek, sizeof(verify2));
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #endif
@@ -56197,9 +56199,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t x963kdf_test(void)
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA512, Z3, sizeof(Z3), NULL, 0,
                       kek, sizeof(verify3));
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #endif
@@ -56213,9 +56214,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t x963kdf_test(void)
     ret = wc_X963_KDF(WC_HASH_TYPE_SHA512, Z4, sizeof(Z4), info4,
                       sizeof(info4), kek, sizeof(verify4));
     PRIVATE_KEY_LOCK();
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #endif
@@ -58381,13 +58381,18 @@ static wc_test_ret_t ecc_test_vector(int keySize)
      defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
     (!defined(HAVE_FIPS) || FIPS_VERSION_GE(5,3))
 
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0) && \
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+    /* Without FIPS_CAST_ECDSA_DET a deterministic signature is a
+     * non-approved use and says so (ecc.c in-tree indication, FIPS 140-3
+     * IG 10.3.A).  With the CAST, the signing is approved, gated on the
+     * CAST, and returns 0. */
+    #define DET_ECDSA_SIGN_OK WC_FIPS_TAINTED_BUT_OK
+#elif defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0) && \
     !defined(FIPS_NO_WRAPPERS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
-    /* Without FIPS_CAST_ECDSA_DET the module runs a deterministic
-     * signature as a non-approved use and says so (fips.c
-     * EcdsaDetResult(), FIPS 140-3 IG 10.3.A).  With it, the signing is
-     * approved, gated on the CAST, and returns 0. */
+    /* The same classification through a v8 service layer (fips.c
+     * EcdsaDetResult()). */
     #define DET_ECDSA_SIGN_OK WC_FIPS_NOT_APPROVED
 #else
     #define DET_ECDSA_SIGN_OK 0
@@ -76458,12 +76463,12 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
     byte* der = NULL;
     byte* expanded = NULL;
     byte seed[WC_ML_KEM_MAKEKEY_RAND_SZ];
-#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
+#ifndef WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED
     byte oid[] = { 0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x04,0x00 };
 #endif
     word32 expandedSz = 0;
     int i;
-#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
+#ifndef WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED
     int j;
 #endif
     static const int levels[] = {
@@ -76518,8 +76523,8 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
         ret = wc_MlKemKey_EncodePrivateKey(key, expanded, expandedSz);
         PRIVATE_KEY_LOCK();
         wc_MlKemKey_Free(key);
-#ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
-        /* The v7.0 service layer refuses private export of the
+#ifdef WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED
+        /* The frozen v7.0.0 service layer refuses private export of the
          * caller-seeded key outright, leaving the decode matrix below
          * nothing to decode: pin the refusal and move to the next
          * parameter set. */
@@ -76534,15 +76539,13 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
 #else
         /* the key was established from the caller's seed, so its private
          * export carries the taint indication */
-        if (ret == WC_FIPS_TAINTED_BUT_OK)
+        if (ret == WC_FIPS_KEY_TAINTED_BUT_OK)
             ret = 0;
         if (ret != 0) {
             ret = WC_TEST_RET_ENC_EC(ret);
             goto out_seed;
         }
-#endif /* WC_FIPS_TAINTED_EXPORT_REFUSED */
 
-#ifndef WC_FIPS_TAINTED_EXPORT_REFUSED
         oid[sizeof(oid) - 1] = (byte)(levels[i] == WC_ML_KEM_512 ? 1 :
                                      (levels[i] == WC_ML_KEM_768 ? 2 : 3));
 
@@ -76659,7 +76662,7 @@ static wc_test_ret_t mlkem_seed_consistency_test(void)
 
         XFREE(expanded, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
         expanded = NULL;
-#endif /* !WC_FIPS_TAINTED_EXPORT_REFUSED */
+#endif /* !WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED */
     }
 
 out_seed:
@@ -77420,7 +77423,7 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_EncodePublicKey(b, pub, pubSz);
-    WC_FIPS_V70_PUB_FOLD(ret);
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_Encapsulate(b, ct, ss, &rng);
@@ -77429,15 +77432,15 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
      * MarkedResult() and its in-tree homolog), but the v7.0 wrapper
      * accounting varies by path, so that pairing stays agnostic via the
      * fold. */
-#ifdef WC_FIPS_V70_PAIRING
-    WC_FIPS_V70_PUB_FOLD(ret);
+#ifdef WC_FIPS_V7_PAIRING
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
 #else
     if (ret != WC_FIPS_TAINTED_BUT_OK)
 #endif
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
-    WC_FIPS_V70_PUB_FOLD(ret);
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     PRIVATE_KEY_UNLOCK();
@@ -77462,7 +77465,7 @@ static wc_test_ret_t mlkem_decode_pub_test(void)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlKemKey_DecodePublicKey(a, pub, pubSz);
-    WC_FIPS_V70_PUB_FOLD(ret);
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
@@ -83466,7 +83469,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
             ERROR_OUT(WC_TEST_RET_ENC_EC(MEMORY_E), out);
         pubLen = MLDSA_MAX_PUB_KEY_SIZE;
         ret = wc_MlDsaKey_ExportPubRaw(freshKey, pub, &pubLen);
-        WC_FIPS_V70_PUB_FOLD(ret);
+        WC_FIPS_V7_PUB_FOLD(ret);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         ret = wc_InitShake256(&shake, HEAP_HINT, INVALID_DEVID);
@@ -83526,7 +83529,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
 #ifndef WOLFSSL_MLDSA_NO_VERIFY
     ret = wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, mldsa_kat_msg,
         (word32)sizeof(mldsa_kat_msg), &res);
-    WC_FIPS_V70_PUB_FOLD(ret);
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
@@ -83536,7 +83539,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     /* Keep the other key pair's public key and signature. */
     otherPubLen = MLDSA_MAX_PUB_KEY_SIZE;
     ret = wc_MlDsaKey_ExportPubRaw(key, otherPub, &otherPubLen);
-    WC_FIPS_V70_PUB_FOLD(ret);
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     XMEMCPY(otherSig, sig, sigLen);
@@ -83557,7 +83560,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     res = 0;
     ret = wc_MlDsaKey_VerifyCtx(key, freshSig, freshSigLen, NULL, 0,
         mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);
-    WC_FIPS_V70_PUB_FOLD(ret);
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
@@ -83568,7 +83571,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     /* With the other public key imported, signing still uses the private key
      * and verifying the public key. Twice, so each follows the other. */
     ret = wc_MlDsaKey_ImportPubRaw(key, otherPub, otherPubLen);
-    WC_FIPS_V70_PUB_FOLD(ret);
+    WC_FIPS_V7_PUB_FOLD(ret);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     for (i = 0; i < 2; i++) {
@@ -83582,7 +83585,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         res = 0;
         ret = wc_MlDsaKey_VerifyCtx(key, otherSig, otherSigLen, NULL, 0,
             mldsa_kat_msg, (word32)sizeof(mldsa_kat_msg), &res);
-        WC_FIPS_V70_PUB_FOLD(ret);
+        WC_FIPS_V7_PUB_FOLD(ret);
         if (ret != 0)
             ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
         if (res != 1)
@@ -83594,15 +83597,15 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlDsaKey_ExportPrivRaw(freshKey, ownPriv, &ownPrivLen);
     PRIVATE_KEY_LOCK();
-#ifdef WC_FIPS_TAINTED_EXPORT_REFUSED
-    /* The v7.0 service layer refuses private export of the seed-established
-     * key outright, leaving the one-call import below nothing to import:
-     * pin the refusal. */
+#ifdef WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED
+    /* The frozen v7.0.0 service layer refuses private export of the
+     * seed-established key outright, leaving the one-call import below
+     * nothing to import: pin the refusal. */
     if (ret != WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E))
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #else
     /* seed-established key: private export carries the taint indication */
-    if (ret != WC_FIPS_TAINTED_BUT_OK)
+    if (ret != WC_FIPS_KEY_TAINTED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = wc_MlDsaKey_ImportKey(key, ownPriv, ownPrivLen, otherPub,
         otherPubLen);
@@ -83615,7 +83618,7 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
-#endif /* WC_FIPS_TAINTED_EXPORT_REFUSED */
+#endif /* WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED */
 #endif
 
     ret = 0;
@@ -86092,12 +86095,13 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
         XMEMCPY(old_sig, sig, sigSz);
 
         ret = wc_XmssKey_Verify(&verifyKey, sig, sigSz, (byte *) msg, msgSz);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
         /* XMSS verification is a non-approved service (FIPS 140-3 IG C.N
          * Additional Comment 5): a valid signature must arrive with the
-         * WC_FIPS_NOT_APPROVED indicator. */
-        if (ret != WC_FIPS_NOT_APPROVED) { ERROR_OUT(WC_TEST_RET_ENC_I(i), out); }
+         * non-approved indication. */
+        if (ret != WC_FIPS_SVC_INDICATED_BUT_OK) {
+            ERROR_OUT(WC_TEST_RET_ENC_I(i), out);
+        }
         ret = 0;
 #endif
         if (ret != 0) { ERROR_OUT(WC_TEST_RET_ENC_I(i), out); }
@@ -86139,10 +86143,9 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 
     ret = wc_XmssKey_Verify(&verifyKey, sig, sigSz, NULL, 0);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* Non-approved-service indicator; see above. */
-    if (ret != WC_FIPS_NOT_APPROVED)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* Non-approved-service indication; see above. */
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     ret = 0;
 #endif
@@ -86205,10 +86208,9 @@ static wc_test_ret_t xmss_test_param(const char* param, word32 exp_pkSz,
                 if (ret != 0) { ERROR_OUT(WC_TEST_RET_ENC_I(j), out); }
                 ret = wc_XmssKey_Verify(&verifyKey, sig, sigSz, (byte *) msg,
                                         msgSz);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-                /* Non-approved-service indicator; see above. */
-                if (ret != WC_FIPS_NOT_APPROVED) {
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+                /* Non-approved-service indication; see above. */
+                if (ret != WC_FIPS_SVC_INDICATED_BUT_OK) {
                     ERROR_OUT(WC_TEST_RET_ENC_I(j), out);
                 }
                 ret = 0;
@@ -86764,14 +86766,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
 
     ret = wc_XmssKey_Verify(&verifyKey, xmss_sig, sizeof(xmss_sig),
                             (byte *) xmss_msg, sizeof(xmss_msg));
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* XMSS verification is a non-approved service (FIPS 140-3 IG C.N
      * Additional Comment 5): a valid signature must arrive with the
-     * WC_FIPS_NOT_APPROVED indicator. */
-    if (ret != WC_FIPS_NOT_APPROVED) {
+     * non-approved indication. */
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK) {
         printf("error: wc_XmssKey_Verify returned %d, expected %d\n", ret,
-               WC_FIPS_NOT_APPROVED);
+               WC_FIPS_SVC_INDICATED_BUT_OK);
         return WC_TEST_RET_ENC_EC(ret);
     }
     ret = 0;
@@ -86815,14 +86816,13 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t xmss_test_verify_only(void)
     xmss_msg[sizeof(xmss_msg) / 2] ^= 1;
     ret = wc_XmssKey_Verify(&verifyKey, xmss_sig, sizeof(xmss_sig),
                             (byte *) xmss_msg, sizeof(xmss_msg));
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* XMSS verification is a non-approved service (FIPS 140-3 IG C.N
      * Additional Comment 5): a valid signature must arrive with the
-     * WC_FIPS_NOT_APPROVED indicator. */
-    if (ret != WC_FIPS_NOT_APPROVED) {
+     * non-approved indication. */
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK) {
         printf("error: wc_XmssKey_Verify returned %d, expected %d\n", ret,
-               WC_FIPS_NOT_APPROVED);
+               WC_FIPS_SVC_INDICATED_BUT_OK);
         return WC_TEST_RET_ENC_EC(ret);
     }
     ret = 0;

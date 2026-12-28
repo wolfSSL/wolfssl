@@ -19589,6 +19589,17 @@ int ConfirmSignature(SignatureCtx* sigCtx,
                 {
                     ret = wc_XmssKey_Verify(sigCtx->key.xmss, sig, sigSz,
                         buf, (int)bufSz);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+                    /* XMSS verification is a non-approved service
+                     * (FIPS 140-3 IG C.N AC 5): a valid signature arrives
+                     * with the indication, which this consumer folds. */
+                    WC_FIPS_SERVICE_ABSORB(ret);
+#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+                    /* The same, through the v7.x service layer. */
+                    if (ret == WC_FIPS_NOT_APPROVED)
+                        ret = 0;
+#endif
                     sigCtx->verify = (ret == 0);
                     break;
                 }

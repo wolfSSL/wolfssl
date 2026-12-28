@@ -3869,11 +3869,6 @@ int wc_MlKemKey_EncodePrivateKey(MlKemKey* key, unsigned char* out, word32 len)
             ((key->flags & MLKEM_FLAG_BOTH_SET) != MLKEM_FLAG_BOTH_SET)) {
         ret = BAD_STATE_E;
     }
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
-    if ((ret == 0) && WC_FIPS_KEY_EXPORT_REFUSED(key))
-        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
-#endif
 
     if (ret == 0) {
         switch (key->type) {
@@ -4260,7 +4255,7 @@ int wc_MlKemKey_PrivateKeyToDer(MlKemKey* key, byte* output, word32 len)
         return BAD_FUNC_ARG;
 
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* a marked key's private material never leaves the boundary */
+    /* a marked key never enters a certifiable DER form */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
         return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
 #endif
