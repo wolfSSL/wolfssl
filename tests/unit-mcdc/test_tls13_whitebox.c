@@ -2435,6 +2435,32 @@ static void wb_dtls_record_padding(void)
         WB_NOTE("TLS or DTLS record size included unexpected padding");
         wb_fail = 1;
     }
+    /* Without a transcript HashOutput stops the build before encryption.
+     * Only a selected epoch at the limit should fail earlier. */
+    {
+        Dtls13Epoch* saved = ssl->dtls13EncryptEpoch;
+        HS_Hashes* hashes = ssl->hsHashes;
+        byte msg[DTLS_HANDSHAKE_HEADER_SZ] = { finished };
+        byte record[128] = { 0 };
+        int row;
+
+        ssl->hsHashes = NULL;
+        for (row = 0; row < 3; row++) {
+            int expected = row == 2 ? SEQUENCE_NUMBER_E : BAD_FUNC_ARG;
+            int ret;
+            ssl->dtls13EncryptEpoch = row == 0 ? NULL : &ssl->dtls13Epochs[0];
+            ssl->dtls13Epochs[0].nextSeqNumber = row == 1 ?
+                w64From32(0, 0) : TLS13_SEQ_MAX;
+            ret = BuildTls13Message(ssl, record, sizeof(record), msg,
+                sizeof(msg), handshake, 1, 0, 0);
+            if (ret != WC_NO_ERR_TRACE(expected)) {
+                printf("  [wb] DTLS sequence row %d returned %d\n", row, ret);
+                wb_fail = 1;
+            }
+        }
+        ssl->hsHashes = hashes;
+        ssl->dtls13EncryptEpoch = saved;
+    }
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
 }
@@ -5902,6 +5928,69 @@ static void wb_early_data_dtls_pending_output(void) { }
     !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG) && \
     !defined(NO_FILESYSTEM) && !defined(NO_PSK) && \
     !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+#ifdef HAVE_ECH
+/* Start with the accepted outer hello and its decoded inner body. Exercise
+ * the inner parser and the dispatcher's check for the required ECH marker. */
+static void wb_inner_marker(WOLFSSL_CTX* ctx, byte* hello, word32 len,
+    word32 extOffset)
+{
+    WOLFSSL_EchConfig config;
+    int row;
+
+    XMEMSET(&config, 0, sizeof(config));
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        WOLFSSL_ECH* ech;
+        byte* pos;
+        word32 idx = HANDSHAKE_HEADER_SZ;
+        word32 total = idx + len;
+        int ret;
+
+        if (ssl == NULL || wolfssl_local_TLSX_ServerECH_Use(&ssl->extensions,
+                ssl->heap, &config) != 0) {
+            WB_NOTE("inner hello fixture setup failed");
+            wb_fail = 1;
+            wolfSSL_free(ssl);
+            return;
+        }
+        ech = (WOLFSSL_ECH*)TLSX_Find(ssl->extensions, TLSX_ECH)->data;
+        ech->innerClientHello = (byte*)XMALLOC(total + 5, ssl->heap,
+            DYNAMIC_TYPE_TMP_BUFFER);
+        if (ech->innerClientHello == NULL) {
+            WB_NOTE("inner hello allocation failed");
+            wb_fail = 1;
+            wolfSSL_free(ssl);
+            return;
+        }
+        XMEMCPY(ech->innerClientHello, hello, total);
+        ech->innerClientHelloLen = len;
+        if (row != 0) {
+            pos = ech->innerClientHello + total;
+            c16toa(TLSX_ECH, pos);
+            c16toa(1, pos + 2);
+            pos[4] = row == 1 ? ECH_TYPE_INNER : ECH_TYPE_OUTER;
+            ech->innerClientHelloLen += 5;
+            c16toa((word16)(total - extOffset - OPAQUE16_LEN + 5),
+                ech->innerClientHello + extOffset);
+        }
+        ssl->options.disableECH = 0;
+        ssl->options.echAccepted = 1;
+        wolfSSL_SSLSetIOSend(ssl, wb_discard_send);
+        ret = DoTls13HandShakeMsgType(ssl, hello, &idx, client_hello, len,
+            total);
+        if (ret != (row == 1 ? 0 : WC_NO_ERR_TRACE(INVALID_PARAMETER)) ||
+                (row == 1 && idx != total) || ssl->options.echProcessingInner ||
+                ech->innerCount != (row != 2) ||
+                (ech->state == ECH_PARSED_INTERNAL) != (row == 1)) {
+            printf("  [wb] ECH marker row %d got %d at %u, state %d\n",
+                row, ret, (unsigned)idx, ech->state);
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+}
+#endif
+
 static void wb_retry_key_shares(void)
 {
     /* A TLS 1.3 ClientHello offering AES-128-GCM, RSA-PSS and X25519.
@@ -6022,6 +6111,10 @@ static void wb_retry_key_shares(void)
         len = (word32)(pos - hello - HANDSHAKE_HEADER_SZ);
         hello[0] = client_hello;
         c32to24(len, hello + 1);
+#ifdef HAVE_ECH
+        if (state == MATCHING)
+            wb_inner_marker(ctx, hello, len, (word32)(extLen - hello));
+#endif
         ssl->hrr_keyshare_group = (state == DIFFERENT || state == PSK_FIRST ||
             pskLast) ? WOLFSSL_ECC_X448 : WOLFSSL_ECC_X25519;
         if (state == ABSENT)
@@ -6223,6 +6316,161 @@ static void wb_signature_capacity(void)
 static void wb_signature_capacity(void) { }
 #endif
 
+#if defined(WB_HAVE_P256) && defined(HAVE_ECC_SIGN) && \
+    defined(HAVE_ECC_VERIFY) && !defined(NO_SHA256) && !defined(NO_RSA) && \
+    defined(WC_RSA_PSS) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(NO_ASN) && !defined(WC_NO_RNG) && !defined(HAVE_SELFTEST) && \
+    !defined(HAVE_FIPS) && !defined(WOLFSSL_NO_SIGALG)
+#ifndef USE_CERT_BUFFERS_2048
+    #define USE_CERT_BUFFERS_2048
+#endif
+#include <wolfssl/certs_test.h>
+/* An allocated RSA slot is not a selected RSA credential. Verify genuine
+ * ECDSA signatures with and without that slot, then an RSA-PSS signature. */
+static void wb_certificate_verify_rsa_slot(void)
+{
+    int row;
+
+    if (wb_ctx_c == NULL)
+        return;
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
+        byte msg[4 + 256] = { sha256_mac, ecc_dsa_sa_algo };
+        word32 sigSz = sizeof(msg) - 4;
+        byte data[MAX_SIG_DATA_SZ];
+        word16 dataSz = 0;
+        word32 idx = 0;
+        void* key = NULL;
+        int ret = BAD_FUNC_ARG;
+
+        if (ssl == NULL) {
+            wb_fail = 1;
+            return;
+        }
+        ssl->specs.mac_algorithm = sha256_mac;
+        if (CreateSigData(ssl, data, &dataSz, 1) != 0 ||
+                CreateECCEncodedSig(data, dataSz, sha256_mac) !=
+                    WC_SHA256_DIGEST_SIZE)
+            goto done;
+        if (row != 0) {
+            if (AllocKey(ssl, DYNAMIC_TYPE_RSA, &key) != 0)
+                goto done;
+            ssl->peerRsaKey = (RsaKey*)key;
+            key = NULL;
+        }
+        if (row == 2) {
+            word32 offset = 0;
+            msg[0] = NEW_SA_MAJOR;
+            msg[1] = RSA_PSS_RSAE_SHA256_MINOR;
+            if (wc_RsaPrivateKeyDecode(client_key_der_2048, &offset,
+                    ssl->peerRsaKey, sizeof_client_key_der_2048) != 0)
+                goto done;
+            ssl->peerRsaKeyPresent = 1;
+            ret = wc_RsaPSS_Sign(data, WC_SHA256_DIGEST_SIZE, msg + 4, sigSz,
+                WC_HASH_TYPE_SHA256, WC_MGF1SHA256, ssl->peerRsaKey, ssl->rng);
+            if (ret <= 0)
+                goto done;
+            sigSz = (word32)ret;
+        }
+        else {
+            if (AllocKey(ssl, DYNAMIC_TYPE_ECC, &key) != 0)
+                goto done;
+            ssl->peerEccDsaKey = (ecc_key*)key;
+            ssl->peerEccDsaKeyPresent = 1;
+            if (wc_ecc_make_key_ex(ssl->rng, 32, ssl->peerEccDsaKey,
+                    ECC_SECP256R1) != 0 ||
+                wc_ecc_sign_hash(data, WC_SHA256_DIGEST_SIZE, msg + 4, &sigSz,
+                    ssl->rng, ssl->peerEccDsaKey) != 0)
+                goto done;
+        }
+        c16toa((word16)sigSz, msg + 2);
+        wolfSSL_SSLSetIOSend(ssl, wb_discard_send);
+        ret = DoTls13CertificateVerify(ssl, msg, &idx, sigSz + 4);
+    done:
+        if (ret != 0 || !ssl->options.peerAuthGood ||
+                !ssl->options.havePeerVerify || idx != sigSz + 4) {
+            printf("  [wb] CertificateVerify row %d returned %d at %u\n",
+                row, ret, (unsigned)idx);
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+}
+#else
+static void wb_certificate_verify_rsa_slot(void) { }
+#endif
+
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WOLFSSL_DTLS13) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_WOLFSSL_SERVER) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && !defined(NO_SHA256) && \
+    !defined(WOLFSSL_RSA_VERIFY_ONLY) && !defined(WOLFSSL_RSA_PUBLIC_ONLY)
+/* The stateless listener manages its own transcript. Only the stateful
+ * sender should replace the running hash when emitting a cookie retry. */
+static void wb_dtls_cookie_transcript(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_3_server_method());
+    static const byte secret[32] = { 5 };
+    int stateful;
+
+    if (ctx == NULL || wolfSSL_CTX_use_certificate_file(ctx,
+            "certs/server-cert.der", WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS ||
+            wolfSSL_CTX_use_PrivateKey_file(ctx, "certs/server-key.der",
+                WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS) {
+        WB_NOTE("DTLS retry server credential setup failed");
+        wb_fail = 1;
+        wolfSSL_CTX_free(ctx);
+        return;
+    }
+    for (stateful = 0; stateful <= 1; stateful++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        byte before[WC_SHA256_DIGEST_SIZE];
+        byte after[WC_SHA256_DIGEST_SIZE];
+        byte empty[WC_SHA256_DIGEST_SIZE];
+        Dtls13Epoch* saved;
+        int ret;
+
+        if (ssl == NULL) {
+            wb_fail = 1;
+            break;
+        }
+        ssl->options.dtlsStateful = 0;
+        ssl->options.cipherSuite0 = TLS13_BYTE;
+        ssl->options.cipherSuite = TLS_AES_128_GCM_SHA256;
+        if (SetCipherSpecs(ssl) != 0 ||
+                wolfSSL_send_hrr_cookie(ssl, secret, sizeof(secret)) !=
+                    WOLFSSL_SUCCESS ||
+                GetMsgHash(ssl, empty) != WC_SHA256_DIGEST_SIZE ||
+                HashRaw(ssl, (const byte*)"abc", 3) != 0 ||
+                GetMsgHash(ssl, before) != WC_SHA256_DIGEST_SIZE) {
+            WB_NOTE("DTLS retry transcript setup failed");
+            wb_fail = 1;
+            wolfSSL_free(ssl);
+            break;
+        }
+        /* Stop at Dtls13HandshakeSend, after the transcript decision. */
+        ssl->options.dtlsStateful = (byte)stateful;
+        saved = ssl->dtls13EncryptEpoch;
+        ssl->dtls13EncryptEpoch = NULL;
+        ret = SendTls13ServerHello(ssl, hello_retry_request);
+        ssl->dtls13EncryptEpoch = saved;
+        if (ret != WC_NO_ERR_TRACE(BAD_STATE_E) ||
+                GetMsgHash(ssl, after) != WC_SHA256_DIGEST_SIZE ||
+                XMEMCMP(before, empty, sizeof(before)) == 0 ||
+                XMEMCMP(after, stateful ? empty : before, sizeof(after)) != 0) {
+            printf("  [wb] DTLS retry stateful %d returned %d\n", stateful,
+                ret);
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+}
+#else
+static void wb_dtls_cookie_transcript(void) { }
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -6278,6 +6526,8 @@ int main(void)
     wb_client_stapling_requests();
     wb_certificate_verify_peer_key();
     wb_signature_capacity();
+    wb_dtls_cookie_transcript();
+    wb_certificate_verify_rsa_slot();
     wb_finished_client_auth();
     wb_external_psk_server_auth();
     wb_hrr_cookie_hmac_errors();

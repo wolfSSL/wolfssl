@@ -704,7 +704,11 @@ static word32 wb_load_file(const char* path, byte* buf, word32 bufSz)
  * ------------------------------------------------------------------------- */
 #ifndef NO_RSA
 
-#define WB_SD_BUF_SZ 256
+#if defined(NO_PKCS7_STREAM) && defined(USE_CERT_BUFFERS_2048)
+    #define WB_SD_BUF_SZ (sizeof(client_cert_der_2048) + 256)
+#else
+    #define WB_SD_BUF_SZ 256
+#endif
 static byte wbSdBuf[WB_SD_BUF_SZ];
 /* offset one past the eContent blob in wbSdBuf, so a caller can truncate the
  * message exactly there */
@@ -1001,6 +1005,111 @@ static const byte wbTailCertIndef[] = { 0xA0, 0x80 };
 /* the accepting shape both of the above pair against */
 static const byte wbTailCertOk[]    = { 0xA0, 0x80, 0x30, 0x03, 0x02, 0x01,
                                         0x01, 0x00, 0x00, 0x31, 0x00 };
+
+#ifdef NO_PKCS7_STREAM
+/* A split message supplies a digest and a separate signer set. An inline
+ * message also checks the caller's bytes and the enclosing length. None
+ * of these messages contains a signer. */
+static void wb_content_sources(void)
+{
+    static const struct {
+        byte split;
+        byte mismatch;
+        byte shortSet;
+        int expected;
+    } cases[] = {
+        { 0, 0, 0, PKCS7_NO_SIGNER_E },
+        { 0, 1, 0, SIG_VERIFY_E },
+        { 1, 1, 0, PKCS7_NO_SIGNER_E },
+        { 1, 0, 0, PKCS7_NO_SIGNER_E },
+        { 0, 0, 1, BER_INDEF_E }
+    };
+    byte tail[] = { 0x31, 0x80, 0, 0 };
+    byte data[] = { 'A', 'A', 'A', 'A' };
+    byte hash[WC_SHA_DIGEST_SIZE] = { 0 };
+    size_t i;
+
+    /* A constructed OCTET STRING with an indefinite length cannot be
+     * used as a split header. No inline content is retained on this path. */
+    {
+        static const byte indefinite[] = {
+            0x24, 0x80, 0x04, 1, 'A', 0x04, 1, 'B', 0, 0
+        };
+        word32 len = wb_wrap_signed(indefinite, sizeof(indefinite));
+        WB_CHECK(len > 0 && wb_verify_shell(len, tail, sizeof(tail), hash,
+            sizeof(hash)) == WC_NO_ERR_TRACE(ASN_PARSE_E),
+            "indefinite multipart split header");
+    }
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        wc_PKCS7* p = wc_PKCS7_New(NULL, INVALID_DEVID);
+        word32 len;
+        int ret;
+
+        if (p == NULL || wc_PKCS7_InitWithCert(p, NULL, 0) != 0) {
+            WB_CHECK(0, "content comparison fixture");
+            if (p != NULL)
+                wc_PKCS7_Free(p);
+            return;
+        }
+        len = wb_wrap_signed_eci_tail(wbEciPlain, sizeof(wbEciPlain), tail,
+            cases[i].shortSet ? 2 : sizeof(tail));
+        if (len < sizeof(tail) + sizeof(data) || len > sizeof(wbSdBuf) - 2) {
+            WB_CHECK(0, "signed content shell size");
+            wc_PKCS7_Free(p);
+            return;
+        }
+        if (cases[i].shortSet) {
+            /* The terminator is present but outside the enclosing sequence. */
+            wbSdBuf[len++] = 0;
+            wbSdBuf[len++] = 0;
+        }
+        data[0] = cases[i].mismatch ? 'B' : 'A';
+        p->content = data;
+        p->contentSz = sizeof(data);
+        if (cases[i].split) {
+            ret = wc_PKCS7_VerifySignedData_ex(p, hash, sizeof(hash), wbSdBuf,
+                len - (word32)(sizeof(tail) + sizeof(data)), tail, sizeof(tail));
+        }
+        else
+            ret = wc_PKCS7_VerifySignedData(p, wbSdBuf, len);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(cases[i].expected),
+            "signed content or signer set verdict");
+        wc_PKCS7_Free(p);
+    }
+}
+
+#ifdef USE_CERT_BUFFERS_2048
+/* Loading the certificate resets the context. The assembled content needs
+ * copying only when the two fragments contain at least one byte. */
+static void wb_multipart_certificate(void)
+{
+    static const byte emptyParts[] = {
+        0x30, 0x13,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01,
+        0xA0, 0x06, 0x24, 0x04, 0x04, 0, 0x04, 0
+    };
+    static const byte parts[] = {
+        0x30, 0x15,
+        0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x01,
+        0xA0, 0x08, 0x24, 0x06, 0x04, 1, 'A', 0x04, 1, 'B'
+    };
+    static byte tail[sizeof(client_cert_der_2048) + 4 + sizeof(wbNoSigners)];
+    word32 used = wb_put_hdr(tail, 0, 0xA0, sizeof(client_cert_der_2048));
+    int empty;
+
+    XMEMCPY(tail + used, client_cert_der_2048, sizeof(client_cert_der_2048));
+    used += sizeof(client_cert_der_2048);
+    XMEMCPY(tail + used, wbNoSigners, sizeof(wbNoSigners));
+    used += sizeof(wbNoSigners);
+    for (empty = 0; empty <= 1; empty++) {
+        word32 len = wb_wrap_signed_eci_tail(empty ? emptyParts : parts,
+            empty ? sizeof(emptyParts) : sizeof(parts), tail, used);
+        WB_CHECK(len > 0 && wb_verify_shell(len, NULL, 0, NULL, 0) ==
+            WC_NO_ERR_TRACE(PKCS7_NO_SIGNER_E), "multipart certificate");
+    }
+}
+#endif
+#endif
 
 static void wb_stage4_cert_tails(void)
 {
@@ -3150,6 +3259,12 @@ int main(void)
     wb_pwri_optional_params();
     wb_multipart_walk();
     wb_stage2_shells();
+#if defined(NO_PKCS7_STREAM) && !defined(NO_RSA)
+    wb_content_sources();
+#ifdef USE_CERT_BUFFERS_2048
+    wb_multipart_certificate();
+#endif
+#endif
     wb_stage4_cert_tails();
     wb_kekri_keysize_guard();
     wb_short_buffer_probes();

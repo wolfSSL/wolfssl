@@ -86,6 +86,7 @@ static int wb_cert_type = -1;
 static int wb_cert_error;
 static int wb_usage;
 static int wb_cert_hits;
+static int wb_v1_leaf;
 WOLFSSL_LOCAL int ParseCertRelative(DecodedCert*, int, int,
     WOLFSSL_CERT_MANAGER*, Signer*);
 int wb_parse_relative(DecodedCert* cert, int type, int verify,
@@ -99,6 +100,8 @@ int wb_parse_relative(DecodedCert* cert, int type, int verify,
             return wb_cert_error;
         if (type == CHAIN_CERT_TYPE)
             cert->isCA = 0;
+        if (type == CERT_TYPE && wb_v1_leaf)
+            cert->version = WOLFSSL_X509_V1;
         if (wb_usage != 0) {
             cert->extKeyUsageSet = 1;
             cert->extKeyUsage = (word16)wb_usage;
@@ -1403,6 +1406,7 @@ static int wb_cert_tls13(void)
 
 static int wb_cert_results(void)
 {
+    enum { SERVER_V1_LEAF = 2 };
     static const struct {
         int type, error, usage, kea, sig, server, fixed, expected;
     } cases[] = {
@@ -1430,6 +1434,14 @@ static int wb_cert_results(void)
         { CERT_TYPE, 0, KEYUSE_DIGITAL_SIG, rsa_kea, rsa_sa_algo, 0, 0,
             WC_NO_ERR_TRACE(KEYUSE_ENCIPHER_E) },
         { CERT_TYPE, 0, KEYUSE_DIGITAL_SIG, rsa_kea, rsa_sa_algo, 1, 0, 0 },
+#if !defined(OPENSSL_COMPATIBLE_DEFAULTS) && !defined(NO_WOLFSSL_SERVER)
+        /* A pending client certificate version error replaces success,
+         * but must preserve a later key usage error. */
+        { CERT_TYPE, 0, KEYUSE_DIGITAL_SIG, diffie_hellman_kea, rsa_sa_algo,
+            SERVER_V1_LEAF, 0, WC_NO_ERR_TRACE(ASN_VERSION_E) },
+        { CERT_TYPE, 0, KEYUSE_KEY_ENCIPHER, diffie_hellman_kea, rsa_sa_algo,
+            SERVER_V1_LEAF, 0, WC_NO_ERR_TRACE(KEYUSE_SIGNATURE_E) },
+#endif
         { CERT_TYPE, 0, KEYUSE_DIGITAL_SIG, diffie_hellman_kea, rsa_sa_algo,
             0, 0, 0 },
         { CERT_TYPE, 0, KEYUSE_KEY_ENCIPHER, diffie_hellman_kea, rsa_sa_algo,
@@ -1479,10 +1491,11 @@ static int wb_cert_results(void)
         wb_cert_type = cases[i].type;
         wb_cert_hits = 0;
         wb_cert_error = cases[i].error;
+        wb_v1_leaf = cases[i].server == SERVER_V1_LEAF;
         wb_usage = cases[i].usage;
         ret = ProcessPeerCerts(ssl, message, &idx, used);
         wb_cert_type = -1;
-        wb_usage = wb_cert_error = 0;
+        wb_v1_leaf = wb_usage = wb_cert_error = 0;
         if (ret != cases[i].expected || wb_cert_hits != 1 ||
             (ret == 0 && (idx != used || !ssl->options.havePeerCert))) {
             printf("peer result %u returned %d expected %d, hits %d\n",

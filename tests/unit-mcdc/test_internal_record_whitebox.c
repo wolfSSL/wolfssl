@@ -72,7 +72,33 @@ static int wb_dtls_message(WOLFSSL*, byte*, word32*, word32);
 #define wolfssl_local_Dtls13HandshakeRecv wb_dtls_message
 #endif
 
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(WOLFSSL_DTLS13) && \
+    !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_RW_THREADED)
+#define WB_SCR_READ
+static WOLFSSL* wb_scr_ssl;
+static int wb_scr_calls;
+
+/* Leave renegotiation in progress while ReceiveData consumes the queued
+ * warning. Observe any request to advance it after processing the record. */
+static int wb_negotiate(WOLFSSL* ssl)
+{
+    if (ssl != wb_scr_ssl)
+        return wolfSSL_negotiate(ssl);
+    wb_scr_calls++;
+    if (wb_scr_calls == 1)
+        return WOLFSSL_SUCCESS;
+    ssl->error = WC_NO_ERR_TRACE(WANT_WRITE);
+    return WOLFSSL_FATAL_ERROR;
+}
+#define wolfSSL_negotiate wb_negotiate
+#endif
+
 #include <src/internal.c>
+#ifdef WB_SCR_READ
+#undef wolfSSL_negotiate
+#endif
 #ifdef WB_HANDSHAKE_RESULT
 #undef DoTls13HandShakeMsg
 #undef wolfssl_local_Dtls13HandshakeRecv
@@ -1387,6 +1413,66 @@ static int wb_no_more_records(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     return WOLFSSL_CBIO_ERR_WANT_READ;
 }
 
+#ifdef WB_SCR_READ
+/* An alert can leave a secure renegotiation in progress with no pending
+ * plaintext. Once close_notify has been sent no more writes are allowed. */
+static int wb_scr_read(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    int failed = 0;
+    int row;
+
+    if (ctx == NULL)
+        return 1;
+    for (row = 0; row < 3; row++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        SecureRenegotiation scr;
+        SecureRenegotiation* saved;
+        byte out = 0;
+        int ret;
+        int advance = row == 1;
+
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        saved = ssl->secure_renegotiation;
+        XMEMSET(&scr, 0, sizeof(scr));
+        scr.enabled = 1;
+        ssl->secure_renegotiation = &scr;
+        ssl->options.handShakeDone = 1;
+        ssl->options.connectState = SECOND_REPLY_DONE;
+        ssl->options.handShakeState = row == 0 ? HANDSHAKE_DONE : NULL_STATE;
+        ssl->options.sentNotify = row == 2;
+        ssl->options.processReply = runProcessingOneMessage;
+        ssl->curRL.type = alert;
+        ssl->curSize = 2;
+        ssl->buffers.inputBuffer.buffer[0] = alert_warning;
+        ssl->buffers.inputBuffer.buffer[1] = user_canceled;
+        ssl->buffers.inputBuffer.length = 2;
+        ssl->CBIORecv = wb_no_more_records;
+        ssl->CBIOSend = wb_alert_write;
+        wb_scr_calls = 0;
+        wb_scr_ssl = ssl;
+        ret = ReceiveData(ssl, &out, 1, 0);
+        wb_scr_ssl = NULL;
+        if (ret != (advance ? WOLFSSL_FATAL_ERROR : WC_NO_ERR_TRACE(WANT_READ))
+                || wb_scr_calls != (advance ? 2 : 0) ||
+                ssl->error != (advance ? WC_NO_ERR_TRACE(WANT_WRITE) :
+                    WC_NO_ERR_TRACE(WANT_READ)) ||
+                ssl->buffers.clearOutputBuffer.length != 0) {
+            printf("SCR read row %d returned %d, error %d, calls %d\n",
+                row, ret, ssl->error, wb_scr_calls);
+            failed = 1;
+        }
+        ssl->secure_renegotiation = saved;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 #if defined(WB_RECORD_MAC) && defined(BUILD_AES) && defined(HAVE_AES_CBC) && \
     !defined(NO_AES_128) && !defined(NO_AES_DECRYPT) && !defined(WC_NO_RNG) && \
     !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
@@ -2333,6 +2419,9 @@ int main(void)
     failed |= wb_record_dispatch();
     failed |= wb_stream_tail();
     failed |= wb_cbc_record();
+#ifdef WB_SCR_READ
+    failed |= wb_scr_read();
+#endif
 #ifdef WB_HANDSHAKE_RESULT
     failed |= wb_reply_position();
 #endif
