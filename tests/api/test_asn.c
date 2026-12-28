@@ -34,6 +34,9 @@
 #ifdef WOLFSSL_HAVE_MLKEM
     #include <wolfssl/wolfcrypt/wc_mlkem.h>
 #endif
+#ifdef WOLFSSL_HAVE_FRODOKEM
+    #include <wolfssl/wolfcrypt/wc_frodokem.h>
+#endif
 
 /* A lone "." dNSName constraint base covers every DNS name, except with
  * OPENSSL_COMPATIBLE_DEFAULTS where it matches no name. */
@@ -6210,7 +6213,10 @@ int test_ToTraditional_ex_mldsa_bad_params(void)
     #if !defined(NO_RSA) && defined(USE_CERT_BUFFERS_2048)
         #define TEST_SIGN_CERT_BOUNDS_RSA
     #endif
-    #if defined(HAVE_ECC) && defined(USE_CERT_BUFFERS_256)
+    #if defined(HAVE_ECC) && defined(USE_CERT_BUFFERS_256) && \
+        !defined(NO_ECC_SECP) && \
+        (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+        (ECC_MIN_KEY_SZ <= 256)
         #define TEST_SIGN_CERT_BOUNDS_ECC
     #endif
 #endif
@@ -9079,6 +9085,752 @@ int test_wc_ParseCert_CaSelfSigned(void)
     wc_ecc_free(&kKey);
     wc_ecc_free(&rKey);
     wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_SIGN_CERT_BOUNDS_ECC) && defined(HAVE_ECC_KEY_EXPORT) && \
+    defined(HAVE_ECC_SIGN) && defined(HAVE_ECC_VERIFY) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH) || \
+     defined(OPENSSL_EXTRA))
+#define TEST_LEAF_PUB_KEY
+
+/* Write a DER header and return its size, at most 4 bytes. */
+static word32 test_leaf_der_header(byte* out, byte tag, word32 len)
+{
+    word32 i = 0;
+
+    out[i++] = tag;
+    if (len >= 0x100) {
+        out[i++] = 0x82;
+        out[i++] = (byte)(len >> 8);
+    }
+    else if (len >= 0x80) {
+        out[i++] = 0x81;
+    }
+    out[i++] = (byte)len;
+    return i;
+}
+
+#ifdef OPENSSL_EXTRA
+/* Verify a leaf with wolfSSL_X509_verify_cert(). Returns 1 when it is accepted,
+ * 0 when it is rejected and -1 when the test cannot run or the error in the
+ * store context does not match the result. */
+static int test_leaf_x509_verify(const byte* der, int derSz)
+{
+    WOLFSSL_X509_STORE* store = NULL;
+    WOLFSSL_X509_STORE_CTX* ctx = NULL;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_X509* leaf = NULL;
+    int ret = -1;
+
+    ca = wolfSSL_X509_load_certificate_buffer(ca_ecc_cert_der_256,
+        sizeof_ca_ecc_cert_der_256, WOLFSSL_FILETYPE_ASN1);
+    leaf = wolfSSL_X509_load_certificate_buffer(der, derSz,
+        WOLFSSL_FILETYPE_ASN1);
+    store = wolfSSL_X509_STORE_new();
+    ctx = wolfSSL_X509_STORE_CTX_new();
+
+    if (leaf == NULL) {
+        /* The key is too malformed for the certificate to be parsed. */
+        ret = 0;
+    }
+    else if (ca != NULL && store != NULL && ctx != NULL &&
+            wolfSSL_X509_STORE_add_cert(store, ca) == WOLFSSL_SUCCESS &&
+            wolfSSL_X509_STORE_CTX_init(ctx, store, leaf, NULL) ==
+                WOLFSSL_SUCCESS) {
+        ret = (wolfSSL_X509_verify_cert(ctx) == WOLFSSL_SUCCESS);
+        if ((wolfSSL_X509_STORE_CTX_get_error(ctx) == 0) != ret)
+            ret = -1;
+    }
+
+    wolfSSL_X509_STORE_CTX_free(ctx);
+    wolfSSL_X509_STORE_free(store);
+    wolfSSL_X509_free(leaf);
+    wolfSSL_X509_free(ca);
+    return ret;
+}
+#endif
+
+/* Make a leaf with the public key given, sign it with the ECC test CA and
+ * return the result of verifying it. The key is not checked before the verify,
+ * so it can be malformed. alg is the DER of the AlgorithmIdentifier, header
+ * included. */
+static int test_leaf_pub_key_verify(const byte* alg, word32 algSz,
+    const byte* pubKey, word32 pubKeySz)
+{
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    WC_RNG rng;
+    ecc_key caKey;
+    Cert leaf;
+    byte body[1024];
+    byte spki[256];
+    byte tbsHdr[4];
+    byte spkiHdr[4];
+    byte bitHdr[4];
+    byte* der = NULL;
+    word32 derSz = FOURK_BUF + pubKeySz;
+    word32 idx = 0;
+    word32 hdrSz;
+    word32 spkiIdx = 0;
+    word32 restSz;
+    word32 bitHdrSz;
+    word32 spkiHdrSz;
+    word32 newSpkiSz;
+    word32 o = 0;
+    int bodySz = 0;
+    int spkiSz = 0;
+    int ret;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(&caKey, 0, sizeof(caKey));
+
+    ret = wc_InitRng(&rng);
+    if (ret == 0)
+        ret = wc_ecc_init(&caKey);
+    if (ret == 0)
+        ret = wc_EccPrivateKeyDecode(ca_ecc_key_der_256, &idx, &caKey,
+            sizeof_ca_ecc_key_der_256);
+    if (ret == 0)
+        ret = wc_InitCert(&leaf);
+    if (ret == 0) {
+        leaf.sigType = CTC_SHA256wECDSA;
+        XSTRNCPY(leaf.subject.commonName, "leaf-pub-key", CTC_NAME_SIZE);
+        ret = wc_SetIssuerBuffer(&leaf, ca_ecc_cert_der_256,
+            sizeof_ca_ecc_cert_der_256);
+    #ifdef WOLFSSL_CERT_GEN_CACHE
+        wc_SetCert_Free(&leaf);
+    #endif
+    }
+    /* Make the certificate with an ECC key, to be replaced. */
+    if (ret == 0) {
+        bodySz = wc_MakeCert(&leaf, body, (word32)sizeof(body), NULL, &caKey,
+            &rng);
+        if (bodySz < 0)
+            ret = bodySz;
+    }
+    if (ret == 0) {
+        spkiSz = wc_EccPublicKeyToDer(&caKey, spki, (word32)sizeof(spki), 1);
+        if (spkiSz < 0)
+            ret = spkiSz;
+    }
+    if (ret == 0) {
+        while ((spkiIdx + (word32)spkiSz <= (word32)bodySz) &&
+                (XMEMCMP(body + spkiIdx, spki, (size_t)spkiSz) != 0)) {
+            spkiIdx++;
+        }
+        if (spkiIdx + (word32)spkiSz > (word32)bodySz)
+            ret = WOLFSSL_FATAL_ERROR;
+    }
+    if (ret == 0) {
+        der = (byte*)XMALLOC(derSz, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        if (der == NULL)
+            ret = MEMORY_E;
+    }
+    if (ret == 0) {
+        hdrSz = (body[1] == 0x82) ? 4 : ((body[1] == 0x81) ? 3 : 2);
+        restSz = (word32)bodySz - spkiIdx - (word32)spkiSz;
+
+        /* The BIT STRING starts with the number of unused bits. */
+        bitHdrSz = test_leaf_der_header(bitHdr, ASN_BIT_STRING, pubKeySz + 1);
+        newSpkiSz = algSz + bitHdrSz + 1 + pubKeySz;
+        spkiHdrSz = test_leaf_der_header(spkiHdr,
+            ASN_SEQUENCE | ASN_CONSTRUCTED, newSpkiSz);
+        newSpkiSz += spkiHdrSz;
+
+        o = test_leaf_der_header(tbsHdr, ASN_SEQUENCE | ASN_CONSTRUCTED,
+            spkiIdx - hdrSz + newSpkiSz + restSz);
+        XMEMCPY(der, tbsHdr, o);
+        XMEMCPY(der + o, body + hdrSz, spkiIdx - hdrSz);
+        o += spkiIdx - hdrSz;
+        XMEMCPY(der + o, spkiHdr, spkiHdrSz);
+        o += spkiHdrSz;
+        XMEMCPY(der + o, alg, algSz);
+        o += algSz;
+        XMEMCPY(der + o, bitHdr, bitHdrSz);
+        o += bitHdrSz;
+        der[o++] = 0;
+        XMEMCPY(der + o, pubKey, pubKeySz);
+        o += pubKeySz;
+        XMEMCPY(der + o, body + spkiIdx + spkiSz, restSz);
+        o += restSz;
+
+        ret = wc_SignCert((int)o, CTC_SHA256wECDSA, der, derSz, NULL, &caKey,
+            &rng);
+    }
+    if (ret > 0) {
+        bodySz = ret;
+        ret = WOLFSSL_FATAL_ERROR;
+        cm = wolfSSL_CertManagerNew();
+        if (cm != NULL && wolfSSL_CertManagerLoadCABuffer(cm,
+                ca_ecc_cert_der_256, sizeof_ca_ecc_cert_der_256,
+                WOLFSSL_FILETYPE_ASN1) == WOLFSSL_SUCCESS) {
+            ret = wolfSSL_CertManagerVerifyBuffer(cm, der, bodySz,
+                WOLFSSL_FILETYPE_ASN1);
+        #ifdef OPENSSL_EXTRA
+            /* Both APIs must agree. 0 is not a result any caller expects. */
+            if (test_leaf_x509_verify(der, bodySz) != (ret == WOLFSSL_SUCCESS))
+                ret = 0;
+        #endif
+        }
+    }
+
+    wolfSSL_CertManagerFree(cm);
+    XFREE(der, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+    wc_ecc_free(&caKey);
+    wc_FreeRng(&rng);
+    return ret;
+}
+#endif
+
+/* A leaf whose EC public key is not a usable point must not verify, even
+ * though its signature is good. */
+int test_ParseCert_ecc_leaf_bad_point(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_LEAF_PUB_KEY
+    /* id-ecPublicKey with the P-256 curve, RFC 5480 2.1.1. */
+    static const byte alg[] = {
+        0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07
+    };
+    /* id-ecPublicKey with an unassigned curve. */
+    static const byte algUnknown[] = {
+        0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+        0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x7f
+    };
+    /* First octet of the point. 0x06 and 0x07 are the hybrid forms.
+     * RFC 5480 2.2: only 0x02, 0x03 and 0x04 are allowed. */
+    static const byte badForm[] = { 0x00, 0x01, 0x06, 0x07, 0x7f };
+#ifdef HAVE_COMP_KEY
+    const int compRet = WOLFSSL_SUCCESS;
+#else
+    const int compRet = WC_NO_ERR_TRACE(ASN_ECC_KEY_E);
+#endif
+#if defined(WOLFSSL_CUSTOM_CURVES) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    defined(WC_RSA_PSS) && !defined(WOLFSSL_SP_MATH)
+    /* eccKeyExplicitCurve of wolfcrypt/test/test.c: secp256k1 as explicit
+     * parameters, and a point on it. */
+    static const byte algExplicit[] = {
+        0x30, 0x81, 0xae, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+        0x30, 0x81, 0xa2, 0x02, 0x01, 0x01, 0x30, 0x2c, 0x06, 0x07, 0x2a, 0x86,
+        0x48, 0xce, 0x3d, 0x01, 0x01, 0x02, 0x21, 0x00, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe,
+        0xff, 0xff, 0xfc, 0x2f, 0x30, 0x06, 0x04, 0x01, 0x00, 0x04, 0x01, 0x07,
+        0x04, 0x41, 0x04, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55,
+        0xa0, 0x62, 0x95, 0xce, 0x87, 0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d,
+        0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16, 0xf8, 0x17, 0x98, 0x48,
+        0x3a, 0xda, 0x77, 0x26, 0xa3, 0xc4, 0x65, 0x5d, 0xa4, 0xfb, 0xfc, 0x0e,
+        0x11, 0x08, 0xa8, 0xfd, 0x17, 0xb4, 0x48, 0xa6, 0x85, 0x54, 0x19, 0x9c,
+        0x47, 0xd0, 0x8f, 0xfb, 0x10, 0xd4, 0xb8, 0x02, 0x21, 0x00, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2,
+        0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41, 0x02, 0x01, 0x01
+    };
+    byte pointExplicit[] = {
+        0x04, 0x3c, 0x4c, 0xc9, 0x5e, 0x2e, 0xa2, 0x3d, 0x49, 0xcc, 0x5b, 0xff,
+        0x4f, 0xc9, 0x2e, 0x1d, 0x4a, 0xc6, 0x21, 0xf6, 0xf3, 0xe6, 0x0b, 0x4f,
+        0xa9, 0x9d, 0x74, 0x99, 0xdd, 0x97, 0xc7, 0x6e, 0xbe, 0x14, 0x2b, 0x39,
+        0x9d, 0x63, 0xc7, 0x97, 0x0d, 0x45, 0x25, 0x40, 0x30, 0x77, 0x05, 0x76,
+        0x88, 0x38, 0x96, 0x29, 0x7d, 0x9c, 0xe1, 0x50, 0xbe, 0xac, 0xf0, 0x1d,
+        0x86, 0xf4, 0x2f, 0x65, 0x0b
+    };
+#endif
+    ecc_key key;
+    byte point[ECC_BUFSIZE];
+    word32 pointSz = (word32)sizeof(point);
+    word32 idx = 0;
+    size_t i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(point, 0, sizeof(point));
+    ExpectIntEQ(wc_ecc_init(&key), 0);
+    ExpectIntEQ(wc_EccPrivateKeyDecode(ecc_clikey_der_256, &idx, &key,
+        sizeof_ecc_clikey_der_256), 0);
+    ExpectIntEQ(wc_ecc_export_x963(&key, point, &pointSz), 0);
+    wc_ecc_free(&key);
+
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), point, pointSz),
+        WOLFSSL_SUCCESS);
+
+    /* Curve not supported. */
+    ExpectIntLT(test_leaf_pub_key_verify(algUnknown, sizeof(algUnknown), point,
+        pointSz), 0);
+
+    /* Compressed forms, X only. */
+    point[0] = ECC_POINT_COMP_EVEN;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), point,
+        (pointSz + 1) / 2), compRet);
+    point[0] = ECC_POINT_COMP_ODD;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), point,
+        (pointSz + 1) / 2), compRet);
+
+    /* No point at all. */
+    ExpectIntLT(test_leaf_pub_key_verify(alg, sizeof(alg), point, 0), 0);
+
+    /* Point form that is not allowed. */
+    for (i = 0; i < sizeof(badForm) && EXPECT_SUCCESS(); i++) {
+        point[0] = badForm[i];
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), point, pointSz),
+            WC_NO_ERR_TRACE(ASN_ECC_KEY_E));
+    }
+
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Uncompressed form, but too short for the curve. */
+    point[0] = ECC_POINT_UNCOMP;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), point, pointSz - 2),
+        WC_NO_ERR_TRACE(ASN_ECC_KEY_E));
+
+    /* Uncompressed form, but Y is changed so the point is not on the curve. */
+    if (EXPECT_SUCCESS()) {
+        point[pointSz - 1] ^= 0x01;
+    }
+    ExpectIntLT(test_leaf_pub_key_verify(alg, sizeof(alg), point, pointSz), 0);
+#endif
+
+#if defined(WOLFSSL_CUSTOM_CURVES) && defined(WOLFSSL_ASN_TEMPLATE) && \
+    defined(WC_RSA_PSS) && !defined(WOLFSSL_SP_MATH)
+    ExpectIntEQ(test_leaf_pub_key_verify(algExplicit, sizeof(algExplicit),
+        pointExplicit, sizeof(pointExplicit)), WOLFSSL_SUCCESS);
+#if !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* Not on the curve. */
+    pointExplicit[sizeof(pointExplicit) - 1] ^= 0x01;
+    ExpectIntEQ(test_leaf_pub_key_verify(algExplicit, sizeof(algExplicit),
+        pointExplicit, sizeof(pointExplicit)), WC_NO_ERR_TRACE(ASN_ECC_KEY_E));
+#endif
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RSA public key not encoded as in RFC 3279 2.3.1. */
+int test_ParseCert_rsa_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && !defined(NO_RSA)
+    static const byte alg[] = {
+        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+        0x01, 0x05, 0x00
+    };
+    static const byte good[] = {
+        0x30, 0x15,
+            0x02, 0x10, 0x5b, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+                        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+            0x02, 0x01, 0x03
+    };
+    static const byte noExponent[] = {
+        0x30, 0x12,
+            0x02, 0x10, 0x5b, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+                        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f
+    };
+    static const byte extraInt[] = {
+        0x30, 0x18,
+            0x02, 0x10, 0x5b, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+                        0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+            0x02, 0x01, 0x03,
+            0x02, 0x01, 0x05
+    };
+    /* A whole SubjectPublicKeyInfo in place of the RSAPublicKey. */
+    static const byte nested[] = {
+        0x30, 0x29,
+            0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01,
+                        0x01, 0x01, 0x05, 0x00,
+            0x03, 0x18, 0x00,
+                0x30, 0x15,
+                    0x02, 0x10, 0x5b, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+                                0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+                    0x02, 0x01, 0x03
+    };
+
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), good, sizeof(good)),
+        WOLFSSL_SUCCESS);
+    ExpectIntLT(test_leaf_pub_key_verify(alg, sizeof(alg), noExponent,
+        sizeof(noExponent)), 0);
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), extraInt,
+        sizeof(extraInt)), WC_NO_ERR_TRACE(ASN_PARSE_E));
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), nested,
+        sizeof(nested)), WC_NO_ERR_TRACE(ASN_PARSE_E));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Ed25519 public key not encoded as in RFC 8410 4 and RFC 8032 5.1. */
+int test_ParseCert_ed25519_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(HAVE_ED25519) && \
+    defined(HAVE_ED25519_KEY_IMPORT)
+    static const byte alg[] = { 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70 };
+    byte key[ED25519_PUB_KEY_SIZE + 1];
+#if defined(WOLF_CRYPTO_CB_ONLY_ED25519) && !defined(WOLFSSL_SWDEV)
+    /* No device to check the key. */
+    const int goodRet = WC_NO_ERR_TRACE(NO_VALID_DEVID);
+#else
+    const int goodRet = WOLFSSL_SUCCESS;
+#endif
+
+    /* Set the y-point of the key to 3. */
+    XMEMSET(key, 0, sizeof(key));
+    key[0] = 3;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED25519_PUB_KEY_SIZE), goodRet);
+
+    /* Wrong length. */
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED25519_PUB_KEY_SIZE - 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+
+#if (!defined(WOLF_CRYPTO_CB_ONLY_ED25519) || defined(WOLFSSL_SWDEV)) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* No point has y = 2. */
+    key[0] = 2;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED25519_PUB_KEY_SIZE), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    /* y = 1 is the identity, a small-order point. */
+    key[0] = 1;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED25519_PUB_KEY_SIZE), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#endif
+
+    /* Prefixed form that wc_ed25519_import_public() knows. */
+    key[0] = 0x40;
+    key[1] = 3;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED25519_PUB_KEY_SIZE + 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Ed448 public key not encoded as in RFC 8410 4 and RFC 8032 5.2. */
+int test_ParseCert_ed448_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(HAVE_ED448) && \
+    defined(HAVE_ED448_KEY_IMPORT)
+    static const byte alg[] = { 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x71 };
+    byte key[ED448_PUB_KEY_SIZE + 1];
+
+    /* Set the y-point of the key to 3. */
+    XMEMSET(key, 0, sizeof(key));
+    key[0] = 3;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED448_PUB_KEY_SIZE), WOLFSSL_SUCCESS);
+
+    /* Wrong length. */
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED448_PUB_KEY_SIZE - 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+
+#if !defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)
+    /* No point has y = 2. */
+    key[0] = 2;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED448_PUB_KEY_SIZE), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    /* y = 1 is the identity, a small-order point. */
+    key[0] = 1;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED448_PUB_KEY_SIZE), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#endif
+
+    /* Prefixed form that wc_ed448_import_public() knows. */
+    key[0] = 0x40;
+    key[1] = 3;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+        ED448_PUB_KEY_SIZE + 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* ML-DSA public key not encoded as in RFC 9881 4. */
+int test_ParseCert_mldsa_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(WOLFSSL_HAVE_MLDSA)
+    /* Last byte of the OID. */
+    static const byte oidEnd[] = { 0x11, 0x12, 0x13 };
+    static const word32 keySz[] = {
+        WC_MLDSA_44_PUB_KEY_SIZE, WC_MLDSA_65_PUB_KEY_SIZE,
+        WC_MLDSA_87_PUB_KEY_SIZE
+    };
+    byte alg[] = {
+        0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03,
+        0x00
+    };
+    byte key[WC_MLDSA_87_PUB_KEY_SIZE];
+    size_t i;
+
+    XMEMSET(key, 0, sizeof(key));
+    for (i = 0; i < sizeof(oidEnd) && EXPECT_SUCCESS(); i++) {
+        alg[sizeof(alg) - 1] = oidEnd[i];
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz[i]),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+            keySz[i] - 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* SLH-DSA public key not encoded as in RFC 9909 5. */
+int test_ParseCert_slhdsa_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(WOLFSSL_HAVE_SLHDSA)
+    /* Last byte of the OID: SHA2 then SHAKE, each 128s, 128f, 192s, 192f, 256s
+     * and 256f. */
+    static const byte oidEnd[] = {
+        20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    };
+    /* For 128, 192 and 256. */
+    static const word32 paramKeySz[] = {
+        WC_SLHDSA_SHAKE128S_PUB_LEN, WC_SLHDSA_SHAKE192S_PUB_LEN,
+        WC_SLHDSA_SHAKE256S_PUB_LEN
+    };
+    byte alg[] = {
+        0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03,
+        0x00
+    };
+    byte key[WC_SLHDSA_SHAKE256F_PUB_LEN];
+    word32 keySz;
+    size_t i;
+
+    XMEMSET(key, 0, sizeof(key));
+    for (i = 0; i < sizeof(oidEnd) && EXPECT_SUCCESS(); i++) {
+        alg[sizeof(alg) - 1] = oidEnd[i];
+        keySz = paramKeySz[((oidEnd[i] - 20) / 2) % 3];
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz - 1),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* ML-KEM public key not encoded as in RFC 9935 4. */
+int test_ParseCert_mlkem_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(WOLFSSL_HAVE_MLKEM) && \
+    !defined(WOLFSSL_NO_ML_KEM) && !defined(WOLFSSL_MLKEM_NO_ASN1)
+    /* Last byte of the OID. */
+    static const byte oidEnd[] = {
+    #ifdef WOLFSSL_WC_ML_KEM_512
+        0x01,
+    #endif
+    #ifdef WOLFSSL_WC_ML_KEM_768
+        0x02,
+    #endif
+    #ifdef WOLFSSL_WC_ML_KEM_1024
+        0x03,
+    #endif
+    };
+    static const word32 keySz[] = {
+    #ifdef WOLFSSL_WC_ML_KEM_512
+        WC_ML_KEM_512_PUBLIC_KEY_SIZE,
+    #endif
+    #ifdef WOLFSSL_WC_ML_KEM_768
+        WC_ML_KEM_768_PUBLIC_KEY_SIZE,
+    #endif
+    #ifdef WOLFSSL_WC_ML_KEM_1024
+        WC_ML_KEM_1024_PUBLIC_KEY_SIZE,
+    #endif
+    };
+    byte alg[] = {
+        0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04,
+        0x00
+    };
+    byte key[WC_ML_KEM_MAX_PUBLIC_KEY_SIZE];
+    size_t i;
+
+    XMEMSET(key, 0, sizeof(key));
+    for (i = 0; i < sizeof(oidEnd) && EXPECT_SUCCESS(); i++) {
+        alg[sizeof(alg) - 1] = oidEnd[i];
+        /* First coefficient is q - 1, the largest allowed. */
+        key[0] = (byte)(MLKEM_Q - 1);
+        key[1] = (byte)((MLKEM_Q - 1) >> 8);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz[i]),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+            keySz[i] - 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        /* First coefficient is q. */
+        key[0] = (byte)MLKEM_Q;
+        key[1] = (byte)(MLKEM_Q >> 8);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz[i]),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* HSS/LMS public key not encoded as in RFC 9802 5.1. */
+int test_ParseCert_lms_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(WOLFSSL_HAVE_LMS) && \
+    !defined(WOLFSSL_NO_LMS_SHA256_256) && (LMS_MAX_LEVELS >= 3)
+    static const byte alg[] = {
+        0x30, 0x0d, 0x06, 0x0b, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09,
+        0x10, 0x03, 0x11
+    };
+    byte key[HSS_PUBLIC_KEY_LEN(WC_SHA256_DIGEST_SIZE)];
+    word32 keySz = (word32)sizeof(key);
+
+    /* Levels, LMS type and LM-OTS type, each a big-endian 32-bit number. */
+    XMEMSET(key, 0, sizeof(key));
+    key[3] = 3;
+    key[7] = LMS_SHA256_M32_H5;
+    key[11] = LMOTS_SHA256_N32_W8;
+
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz - 1),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+
+    /* Unknown parameters. */
+    key[4] = 0xff;
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz),
+        WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+#endif
+    return EXPECT_RESULT();
+}
+
+/* XMSS or XMSS^MT public key not encoded as in RFC 9802 5.2 and 5.3. */
+int test_ParseCert_xmss_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(WOLFSSL_HAVE_XMSS) && \
+    defined(WC_XMSS_SHA256) && (WOLFSSL_WC_XMSS_MIN_HASH_SIZE <= 256) && \
+    (WOLFSSL_WC_XMSS_MAX_HASH_SIZE >= 256)
+    /* Last byte of the OID, and parameters each is built with. */
+    static const byte oidEnd[] = {
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 10 && WOLFSSL_XMSS_MAX_HEIGHT >= 10
+        0x22, /* XMSS */
+    #endif
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 40 && WOLFSSL_XMSS_MAX_HEIGHT >= 40
+        0x23, /* XMSS^MT */
+    #endif
+        0x00
+    };
+    static const byte param[] = {
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 10 && WOLFSSL_XMSS_MAX_HEIGHT >= 10
+        WC_XMSS_OID_SHA2_10_256,
+    #endif
+    #if WOLFSSL_XMSS_MIN_HEIGHT <= 40 && WOLFSSL_XMSS_MAX_HEIGHT >= 40
+        /* The same number is a longer key, SHA2_10_512, for XMSS. */
+        WC_XMSSMT_OID_SHA2_40_4_256,
+    #endif
+        0x00
+    };
+    byte alg[] = {
+        0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x00
+    };
+    byte key[XMSS_SHA256_PUBLEN];
+    size_t i;
+
+    for (i = 0; oidEnd[i] != 0x00 && EXPECT_SUCCESS(); i++) {
+        alg[sizeof(alg) - 1] = oidEnd[i];
+
+        /* Parameters as a big-endian 32-bit number, root and seed. */
+        XMEMSET(key, 0, sizeof(key));
+        key[3] = param[i];
+
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+            XMSS_SHA256_PUBLEN), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+            XMSS_SHA256_PUBLEN - 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+
+        /* Unknown parameters. */
+        key[0] = 0xff;
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+            XMSS_SHA256_PUBLEN), WC_NO_ERR_TRACE(NOT_COMPILED_IN));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Falcon public key that is not the size of the level's key. */
+int test_ParseCert_falcon_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(HAVE_FALCON)
+    /* Last byte of the OID, for levels 1 and 5. */
+    static const byte oidEnd[] = { 0x0b, 0x0e };
+    /* First byte of the key. */
+    static const byte header[] = { 0x09, 0x0a };
+    static const word32 keySz[] = {
+        FALCON_LEVEL1_PUB_KEY_SIZE, FALCON_LEVEL5_PUB_KEY_SIZE
+    };
+    byte alg[] = { 0x30, 0x07, 0x06, 0x05, 0x2b, 0xce, 0x0f, 0x03, 0x00 };
+    byte key[FALCON_LEVEL5_PUB_KEY_SIZE];
+    size_t i;
+
+    XMEMSET(key, 0, sizeof(key));
+    for (i = 0; i < sizeof(oidEnd) && EXPECT_SUCCESS(); i++) {
+        alg[sizeof(alg) - 1] = oidEnd[i];
+        key[0] = header[i];
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz[i]),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key,
+            keySz[i] - 1), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* FrodoKEM public key that is not the size of the parameter set's key. */
+int test_ParseCert_frodokem_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && defined(WOLFSSL_HAVE_FRODOKEM) && \
+    !defined(WOLFSSL_FRODOKEM_NO_ASN1)
+    /* Last byte of the OID: 976 when odd and 1344 when even. */
+    static const byte oidEnd[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    byte alg[] = {
+        0x30, 0x0a, 0x06, 0x08, 0x28, 0x81, 0x8c, 0x71, 0x02, 0x02, 0x07, 0x00
+    };
+    byte* key = NULL;
+    word32 keySz;
+    size_t i;
+
+    ExpectNotNull(key = (byte*)XMALLOC(WC_FRODOKEM_1344_PUBLIC_KEY_SIZE,
+        HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER));
+    if (key != NULL) {
+        XMEMSET(key, 0, WC_FRODOKEM_1344_PUBLIC_KEY_SIZE);
+    }
+    for (i = 0; i < sizeof(oidEnd) && EXPECT_SUCCESS(); i++) {
+        alg[sizeof(alg) - 1] = oidEnd[i];
+        keySz = ((oidEnd[i] & 1) == 1) ? WC_FRODOKEM_976_PUBLIC_KEY_SIZE :
+            WC_FRODOKEM_1344_PUBLIC_KEY_SIZE;
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), key, keySz - 1),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    }
+    XFREE(key, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* DSA public key not encoded as in RFC 3279 2.3.2. */
+int test_ParseCert_dsa_leaf_bad_key(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_LEAF_PUB_KEY) && !defined(NO_DSA) && \
+    (!defined(WOLFSSL_ASN_TEMPLATE) || defined(WC_RSA_PSS))
+    /* id-dsa with p, q and g. */
+    static const byte alg[] = {
+        0x30, 0x14, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01,
+            0x30, 0x09, 0x02, 0x01, 0x17, 0x02, 0x01, 0x0b, 0x02, 0x01, 0x04
+    };
+    static const byte good[] = { 0x02, 0x01, 0x08 };
+    static const byte wrongTag[] = { 0x04, 0x01, 0x08 };
+
+    ExpectIntEQ(test_leaf_pub_key_verify(alg, sizeof(alg), good, sizeof(good)),
+        WOLFSSL_SUCCESS);
+    ExpectIntLT(test_leaf_pub_key_verify(alg, sizeof(alg), wrongTag,
+        sizeof(wrongTag)), 0);
 #endif
     return EXPECT_RESULT();
 }
