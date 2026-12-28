@@ -2319,6 +2319,87 @@ static void wb_record_callback_guards(void) { }
 #endif
 
 #if defined(WB_HAVE_SSL_FIXTURE) && defined(WOLFSSL_DTLS13)
+#ifndef NO_CERTS
+/* Stop at the DTLS send boundary by withholding the encryption epoch.
+ * The largest buffer that fits must reach the sender (BAD_STATE_E).
+ * Adding a single byte must instead fail before the word16 conversion. */
+static void wb_dtls_certificate_size(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    DerBuffer* leaf = NULL;
+    DerBuffer chain;
+    byte issuer[CERT_HEADER_SZ + 16] = { 0, 0, 16 };
+    Dtls13Epoch* epoch;
+    word32 header, limit, listSz;
+    int row;
+
+    if (ssl == NULL) {
+        WB_NOTE("DTLS certificate size fixture setup failed");
+        wb_fail = 1;
+        wolfSSL_CTX_free(ctx);
+        return;
+    }
+    epoch = ssl->dtls13EncryptEpoch;
+    ssl->dtls13EncryptEpoch = NULL;
+    header = Dtls13GetRlHeaderLength(ssl, 1) + DTLS_HANDSHAKE_HEADER_SZ +
+        OPAQUE8_LEN;
+    limit = WOLFSSL_MAX_16BIT - header - 2 * CERT_HEADER_SZ - OPAQUE16_LEN -
+        MAX_MSG_EXTRA;
+    if (AllocDer(&leaf, limit + 1, CERT_TYPE, ssl->heap) != 0) {
+        WB_NOTE("DTLS certificate allocation failed");
+        wb_fail = 1;
+    }
+    else {
+        XMEMSET(leaf->buffer, 0, limit + 1);
+        XMEMSET(&chain, 0, sizeof(chain));
+        chain.buffer = issuer;
+        chain.length = sizeof(issuer);
+        ssl->buffers.certificate = leaf;
+        ssl->options.sendVerify = SEND_CERT;
+        for (row = 0; row < 4; row++) {
+            int ret;
+            int expected = row == 1 ? BUFFER_E : BAD_STATE_E;
+
+            /* Repeat with an issuer configured. A zero-length leaf must
+             * suppress the issuer even though its buffer is still present. */
+            if (row < 2)
+                leaf->length = limit + (word32)row;
+            else {
+                ssl->buffers.certChain = &chain;
+                ssl->buffers.certChainCnt = 1;
+                leaf->length = row == 2 ? 16 : 0;
+            }
+            ret = SendTls13Certificate(ssl);
+            if (ret != WC_NO_ERR_TRACE(expected) || ssl->options.buildingMsg ||
+                    ssl->fragOffset != 0 ||
+                    ssl->buffers.outputBuffer.length != 0) {
+                printf("  [wb] DTLS certificate size row %d returned %d\n",
+                    row, ret);
+                wb_fail = 1;
+                break;
+            }
+            if (row >= 2) {
+                c24to32(GetOutputBuffer(ssl) + header, &listSz);
+                if ((row == 2 && listSz != CERT_HEADER_SZ + leaf->length +
+                        chain.length + 2 * OPAQUE16_LEN) ||
+                        (row == 3 && listSz >= chain.length)) {
+                    WB_NOTE("DTLS certificate list included the wrong chain");
+                    wb_fail = 1;
+                }
+            }
+        }
+        ssl->buffers.certChain = NULL;
+        ssl->buffers.certChainCnt = 0;
+        ssl->buffers.certificate = NULL;
+        FreeDer(&leaf);
+    }
+    ssl->dtls13EncryptEpoch = epoch;
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+}
+#endif
+
 static void wb_dtls_record_padding(void)
 {
     WOLFSSL_CTX* ctx;
@@ -3663,7 +3744,8 @@ static int wb_queued_staple_bytes(WOLFSSL* ssl, word32 offset,
 }
 
 static void wb_resume_intermediate_staple(WOLFSSL* ssl,
-    CertificateStatusRequest* csr, const byte* encoded, word32 encodedSz)
+    CertificateStatusRequest* csr, const byte* encoded, word32 encodedSz,
+    int leafBoundary)
 {
     WbChangeCipherIo io = { WOLFSSL_CBIO_ERR_WANT_WRITE, 0 };
     word32 caLen, leafEnd, start, remaining, records;
@@ -3695,6 +3777,38 @@ static void wb_resume_intermediate_staple(WOLFSSL* ssl,
     if (caLen < WB_STAPLE_FRAGMENT || encodedSz <= WB_STAPLE_PREFIX) {
         WB_NOTE("intermediate certificate is too short to span the fragment");
         wb_fail = 1;
+        return;
+    }
+    if (leafBoundary) {
+        /* Stop exactly after the empty leaf extensions. The next record
+         * must start with the first issuer's three-byte length. */
+        static const byte emptyExt[] = { 0, 0 };
+
+        if (leafEnd <= WB_STAPLE_FRAGMENT) {
+            WB_NOTE("leaf is too short to resume before its extensions");
+            wb_fail = 1;
+            return;
+        }
+        ssl->fragOffset = leafEnd - WB_STAPLE_FRAGMENT;
+        if (SendTls13Certificate(ssl) != WC_NO_ERR_TRACE(WANT_WRITE) ||
+                ssl->fragOffset != leafEnd ||
+                !wb_queued_staple_bytes(ssl, WB_STAPLE_FRAGMENT - OPAQUE16_LEN,
+                    emptyExt, sizeof(emptyExt))) {
+            WB_NOTE("certificate fragment did not end at the leaf boundary");
+            wb_fail = 1;
+            return;
+        }
+        io.error = 0;
+        ret = SendBuffered(ssl);
+        io.error = WOLFSSL_CBIO_ERR_WANT_WRITE;
+        if (ret != 0 ||
+                SendTls13Certificate(ssl) != WC_NO_ERR_TRACE(WANT_WRITE) ||
+                ssl->fragOffset != leafEnd + WB_STAPLE_FRAGMENT ||
+                !wb_queued_staple_bytes(ssl, 0,
+                    ssl->buffers.certChain->buffer, WB_STAPLE_FRAGMENT)) {
+            WB_NOTE("resumed Certificate did not begin with the first issuer");
+            wb_fail = 1;
+        }
         return;
     }
     /* The next record ends four bytes inside the first intermediate's
@@ -3744,7 +3858,7 @@ static void wb_resume_intermediate_staple(WOLFSSL* ssl,
 }
 #endif
 
-static void wb_stapled_certificate_fragments(void)
+static void wb_stapled_certificate_fragments(int leafBoundary)
 {
     /* A status_request CertificateEntry extension with a two-byte response. */
     static const byte encoded[] = {
@@ -3803,13 +3917,16 @@ static void wb_stapled_certificate_fragments(void)
     FreeDer(&cached);
 #ifdef WB_HAVE_INTERMEDIATE_STAPLE
     csr.responses[0].length = sizeof(response);
-    wb_resume_intermediate_staple(ssl, &csr, encoded, sizeof(encoded));
+    wb_resume_intermediate_staple(ssl, &csr, encoded, sizeof(encoded),
+        leafBoundary);
+#else
+    (void)leafBoundary;
 #endif
     ssl->extensions = ext.next;
     wolfSSL_free(ssl);
 }
 #else
-static void wb_stapled_certificate_fragments(void) { }
+static void wb_stapled_certificate_fragments(int b) { (void)b; }
 #endif
 
 #if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_CERTIFICATE_STATUS_REQUEST) \
@@ -5999,7 +6116,13 @@ int main(void)
     wb_accept_credentials();
     wb_first_peer_message();
     wb_hello_transcript_cache();
-    wb_stapled_certificate_fragments();
+    wb_stapled_certificate_fragments(0);
+#ifdef WB_HAVE_INTERMEDIATE_STAPLE
+    wb_stapled_certificate_fragments(1);
+#endif
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WOLFSSL_DTLS13) && !defined(NO_CERTS)
+    wb_dtls_certificate_size();
+#endif
     wb_client_stapling_requests();
     wb_certificate_verify_peer_key();
     wb_finished_client_auth();
