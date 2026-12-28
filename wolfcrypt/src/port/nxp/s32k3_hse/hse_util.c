@@ -27,6 +27,7 @@
 
 #include <wolfssl/wolfcrypt/memory.h>
 #include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/s32k3_hse_port.h>
+#include <wolfssl/wolfcrypt/port/nxp/s32k3_hse/s32k3_hse_internal.h>
 
 /* =============================================================================
  *  File-Scoped Macros
@@ -41,10 +42,26 @@
  *  HSE Context & Key-ID Flag Management
  * ===========================================================================*/
 
+/* Live allocated wc_HSE_Context_t count; guards CryptoCB unregister. */
+static uint32_t s_hseLiveCtxCount = 0U;
+
+uint32_t wc_hse_live_context_count(void)
+{
+    uint32_t primask = 0U;
+    uint32_t count;
+
+    WC_HSE_IRQ_SAVE_DISABLE(primask);
+    count = s_hseLiveCtxCount;
+    WC_HSE_IRQ_RESTORE(primask);
+    return count;
+}
+
 int wc_hse_context_init_ext(wc_HSE_Context_t** hseCtx, uint32_t hseKeySlot,
                             uint32_t hseKeyGroup, uint32_t hseKeyCatalog,
                             void* heap)
 {
+    uint32_t primask = 0U;
+
     if (hseCtx == NULL) {
         return BAD_FUNC_ARG;
     }
@@ -61,11 +78,17 @@ int wc_hse_context_init_ext(wc_HSE_Context_t** hseCtx, uint32_t hseKeySlot,
     (*hseCtx)->hseKeyGroup   = hseKeyGroup;
     (*hseCtx)->hseKeyCatalog = hseKeyCatalog;
 
+    WC_HSE_IRQ_SAVE_DISABLE(primask);
+    s_hseLiveCtxCount++;
+    WC_HSE_IRQ_RESTORE(primask);
+
     return 0;
 }
 
 int wc_hse_context_free_ext(wc_HSE_Context_t* hseCtx, void* heap)
 {
+    uint32_t primask = 0U;
+
     if (hseCtx == NULL) {
         return 0;
     }
@@ -77,6 +100,12 @@ int wc_hse_context_free_ext(wc_HSE_Context_t* hseCtx, void* heap)
     }
     wc_ForceZero(hseCtx, sizeof(wc_HSE_Context_t));
     XFREE(hseCtx, heap, DYNAMIC_TYPE_TMP_BUFFER);
+
+    WC_HSE_IRQ_SAVE_DISABLE(primask);
+    if (s_hseLiveCtxCount > 0U) {
+        s_hseLiveCtxCount--;
+    }
+    WC_HSE_IRQ_RESTORE(primask);
 
     return 0;
 }
@@ -120,6 +149,17 @@ int wc_hse_context_init(wc_HSE_Context_t** hseCtx, uint32_t hseKeySlot,
 int wc_hse_context_free(wc_HSE_Context_t* hseCtx)
 {
     return wc_hse_context_free_ext(hseCtx, NULL);
+}
+
+int wc_HSE_MapRsp(uint32_t hseRsp)
+{
+    if (hseRsp == WC_HSE_SRV_RSP_OK) {
+        return 0;
+    }
+    if (hseRsp == WC_HSE_SRV_RSP_TIMEOUT) {
+        return WC_TIMEOUT_E;
+    }
+    return WC_HW_E;
 }
 
 #endif /* WOLFSSL_S32 && WOLFSSL_S32K3 */
