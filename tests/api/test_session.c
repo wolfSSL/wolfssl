@@ -3413,6 +3413,11 @@ int test_wolfSSL_set_session_no_master_secret(void)
         wolfSSL_CTX_SetGenMasterSecretCb(ctx_c, test_hw_gen_master_cb);
     if (ctx_s != NULL)
         wolfSSL_CTX_SetGenMasterSecretCb(ctx_s, test_hw_gen_master_cb);
+    /* stale secrets, as when an object is reused, must not be saved */
+    if (EXPECT_SUCCESS()) {
+        XMEMSET(ssl_c->arrays->masterSecret, 1, SECRET_LEN);
+        XMEMSET(ssl_s->arrays->masterSecret, 1, SECRET_LEN);
+    }
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
     wolfSSL_free(ssl_c);
