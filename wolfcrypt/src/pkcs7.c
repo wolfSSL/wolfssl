@@ -4694,27 +4694,24 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         totalSz += pkcs7->contentSz;
     }
     total2Sz = esd->certsSetSz + certSetSz + signerInfoSz;
+#ifdef ASN_BER_TO_DER
+    if (pkcs7->encodeStream) {
+        /* 00's for BER closing the outer layers, written after signerInfos */
+        total2Sz += (3 * ASN_INDEF_END_SZ);
+    }
+#endif
 
     esd->innerSeqSz = SetSequenceEx(totalSz + total2Sz, esd->innerSeq,
         pkcs7->encodeStream);
     totalSz += esd->innerSeqSz;
-    if (pkcs7->encodeStream) {
-        totalSz += ASN_INDEF_END_SZ;
-    }
 
     esd->outerContentSz = SetExplicit(0, totalSz + total2Sz,
         esd->outerContent, pkcs7->encodeStream);
     totalSz += esd->outerContentSz + signedDataOidSz;
-    if (pkcs7->encodeStream) {
-        totalSz += ASN_INDEF_END_SZ;
-    }
 
     esd->outerSeqSz = SetSequenceEx(totalSz + total2Sz, esd->outerSeq,
         pkcs7->encodeStream);
     totalSz += esd->outerSeqSz;
-    if (pkcs7->encodeStream) {
-        totalSz += ASN_INDEF_END_SZ;
-    }
 
     /* if using header/footer, we are not returning the content */
     if (output2 && output2Sz) {

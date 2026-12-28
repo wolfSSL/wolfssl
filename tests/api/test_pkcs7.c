@@ -1297,7 +1297,10 @@ int test_wc_PKCS7_EncodeSignedData_StreamSize(void)
     byte   data[FOURK_BUF + 100]; /* more than one octet string */
     byte   out[FOURK_BUF * 2];
     byte   hash[WC_SHA256_DIGEST_SIZE];
+    byte   foot[FOURK_BUF];
     word32 headSz;
+    word32 footSz = 0;
+    word32 footQuerySz;
     int    i, ret = 0, querySz = 0;
 
     XMEMSET(&rng, 0, sizeof(rng));
@@ -1361,6 +1364,35 @@ int test_wc_PKCS7_EncodeSignedData_StreamSize(void)
         wc_PKCS7_Free(pkcs7);
         pkcs7 = NULL;
     }
+
+    /* header and footer, with a footer buffer of the size asked for */
+    headSz = 0;
+    XMEMSET(foot, 0xff, sizeof(foot));
+    ExpectIntEQ(wc_Sha256Hash(data, 5, hash), 0);
+    ExpectNotNull(pkcs7 = pkcs7_encode_new(0, &rng, data, 5));
+    ExpectIntEQ(wc_PKCS7_SetStreamMode(pkcs7, 1, NULL, NULL, NULL), 0);
+    ExpectIntEQ(wc_PKCS7_EncodeSignedData_ex(pkcs7, hash, (word32)sizeof(hash),
+        out, &headSz, foot, &footSz), 0);
+    ExpectIntGT(footSz, 0);
+    ExpectIntLT(footSz, sizeof(foot));
+    footQuerySz = footSz;
+    ExpectIntEQ(wc_PKCS7_EncodeSignedData_ex(pkcs7, hash, (word32)sizeof(hash),
+        out, &headSz, foot, &footSz), 0);
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+    ExpectIntEQ(footSz, footQuerySz);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(foot[footSz], 0xff);
+        /* content octet string and the end of its three wrappers */
+        out[headSz++] = 0x04;
+        out[headSz++] = 5;
+        XMEMCPY(out + headSz, data, 5);
+        headSz += 5;
+        XMEMSET(out + headSz, 0, 6);
+        headSz += 6;
+        XMEMCPY(out + headSz, foot, footSz);
+    }
+    ExpectIntEQ(pkcs7_encode_verify(out, headSz + footSz, data, 5, 0), 0);
 
     wc_FreeRng(&rng);
 #endif
