@@ -176,6 +176,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         }
 
     #ifdef WOLFSSL_STM32_CUBEMX
+        wc_Stm32_Aes_ClockOn();
         XMEMSET(&hcryp, 0, sizeof(CRYP_HandleTypeDef));
         hcryp.Instance = CRYP;
         hcryp.Init.KeySize  = CRYP_KEYSIZE_128B;
@@ -272,6 +273,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
     #endif /* STM32_HAL_V2 */
 
         HAL_CRYP_DeInit(&hcryp);
+        wc_Stm32_Aes_Cleanup();
     #else
         dkey = des->key;
 
@@ -392,6 +394,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         {
             CRYP_HandleTypeDef hcryp;
 
+            wc_Stm32_Aes_ClockOn();
             XMEMSET(&hcryp, 0, sizeof(CRYP_HandleTypeDef));
             hcryp.Instance = CRYP;
             hcryp.Init.KeySize  = CRYP_KEYSIZE_128B;
@@ -488,6 +491,7 @@ static WC_INLINE void wc_Stm32_CrypDesBlock(const byte* in, byte* out)
         #endif /* STM32_HAL_V2 */
 
             HAL_CRYP_DeInit(&hcryp);
+            wc_Stm32_Aes_Cleanup();
         }
     #else
         {
