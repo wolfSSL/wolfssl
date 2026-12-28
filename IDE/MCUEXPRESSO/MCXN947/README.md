@@ -47,6 +47,11 @@ The port picks all of these up from the els_pkc platform headers, so the source 
 5. Include paths inside the els_pkc component: `src/inc`, `src/compiler`, `src/comps/*/inc`, `src/comps/*/inc/internal`, `src/platforms/mcxn`, `src/platforms/mcxn/inc`, `includes/platform/mcxn`. Use the SDK's own CMSIS and device headers rather than the copies under `src/platforms/mcxn`.
 6. Define `NO_THREAD_LS` and `WOLFSSL_NO_GETPID` as on RW612 (both are already in `user_settings.h`).
 
+To link NXP's prebuilt `libclns.a` (`static_library/mcxn` in the els_pkc component) instead of building the els_pkc sources:
+
+- Define `void *ip_css_base = (void *)ELS_BASE;` in the application.
+- Place `*(.mcux_obfuscated_fup_segment)` in `m_text` in the linker script, for example next to `*(.text*)`. Otherwise the link will fail with `region m_interrupts overflowed`.
+
 ## Building with autoconf instead
 
 ```sh
@@ -68,6 +73,12 @@ arm-none-eabi-nm src/.libs/libwolfssl.a | grep wc_ElsPkc
 `--with-mcux-sdk` must hold `devices/MCX/MCXN/MCXN947`, `devices/MCX/MCXN/periph` and `drivers/common`. For another MCX N part, add its device directory and part macro to `CPPFLAGS` (`-UCPU_MCXN947VDF_cm33_core0 -DCPU_<part>`).
 
 The els_pkc copy in Zephyr's hal_nxp (`nxp_crypto_hal/els_pkc`, with `--with-mcux-sdk=<hal_nxp>/mcux/mcux-sdk-ng`) has no bundled CMSIS, so add the CMSIS Core headers to `CPPFLAGS`: `-I<mcuxsdk>/arch/arm/CMSIS/Core/Include` from an MCUXpresso SDK, or `CMSIS/Core/Include` from Zephyr's CMSIS module.
+
+## Speed
+
+The PKC is not faster for everything. With wolfCrypt's Cortex-M assembly at `-O2`, software beats it for P-256 ECDSA signing with a key in memory (9.0 ms against 11.4 ms on FRDM-MCXN947 at 150 MHz) and for X25519 (4.1 ms against 5.5 ms). To keep either in software, create the key with `INVALID_DEVID` in `wc_ecc_init_ex()` or `wc_curve25519_init_ex()`.
+
+The X25519 `HW` line of `benchmark.c` is software: it calls the big-endian `wc_curve25519_shared_secret()`, which the port declines. TLS uses the little-endian form, which the PKC serves.
 
 ## Key store notes for MCX N
 
