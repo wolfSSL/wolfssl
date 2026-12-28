@@ -3393,6 +3393,20 @@ static int test_hw_gen_master_cb(WOLFSSL* ssl, void* ctx)
 }
 #endif
 
+#if defined(TEST_HW_MASTER_SECRET) && defined(HAVE_SECRET_CALLBACK) && \
+    defined(HAVE_SESSION_TICKET)
+#define TEST_HW_MASTER_SECRET_CB
+static int test_hw_session_secret_cb(WOLFSSL* ssl, void* secret, int* secretSz,
+    void* ctx)
+{
+    (void)ssl;
+    (void)secret;
+    (void)secretSz;
+    (void)ctx;
+    return 0;
+}
+#endif
+
 /* A TLS 1.2 session whose master secret stayed in hardware is not resumed */
 int test_wolfSSL_set_session_no_master_secret(void)
 {
@@ -3434,6 +3448,22 @@ int test_wolfSSL_set_session_no_master_secret(void)
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_FAILURE);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_session_reused(ssl_c), 0);
+
+#ifdef TEST_HW_MASTER_SECRET_CB
+    /* accepted only with both a session secret callback and a ticket */
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    ExpectNotNull(ssl_c = wolfSSL_new(ctx_c));
+    if (sess != NULL)
+        sess->ticketLen = 1;
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_FAILURE);
+    ExpectIntEQ(wolfSSL_set_session_secret_cb(ssl_c, test_hw_session_secret_cb,
+                    NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    if (sess != NULL)
+        sess->ticketLen = 0;
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_FAILURE);
+#endif
 
     wolfSSL_SESSION_free(sess);
     wolfSSL_free(ssl_c);
