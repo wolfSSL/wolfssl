@@ -3890,6 +3890,14 @@ static void bs_expand_key(unsigned char *in, word32 sz) {
             bs_ke_xor(in + o + 12, in + o - 20, in + o +  8);
         }
     }
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("bs_expand_key t", t, sizeof(t));
+#endif
+    ForceZero(t, sizeof(t));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(t, sizeof(t));
+#endif
 }
 
 static void bs_set_key(bs_word* rk, const byte* key, word32 keyLen,
@@ -3917,6 +3925,18 @@ static void bs_set_key(bs_word* rk, const byte* key, word32 keyLen,
         bs_transpose(rk, block);
         rk += AES_BLOCK_BITS;
     }
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("bs_set_key bs_key", bs_key, sizeof(bs_key));
+    wc_MemZero_Add("bs_set_key block", block, sizeof(block));
+#endif
+    /* Both hold the key schedule, which starts with the key itself. */
+    ForceZero(bs_key, sizeof(bs_key));
+    ForceZero(block, sizeof(block));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(bs_key, sizeof(bs_key));
+    wc_MemZero_Check(block, sizeof(block));
+#endif
 }
 
 static void bs_encrypt(bs_word* state, bs_word* rk, word32 r)
