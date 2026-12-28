@@ -449,6 +449,14 @@ void sce_test(void)
             continue;
         }
         TCP_connect_retry = 0;
+    #ifdef RENESAS_DEMO_SESSION_RESUME
+        /* connect again with the session, if the 1st connection saved one */
+        if (client_sess != NULL) {
+            (void)wolfSSL_TLS_client_do(&info[i]);
+            wolfSSL_SESSION_free(client_sess);
+            client_sess = NULL;
+        }
+    #endif
         i++;
     } while (i < cipherlist_sz && TCP_connect_retry < 100);
 

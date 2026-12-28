@@ -38,6 +38,9 @@
 ER    t4_tcp_callback(ID cepid, FN fncd , VP p_parblk);
 
 static WOLFSSL_CTX *client_ctx;
+#ifdef RENESAS_DEMO_SESSION_RESUME
+WOLFSSL_SESSION *client_sess = NULL; /* saved by the 1st connection */
+#endif
 
 #if defined(SIMPLE_TLS_TSIP_CLIENT)
 uint32_t g_encrypted_root_public_key[140];
@@ -327,6 +330,11 @@ void wolfSSL_TLS_client( )
     wolfSSL_SetIOWriteCtx(ssl, (void *)&cepid);
 
 
+#ifdef RENESAS_DEMO_SESSION_RESUME
+    if (client_sess != NULL)
+        printf("set_session: %d\n", wolfSSL_set_session(ssl, client_sess));
+#endif
+
     if(wolfSSL_connect(ssl) != SSL_SUCCESS) {
         printf("ERROR SSL connect: %d\n",  wolfSSL_get_error(ssl, 0));
         goto out;
@@ -344,6 +352,13 @@ void wolfSSL_TLS_client( )
 
     rcvBuff[ret] = '\0' ;
     printf("Received: %s\n\n", rcvBuff);
+
+#ifdef RENESAS_DEMO_SESSION_RESUME
+    if (client_sess == NULL)
+        client_sess = wolfSSL_get1_session(ssl);
+    else
+        printf("Session reused: %d\n\n", wolfSSL_session_reused(ssl));
+#endif
 
  out:
 

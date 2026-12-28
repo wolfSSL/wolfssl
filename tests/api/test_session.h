@@ -53,6 +53,7 @@ int test_wolfSSL_session_cache_client_geometry(void);
 int test_wolfSSL_get_session_default_ref(void);
 int test_wolfSSL_SetServerID_resume(void);
 int test_wolfSSL_client_cache_is_setup(void);
+int test_wolfSSL_set_session_no_master_secret(void);
 int test_wolfSSL_client_cache_max_early_data(void);
 
 #define TEST_SESSION_DECLS                                                     \
@@ -84,6 +85,7 @@ int test_wolfSSL_client_cache_max_early_data(void);
     TEST_DECL_GROUP("session", test_wolfSSL_get_session_default_ref),          \
     TEST_DECL_GROUP("session", test_wolfSSL_SetServerID_resume),               \
     TEST_DECL_GROUP("session", test_wolfSSL_client_cache_is_setup),            \
+    TEST_DECL_GROUP("session", test_wolfSSL_set_session_no_master_secret),     \
     TEST_DECL_GROUP("session", test_wolfSSL_client_cache_max_early_data),      \
     TEST_DECL_GROUP("session", test_session_decision_coverage)
 

@@ -32,6 +32,9 @@
 
 uint32_t g_encrypted_root_public_key[140];
 WOLFSSL_CTX *client_ctx = NULL;
+#ifdef RENESAS_DEMO_SESSION_RESUME
+WOLFSSL_SESSION *client_sess = NULL; /* saved by the 1st connection */
+#endif
 
 extern uint8_t g_ether0_mac_address[6];
 static const byte ucIPAddress[4]          = { 192, 168, 11, 241 };
@@ -254,6 +257,13 @@ int wolfSSL_TLS_client_do(void *pvParam)
      wolfSSL_Debugging_ON();
      #endif
 
+     #ifdef RENESAS_DEMO_SESSION_RESUME
+     if (client_sess != NULL) {
+         msg(pcName, i, " set_session: %d\n",
+                                    wolfSSL_set_session(ssl, client_sess));
+     }
+     #endif
+
      if(wolfSSL_connect(ssl) != SSL_SUCCESS) {
         msg(pcName, i, " ERROR SSL connect: %d\n",  wolfSSL_get_error(ssl, 0));
         goto out;
@@ -276,6 +286,16 @@ int wolfSSL_TLS_client_do(void *pvParam)
 
      rcvBuff[ret] = '\0' ;
      msg(pcName, i, " Received: %s\n\n", rcvBuff);
+
+     #ifdef RENESAS_DEMO_SESSION_RESUME
+     if (client_sess == NULL) {
+         client_sess = wolfSSL_get1_session(ssl);
+     }
+     else {
+         msg(pcName, i, " Session reused: %d\n\n",
+                                    wolfSSL_session_reused(ssl));
+     }
+     #endif
 
  out:
     if (ssl) {

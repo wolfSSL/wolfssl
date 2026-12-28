@@ -61,6 +61,11 @@ extern "C" {
     user_PKCbInfo            guser_PKCbInfo;
 #endif
 
+#ifdef RENESAS_DEMO_SESSION_RESUME
+    #include <wolfssl/ssl.h>
+    extern WOLFSSL_SESSION *client_sess;
+#endif
+
 
 static long tick;
 static void timeTick(void *pdata)
@@ -275,6 +280,15 @@ void main(void)
 
            wolfSSL_TLS_client_init(cipherlist[i]);
            wolfSSL_TLS_client();
+           #ifdef RENESAS_DEMO_SESSION_RESUME
+           /* connect again with the session, if the 1st connection saved one */
+           if (client_sess != NULL) {
+               wolfSSL_TLS_client_init(cipherlist[i]);
+               wolfSSL_TLS_client();
+               wolfSSL_SESSION_free(client_sess);
+               client_sess = NULL;
+           }
+           #endif
         #endif
 
         i++;

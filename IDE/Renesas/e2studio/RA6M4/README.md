@@ -267,6 +267,32 @@ You will see the following message on J-LinK RTT Viewer when using ECDSA sign an
    To run "ECDSA verify" client, enable "#define USE_CERT_BUFFERS_256" in wolfssl_demo.h
 
 
+### Run Session Resumption example
+1.) Enable TLS_CLIENT and RENESAS_DEMO_SESSION_RESUME definition in wolfssl_demo.h of test_RA6M4 project, and disable WOLFSSL_TLS13 definition in user_settings.h
+
+2.) Follow [Run Client](#run-client) instruction
+
+The client connects twice for each cipher suite and offers the session of the first connection in the second one. When SCE handles the TLS 1.2 handshake, the master secret stays in SCE and the session cannot be resumed: `set_session` is 0 and the second connection does a full handshake. When the cipher suite is processed by software, e.g. ECDHE-RSA-AES256-SHA, the session is resumed.
+```
+[wolfSSL_TLS_client_do(02)][02]  Start to connect to the server.
+[wolfSSL_TLS_client_do(02)][02]   Cipher : ECDHE-RSA-AES256-SHA
+[wolfSSL_TLS_client_do(02)][02]  set_session: 1
+[wolfSSL_TLS_client_do(02)][02]  Received: I hear you fa shizzle!
+
+[wolfSSL_TLS_client_do(02)][02]  Session reused: 1
+
+[wolfSSL_TLS_client_do(03)][03]  Start to connect to the server.
+[wolfSSL_TLS_client_do(03)][03]   Cipher : ECDHE-RSA-AES128-SHA256
+[wolfSSL_TLS_client_do(03)][03]  Received: I hear you fa shizzle!
+
+[wolfSSL_TLS_client_do(03)][03]  Start to connect to the server.
+[wolfSSL_TLS_client_do(03)][03]   Cipher : ECDHE-RSA-AES128-SHA256
+[wolfSSL_TLS_client_do(03)][03]  set_session: 0
+[wolfSSL_TLS_client_do(03)][03]  Received: I hear you fa shizzle!
+
+[wolfSSL_TLS_client_do(03)][03]  Session reused: 0
+```
+
 ### Run Multi Client Session example
 1.) Enable TLS_CLIENT and TLS_MULTITHREAD_TEST definition in wolfssl_demo.h of test_RA6M4 project
 

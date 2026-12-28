@@ -44834,6 +44834,8 @@ static int test_short_session_id_ssl_ready(WOLFSSL* ssl)
     /* Allow the client cache to be used */
     ssl->session->idLen = 4;
 #endif
+    /* A session without a master secret can't be set */
+    XMEMSET(ssl->session->masterSecret, 1, SECRET_LEN);
     ssl->session->isSetup = 1;
     ExpectNotNull(sess = wolfSSL_get_session(ssl));
     ExpectIntEQ(wolfSSL_set_session(ssl, sess), WOLFSSL_SUCCESS);
