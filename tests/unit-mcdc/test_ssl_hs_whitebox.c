@@ -295,6 +295,25 @@ static int wb_connect_flush(WOLFSSL* ssl)
     return 0;
 }
 
+#if defined(WOLF_PRIVATE_KEY_ID) && defined(HAVE_PK_CALLBACKS) && \
+    defined(HAVE_ECC) && !defined(NO_CERTS)
+#define WB_EXTERNAL_KEY
+/* Credential selection only checks that a signing provider is installed. */
+static int wb_external_sign(WOLFSSL* ssl, const byte* in, unsigned int inSz,
+    byte* out, word32* outSz, const byte* key, unsigned int keySz, void* ctx)
+{
+    (void)ssl;
+    (void)in;
+    (void)inSz;
+    (void)out;
+    (void)outSz;
+    (void)key;
+    (void)keySz;
+    (void)ctx;
+    return NOT_COMPILED_IN;
+}
+#endif
+
 static int wb_handshake_limits(void)
 {
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfSSLv23_client_method());
@@ -372,6 +391,30 @@ static int wb_handshake_limits(void)
 #endif
 #ifdef WOLFSSL_MULTICAST
     ssl->options.haveMcast = 0;
+#endif
+#ifdef WB_EXTERNAL_KEY
+    {
+        DerBuffer cert;
+        byte data = 0;
+        XMEMSET(&cert, 0, sizeof(cert));
+        cert.buffer = &data;
+        cert.length = sizeof(data);
+        ssl->buffers.certificate = &cert;
+        ssl->devId = INVALID_DEVID;
+        if (wolfssl_accept_check_creds(ssl) != fatal ||
+                ssl->error != WC_NO_ERR_TRACE(NO_PRIVATE_KEY))
+            failed = 1;
+        ssl->error = 0;
+        ssl->devId = 1;
+        if (wolfssl_accept_check_creds(ssl) != 0)
+            failed = 1;
+        ssl->devId = INVALID_DEVID;
+        wolfSSL_CTX_SetEccSignCb(ssl->ctx, wb_external_sign);
+        if (wolfssl_accept_check_creds(ssl) != 0)
+            failed = 1;
+        wolfSSL_CTX_SetEccSignCb(ssl->ctx, NULL);
+        ssl->buffers.certificate = NULL;
+    }
 #endif
 #ifdef HAVE_SECURE_RENEGOTIATION
     {

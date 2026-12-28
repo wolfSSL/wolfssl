@@ -807,6 +807,30 @@ static int wb_message_order(WOLFSSL_CTX* ctx, int datagram)
     int row;
     int failed = 0;
 
+#ifdef HAVE_SESSION_TICKET
+    /* A ticket without a session ID gets a separate cache ID only if
+     * the RNG succeeds. The ticket itself is retained either way. */
+    for (row = 0; !datagram && row < 2; row++) {
+        const byte ticket[] = { 1, 2, 3 };
+        WC_RNG* rng;
+        int ret;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        rng = ssl->rng;
+        if (row)
+            ssl->rng = NULL;
+        ret = SetTicket(ssl, ticket, sizeof(ticket));
+        ssl->rng = rng;
+        if (ret != 0 || ssl->session->haveAltSessionID != !row ||
+                ssl->session->ticketLen != sizeof(ticket) ||
+                XMEMCMP(ssl->session->ticket, ticket, sizeof(ticket)) != 0) {
+            printf("ticket cache ID row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+#endif
 #if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TICKET_EXPIRE) && \
     !defined(NO_ASN_TIME)
     /* A missing timestamp or an unlimited lifetime suppresses expiry. */
@@ -992,6 +1016,36 @@ static int wb_message_order(WOLFSSL_CTX* ctx, int datagram)
             failed = 1;
         wolfSSL_free(ssl);
     }
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+    /* With PSK there is no peer certificate to trigger the initial missing
+     * staple check. If a pending status request falls back to a lookup with
+     * OCSP disabled, only a required staple makes the lookup error fatal. */
+    for (row = 0; row < 2; row++) {
+        int ret;
+        int saved;
+        ssl = wolfSSL_new(ctx);
+        if (ssl == NULL)
+            return 1;
+        ssl->msgsReceived.got_server_hello = 1;
+        ssl->msgsReceived.got_server_key_exchange = 1;
+        ssl->specs.kea = psk_kea;
+        if (wolfSSL_UseOCSPStapling(ssl, WOLFSSL_CSR_OCSP, 0) !=
+                WOLFSSL_SUCCESS) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        ssl->status_request = WOLFSSL_CSR_OCSP;
+        saved = SSL_CM(ssl)->ocspMustStaple;
+        SSL_CM(ssl)->ocspMustStaple = (byte)row;
+        ret = SanityCheckMsgReceived(ssl, server_hello_done);
+        SSL_CM(ssl)->ocspMustStaple = saved;
+        if (ret != (row ? WC_NO_ERR_TRACE(OCSP_LOOKUP_FAIL) : 0)) {
+            printf("PSK status fallback row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+#endif
 #endif
 #if !defined(NO_WOLFSSL_SERVER) && !defined(WOLFSSL_NO_CLIENT_AUTH)
     /* Distinguish seeing the ClientHello header from completing its
@@ -1026,11 +1080,124 @@ static int wb_message_order(WOLFSSL_CTX* ctx, int datagram)
     return failed;
 }
 
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && \
+    ((defined(HAVE_ED25519) && !defined(NO_ED25519_CLIENT_AUTH)) || \
+     (defined(HAVE_ED448) && !defined(NO_ED448_CLIENT_AUTH)))
+/* On a failed Hello the legacy dispatcher still owns the cached transcript.
+ * TLS 1.3 no longer needs those bytes for a direct signature. */
+#define WB_HELLO_CACHE
+static int wb_hello_cache(WOLFSSL_CTX* ctx)
+{
+    int row;
+    int failed = 0;
+    for (row = 0; row < 4; row++) {
+        byte type = row < 2 ? server_hello : client_hello;
+        byte msg[HANDSHAKE_HEADER_SZ] = { 0 };
+        word32 idx = HANDSHAKE_HEADER_SZ;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->options.side = row < 2 ? WOLFSSL_CLIENT_END : WOLFSSL_SERVER_END;
+        ssl->options.verifyPeer = 1;
+        ssl->options.cacheMessages = 1;
+        if (row & 1)
+            ssl->version.minor = TLSv1_3_MINOR;
+        msg[0] = type;
+        ret = DoHandShakeMsgType(ssl, msg, &idx, type, 0, sizeof(msg));
+        if (ret != WC_NO_ERR_TRACE(BUFFER_ERROR) ||
+                ssl->options.cacheMessages != !(row & 1)) {
+            printf("cached Hello row %d returned %d, cache %d\n", row, ret,
+                ssl->options.cacheMessages);
+            failed = 1;
+        }
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+#endif
+
+#ifdef WOLFSSL_TLS13
+/* A TLS 1.3 version in the legacy version field routes the message to
+ * DoTls13ServerHello, which requires the legacy TLS 1.2 encoding. Only
+ * send an alert for its failure if no fatal alert was already sent. */
+static int wb_server_hello_alert(WOLFSSL_CTX* ctx)
+{
+    int row;
+    int failed = 0;
+    for (row = 0; row < 2; row++) {
+        byte msg[2 + RAN_LEN + 1] = { SSLv3_MAJOR, TLSv1_3_MINOR };
+        word32 idx = 0;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->version.minor = TLSv1_3_MINOR;
+        if (row) {
+            ssl->alert_history.last_tx.level = alert_fatal;
+            ssl->alert_history.last_tx.code = handshake_failure;
+        }
+        ret = DoServerHello(ssl, msg, &idx, sizeof(msg));
+        if (ret != WC_NO_ERR_TRACE(VERSION_ERROR) ||
+                ssl->alert_history.last_tx.level != alert_fatal ||
+                ssl->alert_history.last_tx.code !=
+                    (row ? handshake_failure :
+                           wolfssl_alert_protocol_version)) {
+            printf("ServerHello alert row %d returned %d, code %d\n", row,
+                ret, ssl->alert_history.last_tx.code);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+#endif
+
 #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
 static int wb_hello_options(WOLFSSL_CTX* ctx)
 {
     int row;
     int failed = 0;
+#if defined(HAVE_SERVER_RENEGOTIATION_INFO) && \
+    defined(HAVE_SECURE_RENEGOTIATION) && \
+    !defined(WOLFSSL_HARDEN_TLS_NO_SCR_CHECK)
+    /* Omit renegotiation_info. Check both a missing extension object
+     * and an offered extension that the peer did not acknowledge. */
+    for (row = 0; row < 4; row++) {
+        byte msg[2 + RAN_LEN + 1 + 2 + 1] = { SSLv3_MAJOR, TLSv1_2_MINOR };
+        word32 idx = 0;
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_send_sink;
+        ssl->scr_check_enabled = row != 0;
+        if (row == 1)
+            ssl->secure_renegotiation = NULL;
+        if (row == 3) {
+            /* The SSL 3.0 exemption uses the negotiated version. */
+            ssl->version.minor = msg[1] = SSLv3_MINOR;
+        }
+        if (row == 2 && wolfSSL_UseSecureRenegotiation(ssl) !=
+                WOLFSSL_SUCCESS) {
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        msg[sizeof(msg) - 3] = ECC_BYTE;
+        msg[sizeof(msg) - 2] = TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256;
+        ret = DoServerHello(ssl, msg, &idx, sizeof(msg));
+        if (ret != (row == 1 || row == 2 ?
+                WC_NO_ERR_TRACE(SECURE_RENEGOTIATION_E) : 0)) {
+            printf("ServerHello SCR row %d returned %d\n", row, ret);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+#endif
     for (row = 0; row < 9; row++) {
         byte msg[2 + RAN_LEN + 1 + 2 + 1 + 7] = { SSLv3_MAJOR, TLSv1_2_MINOR };
         word32 len = sizeof(msg) - 7;
@@ -1189,6 +1356,12 @@ int main(void)
     !defined(NO_RSA)
         if (tlsCtx != NULL) {
             failed |= wb_message_order(tlsCtx, 0);
+#ifdef WOLFSSL_TLS13
+            failed |= wb_server_hello_alert(tlsCtx);
+#ifdef WB_HELLO_CACHE
+            failed |= wb_hello_cache(tlsCtx);
+#endif
+#endif
 #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
             failed |= wb_hello_options(tlsCtx);
 #endif

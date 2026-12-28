@@ -4641,15 +4641,22 @@ static void wb_init_ticket(InternalTicket* ticket, WOLFSSL* ssl)
 static void wb_ticket_early_data(const byte* binder)
 {
     enum { ELIGIBLE, DISABLED, ZERO_LIMIT, SECOND_ID, CACHE_MISS, CACHE_LOST,
-        DHE_SHARE, MISSING_SHARE, REQUIRE_DHE };
+        DHE_SHARE, MISSING_SHARE, REQUIRE_DHE,
+#ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
+        RESUME_WITH_CERT,
+#endif
+        CASE_COUNT };
     int state;
 
-    for (state = ELIGIBLE; state <= REQUIRE_DHE; state++) {
+    for (state = ELIGIBLE; state < CASE_COUNT; state++) {
         WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
         WOLFSSL_SESSION* cached = wolfSSL_SESSION_new();
         InternalTicket ticket;
         PreSharedKey psk, unknown;
         TLSX keys, modes, early, share, *saved;
+#ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
+        TLSX certWithPsk;
+#endif
         KeyShareEntry keyShare;
         Suites suites;
         byte id[] = "ticket", otherId[] = "unknown";
@@ -4660,6 +4667,7 @@ static void wb_ticket_early_data(const byte* binder)
         word16 binderSz = 0;
         int acceptEarly = (state == ELIGIBLE || state == DHE_SHARE ||
                            state == MISSING_SHARE);
+        int rejectTicket = 0;
         int used = 0;
         int ret;
 
@@ -4698,6 +4706,16 @@ static void wb_ticket_early_data(const byte* binder)
         modes.val = 1 << PSK_KE;
         modes.next = &early;
         early.type = TLSX_EARLY_DATA;
+#ifdef WOLFSSL_CERT_WITH_EXTERN_PSK
+        /* Certificate authentication with an external PSK cannot be
+         * combined with a resumption identity, even with a valid binder. */
+        if (state == RESUME_WITH_CERT) {
+            XMEMSET(&certWithPsk, 0, sizeof(certWithPsk));
+            certWithPsk.type = TLSX_CERT_WITH_EXTERN_PSK;
+            early.next = &certWithPsk;
+            rejectTicket = 1;
+        }
+#endif
         if (state >= DHE_SHARE)
             modes.val |= 1 << PSK_DHE_KE;
         if (state == DHE_SHARE) {
@@ -4728,9 +4746,12 @@ static void wb_ticket_early_data(const byte* binder)
         }
         wb_evict_session = NULL;
         ssl->extensions = saved;
-        if (ret != (state == REQUIRE_DHE ? PSK_KEY_ERROR : 0) ||
-                used != (state == DHE_SHARE ? 2 : 1) ||
-                !psk.chosen || unknown.chosen ||
+        /* A resumption ticket with cert_with_extern_psk is rejected
+         * before selection. REQUIRE_DHE fails after selection. */
+        if (ret != (rejectTicket || state == REQUIRE_DHE ?
+                    WC_NO_ERR_TRACE(PSK_KEY_ERROR) : 0) ||
+                used != (rejectTicket ? 0 : (state == DHE_SHARE ? 2 : 1)) ||
+                psk.chosen != !rejectTicket || unknown.chosen ||
                 wb_evict_calls != (acceptEarly || state == CACHE_LOST) ||
                 early.resp != acceptEarly ||
                 ssl->keys.encryptionOn != acceptEarly ||
@@ -5022,6 +5043,49 @@ static void wb_psk_mode_fallback(void)
             wb_fail = 1;
         }
     }
+#if defined(WOLFSSL_CERT_SETUP_CB) && !defined(NO_CERTS) && \
+    !defined(WOLFSSL_PSK_ONE_ID)
+    /* No usable PSK mode. With no certificate loaded, only a deferred
+     * credential provider permits the ordinary certificate handshake. */
+    {
+        TLSX keys;
+        PreSharedKey psk;
+        byte hello[HANDSHAKE_HEADER_SZ + OPAQUE16_LEN + OPAQUE8_LEN +
+                   WC_SHA256_DIGEST_SIZE] = { client_hello };
+        word16 binderSz = 0;
+        int setup = 1;
+        int used = 0;
+        int ret;
+        XMEMSET(&keys, 0, sizeof(keys));
+        XMEMSET(&psk, 0, sizeof(psk));
+        psk.binderLen = WC_SHA256_DIGEST_SIZE;
+        keys.type = TLSX_PRE_SHARED_KEY;
+        keys.data = &psk;
+        keys.next = &modes;
+        modes.val = 1 << PSK_KE;
+        modes.next = &share;
+        share.next = NULL;
+        suites.hashSigAlgoSz = 2;
+        suites.suiteSz = SUITE_LEN;
+        suites.suites[0] = TLS13_BYTE;
+        suites.suites[1] = TLS_AES_128_GCM_SHA256;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.onlyPskDheKe = 1;
+        ssl->extensions = &keys;
+        ret = TLSX_PreSharedKey_WriteBinders(&psk, hello + HANDSHAKE_HEADER_SZ,
+            client_hello, &binderSz);
+        for (i = 0; i < 2; i++) {
+            wolfSSL_CTX_set_cert_cb(wb_ctx_c, i ? wb_cert_setup : NULL, &setup);
+            if (ret != 0 || CheckPreSharedKeys(ssl, hello + HANDSHAKE_HEADER_SZ,
+                    binderSz, &suites, &used) !=
+                    (i ? 0 : WC_NO_ERR_TRACE(BAD_BINDER)) || used != 0) {
+                WB_NOTE("PSK fallback with deferred credentials failed");
+                wb_fail = 1;
+            }
+        }
+        wolfSSL_CTX_set_cert_cb(wb_ctx_c, NULL, NULL);
+    }
+#endif
     ssl->extensions = saved;
     wolfSSL_free(ssl);
 }
@@ -5822,6 +5886,75 @@ static void wb_retry_key_shares(void)
 static void wb_retry_key_shares(void) { }
 #endif
 
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(WOLFSSL_DTLS13) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_PSK)
+/* Resume a ClientHello after the key share step has completed. A verified
+ * second hello clears the retry state only at the first-reply boundary.
+ * Neither a verified cookie nor a DTLS listener permits a second retry. */
+static void wb_resume_hello_retry(void)
+{
+    static const struct {
+        byte dtls;
+        byte verified;
+        byte retry;
+        byte firstReply;
+        int expected;
+    } cases[] = {
+        { 0, 0, 1, 0, 0 },
+        { 0, 1, 1, 0, INVALID_PARAMETER },
+        { 0, 1, 1, 1, 0 },
+        { 1, 0, 1, 0, BAD_HELLO },
+        { 1, 1, 0, 0, 0 }
+    };
+    unsigned int i;
+    if (wb_ctx_c == NULL)
+        return;
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        WOLFSSL* ssl = wolfSSL_new(wb_ctx_c);
+        byte msg[HANDSHAKE_HEADER_SZ] = { client_hello };
+        word32 idx = 0;
+        Dch13Args* args;
+        int ret;
+        if (ssl != NULL && ssl->async == NULL)
+            ssl->async = (struct WOLFSSL_ASYNC*)XMALLOC(sizeof(*ssl->async),
+                ssl->heap, DYNAMIC_TYPE_ASYNC);
+        if (ssl == NULL || ssl->async == NULL) {
+            wolfSSL_free(ssl);
+            wb_fail = 1;
+            return;
+        }
+        XMEMSET(ssl->async, 0, sizeof(*ssl->async));
+        args = (Dch13Args*)ssl->async->args;
+        args->idx = sizeof(msg);
+        args->usingPSK = 1;
+        ssl->options.asyncState = TLS_ASYNC_FINALIZE;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.dtls = cases[i].dtls;
+        ssl->options.sendCookie = 1;
+        ssl->options.cookieGood = cases[i].verified;
+        ssl->options.serverState = cases[i].retry ?
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE : NULL_STATE;
+        ssl->options.acceptState = cases[i].firstReply ?
+            TLS13_ACCEPT_FIRST_REPLY_DONE : TLS13_ACCEPT_BEGIN;
+        ret = DoTls13ClientHello(ssl, msg, &idx, 0);
+        if (ret != cases[i].expected || idx != sizeof(msg) ||
+                ssl->options.asyncState != TLS_ASYNC_BEGIN ||
+                (cases[i].firstReply &&
+                 ssl->options.serverState != NULL_STATE)) {
+            printf("  [wb] resumed Hello row %u returned %d, index %u\n",
+                i, ret, (unsigned)idx);
+            wb_fail = 1;
+        }
+        ssl->options.dtls = 0;
+        ssl->options.side = WOLFSSL_CLIENT_END;
+        wolfSSL_free(ssl);
+    }
+}
+#else
+static void wb_resume_hello_retry(void) { }
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -5879,6 +6012,7 @@ int main(void)
     wb_psk_mode_fallback();
     wb_client_hello_extensions();
     wb_retry_key_shares();
+    wb_resume_hello_retry();
     wb_server_hello_session_echo();
     wb_server_hello_psk_selection();
     wb_server_hello_without_supported_versions();

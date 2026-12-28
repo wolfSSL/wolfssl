@@ -2201,6 +2201,147 @@ static void wb_get_real_session_id(WbFix* f)
 #endif /* !NO_WOLFSSL_SERVER && HAVE_SESSION_TICKET && WOLFSSL_TICKET_HAVE_ID */
 
 #if !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
+    defined(BUILD_TLS_PSK_WITH_CHACHA20_POLY1305_SHA256) && \
+    defined(WOLFSSL_DTLS)
+#define WB_CLIENT_PSK_FLIGHT
+
+static unsigned int wb_flight_key(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int idSz, unsigned char* key, unsigned int keySz)
+{
+    (void)ssl;
+    (void)hint;
+    if (idSz < 2 || keySz < 16)
+        return 0;
+    XMEMCPY(identity, "p", 2);
+    XMEMSET(key, 0x5a, 16);
+    return 16;
+}
+
+static int wb_flight_send(WOLFSSL* ssl, char* data, int sz, void* ctx)
+{
+    int result = *(int*)ctx;
+    (void)ssl;
+    (void)data;
+    return result == 0 ? sz : result;
+}
+
+/* A queued write advances the key exchange like a successful send. A
+ * transport error does not. During renegotiation DTLS also needs space
+ * in the retransmission pool before the encrypted flight can be sent. */
+static int wb_client_psk_flight(void)
+{
+    static const struct {
+        int dtls;
+        int encrypted;
+        int full;
+        int send;
+        int expected;
+    } cases[] = {
+        { 0, 0, 0, 0, 0 },
+        { 0, 0, 0, WOLFSSL_CBIO_ERR_WANT_WRITE, WANT_WRITE },
+        { 0, 0, 0, WOLFSSL_CBIO_ERR_GENERAL, SOCKET_ERROR_E },
+        { 0, 1, 0, 0, 0 },
+        { 1, 1, 0, 0, 0 },
+        { 1, 1, 1, 0, DTLS_POOL_SZ_E }
+    };
+    unsigned int i;
+    int failed = 0;
+    for (i = 0; i < XELEM_CNT(cases); ++i) {
+        WOLFSSL_CTX* ctx = wolfSSL_CTX_new(cases[i].dtls ?
+            wolfDTLSv1_2_client_method() : wolfTLSv1_2_client_method());
+        WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+        int sendResult = cases[i].send;
+        int ret;
+        wolfSSL_CTX_free(ctx);
+        if (ssl == NULL) {
+            printf("PSK flight row %u allocation failed\n", i);
+            return 1;
+        }
+        /* Grouped handshakes would defer the write past this call. */
+        ssl->options.groupMessages = 0;
+        ssl->options.havePSK = 1;
+        ssl->options.cipherSuite0 = CHACHA_BYTE;
+        ssl->options.cipherSuite = TLS_PSK_WITH_CHACHA20_POLY1305_SHA256;
+        ssl->options.client_psk_cb = wb_flight_key;
+        wolfSSL_SSLSetIOSend(ssl, wb_flight_send);
+        wolfSSL_SetIOWriteCtx(ssl, &sendResult);
+        ret = SetCipherSpecs(ssl);
+        if (ret == 0 && cases[i].encrypted)
+            ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
+        if (ret != 0) {
+            printf("PSK flight row %u setup returned %d\n", i, ret);
+            wolfSSL_free(ssl);
+            return 1;
+        }
+        ssl->keys.encryptionOn = (byte)cases[i].encrypted;
+        if (cases[i].full)
+            ssl->dtls_tx_msg_list_sz = DTLS_POOL_SZ + 1;
+        ret = SendClientKeyExchange(ssl);
+        if (ret != cases[i].expected ||
+                ((ret == 0 || ret == WC_NO_ERR_TRACE(WANT_WRITE)) &&
+                    ssl->options.clientState != CLIENT_KEYEXCHANGE_COMPLETE) ||
+                (cases[i].dtls && !cases[i].full &&
+                 ssl->dtls_tx_msg_list == NULL)) {
+            printf("PSK flight row %u returned %d expected %d\n",
+                i, ret, cases[i].expected);
+            failed = 1;
+        }
+        if (cases[i].full)
+            ssl->dtls_tx_msg_list_sz = 0;
+        wolfSSL_free(ssl);
+    }
+    return failed;
+}
+#endif
+
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(MCDC_FA_UNAVAILABLE) && \
+    !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+#define WB_TICKET_SIZE
+/* Record the allocation request and stop before encryption. */
+static size_t wb_ticket_bytes;
+static void* wb_ticket_alloc(size_t size)
+{
+    if (wb_ticket_bytes == 0)
+        wb_ticket_bytes = size;
+    return NULL;
+}
+
+static int wb_ticket_size(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    WOLFSSL* ssl = ctx != NULL ? wolfSSL_new(ctx) : NULL;
+    int failed = 0;
+    int row;
+    wolfSSL_CTX_free(ctx);
+    if (ssl == NULL)
+        return 1;
+    ssl->options.createTicket = 0;
+    ssl->keys.encryptionOn = 1;
+    ssl->encrypt.setup = 1;
+    for (row = 0; row <= 1; row++) {
+        int ret;
+        size_t expected = SESSION_HINT_SZ + LENGTH_SZ + HANDSHAKE_HEADER_SZ +
+            RECORD_HEADER_SZ + (row ? MAX_MSG_EXTRA : 0);
+        ssl->options.handShakeDone = (byte)row;
+        wb_ticket_bytes = 0;
+        mcdc_fa_install();
+        (void)wolfSSL_SetAllocators(wb_ticket_alloc, mcdc_fa_free,
+            mcdc_fa_realloc);
+        ret = SendTicket(ssl);
+        mcdc_fa_restore();
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E) || wb_ticket_bytes != expected)
+            failed = 1;
+    }
+    ssl->encrypt.setup = 0;
+    ssl->keys.encryptionOn = 0;
+    wolfSSL_free(ssl);
+    return failed;
+}
+#endif
+
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_ASYNC_CRYPT) && \
     (!defined(NO_DH) || !defined(NO_RSA)) && !defined(MCDC_FA_UNAVAILABLE) && \
     !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
 #if !defined(NO_DH) && !defined(NO_PSK)
@@ -2822,6 +2963,18 @@ int main(void)
     }
 #endif
 
+#ifdef WB_CLIENT_PSK_FLIGHT
+    if (wb_client_psk_flight()) {
+        puts("internal null-guard white-box: unexpected PSK flight result");
+        failed = 1;
+    }
+#endif
+#ifdef WB_TICKET_SIZE
+    if (wb_ticket_size()) {
+        puts("internal null-guard white-box: unexpected ticket allocation");
+        failed = 1;
+    }
+#endif
     printf("internal null-guard white-box: %d static-guard calls\n", g_calls);
 
 done:

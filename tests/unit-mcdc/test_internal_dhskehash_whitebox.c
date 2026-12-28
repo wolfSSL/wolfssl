@@ -812,6 +812,92 @@ static int wb_verify_messages(void)
 
 /* ---------------------------------------------------------------------- main */
 
+#if defined(HAVE_PK_CALLBACKS) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_PSK) && defined(HAVE_ECC) && \
+    (defined(HAVE_CURVE25519) || defined(HAVE_CURVE448)) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+#define WB_SERVER_KEYGEN
+
+/* A pending provider owns an unfinished key. A hard error must release it.
+ * Leave the callback unset for the synchronous software success case. */
+#ifdef HAVE_CURVE25519
+static int wb_x25519_keygen(WOLFSSL* ssl, curve25519_key* key,
+    unsigned int sz, void* ctx)
+{
+    (void)ssl;
+    (void)key;
+    (void)sz;
+    return *(int*)ctx;
+}
+#endif
+#ifdef HAVE_CURVE448
+static int wb_x448_keygen(WOLFSSL* ssl, curve448_key* key,
+    unsigned int sz, void* ctx)
+{
+    (void)ssl;
+    (void)key;
+    (void)sz;
+    return *(int*)ctx;
+}
+#endif
+
+static int wb_server_keygen(void)
+{
+    static const int curves[] = {
+#ifdef HAVE_CURVE25519
+        ECC_X25519_OID,
+#endif
+#ifdef HAVE_CURVE448
+        ECC_X448_OID,
+#endif
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    int failed = 0;
+    unsigned int i;
+    int row;
+
+    if (ctx == NULL)
+        return 1;
+    for (i = 0; i < sizeof(curves) / sizeof(curves[0]); i++) {
+        for (row = 0; row < 3; row++) {
+            int result = row == 0 ? 0 : (row == 1 ?
+                WC_NO_ERR_TRACE(WC_PENDING_E) : WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+            WOLFSSL* ssl = wolfSSL_new(ctx);
+            int ret;
+            if (ssl == NULL) {
+                wolfSSL_CTX_free(ctx);
+                return 1;
+            }
+            ssl->options.side = WOLFSSL_SERVER_END;
+            ssl->specs.kea = ecdhe_psk_kea;
+            ssl->ecdhCurveOID = curves[i];
+            ssl->options.groupMessages = 1;
+#ifdef HAVE_CURVE25519
+            wolfSSL_CTX_SetX25519KeyGenCb(ctx, row ? wb_x25519_keygen : NULL);
+            wolfSSL_SetX25519KeyGenCtx(ssl, &result);
+#endif
+#ifdef HAVE_CURVE448
+            wolfSSL_CTX_SetX448KeyGenCb(ctx, row ? wb_x448_keygen : NULL);
+            wolfSSL_SetX448KeyGenCtx(ssl, &result);
+#endif
+            ret = SendServerKeyExchange(ssl);
+            if (ret != result || (ssl->eccTempKey != NULL) != (row != 2) ||
+                    (ssl->eccTempKeyPresent != 0) != (row != 2)) {
+                printf("server keygen curve %d row %d returned %d, key %d/%d\n",
+                    curves[i], row, ret, ssl->eccTempKey != NULL,
+                    ssl->eccTempKeyPresent);
+                failed = 1;
+            }
+            ssl->options.side = WOLFSSL_CLIENT_END;
+            wolfSSL_free(ssl);
+        }
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     WbFix f;
@@ -856,6 +942,9 @@ int main(void)
 #ifndef NO_CHECK_PRIVATE_KEY
     failures += wb_device_key_names(&f);
 #endif
+#endif
+#ifdef WB_SERVER_KEYGEN
+    failures += wb_server_keygen();
 #endif
 #ifdef WB_VERIFY_MESSAGES
     failures += wb_verify_messages();
