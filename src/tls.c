@@ -132,9 +132,7 @@
 
 #include <wolfssl/ssl.h>
 #include <wolfssl/internal.h>
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    #include <wolfssl/wolfcrypt/fips_test.h>
-#endif
+#include <wolfssl/wolfcrypt/fips_test.h>
 #include <wolfssl/error-ssl.h>
 #include <wolfssl/wolfcrypt/hash.h>
 #include <wolfssl/wolfcrypt/hmac.h>
@@ -671,21 +669,13 @@ static int _MakeTlsMasterSecret(byte* ms, word32 msLen,
     ret = wc_PRF_TLS(ms, msLen, pms, pmsLen, master_label, MASTER_LABEL_SZ,
                seed, SEED_LEN, tls1_2, hash_type, heap, devId);
     PRIVATE_KEY_LOCK();
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* An RFC 5246 "master secret" derivation is a non-approved service
      * (FIPS 140-3 IG D.Q: TLS 1.2 approves the extended master secret,
      * RFC 7627, only), computed with the indication.  The handshake
      * proceeds -- the TLS stack is the consumer here, and a non-EMS peer
      * is a protocol reality -- with the non-approved standing implicit
      * in the negotiated parameters (no EMS extension). */
-    WC_FIPS_SERVICE_ABSORB(ret);
-#elif defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
-    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
-    /* The same derivation through the v7.x service layer: the module
-     * computes it and delivers the WC_FIPS_NOT_APPROVED indicator. */
-    if (ret == WC_FIPS_NOT_APPROVED)
-        ret = 0;
-#endif
+    WC_FIPS_CONSUMER_FOLD(ret);
 #else
     /* Pseudo random function must be enabled in the configuration. */
     ret = PRF_MISSING;

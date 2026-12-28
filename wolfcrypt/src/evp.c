@@ -5618,17 +5618,9 @@ int wolfSSL_PKCS5_PBKDF2_HMAC_SHA1(const char *pass, int passlen,
 
     ret = wc_PBKDF2((byte*)out, (byte*)pass, passlen, (byte*)salt, saltlen,
                     iter, keylen, WC_SHA);
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* Key is derived; a salt under 128 bits is the expected indication
-     * (SP 800-132 sec 5.1). Any other one fails below. */
-    if (ret == WC_FIPS_SERVICE_INDICATION && saltlen < 16)
-        ret = 0;
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* The same, through the v7.x service layer. */
-    if (ret == WC_FIPS_NOT_APPROVED && saltlen < 16)
-        ret = 0;
-#endif
+     * (SP 800-132 sec 5.1). Any other one fails. */
+    WC_FIPS_CONSUMER_FOLD_WHEN(ret, saltlen < 16);
     if (ret == 0)
         return WOLFSSL_SUCCESS;
     else
@@ -5658,17 +5650,9 @@ int wolfSSL_PKCS5_PBKDF2_HMAC(const char *pass, int passlen,
 
     ret = wc_PBKDF2((byte*)out, (byte*)pass, passlen, (byte*)salt, saltlen,
                     iter, keylen, pbkdf2HashType);
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* Key is derived; a salt under 128 bits is the expected indication
-     * (SP 800-132 sec 5.1). Any other one fails below. */
-    if (ret == WC_FIPS_SERVICE_INDICATION && saltlen < 16)
-        ret = 0;
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* The same, through the v7.x service layer. */
-    if (ret == WC_FIPS_NOT_APPROVED && saltlen < 16)
-        ret = 0;
-#endif
+     * (SP 800-132 sec 5.1). Any other one fails. */
+    WC_FIPS_CONSUMER_FOLD_WHEN(ret, saltlen < 16);
     if (ret == 0)
         return WOLFSSL_SUCCESS;
     else
@@ -7415,16 +7399,9 @@ void wolfSSL_EVP_init(void)
 
         ret = wc_PBKDF1_ex(key, (int)info->keySz, iv, (int)info->ivSz, data, sz,
                            salt, saltSz, count, hashType, NULL);
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2
          * only): the key is derived, with the expected indication. */
-        WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-        /* The same, through the v7.x service layer. */
-        if (ret == WC_FIPS_NOT_APPROVED)
-            ret = 0;
-#endif
+        WC_FIPS_CONSUMER_FOLD(ret);
         if (ret == 0)
             ret = (int)info->keySz;
 

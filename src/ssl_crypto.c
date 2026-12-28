@@ -335,17 +335,10 @@ int wolfSSL_SHA_Transform(WOLFSSL_SHA_CTX* sha, const unsigned char* data)
     {
         int ret = wc_ShaTransform((wc_Sha*)sha, data);
 
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* A raw compression (one block, no padding) is not a FIPS 180-4
          * digest: computed, with the indication, which this compat API
          * reports as plain success. */
-        WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-        /* The same classification through the v7.x service layer. */
-        if (ret == WC_FIPS_NOT_APPROVED)
-            ret = 0;
-#endif
+        WC_FIPS_CONSUMER_FOLD(ret);
         return ret == 0;
     }
 }
@@ -576,15 +569,8 @@ int wolfSSL_SHA256_Transform(WOLFSSL_SHA256_CTX* sha256,
     {
         int ret = wc_Sha256Transform((wc_Sha256*)sha256, data);
 
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* Raw-compression indication: see wolfSSL_SHA_Transform(). */
-        WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
-        if (ret == WC_FIPS_NOT_APPROVED)
-            ret = 0;
-#endif
+        WC_FIPS_CONSUMER_FOLD(ret);
         return ret == 0;
     }
 }
@@ -743,15 +729,8 @@ int wolfSSL_SHA512_Transform(WOLFSSL_SHA512_CTX* sha512,
     {
         int ret = wc_Sha512Transform((wc_Sha512*)sha512, data);
 
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* Raw-compression indication: see wolfSSL_SHA_Transform(). */
-        WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
-        if (ret == WC_FIPS_NOT_APPROVED)
-            ret = 0;
-#endif
+        WC_FIPS_CONSUMER_FOLD(ret);
         return ret == 0;
     }
 }
@@ -841,15 +820,8 @@ int wolfSSL_SHA512_224_Transform(WOLFSSL_SHA512_CTX* sha512,
     {
         int ret = wc_Sha512_224Transform((wc_Sha512*)sha512, data);
 
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* Raw-compression indication: see wolfSSL_SHA_Transform(). */
-        WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
-        if (ret == WC_FIPS_NOT_APPROVED)
-            ret = 0;
-#endif
+        WC_FIPS_CONSUMER_FOLD(ret);
         return ret == 0;
     }
 }
@@ -941,15 +913,8 @@ int wolfSSL_SHA512_256_Transform(WOLFSSL_SHA512_CTX* sha512,
     {
         int ret = wc_Sha512_256Transform((wc_Sha512*)sha512, data);
 
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* Raw-compression indication: see wolfSSL_SHA_Transform(). */
-        WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-        /* Raw-compression indicator: see wolfSSL_SHA_Transform(). */
-        if (ret == WC_FIPS_NOT_APPROVED)
-            ret = 0;
-#endif
+        WC_FIPS_CONSUMER_FOLD(ret);
         return ret == 0;
     }
 }

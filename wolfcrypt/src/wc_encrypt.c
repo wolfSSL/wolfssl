@@ -27,9 +27,7 @@
 #include <wolfssl/wolfcrypt/rc2.h>
 #include <wolfssl/wolfcrypt/arc4.h>
 #include <wolfssl/wolfcrypt/wc_encrypt.h>
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    #include <wolfssl/wolfcrypt/fips_test.h>
-#endif
+#include <wolfssl/wolfcrypt/fips_test.h>
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/coding.h>
 #include <wolfssl/wolfcrypt/pwdbased.h>
@@ -553,42 +551,18 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
                 ret = wc_PBKDF2(key, (const byte*)password, passwordSz,
                                 salt, saltSz, iterations, (int)derivedLen, typeH);
                 PRIVATE_KEY_LOCK();
-            #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
                 /* Key is derived; a salt under 128 bits is the expected
                  * indication (SP 800-132 sec 5.1). Any other one fails. */
-                if (ret == WC_FIPS_SERVICE_INDICATION && saltSz < 16)
-                    ret = 0;
-                else if (ret == WC_FIPS_SERVICE_INDICATION) {
-                    ret = FIPS_UNAPPROVED_E;
-                    WOLFSSL_ERROR_VERBOSE(ret);
-                }
-            #elif FIPS_VERSION3_GE(7,0,0) && \
-                defined(WC_HAVE_FIPS_INDICATOR) && \
-                !defined(FIPS_NO_WRAPPERS)
-                /* The same, through the v7.x service layer. */
-                if (ret == WC_FIPS_NOT_APPROVED && saltSz < 16)
-                    ret = 0;
-                else if (ret == WC_FIPS_NOT_APPROVED) {
-                    ret = FIPS_UNAPPROVED_E;
-                    WOLFSSL_ERROR_VERBOSE(ret);
-                }
-            #endif
+                WC_FIPS_CONSUMER_FOLD_WHEN(ret, saltSz < 16);
                 break;
     #endif
     #if !defined(NO_MD5) || !defined(NO_SHA)
             case PKCS5:
                 ret = wc_PBKDF1(key, (const byte*)password, passwordSz,
                                 salt, saltSz, iterations, (int)derivedLen, typeH);
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
                 /* PBKDF1: derived, with the expected indication (not an
                  * approved KDF; SP 800-132 approves PBKDF2 only). */
-                WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-                /* The same, through the v7.x service layer. */
-                if (ret == WC_FIPS_NOT_APPROVED)
-                    ret = 0;
-#endif
+                WC_FIPS_CONSUMER_FOLD(ret);
                 break;
     #endif
     #ifdef HAVE_PKCS12

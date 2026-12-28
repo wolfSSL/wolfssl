@@ -2325,20 +2325,14 @@ int wolfSSL_EC_POINT_add(const WOLFSSL_EC_GROUP* group, WOLFSSL_EC_POINT* r,
     return ret;
 }
 
-/* FIPS v7: a successful wc_ecc_mulmod() on the generic-point path is a
- * non-approved service and arrives as the WC_FIPS_NOT_APPROVED indicator;
- * these compat routines are the consumers, so fold it to MP_OKAY. */
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+/* FIPS: a successful wc_ecc_mulmod() on the generic-point path is a
+ * non-approved service of the v7.x service layer and arrives with the
+ * indicator; these compat routines are the consumers, so fold it. */
 static WC_INLINE int pk_ec_mulmod_ret(int ret)
 {
-    if (ret == WC_FIPS_NOT_APPROVED)
-        return MP_OKAY;
+    WC_FIPS_CONSUMER_FOLD(ret);
     return ret;
 }
-#else
-#define pk_ec_mulmod_ret(ret) (ret)
-#endif
 
 /* Sum the scalar multiplications of the base point and n, and q and m.
  *

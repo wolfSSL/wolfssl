@@ -44,9 +44,7 @@
 
 #include <wolfssl/wolfcrypt/pkcs7.h>
 #include <wolfssl/wolfcrypt/hash.h>
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    #include <wolfssl/wolfcrypt/fips_test.h>
-#endif
+#include <wolfssl/wolfcrypt/fips_test.h>
 #ifndef NO_HMAC
     #include <wolfssl/wolfcrypt/hmac.h>
 #endif
@@ -10653,16 +10651,9 @@ static int wc_PKCS7_KariGenerateKEK(WC_PKCS7_KARI* kari, WC_RNG* rng,
 #ifdef HAVE_X963_KDF
     ret = wc_X963_KDF(kdfType, secret, secretSz, kari->sharedInfo,
                       kari->sharedInfoSz, kari->kek, kari->kekSz);
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* The module cannot verify the X9.63 KDF's use context (FIPS 140-3
      * IG 2.4.C): the KEK is derived, with the expected indication. */
-    WC_FIPS_SERVICE_ABSORB(ret);
-#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* The same, through the v7.x service layer. */
-    if (ret == WC_FIPS_NOT_APPROVED)
-        ret = 0;
-#endif
+    WC_FIPS_CONSUMER_FOLD(ret);
 #else
     (void)kdfType;
     ret = NOT_COMPILED_IN;
@@ -12416,12 +12407,9 @@ static int wc_PKCS7_GenerateKEK_PWRI(wc_PKCS7* pkcs7, byte* passwd, word32 pLen,
             ret = wc_PBKDF2(out, passwd, (int)pLen, salt, (int)saltSz,
                             iterations, (int)outSz, prfOID);
             PRIVATE_KEY_LOCK();
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
             /* Key is derived; a salt under 128 bits is the expected
              * indication (SP 800-132 sec 5.1). */
-            if ((ret == WC_FIPS_SERVICE_INDICATION) && (saltSz < 16))
-                ret = 0;
-#endif
+            WC_FIPS_CONSUMER_FOLD_WHEN(ret, saltSz < 16);
             if (ret != 0) {
                 return ret;
             }
