@@ -1764,7 +1764,8 @@ static void wc_PKCS7_FreeDecodedAttrib(PKCS7DecodedAttrib* attrib, void* heap)
 }
 
 
-#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM)
+#if defined(HAVE_AESGCM) || defined(HAVE_AESCCM) || \
+    !defined(NO_PKCS7_ENCRYPTED_DATA)
 /* Free the decoded attributes from prior to the end of the list, leaving the
  * ones added in front of them. */
 static void wc_PKCS7_DropPriorAttribs(wc_PKCS7* pkcs7,
@@ -1848,6 +1849,19 @@ static int wc_PKCS7_SignerInfoSetSID(wc_PKCS7* pkcs7, byte* in, int inSz)
     XMEMCPY(pkcs7->signerInfo->sid, in, (word32)inSz);
     pkcs7->signerInfo->sidSz = (word32)inSz;
     return 0;
+}
+
+
+/* wipe and free the decrypted EnvelopedData content */
+static void wc_PKCS7_FreeCachedContent(wc_PKCS7* pkcs7)
+{
+    if (pkcs7->cachedEncryptedContent != NULL) {
+        ForceZero(pkcs7->cachedEncryptedContent,
+            pkcs7->cachedEncryptedContentSz);
+        XFREE(pkcs7->cachedEncryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+        pkcs7->cachedEncryptedContent = NULL;
+        pkcs7->cachedEncryptedContentSz = 0;
+    }
 }
 
 
@@ -1935,11 +1949,7 @@ void wc_PKCS7_Free(wc_PKCS7* pkcs7)
         pkcs7->pkcs7Digest = NULL;
         pkcs7->pkcs7DigestSz = 0;
     }
-    if (pkcs7->cachedEncryptedContent != NULL) {
-        XFREE(pkcs7->cachedEncryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
-        pkcs7->cachedEncryptedContent = NULL;
-        pkcs7->cachedEncryptedContentSz = 0;
-    }
+    wc_PKCS7_FreeCachedContent(pkcs7);
 
     if (pkcs7->customSKID) {
         XFREE(pkcs7->customSKID, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
@@ -12038,11 +12048,17 @@ static int wc_PKCS7_DecryptContent(wc_PKCS7* pkcs7, word32 encryptOID,
         /* unsafe casts needed for backward compatibility of
          * CallbackDecryptContent.
          */
-        return pkcs7->decryptionCb(pkcs7, (int)encryptOID, (byte *)(wc_ptr_t)iv,
-                                   ivSz, (byte *)(wc_ptr_t)aad, aadSz,
-                                   (byte *)(wc_ptr_t)authTag, authTagSz,
-                                   (byte *)(wc_ptr_t)in, inSz, out,
-                                   pkcs7->decryptionCtx);
+        ret = pkcs7->decryptionCb(pkcs7, (int)encryptOID, (byte *)(wc_ptr_t)iv,
+                                  ivSz, (byte *)(wc_ptr_t)aad, aadSz,
+                                  (byte *)(wc_ptr_t)authTag, authTagSz,
+                                  (byte *)(wc_ptr_t)in, inSz, out,
+                                  pkcs7->decryptionCtx);
+        /* callers would take a positive value for the decoded size */
+        if (ret > 0) {
+            WOLFSSL_MSG("Decrypt callback returned a positive value");
+            ret = BUFFER_E;
+        }
+        return ret;
     }
 
     ret = wc_PKCS7_DecryptContentInit(pkcs7, encryptOID, key, keySz, iv, ivSz,
@@ -15741,7 +15757,17 @@ static int wc_PKCS7_DecryptRecipientInfos(wc_PKCS7* pkcs7, byte* in,
 
             /* ori is IMPLICIT[4] */
             } else if (tag == (ASN_CONSTRUCTED | ASN_CONTEXT_SPECIFIC | 4)) {
+                word32 lenIdx;
+
                 (*idx)++;
+
+                /* wc_PKCS7_DecryptOri() reads the length again */
+                lenIdx = *idx;
+                if (GetLength_ex(pkiMsg, &lenIdx, &length, pkiMsgSz,
+                            NO_USER_CHECK) < 0)
+                    return ASN_PARSE_E;
+                if (wc_PKCS7_RecipientPastSet(lenIdx, length, *setEnd))
+                    return ASN_PARSE_E;
 
                 /* found ori */
             #ifndef NO_PKCS7_STREAM
@@ -16741,6 +16767,8 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                             ret = wc_PKCS7_WriteOut(pkcs7, NULL,
                                 pkcs7->cachedEncryptedContent,
                                 pkcs7->cachedEncryptedContentSz);
+                            ForceZero(pkcs7->cachedEncryptedContent,
+                                pkcs7->cachedEncryptedContentSz);
                             pkcs7->cachedEncryptedContentSz = 0;
                             if (ret != 0) {
                                 break;
@@ -16766,6 +16794,12 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
                 word32 tmpSum;
                 if (!WC_SAFE_SUM_WORD32(idx, (word32)encryptedContentTotalSz, tmpSum) ||
                     tmpSum > pkiMsgSz) {
+                    ret = BUFFER_E;
+                    break;
+                }
+
+                /* not every cipher backend rejects a partial block */
+                if ((encryptedContentTotalSz % expBlockSz) != 0) {
                     ret = BUFFER_E;
                     break;
                 }
@@ -16842,12 +16876,7 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
             /* free memory, zero out keys */
             ForceZero(decryptedKey, MAX_ENCRYPTED_KEY_SZ);
             XFREE(decryptedKey, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
-            if (pkcs7->cachedEncryptedContent != NULL) {
-                XFREE(pkcs7->cachedEncryptedContent, pkcs7->heap,
-                      DYNAMIC_TYPE_PKCS7);
-                pkcs7->cachedEncryptedContent = NULL;
-                pkcs7->cachedEncryptedContentSz = 0;
-            }
+            wc_PKCS7_FreeCachedContent(pkcs7);
 
             ret = (int)pkcs7->totalEncryptedContentSz - padLen;
         #ifndef NO_PKCS7_STREAM
@@ -16882,12 +16911,7 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
         }
         wc_PKCS7_ResetStream(pkcs7);
         wc_PKCS7_ChangeState(pkcs7, WC_PKCS7_START);
-        if (pkcs7->cachedEncryptedContent != NULL) {
-            XFREE(pkcs7->cachedEncryptedContent, pkcs7->heap,
-                  DYNAMIC_TYPE_PKCS7);
-            pkcs7->cachedEncryptedContent = NULL;
-            pkcs7->cachedEncryptedContentSz = 0;
-        }
+        wc_PKCS7_FreeCachedContent(pkcs7);
     }
 #else
     if (ret < 0) {
@@ -16897,10 +16921,8 @@ int wc_PKCS7_DecodeEnvelopedData(wc_PKCS7* pkcs7, byte* in,
         ForceZero(decryptedKey, MAX_ENCRYPTED_KEY_SZ);
         XFREE(decryptedKey, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
     }
-    if (pkcs7->cachedEncryptedContent != NULL && ret < 0) {
-        XFREE(pkcs7->cachedEncryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
-        pkcs7->cachedEncryptedContent = NULL;
-        pkcs7->cachedEncryptedContentSz = 0;
+    if (ret < 0) {
+        wc_PKCS7_FreeCachedContent(pkcs7);
     }
 #endif
     return ret;
@@ -19050,6 +19072,7 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
     int encryptedContentSz = 0;
     byte padLen = 0;
     byte* encryptedContent = NULL;
+    PKCS7DecodedAttrib* priorAttrib = NULL;
 
     byte* pkiMsg = in;
     word32 pkiMsgSz = inSz;
@@ -19083,11 +19106,11 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 #ifndef NO_PKCS7_STREAM
             if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz, MAX_SEQ_SZ +
                             MAX_ALGO_SZ, &pkiMsg, &idx)) != 0) {
-                return ret;
+                break;
             }
 
             if ((ret = wc_PKCS7_SetMaxStream(pkcs7, in, inSz)) != 0) {
-                return ret;
+                break;
             }
             pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length: inSz;
 #endif
@@ -19122,7 +19145,7 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                             MAX_LENGTH_SZ + MAX_SEQ_SZ + ASN_TAG_SZ, &pkiMsg,
                             &idx)) != 0) {
-                return ret;
+                break;
             }
             pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length: inSz;
 #endif
@@ -19158,7 +19181,7 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                             MAX_VERSION_SZ + MAX_SEQ_SZ + MAX_ALGO_SZ * 2,
                             &pkiMsg, &idx)) != 0) {
-                return ret;
+                break;
             }
             pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length: inSz;
 #endif
@@ -19209,7 +19232,7 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 #ifndef NO_PKCS7_STREAM
             if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                             ASN_TAG_SZ + MAX_LENGTH_SZ, &pkiMsg, &idx)) != 0) {
-                return ret;
+                break;
             }
             pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length: inSz;
 
@@ -19248,7 +19271,7 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                             pkcs7->stream->expected + ASN_TAG_SZ +
                             MAX_LENGTH_SZ, &pkiMsg, &idx)) != 0) {
-                return ret;
+                break;
             }
             pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length: inSz;
 
@@ -19300,7 +19323,7 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 #ifndef NO_PKCS7_STREAM
             if ((ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                             pkcs7->stream->expected, &pkiMsg, &idx)) != 0) {
-                return ret;
+                break;
             }
             pkiMsgSz = (pkcs7->stream->length > 0)? pkcs7->stream->length: inSz;
 
@@ -19312,7 +19335,8 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             tmpIv      = pkcs7->stream->tmpIv;
 #endif
             if (encryptedContentSz <= 0 ||
-                    encryptedContentSz > (int)(pkiMsgSz - idx)) {
+                    encryptedContentSz > (int)(pkiMsgSz - idx) ||
+                    (encryptedContentSz % expBlockSz) != 0) {
                 ret = BUFFER_E;
                 break;
             }
@@ -19342,7 +19366,13 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                                 encryptedContent, pkcs7->devId, pkcs7->heap);
                 }
                 if (ret != 0) {
+                    ForceZero(encryptedContent, (word32)encryptedContentSz);
                     XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
+                #ifndef NO_PKCS7_STREAM
+                    /* WC_PKCS7_WANT_READ_E from the callback is not a pause */
+                    wc_PKCS7_ResetStream(pkcs7);
+                    wc_PKCS7_ChangeState(pkcs7, WC_PKCS7_START);
+                #endif
                 }
             }
 
@@ -19364,22 +19394,20 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 if (padCheck != 0) {
                     WOLFSSL_MSG("Bad padding bytes found");
                     ret = BUFFER_E;
+                    ForceZero(encryptedContent, (word32)encryptedContentSz);
                     XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
                     break;
                 }
 
-                /* copy plaintext to output */
                 if ((word32)(encryptedContentSz - padLen) > outputSz) {
+                    ForceZero(encryptedContent, (word32)encryptedContentSz);
                     XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
                     ret = BUFFER_E;
                     break;
                 }
-                XMEMCPY(output, encryptedContent,
-                    (unsigned int)(encryptedContentSz - padLen));
 
                 /* get implicit[1] unprotected attributes, optional */
-                wc_PKCS7_FreeDecodedAttrib(pkcs7->decodedAttrib, pkcs7->heap);
-                pkcs7->decodedAttrib = NULL;
+                priorAttrib = pkcs7->decodedAttrib;
             #ifndef NO_PKCS7_STREAM
                 if (pkcs7->stream->flagOne)
             #else
@@ -19391,6 +19419,7 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                     ret = wc_PKCS7_DecodeUnprotectedAttributes(pkcs7, pkiMsg,
                                                        pkiMsgSz, &idx);
                     if (ret != 0) {
+                        wc_PKCS7_DropNewAttribs(pkcs7, priorAttrib);
                         ForceZero(encryptedContent, (word32)encryptedContentSz);
                         XFREE(encryptedContent, pkcs7->heap,
                             DYNAMIC_TYPE_PKCS7);
@@ -19400,23 +19429,30 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             }
 
             if (ret == 0) {
-                ForceZero(encryptedContent, (word32)encryptedContentSz);
-                XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
-
                 /* go back and check the version now that attribs have been
                  * processed */
                 if (pkcs7->version == 3 && version != 0) {
                     WOLFSSL_MSG("Wrong PKCS#7 FirmwareEncryptedData version");
-                    return ASN_VERSION_E;
+                    ret = ASN_VERSION_E;
                 }
-
-                if (pkcs7->version != 3 &&
+                else if (pkcs7->version != 3 &&
                    ((haveAttribs == 0 && version != 0) ||
                     (haveAttribs == 1 && version != 2))) {
                     WOLFSSL_MSG("Wrong PKCS#7 EncryptedData version");
-                    return ASN_VERSION_E;
+                    ret = ASN_VERSION_E;
                 }
-                ret = encryptedContentSz - padLen;
+                else {
+                    /* copy plaintext to output only once all checks pass */
+                    XMEMCPY(output, encryptedContent,
+                        (unsigned int)(encryptedContentSz - padLen));
+                    ret = encryptedContentSz - padLen;
+                }
+                if (ret < 0)
+                    wc_PKCS7_DropNewAttribs(pkcs7, priorAttrib);
+                else
+                    wc_PKCS7_DropPriorAttribs(pkcs7, priorAttrib);
+                ForceZero(encryptedContent, (word32)encryptedContentSz);
+                XFREE(encryptedContent, pkcs7->heap, DYNAMIC_TYPE_PKCS7);
             }
 
             if (ret != 0) break;
@@ -19427,11 +19463,16 @@ int wc_PKCS7_DecodeEncryptedData(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             break;
 
         default:
+            /* the state may belong to a paused EnvelopedData, leave it alone */
             WOLFSSL_MSG("Error in unknown PKCS#7 Decode Encrypted Data state");
             return BAD_STATE_E;
     }
 
-    if (ret != 0) {
+    if (ret != 0
+    #ifndef NO_PKCS7_STREAM
+            && ret != WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E)
+    #endif
+            ) {
     #ifndef NO_PKCS7_STREAM
         /* restart in error case */
         wc_PKCS7_ResetStream(pkcs7);
