@@ -122,8 +122,8 @@ typedef struct {
  * version of this driver did, and why it measured almost nothing. Reading
  * ssl->suites is the difference between a frame that is refused at the door
  * and one that gets deep enough for its one forged field to matter. */
-static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl,
-                     int scsv, word16 suiteId)
+static void wb_build_format(Frame* f, const Hello* h, int dtls,
+    const WOLFSSL* ssl, int scsv, word16 suiteId, int pointFormat)
 {
     fr_reset(f);
     fr_u8(f, h->major);
@@ -178,10 +178,18 @@ static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl,
         fr_reset(&ext);
         if (suiteId != 0) {
             fr_u16(&ext, TLSX_SIGNATURE_ALGORITHMS);
-            fr_u16(&ext, 4);
-            fr_u16(&ext, 2);
+            fr_u16(&ext, pointFormat < 0 ? 4 : 6);
+            fr_u16(&ext, pointFormat < 0 ? 2 : 4);
             fr_u8(&ext, sha256_mac);
             fr_u8(&ext, rsa_sa_algo);
+            if (pointFormat >= 0) {
+                fr_u8(&ext, sha256_mac);
+                fr_u8(&ext, ecc_dsa_sa_algo);
+                fr_u16(&ext, TLSX_EC_POINT_FORMATS);
+                fr_u16(&ext, 2);
+                fr_u8(&ext, 1);
+                fr_u8(&ext, (byte)pointFormat);
+            }
         }
         if (h->extReneg) {
             int len = h->extReneg == 2 ? TLS_FINISHED_SZ : 0;
@@ -212,6 +220,92 @@ static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl,
 }
 
 /* -------------------------------------------------------------- one vector */
+
+static void wb_build(Frame* f, const Hello* h, int dtls, const WOLFSSL* ssl,
+                     int scsv, word16 suiteId)
+{
+    wb_build_format(f, h, dtls, ssl, scsv, suiteId, -1);
+}
+
+#if defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_FFDHE) && \
+    defined(BUILD_TLS_DHE_RSA_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256)
+#define WB_HELLO_FORMATS
+/* RFC 8422 applies the point-format requirement to the selected exchange.
+ * The same compressed-only offer remains valid for finite-field DH. */
+static int wb_point_formats(WOLFSSL_CTX* ctx)
+{
+    static const struct {
+        const char* name;
+        byte first, second;
+        byte kea;
+    } suites[] = {
+        { "DHE-RSA-AES128-GCM-SHA256", CIPHER_BYTE,
+          TLS_DHE_RSA_WITH_AES_128_GCM_SHA256, diffie_hellman_kea },
+        { "ECDHE-PSK-AES128-CBC-SHA256", ECC_BYTE,
+          TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256, ecdhe_psk_kea },
+    #ifdef BUILD_TLS_ECDH_ECDSA_WITH_AES_128_GCM_SHA256
+        /* The static suite also installs ecc_diffie_hellman_kea. */
+        { "ECDH-ECDSA-AES128-GCM-SHA256", ECC_BYTE,
+          TLS_ECDH_ECDSA_WITH_AES_128_GCM_SHA256, ecc_diffie_hellman_kea },
+    #endif
+    };
+    Hello hello;
+    unsigned s;
+    int compressed;
+    int failed = 0;
+
+    XMEMSET(&hello, 0, sizeof(hello));
+    hello.major = SSLv3_MAJOR;
+    hello.minor = TLSv1_2_MINOR;
+    hello.compNo = 1;
+    for (s = 0; s < XELEM_CNT(suites) && !failed; s++) {
+        for (compressed = 0; compressed <= 1 && !failed; compressed++) {
+            WOLFSSL* ssl = wolfSSL_new(ctx);
+            Frame frame;
+            word32 idx = 0;
+            int ret;
+            int expected = suites[s].kea != diffie_hellman_kea &&
+                compressed ? INVALID_PARAMETER : 0;
+
+            if (ssl == NULL)
+                return 1;
+            wolfSSL_SSLSetIOSend(ssl, wb_send_sink);
+            ssl->version = MakeTLSv1_2();
+            ssl->options.tls1_3 = 0;
+            ssl->options.havePSK = 1;
+            if (suites[s].kea == diffie_hellman_kea &&
+                    wolfSSL_SetTmpDH_file(ssl, "certs/dh2048.pem",
+                    WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
+                failed = 1;
+        #ifdef BUILD_TLS_ECDH_ECDSA_WITH_AES_128_GCM_SHA256
+            if (suites[s].kea == ecc_diffie_hellman_kea &&
+                    (wolfSSL_use_certificate_file(ssl, "certs/server-ecc.pem",
+                        WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS ||
+                    wolfSSL_use_PrivateKey_file(ssl, "certs/ecc-key.pem",
+                        WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS))
+                failed = 1;
+        #endif
+            if (wolfSSL_set_cipher_list(ssl, suites[s].name) != WOLFSSL_SUCCESS)
+                failed = 1;
+            wb_build_format(&frame, &hello, 0, ssl, 0,
+                (word16)((suites[s].first << 8) | suites[s].second), compressed);
+            ret = DoClientHello(ssl, frame.buf, &idx, frame.len);
+            g_calls++;
+            if (ret != WC_NO_ERR_TRACE(expected) ||
+                    ssl->options.peerNoUncompPF != compressed ||
+                    ssl->specs.kea != suites[s].kea || failed) {
+                printf("point format %d with %s returned %d, kea %d, flag %d\n",
+                    compressed, suites[s].name, ret, ssl->specs.kea,
+                    ssl->options.peerNoUncompPF);
+                failed = 1;
+            }
+            wolfSSL_free(ssl);
+        }
+    }
+    return failed;
+}
+#endif
 
 /* The ssl is rebuilt per vector: DoClientHello writes session state, suites
  * and extension lists into it, and a second hello on the same object would be
@@ -747,6 +841,10 @@ int main(void)
 #if defined(WOLFSSL_TLS13) && defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
     if (wb_fallback_policy(ctx, 0))
         printf("fallback policy cases completed with failures\n");
+#endif
+#ifdef WB_HELLO_FORMATS
+    if (wb_point_formats(ctx))
+        printf("point format cases completed with failures\n");
 #endif
     if (wb_masked_versions(ctx))
         printf("version mask cases completed with failures\n");

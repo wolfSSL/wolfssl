@@ -2548,6 +2548,91 @@ static void wb_server_change_cipher_guards(void)
 static void wb_server_change_cipher_guards(void) { }
 #endif
 
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_SESSION_TICKET) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(WOLFSSL_DTLS13) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && !defined(WOLFSSL_NO_MALLOC)
+/* Check the last fitting ticket and the first oversized one. DTLS reserves
+ * MAX_MSG_EXTRA in the same word16 allocation. TLS may exceed that limit
+ * for its scratch space when fragmenting, but not for the message itself. */
+static void wb_ticket_send_limits(void)
+{
+    WOLFSSL_CTX* dtls = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    byte* data = (byte*)XMALLOC(WOLFSSL_MAX_16BIT, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    int row;
+
+    if (dtls == NULL || data == NULL || wb_ctx_c == NULL) {
+        WB_NOTE("ticket size fixture allocation failed");
+        wb_fail = 1;
+    }
+    else {
+        XMEMSET(data, 0x5a, WOLFSSL_MAX_16BIT);
+        for (row = 0; row < 4; row++) {
+            int datagram = row < 2;
+            WOLFSSL* ssl = wolfSSL_new(datagram ? dtls : wb_ctx_c);
+            WbChangeCipherIo io = { 0, 0 };
+            word32 overhead, size;
+            Dtls13Epoch* epoch;
+            int ret;
+            int expected = (row & 1) ? BAD_LENGTH_E :
+                (datagram ? BAD_STATE_E : 0);
+
+            if (ssl == NULL) {
+                WB_NOTE("ticket size connection allocation failed");
+                wb_fail = 1;
+                break;
+            }
+            ssl->options.side = WOLFSSL_SERVER_END;
+            ssl->options.noTicketTls13 = 1;
+            ssl->options.mask &= ~WOLFSSL_OP_NO_TICKET;
+            ssl->options.haveSessionId = 0;
+            ssl->msgsReceived.got_finished = 1;
+        #ifdef WOLFSSL_TLS13_TICKET_CHECK_PSK_MODES
+            ssl->options.pskKeModesRecvd = 1;
+            ssl->options.pskKeModes = 1 << PSK_DHE_KE;
+        #endif
+            ssl->options.cipherSuite0 = TLS13_BYTE;
+            ssl->options.cipherSuite = TLS_AES_128_GCM_SHA256;
+            wolfSSL_SSLSetIOSend(ssl, wb_change_cipher_send);
+            wolfSSL_SetIOWriteCtx(ssl, &io);
+
+            overhead = SESSION_HINT_SZ + SESSION_ADD_SZ + TICKET_NONCE_LEN_SZ +
+                DEF_TICKET_NONCE_SZ + LENGTH_SZ + EXTS_SZ;
+            overhead += datagram ? Dtls13GetRlHeaderLength(ssl, 1) +
+                DTLS_HANDSHAKE_HEADER_SZ + MAX_MSG_EXTRA :
+                RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
+            size = WOLFSSL_MAX_16BIT - overhead + (row & 1);
+            if (SetSessionTicket(ssl->session, data, (word16)size) != 0 ||
+                    SetCipherSpecs(ssl) != 0 ||
+                    (!datagram && SetKeysSide(ssl, ENCRYPT_SIDE_ONLY) != 0)) {
+                WB_NOTE("ticket size setup failed");
+                wb_fail = 1;
+                wolfSSL_free(ssl);
+                break;
+            }
+            /* Without an encryption epoch an in-range datagram reaches
+             * Dtls13HandshakeSend and stops before any data is sent. */
+            epoch = ssl->dtls13EncryptEpoch;
+            ssl->dtls13EncryptEpoch = NULL;
+            ret = SendTls13NewSessionTicket(ssl);
+            ssl->dtls13EncryptEpoch = epoch;
+            if (ret != WC_NO_ERR_TRACE(expected) ||
+                    ssl->options.haveSessionId != !(row & 1) ||
+                    (row == 2 ? io.bytesSent <= (int)WOLFSSL_MAX_16BIT :
+                        io.bytesSent != 0)) {
+                printf("  [wb] ticket size row %d returned %d, sent %d, id %d\n",
+                    row, ret, io.bytesSent, ssl->options.haveSessionId);
+                wb_fail = 1;
+            }
+            wolfSSL_free(ssl);
+        }
+    }
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_CTX_free(dtls);
+}
+#else
+static void wb_ticket_send_limits(void) { }
+#endif
+
 #if defined(WB_HAVE_SSL_FIXTURE) && !defined(NO_WOLFSSL_SERVER) && \
     (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
 /* SSL writes are normally retried from the same state. A delivered flight
@@ -6072,6 +6157,72 @@ static void wb_resume_hello_retry(void)
 static void wb_resume_hello_retry(void) { }
 #endif
 
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_PK_CALLBACKS) && \
+    !defined(NO_CERTS) && !defined(NO_RSA) && defined(WC_RSA_PSS) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+/* Report the requested capacity, then return a provider error before signing. */
+static int wb_sign_capacity(WOLFSSL* ssl, const byte* in, unsigned int inSz,
+    byte* out, unsigned int* outSz, int hash, int mgf, const byte* der,
+    unsigned int derSz, void* ctx)
+{
+    (void)ssl;
+    (void)in;
+    (void)inSz;
+    (void)out;
+    (void)hash;
+    (void)mgf;
+    (void)der;
+    (void)derSz;
+
+    *(unsigned int*)ctx = *outSz;
+    return WC_NO_ERR_TRACE(WC_HW_E);
+}
+
+static void wb_signature_capacity(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    int i;
+
+    if (ctx == NULL) {
+        wb_fail = 1;
+        return;
+    }
+    wolfSSL_CTX_SetRsaPssSignCb(ctx, wb_sign_capacity);
+    for (i = 0; i <= 1; i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        unsigned int capacity = 0;
+        int ret;
+
+        if (ssl == NULL) {
+            wb_fail = 1;
+            break;
+        }
+        wolfSSL_SetRsaPssSignCtx(ssl, &capacity);
+        ssl->options.sendVerify = SEND_CERT;
+        ssl->options.hashAlgo = sha256_mac;
+        ssl->options.cipherSuite0 = TLS13_BYTE;
+        ssl->options.cipherSuite = TLS_AES_128_GCM_SHA256;
+        ssl->buffers.keyType = rsa_sa_algo;
+        ssl->buffers.keySz = MAX_SIG_DATA_SZ + i;
+        ret = SetCipherSpecs(ssl);
+        if (ret == 0)
+            ret = SendTls13CertificateVerify(ssl);
+        if (ret != WC_NO_ERR_TRACE(WC_HW_E) ||
+                capacity != (unsigned int)(MAX_SIG_DATA_SZ + i) ||
+                ssl->buffers.outputBuffer.length != 0) {
+            printf("  [wb] signing capacity %u, result %d, row %d\n",
+                capacity, ret, i);
+            wb_fail = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+}
+#else
+static void wb_signature_capacity(void) { }
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -6102,6 +6253,7 @@ int main(void)
     wb_record_callback_guards();
     wb_dtls_record_padding();
     wb_server_change_cipher_guards();
+    wb_ticket_send_limits();
     wb_buffered_handshake_resume();
     wb_client_version_fallback();
     wb_certificate_verify_context();
@@ -6125,6 +6277,7 @@ int main(void)
 #endif
     wb_client_stapling_requests();
     wb_certificate_verify_peer_key();
+    wb_signature_capacity();
     wb_finished_client_auth();
     wb_external_psk_server_auth();
     wb_hrr_cookie_hmac_errors();

@@ -898,6 +898,64 @@ static int wb_server_keygen(void)
 }
 #endif
 
+#if !defined(NO_CERTS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_RSA) && !defined(NO_SHA256) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY) && \
+    (defined(HAVE_FALCON) || defined(WOLFSSL_HAVE_MLDSA) || \
+     defined(WOLFSSL_HAVE_SLHDSA))
+#define WB_LEGACY_VERIFY_KEYS
+/* The TLS 1.2 sender must reject TLS 1.3-only credentials after decoding
+ * them. Only the classic control may queue a CertificateVerify message. */
+static int wb_legacy_verify_keys(void)
+{
+    static const char* const files[] = {
+        "certs/client-key.der",
+    #if defined(HAVE_FALCON) && !defined(WOLFSSL_NO_FALCON_LEVEL1)
+        "certs/falcon/bench_falcon_level1_key.der",
+    #endif
+    #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+        !defined(WOLFSSL_NO_ML_DSA_44) && !defined(WOLFSSL_MLDSA_NO_ASN1)
+        "certs/mldsa/mldsa44-key.der",
+    #endif
+    #if defined(WOLFSSL_HAVE_SLHDSA) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY) && \
+        defined(WOLFSSL_SLHDSA_PARAM_128S) && !defined(WOLFSSL_SLHDSA_NO_SHAKE)
+        "certs/slhdsa/bench_slhdsa_shake128s_key.der",
+    #endif
+    };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    unsigned i;
+    int failed = 0;
+
+    if (ctx == NULL)
+        return 1;
+    for (i = 0; i < XELEM_CNT(files); i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int ret;
+        if (ssl == NULL || wolfSSL_use_PrivateKey_file(ssl, files[i],
+                WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS) {
+            printf("unable to load TLS 1.2 test credential %s\n", files[i]);
+            failed = 1;
+            wolfSSL_free(ssl);
+            continue;
+        }
+        ssl->options.groupMessages = 1;
+        ssl->options.sendVerify = SEND_CERT;
+        ssl->options.hashAlgo = sha256_mac;
+        ret = SendCertificateVerify(ssl);
+        if (ret != (i == 0 ? 0 : WC_NO_ERR_TRACE(SIG_TYPE_E)) ||
+                (ssl->buffers.outputBuffer.length != 0) != (i == 0)) {
+            printf("TLS 1.2 CertificateVerify %s returned %d, queued %u\n",
+                files[i], ret, (unsigned)ssl->buffers.outputBuffer.length);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+#endif
+
 int main(void)
 {
     WbFix f;
@@ -942,6 +1000,9 @@ int main(void)
 #ifndef NO_CHECK_PRIVATE_KEY
     failures += wb_device_key_names(&f);
 #endif
+#endif
+#ifdef WB_LEGACY_VERIFY_KEYS
+    failures += wb_legacy_verify_keys();
 #endif
 #ifdef WB_SERVER_KEYGEN
     failures += wb_server_keygen();

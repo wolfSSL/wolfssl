@@ -45,6 +45,8 @@
  */
 
 #include <wolfssl/options.h>
+/* Campaign builds provide the feature selection through user_settings.h. */
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
 
 #if !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS) && \
     !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && !defined(NO_CERTS) && \
@@ -393,6 +395,36 @@ static int wb_response_source(WOLFSSL* ssl)
     return failed;
 }
 
+/* A responder error must leave a caller-owned request usable. Repeat the
+ * lookup with the same request after the responder recovers. */
+static int wb_reuse_request(WOLFSSL* ssl)
+{
+    OcspRequest* request = NULL;
+    OcspRequest* saved;
+    buffer response;
+    int failed = 0;
+    int i;
+
+    wb_lookups = 0;
+    wb_leaf_status = 0;
+    if (CreateOcspResponse(ssl, &request, &response) != 0 || request == NULL)
+        return 1;
+    saved = request;
+    for (i = 0; i < 2; i++) {
+        wb_lookups = 0;
+        wb_leaf_status = i ? 0 : WC_NO_ERR_TRACE(OCSP_CERT_REVOKED);
+        if (CreateOcspResponse(ssl, &request, &response) != wb_leaf_status ||
+                request != saved || wb_lookups != 1 || response.buffer != NULL) {
+            printf("OCSP request reuse failed at lookup %d\n", i);
+            failed = 1;
+            break;
+        }
+    }
+    FreeOcspRequest(request);
+    XFREE(request, ssl->heap, DYNAMIC_TYPE_OCSP_REQUEST);
+    return failed;
+}
+
 static int wb_send_status(void)
 {
     static const int soft[] = {
@@ -418,6 +450,13 @@ static int wb_send_status(void)
     }
     ssl->CBIOSend = wb_send_sink;
     failed |= wb_response_source(ssl);
+    {
+        /* Reuse is specific to the context certificate. */
+        byte saved = ssl->buffers.weOwnCert;
+        ssl->buffers.weOwnCert = 0;
+        failed |= wb_reuse_request(ssl);
+        ssl->buffers.weOwnCert = saved;
+    }
     ssl->status_request_v2 = WOLFSSL_CSR2_OCSP;
     failed |= wb_staple(ssl, WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E), 0, 0, 1);
     failed |= wb_staple(ssl, WC_NO_ERR_TRACE(ASN_NO_SIGNER_E), 0, 0, 1);

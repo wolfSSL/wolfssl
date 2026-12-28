@@ -54,7 +54,49 @@
 
 #include <wolfssl/options.h>
 
+#include <wolfssl/wolfcrypt/libwolfssl_sources.h>
+#include <wolfssl/internal.h>
+
+#if defined(WOLFSSL_DTLS13) && !defined(WOLFCRYPT_ONLY) && !defined(NO_TLS) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(WOLFSSL_NO_TLS12) && \
+    !defined(WOLFSSL_RW_THREADED) && defined(WOLFSSL_POST_HANDSHAKE_AUTH) && \
+    !defined(WOLFSSL_ASYNC_CRYPT)
+#define WB_HANDSHAKE_RESULT
+static WOLFSSL* wb_reply_ssl;
+static int wb_reply_result;
+static int wb_reply_reset;
+
+static int wb_tls_message(WOLFSSL*, byte*, word32*, word32);
+static int wb_dtls_message(WOLFSSL*, byte*, word32*, word32);
+#define DoTls13HandShakeMsg wb_tls_message
+#define wolfssl_local_Dtls13HandshakeRecv wb_dtls_message
+#endif
+
 #include <src/internal.c>
+#ifdef WB_HANDSHAKE_RESULT
+#undef DoTls13HandShakeMsg
+#undef wolfssl_local_Dtls13HandshakeRecv
+
+/* Model the return from a handler which consumed one message. The outer
+ * record loop owns the remaining bytes and the retry position. */
+static int wb_tls_message(WOLFSSL* ssl, byte* input, word32* idx, word32 end)
+{
+    if (ssl != wb_reply_ssl)
+        return DoTls13HandShakeMsg(ssl, input, idx, end);
+    *idx += HANDSHAKE_HEADER_SZ;
+    if (wb_reply_reset)
+        ssl->options.processReply = doProcessInit;
+    return wb_reply_result;
+}
+
+static int wb_dtls_message(WOLFSSL* ssl, byte* input, word32* idx, word32 end)
+{
+    if (ssl != wb_reply_ssl)
+        return wolfssl_local_Dtls13HandshakeRecv(ssl, input, idx, end);
+    *idx = end;
+    return wb_reply_result;
+}
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -1345,6 +1387,304 @@ static int wb_no_more_records(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     return WOLFSSL_CBIO_ERR_WANT_READ;
 }
 
+#if defined(WB_RECORD_MAC) && defined(BUILD_AES) && defined(HAVE_AES_CBC) && \
+    !defined(NO_AES_128) && !defined(NO_AES_DECRYPT) && !defined(WC_NO_RNG) && \
+    !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
+    defined(HAVE_SECURE_RENEGOTIATION)
+/* Use the same test keys in both directions. Check the receive offset with
+ * an implicit IV and with a separate IV block. For DTLS, retransmit with
+ * the previous epoch before and after the current write keys change. */
+static int wb_cbc_record(void)
+{
+    WOLFSSL_CTX* tls = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
+    WOLFSSL_CTX* dtls = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    int failed = tls == NULL || dtls == NULL;
+    int i;
+
+    for (i = 0; i < 4 && !failed; i++) {
+        WOLFSSL* ssl = wolfSSL_new(i < 2 ? tls : dtls);
+        SecureRenegotiation scr;
+        SecureRenegotiation* saved;
+        byte record[128];
+        byte plaintext = 42;
+        int n;
+
+        if (ssl == NULL) {
+            failed = 1;
+            break;
+        }
+        ssl->options.handShakeDone = 1;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->options.tls = 1;
+        ssl->options.tls1_1 = i != 0;
+        ssl->specs.cipher_type = block;
+        ssl->specs.bulk_cipher_algorithm = wolfssl_aes;
+        ssl->specs.key_size = AES_BLOCK_SIZE;
+        ssl->specs.block_size = AES_BLOCK_SIZE;
+        ssl->specs.iv_size = AES_BLOCK_SIZE;
+        ssl->specs.hash_size = WC_SHA256_DIGEST_SIZE;
+        ssl->hmac = wb_record_hmac;
+        wb_mac_status = wb_mac_calls = 0;
+        if (SetKeysSide(ssl, ENCRYPT_AND_DECRYPT_SIDE) != 0) {
+            wolfSSL_free(ssl);
+            failed = 1;
+            break;
+        }
+        ssl->keys.encryptionOn = 1;
+        saved = ssl->secure_renegotiation;
+        if (i >= 2) {
+            XMEMSET(&scr, 0, sizeof(scr));
+            ssl->secure_renegotiation = &scr;
+            scr.tmp_keys.dtls_epoch = i == 2 ? 3 : 2;
+            ssl->keys.dtls_epoch = 2;
+            ssl->keys.dtls_sequence_number_lo = 23;
+            ssl->keys.dtls_prev_sequence_number_lo = 7;
+        }
+        n = wolfssl_local_BuildMessage(ssl, record, sizeof(record), &plaintext,
+            1, application_data, 0, 0, 0, i < 2 ? CUR_ORDER : PREV_ORDER);
+        if (n <= RECORD_HEADER_SZ || wb_mac_calls != 1)
+            failed = 1;
+        else if (i >= 2) {
+            /* Until the write epoch catches up, PREV_ORDER is CUR_ORDER. */
+            if (ssl->keys.dtls_epoch != 2 ||
+                    ssl->keys.dtls_sequence_number_lo != (i == 2 ? 24U : 23U) ||
+                    ssl->keys.dtls_prev_sequence_number_lo != (i == 2 ? 7U : 8U))
+                failed = 1;
+        }
+        else {
+            bufferStatic* in = &ssl->buffers.inputBuffer;
+            word32 len = (word32)n - RECORD_HEADER_SZ;
+            ssl->curRL.type = application_data;
+            ssl->curSize = (word16)len;
+            ssl->options.processReply = decryptMessage;
+            if (GrowInputBuffer(ssl, (int)len, 0) != 0)
+                failed = 1;
+            else {
+                XMEMCPY(in->buffer, record + RECORD_HEADER_SZ, len);
+                in->length = len;
+                n = DoProcessReplyEx(ssl, 0);
+                if (n != 0 || wb_mac_calls != 2 ||
+                        ssl->buffers.clearOutputBuffer.length != 1 ||
+                        ssl->buffers.clearOutputBuffer.buffer[0] != plaintext)
+                    failed = 1;
+            }
+        }
+        if (failed)
+            printf("CBC record row %d returned %d, MAC calls %d\n",
+                i, n, wb_mac_calls);
+        ssl->secure_renegotiation = saved;
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(dtls);
+    wolfSSL_CTX_free(tls);
+    return failed;
+}
+#else
+static int wb_cbc_record(void) { return 0; }
+#endif
+
+#ifdef WB_HANDSHAKE_RESULT
+static int wb_reply_position(void)
+{
+    enum { TLS_RETRY, TLS_RETAIN, TLS_READ, DTLS_RETRY, DTLS_GROWN,
+           DTLS_OK, DTLS_ERROR, DTLS_OCSP };
+    static const struct {
+        byte mode;
+        int handler;
+        int expected;
+        byte state;
+    } cases[] = {
+        { TLS_RETRY, WANT_WRITE, WANT_WRITE, runProcessingOneMessage },
+        { TLS_RETAIN, WANT_WRITE, WANT_WRITE, runProcessingOneMessage },
+        { TLS_READ, WANT_READ, WANT_READ, doProcessInit },
+        { DTLS_RETRY, WANT_WRITE, WANT_READ, doProcessInit },
+        { DTLS_GROWN, WANT_WRITE, WANT_READ, doProcessInit },
+        { DTLS_OK, 0, WANT_READ, doProcessInit },
+        { DTLS_ERROR, MEMORY_E, MEMORY_E, runProcessingOneMessage },
+    #ifdef WOLFSSL_NONBLOCK_OCSP
+        { DTLS_OCSP, OCSP_WANT_READ, OCSP_WANT_READ, doProcessInit },
+    #endif
+    };
+    WOLFSSL_CTX* tls = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    WOLFSSL_CTX* dtls = wolfSSL_CTX_new(wolfDTLSv1_3_client_method());
+    int failed = tls == NULL || dtls == NULL;
+    unsigned i;
+
+    for (i = 0; i < XELEM_CNT(cases) && !failed; i++) {
+        int datagram = cases[i].mode >= DTLS_RETRY;
+        int grown = cases[i].mode == DTLS_GROWN || cases[i].mode == DTLS_OK;
+        WOLFSSL* ssl = wolfSSL_new(datagram ? dtls : tls);
+        word16 len = datagram ? DTLS_HANDSHAKE_HEADER_SZ :
+            2 * HANDSHAKE_HEADER_SZ;
+        int ret;
+
+        if (ssl == NULL || (grown && GrowInputBuffer(ssl, 32, 0) != 0)) {
+            wolfSSL_free(ssl);
+            failed = 1;
+            break;
+        }
+        ssl->CBIORecv = wb_no_more_records;
+        ssl->CBIOSend = wb_alert_write;
+        ssl->options.processReply = runProcessingOneMessage;
+        ssl->curSize = len;
+        ssl->curRL.type = handshake;
+        /* TLS has another message in this record. DTLS has one byte of
+         * the next record, so only a completed record may be compacted. */
+        ssl->buffers.inputBuffer.length = len + datagram;
+        XMEMSET(ssl->buffers.inputBuffer.buffer, 0, len + datagram);
+        wb_reply_ssl = ssl;
+        wb_reply_reset = cases[i].mode != TLS_RETAIN;
+        wb_reply_result = WC_NO_ERR_TRACE(cases[i].handler);
+        ret = DoProcessReplyEx(ssl, 0);
+        wb_reply_ssl = NULL;
+        if (ret != WC_NO_ERR_TRACE(cases[i].expected) ||
+                (!datagram && ssl->buffers.inputBuffer.idx !=
+                    HANDSHAKE_HEADER_SZ) ||
+                ssl->options.processReply != cases[i].state) {
+            printf("reply position row %u got %d at %u, state %d\n", i, ret,
+                (unsigned)ssl->buffers.inputBuffer.idx,
+                ssl->options.processReply);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(dtls);
+    wolfSSL_CTX_free(tls);
+    return failed;
+}
+#endif
+
+#if defined(WOLFSSL_EARLY_DATA) && !defined(NO_WOLFSSL_SERVER)
+/* Even if a rejected early-data indication remains set, the discard
+ * window ends at Finished. A record shorter than the tag fails the
+ * ciphertext length check before any cipher operation. */
+static int wb_early_data_window(WOLFSSL_CTX* ctx)
+{
+    int done;
+
+    for (done = 0; done < 2; done++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        int failed;
+        int ret;
+
+        if (ssl == NULL)
+            return 1;
+        ssl->CBIOSend = wb_alert_write;
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.processReply = decryptMessage;
+        ssl->options.clientState = done ? CLIENT_FINISHED_COMPLETE :
+            CLIENT_HELLO_COMPLETE;
+        ssl->options.tls1_3 = 1;
+        ssl->earlyData = expecting_early_data;
+        ssl->options.maxEarlyDataSz = 1;
+        ssl->keys.encryptionOn = ssl->decrypt.setup = 1;
+        ssl->specs.cipher_type = aead;
+        ssl->specs.aead_mac_size = 16;
+        ssl->keys.peer_sequence_number_lo = 1;
+        ssl->curRL.type = application_data;
+        ssl->curSize = 1;
+        ssl->buffers.inputBuffer.length = 1;
+        ret = DoProcessReplyEx(ssl, 0);
+        failed = ret != (done ? WC_NO_ERR_TRACE(SANITY_CIPHER_E) : 0) ||
+            ssl->earlyDataSz != (word32)!done ||
+            ssl->buffers.inputBuffer.idx != (word32)!done ||
+            ssl->keys.peer_sequence_number_lo != (word32)done;
+        wolfSSL_free(ssl);
+        if (failed) {
+            printf("early data window %d returned %d\n", done, ret);
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
+#if defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_EARLY_DATA_GROUP) && \
+    defined(BUILD_AESGCM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+/* A zero-length early write must leave the grouped ClientHello queued.
+ * A retry with a credited byte instead flushes the queue exactly once. */
+static int wb_grouped_write(WOLFSSL_CTX* ctx)
+{
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    struct wb_transport io = { 0, 0 };
+    byte msg = 'T';
+    int failed;
+
+    if (ssl == NULL)
+        return 1;
+    ssl->CBIOSend = wb_send_retry;
+    ssl->IOCB_WriteCtx = &io;
+    ssl->specs.bulk_cipher_algorithm = wolfssl_aes_gcm;
+    ssl->earlyData = expecting_early_data;
+    ssl->buffers.outputBuffer.buffer[0] = msg;
+    ssl->buffers.outputBuffer.length = 1;
+    failed = SendData(ssl, &msg, 0) != 0 || io.calls != 0 ||
+        ssl->buffers.outputBuffer.length != 1;
+    ssl->buffers.plainSz = 1;
+    if (SendData(ssl, &msg, 1) != 1 || io.calls != 1 ||
+            ssl->buffers.outputBuffer.length != 0 || ssl->buffers.plainSz != 0)
+        failed = 1;
+    wolfSSL_free(ssl);
+    if (failed)
+        puts("grouped early write credit failed");
+    return failed;
+}
+#endif
+
+/* A following partial header must stay buffered. An empty application
+ * record allows the loop to continue, while a nonempty one returns its
+ * plaintext first. Exercise both inline and grown receive buffers. */
+static int wb_stream_tail(void)
+{
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_3_client_method());
+    int failed = 0;
+    int i;
+
+    if (ctx == NULL)
+        return 1;
+#if defined(WOLFSSL_EARLY_DATA) && !defined(NO_WOLFSSL_SERVER)
+    failed |= wb_early_data_window(ctx);
+#endif
+#if defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_EARLY_DATA_GROUP) && \
+    defined(BUILD_AESGCM) && !defined(HAVE_SELFTEST) && !defined(HAVE_FIPS)
+    failed |= wb_grouped_write(ctx);
+#endif
+    for (i = 0; i < 4; i++) {
+        WOLFSSL* ssl = wolfSSL_new(ctx);
+        unsigned int content = i & 1;
+        bufferStatic* in;
+        int ret;
+
+        if (ssl == NULL || (i >= 2 && GrowInputBuffer(ssl, 32, 0) != 0)) {
+            wolfSSL_free(ssl);
+            failed = 1;
+            break;
+        }
+        in = &ssl->buffers.inputBuffer;
+        ssl->CBIORecv = wb_no_more_records;
+        ssl->options.handShakeDone = 1;
+        ssl->options.handShakeState = HANDSHAKE_DONE;
+        ssl->options.processReply = runProcessingOneMessage;
+        ssl->curRL.type = application_data;
+        ssl->curSize = (word16)content;
+        in->buffer[0] = 42;
+        in->buffer[content] = handshake;
+        in->length = content + 1;
+        ret = DoProcessReplyEx(ssl, 0);
+        if (ret != (content ? 0 : WC_NO_ERR_TRACE(WANT_READ)) ||
+                ssl->buffers.clearOutputBuffer.length != content ||
+                (content && ssl->buffers.clearOutputBuffer.buffer[0] != 42) ||
+                in->length != in->idx + 1 || in->buffer[in->idx] != handshake) {
+            printf("stream tail row %d returned %d, input %u/%u\n", i, ret,
+                (unsigned)in->idx, (unsigned)in->length);
+            failed = 1;
+        }
+        wolfSSL_free(ssl);
+    }
+    wolfSSL_CTX_free(ctx);
+    return failed;
+}
+
 /* Resume with a complete plaintext span. DTLS 1.2 applies the plaintext
  * limit before dispatch and has no ACK handler. DTLS 1.3 checks ACK lengths
  * in the handler. A zero-byte peek drains a pending ACK without reading. */
@@ -1991,6 +2331,11 @@ int main(void)
     }
 #if !defined(NO_WOLFSSL_CLIENT) && defined(WOLFSSL_DTLS13) &&     !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_RW_THREADED)
     failed |= wb_record_dispatch();
+    failed |= wb_stream_tail();
+    failed |= wb_cbc_record();
+#ifdef WB_HANDSHAKE_RESULT
+    failed |= wb_reply_position();
+#endif
 #endif
     if (wb_buffered_read(ctx, ssl)) {
         puts("buffered application read failed");
