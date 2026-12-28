@@ -758,6 +758,10 @@ def arg_parser() -> argparse.ArgumentParser:
                    help="stop each config after configure: no make, make "
                         "check or \"run\" commands. The build dirs keep "
                         "what configure wrote")
+    p.add_argument("--results", metavar="FILE",
+                   help="write a JSON object to FILE that maps the name of "
+                        "each config run to its failure, or null if it "
+                        "passed")
     return p
 
 
@@ -879,6 +883,9 @@ def main() -> int:
     cpu_min = (cpu_end.children_user - cpu_start.children_user
                + cpu_end.children_system - cpu_start.children_system) / 60
     summarize(results, wall_min, cpu_min, nthreads)
+    if opts.results:
+        Path(opts.results).write_text(json.dumps(
+            {cfg.name: failure for cfg, failure, _ in results}) + "\n")
     failed = [cfg.name for cfg, failure, _ in results
               if failure and failure != "aborted"]
     aborted = sum(1 for _, failure, _ in results if failure == "aborted")

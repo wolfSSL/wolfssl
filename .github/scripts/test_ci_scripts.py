@@ -370,6 +370,7 @@ printf 'S["WOLFSSL_BUILD_DATE"]="%s"\n' "$$" >>config.status
 printf 'S["AM_CFLAGS"]="-DOPT"\\\n" %s"\n' "$more" >>config.status
 printf 'S["OPT"]="%s"\n' "$opt" >>config.status
 echo "#define $opt" >wolfssl/options.h
+case "$*" in *--late*) echo "configure: error: late"; exit 1 ;; esac
 """
 
 
@@ -409,6 +410,8 @@ class FindDuplicates(unittest.TestCase):
             self.assertEqual(sorted(root.glob("build-*")), [])
             data = json.loads(
                 (root / "out/duplicate-configs.json").read_text())
+            self.logs = sorted(p.name for p in (root / "out/logs").iterdir())
+            self.report = (root / "out/report.md").read_text()
         self.data = data
         return {row["name"]: row for row in data["configs"]}
 
@@ -437,6 +440,17 @@ class FindDuplicates(unittest.TestCase):
         names = [[self.data["configs"][i]["name"] for i in g["configs"]]
                  for g in self.data["same_configure"]]
         self.assertEqual(names, [["a", "b", "a-make"]])
+        self.assertIn('differs in extra_cflags `"-DX"` (first: `""`)',
+                      self.report)
+
+    def test_late_failure(self):
+        # configure can fail after it writes config.status and options.h.
+        got = self.find([{"name": "a"},
+                         {"name": "late", "configure": ["--late"]}])
+        self.assertEqual(got["a"]["status"], "unique")
+        self.assertEqual(got["late"]["status"], "failed")
+        self.assertEqual(got["late"]["error"], "late")
+        self.assertEqual(self.logs, ["list0-late.log"])
 
     def test_base(self):
         # list1.json's "base" sets make flags and check, so its "b" is not

@@ -42,6 +42,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -165,22 +166,27 @@ def configure_file(path: str, runner: str | None, threads: int,
     # The report goes to the step summary, not the make check table.
     env = {k: v for k, v in os.environ.items()
            if k != "GITHUB_STEP_SUMMARY"}
-    subprocess.run([sys.executable, str(PMC), "--configure-only",
-                    "--no-fail-fast", "--timeout", "10",
-                    "--threads", str(threads), path] +
-                   [cfg.name for cfg in configs], env=env)
+    with tempfile.TemporaryDirectory() as tmp:
+        results = Path(tmp) / "results.json"
+        subprocess.run([sys.executable, str(PMC), "--configure-only",
+                        "--no-fail-fast", "--timeout", "10",
+                        "--results", str(results),
+                        "--threads", str(threads), path] +
+                       [cfg.name for cfg in configs], env=env)
+        failures = json.loads(results.read_text()) \
+            if results.exists() else {}
+    passed = {k for k, failure in failures.items() if not failure}
     # Settings shown per config are the ones that differ from the file's.
     default = after_configure(pmc.Config("", **base))
     rows = []
     for cfg in configs:
-        bdirs = [pmc.SRCDIR / f"build-{c.name}"
-                 for c in pmc.shard_instances(cfg)]
+        shards = pmc.shard_instances(cfg)
+        bdirs = [pmc.SRCDIR / f"build-{c.name}" for c in shards]
         row = {"file": name, "name": cfg.name,
                "runs_on": runs_on, "configure": cfg.configure,
                "settings": {k: v for k, v in after_configure(cfg).items()
                             if v != default[k]}}
-        if (bdirs[0] / "config.status").exists() and \
-                (bdirs[0] / "wolfssl" / "options.h").exists():
+        if shards[0].name in passed:
             conf = configure_output(bdirs[0])
             row["after"] = after_configure(cfg)
             text = conf + json.dumps(row["after"], sort_keys=True) + "\n"
@@ -328,9 +334,11 @@ def report(data: dict) -> str:
             out.append(f"- {where(first)} {describe(first)}")
             for i in g["configs"][1:]:
                 row = rows[i]
-                diff = ", ".join(f"{k} `{json.dumps(v)}`"
-                                 for k, v in row["after"].items()
-                                 if v != first["after"][k])
+                diff = ", ".join(
+                    f"{k} `{json.dumps(v)}` "
+                    f"(first: `{json.dumps(first['after'][k])}`)"
+                    for k, v in row["after"].items()
+                    if v != first["after"][k])
                 out.append(f"- {where(row)} {args_text(row)}: "
                            f"{'differs in ' + diff if diff else 'same'}")
             out.append("")
