@@ -592,8 +592,11 @@ int test_wc_DhAgree_wipes_tail(void)
 int test_wc_DhAgree_subgroup_check(void)
 {
     EXPECT_DECLS;
+/* DH left the module boundary at v7.0, so every v7+ pairing serves this
+ * through in-tree dh.c, which enforces the (overridden) DH_MIN_SIZE; the
+ * v5/v6 pairings route to the frozen modules' own enforcement. */
 #if !defined(NO_DH) && !defined(WOLFSSL_SP_MATH) && !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && DH_MIN_SIZE <= 512
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && DH_MIN_SIZE <= 512
     DhKey key;
     WC_RNG rng;
     byte agree[64];

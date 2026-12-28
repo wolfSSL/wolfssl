@@ -6821,9 +6821,9 @@ blinding by defining WC_BLINDING_NO_RNG_ACKNOWLEDGE_WEAKNESS."
 #endif
 
 #if defined(WC_C_DYNAMIC_FALLBACK) && defined(HAVE_FIPS) && \
-    FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
-    !defined(WOLFSSL_FIPS_DEV) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
-    #error WC_C_DYNAMIC_FALLBACK is not supported in FIPS v7.0.
+    FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0) && \
+    !defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
+    #error WC_C_DYNAMIC_FALLBACK is not supported in FIPS v7.x.
 #endif
 
 /* SP 800-38A sec 5.2: CBC input must be a whole number of blocks. */

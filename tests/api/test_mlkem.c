@@ -4709,8 +4709,9 @@ int test_wc_MlkemDecisionCoverage(void)
     /* The "both" shapes need the expanded key, which the refusing service
      * layer would not export above. */
     /* Valid "both" shape: seed and expanded key agree. */
-    derSz = test_mlkem_der_both(der, t, rndMk, sizeof(rndMk),
-        expanded, privLen);
+    if (EXPECT_SUCCESS())
+        derSz = test_mlkem_der_both(der, t, rndMk, sizeof(rndMk),
+            expanded, privLen);
     XMEMSET(adopt, 0, sizeof(*adopt));
     ExpectIntEQ(wc_MlKemKey_Init(adopt, t, NULL, INVALID_DEVID), 0);
     idx = 0;
@@ -4719,8 +4720,9 @@ int test_wc_MlkemDecisionCoverage(void)
 
     /* "Both" shape with the expanded key one byte short of the key's
      * size: (ret == 0) && (expandedLen != privKeyLen) true side. */
-    derSz = test_mlkem_der_both(der, t, rndMk, sizeof(rndMk),
-        expanded, privLen - 1);
+    if (EXPECT_SUCCESS())
+        derSz = test_mlkem_der_both(der, t, rndMk, sizeof(rndMk),
+            expanded, privLen - 1);
     XMEMSET(adopt, 0, sizeof(*adopt));
     ExpectIntEQ(wc_MlKemKey_Init(adopt, t, NULL, INVALID_DEVID), 0);
     idx = 0;
@@ -4730,7 +4732,9 @@ int test_wc_MlkemDecisionCoverage(void)
 
     /* "Both" shape with a short seed and the short key: the seed block
      * fails first, so (ret == 0) is false with the mismatch held. */
-    derSz = test_mlkem_der_both(der, t, rndMk, 32, expanded, privLen - 1);
+    if (EXPECT_SUCCESS())
+        derSz = test_mlkem_der_both(der, t, rndMk, 32, expanded,
+            privLen - 1);
     XMEMSET(adopt, 0, sizeof(*adopt));
     ExpectIntEQ(wc_MlKemKey_Init(adopt, t, NULL, INVALID_DEVID), 0);
     idx = 0;

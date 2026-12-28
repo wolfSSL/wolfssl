@@ -371,15 +371,14 @@ static wolfSSL_Atomic_Int linuxkm_lkcapi_registering_pid =
  * those curves out of default builds. */
 #if (defined(HAVE_ECC192) || defined(HAVE_ALL_CURVES)) && \
     ECC_MIN_KEY_SZ <= 192 && !defined(CONFIG_CRYPTO_FIPS) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || \
-    FIPS_VERSION3_GE(7,1,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0))
     /* only register p192 if enabled specifically or via _ALL, and not if the
      * target kernel is FIPS. */
     #ifndef LINUXKM_ECC192
         #define LINUXKM_ECC192
     #endif
 #elif defined(LINUXKM_ECC192) && (defined(CONFIG_CRYPTO_FIPS) || \
-    (FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0)))
+    FIPS_VERSION3_GE(7,0,0))
     #error Unsupported configuration for SECP192R1.
 #endif
 #if (defined(HAVE_ECC521) || defined(HAVE_ALL_CURVES)) && \

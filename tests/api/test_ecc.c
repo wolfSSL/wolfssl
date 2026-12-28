@@ -1944,10 +1944,13 @@ int test_wc_ecc_shared_secret_at_infinity(void)
 #ifdef TEST_ECC_SHARED_SECRET_AT_INFINITY
 #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
     (ECC_MIN_KEY_SZ <= 224) && !defined(WOLFSSL_SP_MATH) && \
-    !defined(WC_FIPS_V7_PAIRING)
+    !(defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+      FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS))
     /* secp224r1 is not single precision accelerated, so this drives the
-     * software ECDH path even in SP builds that offload P-256.  The v7
-     * module refuses ECDH on P-224 (outside its KAS-ECC-SSC curve set), so
+     * software ECDH path even in SP builds that offload P-256.  The
+     * generic wrappers refuse ECDH on P-224 (outside the module's
+     * KAS-ECC-SSC curve set) wherever the indicator layer is, whatever
+     * the pairing's taint regime, so
      * there the P-256 case below carries the identity check. */
     ExpectIntEQ(ecc_shared_secret_inf_case(
         "b70e0cbd6bb4bf7f321390b94a03c1d356c21122343280d6115c1d21",

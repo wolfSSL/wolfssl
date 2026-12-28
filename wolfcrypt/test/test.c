@@ -3833,8 +3833,6 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
 #endif
 
 #if defined(HAVE_ED25519) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || \
-     FIPS_VERSION3_GE(7,1,0)) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_ED25519) || defined(WOLFSSL_SWDEV))
     ret = ed25519_test();
     if (ret != 0)
@@ -3851,8 +3849,7 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_PASS("CURVE448 test passed!\n");
 #endif
 
-#if defined(HAVE_ED448) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || FIPS_VERSION3_GE(7,1,0))
+#ifdef HAVE_ED448
     ret = ed448_test();
     if (ret != 0)
         TEST_FAIL("ED448    test failed!\n", ret);
@@ -54880,11 +54877,15 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
 #endif /* !NO_SHA256 */
 
 #ifndef NO_SHA
-#ifdef WC_FIPS_V7_PAIRING
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
     /* SP 800-56C Rev. 2 Section 4 approves the HKDF auxiliary function only
      * with an approved hash and the module's key-derivation coverage is
      * SHA-256/384/512, so the generic wrappers refuse SHA-1 (see
-     * HkdfDigestAllowed in fips.c). */
+     * HkdfDigestAllowed in fips.c).  The consult is wrapper-resident
+     * wherever the indicator layer is, whatever the pairing's taint
+     * regime; the one-shot wc_HKDF() arms above stay keyed to the v7.x
+     * pairings, whose wrappers alone cover the one-shot form. */
     PRIVATE_KEY_UNLOCK();
     ret = wc_HKDF_Extract_ex(WC_SHA, NULL, 0, ikm1, (word32)sizeof(ikm1),
                              prk, HEAP_HINT, devId);
@@ -120051,8 +120052,6 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t cryptocb_test(void)
 #endif
 #endif
 #if defined(HAVE_ED25519) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_LT(7,0,0) || \
-     FIPS_VERSION3_GE(7,1,0)) && \
     (!defined(WOLF_CRYPTO_CB_ONLY_ED25519) || defined(WOLFSSL_SWDEV))
     if (ret == 0)
         ret = ed25519_test();
