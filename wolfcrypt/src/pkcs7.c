@@ -4743,7 +4743,14 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         if (*outputSz == 0) {
         #ifdef HAVE_ECC
             if (pkcs7->publicKeyOID == ECDSAk) {
-                totalSz += ECC_MAX_PAD_SZ; /* signatures size can vary */
+                /* signatures size can vary, leave room for the largest */
+                if (pkcs7->sidType != DEGENERATE_SID) {
+                    ret = wc_PKCS7_GetSignSize(pkcs7);
+                    if (ret > (int)esd->encContentDigestSz) {
+                        totalSz += (word32)ret - esd->encContentDigestSz;
+                    }
+                }
+                totalSz += ECC_MAX_PAD_SZ;
             }
         #endif
             *outputSz = totalSz;

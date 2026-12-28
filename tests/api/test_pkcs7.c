@@ -1399,6 +1399,39 @@ int test_wc_PKCS7_EncodeSignedData_StreamSize(void)
     return EXPECT_RESULT();
 }
 
+int test_wc_PKCS7_EncodeSignedData_EccSize(void)
+{
+    EXPECT_DECLS;
+#if defined(PKCS7_ENCODE_TEST) && defined(HAVE_ECC) && \
+    defined(USE_CERT_BUFFERS_256)
+    WC_RNG rng;
+    PKCS7* pkcs7 = NULL;
+    byte   data[] = "content";
+    byte   out[FOURK_BUF];
+    int    i, ret = 0, querySz = 0;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectNotNull(pkcs7 = pkcs7_encode_new(1, &rng, data,
+        (word32)sizeof(data)));
+
+    /* each call signs again, the size has to hold the largest signature */
+    ExpectIntGT(querySz = wc_PKCS7_EncodeSignedData(pkcs7, NULL, 0), 0);
+    ExpectIntLE(querySz, (int)sizeof(out));
+    for (i = 0; EXPECT_SUCCESS() && i < 32; i++) {
+        ExpectIntEQ(wc_PKCS7_EncodeSignedData(pkcs7, NULL, 0), querySz);
+    }
+    ExpectIntGT(ret = wc_PKCS7_EncodeSignedData(pkcs7, out, (word32)querySz),
+        0);
+    ExpectIntEQ(pkcs7_encode_verify(out, (word32)ret, data,
+        (word32)sizeof(data), 0), 0);
+
+    wc_PKCS7_Free(pkcs7);
+    wc_FreeRng(&rng);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * A bundle over empty content verifies, attached or detached.
  */
