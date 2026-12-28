@@ -18,9 +18,15 @@
 # can configure that runner's files the way its workflows do.
 #
 # Prints a Markdown report, adds it to the GitHub step summary and writes
-# it to DIR/report.md. DIR/duplicate-configs.json lists every config with
-# its status and fingerprint; DIR/fingerprints/ has the compared text of
-# each fingerprint and DIR/logs/ the log of each config that failed.
+# it to DIR/report.md. DIR/duplicate-configs.json lists each config's
+# status and fingerprint; its "version" goes up when the format changes
+# incompatibly. DIR/fingerprints/ has the text each fingerprint hashes and
+# DIR/logs/ the log of each failed config.
+#
+# Each file's "inputs" has the sha256 of configure.ac, the file and its
+# user_settings headers. A job may skip a config in "skips" only when the
+# inputs of its file and its covering config's file match its tree, and
+# never on a push to master.
 
 from __future__ import annotations
 
@@ -39,6 +45,7 @@ import sys
 import time
 from pathlib import Path
 
+VERSION = 1
 SCRIPTS = Path(__file__).resolve().parent
 PMC = SCRIPTS / "parallel-make-check.py"
 ENTRY = re.compile(r'^([SD])\["(\w+)"\]=')
@@ -131,6 +138,15 @@ def file_base(path: str) -> tuple[str, dict]:
     return base["runs_on"], {k: v for k, v in base.items() if k in fields}
 
 
+def inputs(path: str, configs: list) -> dict[str, str]:
+    """The sha256 of each file that sets what the configs of path build,
+    by its path in the source tree."""
+    rels = ["configure.ac", os.path.relpath(Path(path).resolve(), pmc.SRCDIR)]
+    rels += sorted({cfg.user_settings for cfg in configs if cfg.user_settings})
+    return {rel: hashlib.sha256((pmc.SRCDIR / rel).read_bytes()).hexdigest()
+            for rel in rels if (pmc.SRCDIR / rel).is_file()}
+
+
 def configure_file(path: str, runner: str | None, threads: int,
                    out: Path) -> tuple[dict | None, list[dict]]:
     """The file's report entry and a row for each config it builds, or
@@ -141,7 +157,9 @@ def configure_file(path: str, runner: str | None, threads: int,
     runs_on, base = file_base(path)
     if runner and runs_on != runner:
         return None, []
-    entry = {"file": Path(path).name, "runs_on": runs_on, "base": base}
+    name = Path(path).name
+    entry = {"file": name, "runs_on": runs_on, "base": base,
+             "inputs": inputs(path, configs)}
     if not configs:
         return entry, []
     # The report goes to the step summary, not the make check table.
@@ -157,7 +175,7 @@ def configure_file(path: str, runner: str | None, threads: int,
     for cfg in configs:
         bdirs = [pmc.SRCDIR / f"build-{c.name}"
                  for c in pmc.shard_instances(cfg)]
-        row = {"file": Path(path).stem, "name": cfg.name,
+        row = {"file": name, "name": cfg.name,
                "runs_on": runs_on, "configure": cfg.configure,
                "settings": {k: v for k, v in after_configure(cfg).items()
                             if v != default[k]}}
@@ -178,7 +196,8 @@ def configure_file(path: str, runner: str | None, threads: int,
             row["status"] = "failed"
             # The last error line is the message; earlier ones name the dir.
             row["error"] = err[-1] if err else "configure failed"
-            (out / "logs" / f"{row['file']}-{cfg.name}.log").write_text(text)
+            (out / "logs" /
+             f"{Path(path).stem}-{cfg.name}.log").write_text(text)
         for bdir in bdirs:
             shutil.rmtree(bdir, ignore_errors=True)
         rows.append(row)
@@ -360,6 +379,7 @@ def main() -> int:
         sys.exit(f"no file has \"runs_on\": \"{opts.runs_on}\"")
     groups, skips, same_configure = group(rows)
     data = {
+        "version": VERSION,
         "wolfssl": first_line(["git", "-C", str(pmc.SRCDIR), "log", "-1",
                                "--format=%h %s"]),
         "host": {"os": os_name(), "arch": os.uname().machine,

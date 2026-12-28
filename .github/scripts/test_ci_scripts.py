@@ -6,6 +6,7 @@
 
 import argparse
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -373,7 +374,8 @@ echo "#define $opt" >wolfssl/options.h
 
 
 class FindDuplicates(unittest.TestCase):
-    def find(self, *files: object, rc: int = 0, args: tuple = ()) -> dict:
+    def find(self, *files: object, rc: int = 0, args: tuple = (),
+             sources: dict = {}) -> dict:
         # A bare list is the configs of a file on runner x.
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
@@ -385,6 +387,9 @@ class FindDuplicates(unittest.TestCase):
             configure = root / "configure"
             configure.write_text(f"#!/bin/sh\n{FAKE_CONFIGURE}")
             configure.chmod(0o755)
+            for name, text in {"configure.ac": "AC_INIT\n",
+                               **sources}.items():
+                (root / name).write_text(text)
             paths = []
             for i, top in enumerate(files):
                 if isinstance(top, list):
@@ -424,6 +429,11 @@ class FindDuplicates(unittest.TestCase):
         self.assertEqual(got["a-make"]["status"], "unique")
         self.assertEqual(got["bad"]["status"], "failed")
         self.assertEqual(got["bad"]["error"], "bad option")
+        self.assertEqual(self.data["version"], 1)
+        self.assertEqual(self.data["skips"],
+                         [{"file": "list1.json", "name": "b",
+                           "covered_by": {"file": "list0.json",
+                                          "name": "a"}}])
         names = [[self.data["configs"][i]["name"] for i in g["configs"]]
                  for g in self.data["same_configure"]]
         self.assertEqual(names, [["a", "b", "a-make"]])
@@ -442,6 +452,17 @@ class FindDuplicates(unittest.TestCase):
         self.assertEqual(got["b"]["settings"], {})
         self.assertEqual([f["base"] for f in self.data["files"]],
                          [{}, {"extra_cflags": "-DY", "check": False}])
+
+    def test_inputs(self):
+        top = {"base": {"runs_on": "x"},
+               "configs": [{"name": "a", "user_settings": "us.h"},
+                           {"name": "b"}]}
+        self.find(top, sources={"us.h": "#define X\n"})
+        sha = {name: hashlib.sha256(text.encode()).hexdigest()
+               for name, text in (("configure.ac", "AC_INIT\n"),
+                                  ("list0.json", json.dumps(top)),
+                                  ("us.h", "#define X\n"))}
+        self.assertEqual(self.data["files"][0]["inputs"], sha)
 
     def test_runner_groups(self):
         # Same config everywhere; only the two on runner x are grouped.
