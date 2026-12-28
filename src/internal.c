@@ -33237,7 +33237,9 @@ int SendData(WOLFSSL* ssl, const void* data, size_t sz)
 
     if (error == WC_NO_ERR_TRACE(WANT_WRITE)
     #ifdef WOLFSSL_ASYNC_CRYPT
-        || error == WC_NO_ERR_TRACE(WC_PENDING_E)
+        || (error == WC_NO_ERR_TRACE(WC_PENDING_E) &&
+            (IsWriteClosed(ssl) ||
+                (!ssl_in_handshake(ssl, 1) && !IsSCR(ssl))))
     #endif
     ) {
         error = 0;

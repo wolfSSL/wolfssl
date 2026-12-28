@@ -157,6 +157,9 @@ int test_tls_hmac_inner_cid_decision_coverage(void);
 int test_tls_unset_fd_no_stdin_io(void);
 int test_tls_async_read_pending_write(void);
 int test_tls_async_write_pending_read(void);
+int test_tls_async_write_driven_handshake(void);
+int test_tls12_async_write_split_cert_verify(void);
+int test_tls_async_write_after_cancel(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -300,6 +303,9 @@ int test_tls_async_write_pending_read(void);
         TEST_DECL_GROUP("tls", test_tls_hmac_inner_cid_decision_coverage),     \
         TEST_DECL_GROUP("tls", test_tls_unset_fd_no_stdin_io),                 \
         TEST_DECL_GROUP("tls", test_tls_async_read_pending_write),             \
-        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read)
+        TEST_DECL_GROUP("tls", test_tls_async_write_pending_read),             \
+        TEST_DECL_GROUP("tls", test_tls_async_write_driven_handshake),         \
+        TEST_DECL_GROUP("tls", test_tls12_async_write_split_cert_verify),      \
+        TEST_DECL_GROUP("tls", test_tls_async_write_after_cancel)
 
 #endif /* TESTS_API_TEST_TLS_H */
