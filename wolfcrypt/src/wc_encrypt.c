@@ -27,7 +27,9 @@
 #include <wolfssl/wolfcrypt/rc2.h>
 #include <wolfssl/wolfcrypt/arc4.h>
 #include <wolfssl/wolfcrypt/wc_encrypt.h>
-#include <wolfssl/wolfcrypt/fips_test.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/coding.h>
 #include <wolfssl/wolfcrypt/pwdbased.h>

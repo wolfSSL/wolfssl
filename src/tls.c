@@ -132,7 +132,9 @@
 
 #include <wolfssl/ssl.h>
 #include <wolfssl/internal.h>
-#include <wolfssl/wolfcrypt/fips_test.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/error-ssl.h>
 #include <wolfssl/wolfcrypt/hash.h>
 #include <wolfssl/wolfcrypt/hmac.h>
