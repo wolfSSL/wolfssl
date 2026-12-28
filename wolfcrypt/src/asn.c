@@ -30017,6 +30017,17 @@ int PemToDer(const unsigned char* buff, long longSz, int type,
 
                     ret = wc_BufferKeyDecrypt(info, der->buffer, der->length,
                         (byte*)password, passwordSz, hashType);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+                    /* The key is delivered: fold the legacy-KDF indication
+                     * here -- the callers' PEM/DER length conventions
+                     * cannot carry it. */
+                    WC_FIPS_SERVICE_ABSORB(ret);
+#elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    !defined(FIPS_NO_WRAPPERS)
+                    /* The same, through the v7.x service layer. */
+                    if (ret == WC_FIPS_NOT_APPROVED)
+                        ret = 0;
+#endif
 
 #ifndef NO_WOLFSSL_SKIP_TRAILING_PAD
                 #ifndef NO_DES3

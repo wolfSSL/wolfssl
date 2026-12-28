@@ -210,6 +210,11 @@ int wc_BufferKeyDecrypt(EncryptedInfo* info, byte* der, word32 derSz,
     const byte* password, int passwordSz, int hashType)
 {
     int ret = 0;
+#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) || \
+    (FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     !defined(FIPS_NO_WRAPPERS))
+    int svcIndication = 0;
+#endif
     WC_DECLARE_VAR(key, byte, WC_MAX_SYM_KEY_SIZE, 0);
 
     (void)derSz;
@@ -243,14 +248,20 @@ int wc_BufferKeyDecrypt(EncryptedInfo* info, byte* der, word32 derSz,
     ret = wc_PBKDF1(key, password, passwordSz, info->iv, PKCS5_SALT_SZ, 1,
                                         (int)info->keySz, hashType);
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only):
-     * the key is derived, with the expected indication. */
-    WC_FIPS_SERVICE_ABSORB(ret);
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only): the
+     * key is derived with the indication, and this never-approved public
+     * service re-delivers it at return. */
+    if (ret == WC_FIPS_SERVICE_INDICATION) {
+        svcIndication = ret;
+        ret = 0;
+    }
 #elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(FIPS_NO_WRAPPERS)
     /* The same, through the v7.x service layer. */
-    if (ret == WC_FIPS_NOT_APPROVED)
+    if (ret == WC_FIPS_NOT_APPROVED) {
+        svcIndication = ret;
         ret = 0;
+    }
 #endif
 #else
     ret = NOT_COMPILED_IN;
@@ -293,6 +304,13 @@ int wc_BufferKeyDecrypt(EncryptedInfo* info, byte* der, word32 derSz,
     wc_MemZero_Check(key, WC_MAX_SYM_KEY_SIZE);
 #endif
 
+#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) || \
+    (FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     !defined(FIPS_NO_WRAPPERS))
+    if ((ret == 0) && (svcIndication != 0))
+        ret = svcIndication;
+#endif
+
     return ret;
 }
 
@@ -300,6 +318,11 @@ int wc_BufferKeyEncrypt(EncryptedInfo* info, byte* der, word32 derSz,
     const byte* password, int passwordSz, int hashType)
 {
     int ret = 0;
+#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) || \
+    (FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     !defined(FIPS_NO_WRAPPERS))
+    int svcIndication = 0;
+#endif
     WC_DECLARE_VAR(key, byte, WC_MAX_SYM_KEY_SIZE, 0);
 
     (void)derSz;
@@ -324,14 +347,20 @@ int wc_BufferKeyEncrypt(EncryptedInfo* info, byte* der, word32 derSz,
     ret = wc_PBKDF1(key, password, passwordSz, info->iv, PKCS5_SALT_SZ, 1,
                                         (int)info->keySz, hashType);
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only):
-     * the key is derived, with the expected indication. */
-    WC_FIPS_SERVICE_ABSORB(ret);
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only): the
+     * key is derived with the indication, and this never-approved public
+     * service re-delivers it at return. */
+    if (ret == WC_FIPS_SERVICE_INDICATION) {
+        svcIndication = ret;
+        ret = 0;
+    }
 #elif FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
     !defined(FIPS_NO_WRAPPERS)
     /* The same, through the v7.x service layer. */
-    if (ret == WC_FIPS_NOT_APPROVED)
+    if (ret == WC_FIPS_NOT_APPROVED) {
+        svcIndication = ret;
         ret = 0;
+    }
 #endif
 #else
     ret = NOT_COMPILED_IN;
@@ -372,6 +401,13 @@ int wc_BufferKeyEncrypt(EncryptedInfo* info, byte* der, word32 derSz,
     XFREE(key, NULL, DYNAMIC_TYPE_SYMMETRIC_KEY);
 #elif defined(WOLFSSL_CHECK_MEM_ZERO)
     wc_MemZero_Check(key, WC_MAX_SYM_KEY_SIZE);
+#endif
+
+#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) || \
+    (FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     !defined(FIPS_NO_WRAPPERS))
+    if ((ret == 0) && (svcIndication != 0))
+        ret = svcIndication;
 #endif
 
     return ret;
