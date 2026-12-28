@@ -2972,6 +2972,33 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
     #define PRIVATE_KEY_UNLOCK() WC_DO_NOTHING
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+/* WC_FIPS_TAINT_* bit flags for the key objects' fipsNotApproved member: why
+ * the object's SSP is outside the approved envelope.  Causes only -- provenance
+ * and exposure classes -- never an event log: a bit is set at non-approved
+ * establishment or by an enumerated exposure-class operation (one that may have
+ * compromised the SSP's secrecy), is consulted by the SSP-bearing service
+ * wrappers (which succeed with the WC_FIPS_NOT_APPROVED or FIPS_UNAPPROVED_E
+ * indication -- never a refusal) -- encapsulation included, since the shared
+ * secret it mints chains through the recipient pair -- is never consulted by
+ * services whose own approval status does not depend on the SSP (verification,
+ * public-key export), and is cleared only at re-genesis (init, or key
+ * generation by an approved method).  Every new bit must name a provenance or
+ * exposure class with its own written justification, and must fit the narrowest
+ * wc_fipsTainted_t (byte). */
+#define WC_FIPS_TAINT_NONE     0x00U /* no recorded cause: the
+                                            * initializer, the cleared state,
+                                            * and the no-taint comparand */
+#define WC_FIPS_TAINT_GENESIS  0x01U /* established by a non-approved
+                                            * method (caller-supplied seed or
+                                            * randomness, sub-strength key
+                                            * admitted by override) */
+#define WC_FIPS_TAINT_EXPOSURE 0x02U /* secrecy possibly compromised by
+                                            * a caller-controlled secret
+                                            * intermediate (e.g. a staged
+                                            * ECDSA k) */
+#endif /* WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
+
 #ifdef _MSC_VER
     /* disable buggy MSC warning (incompatible with clang-tidy
         * readability-avoid-const-params-in-decls)
@@ -3147,33 +3174,5 @@ enum Max_ASN {
 #ifndef BUILDING_WOLFSSL
     #include <wolfssl/wolfcrypt/wc_compat.h>
 #endif
-
-
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-/* WC_FIPS_TAINT_* bit flags for the key objects' fipsNotApproved member: why
- * the object's SSP is outside the approved envelope.  Causes only --
- * provenance and exposure classes -- never an event log: a bit is set at
- * non-approved establishment or by an enumerated exposure-class operation
- * (one that may have compromised the SSP's secrecy), is consulted by the
- * SSP-bearing service wrappers (which succeed with the WC_FIPS_NOT_APPROVED
- * indication -- never a refusal) -- encapsulation included, since the
- * shared secret it mints chains through the recipient pair -- is never
- * consulted by services whose own approval status does not depend on the
- * SSP (verification, public-key export), and is cleared only at
- * re-genesis (init, or key generation by an approved method).  Every new
- * bit must name a provenance or exposure class with its own written
- * justification, and must fit the narrowest wc_fipsTainted_t (byte). */
-#define WC_FIPS_TAINT_NONE     0x00U /* no recorded cause: the
-                                            * initializer, the cleared state,
-                                            * and the no-taint comparand */
-#define WC_FIPS_TAINT_GENESIS  0x01U /* established by a non-approved
-                                            * method (caller-supplied seed or
-                                            * randomness, sub-strength key
-                                            * admitted by override) */
-#define WC_FIPS_TAINT_EXPOSURE 0x02U /* secrecy possibly compromised by
-                                            * a caller-controlled secret
-                                            * intermediate (e.g. a staged
-                                            * ECDSA k) */
-#endif /* WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
 
 #endif /* WOLF_CRYPT_TYPES_H */

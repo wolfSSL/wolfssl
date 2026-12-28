@@ -27,6 +27,8 @@
 #ifndef WOLF_CRYPT_FIPS_CONSUMER_H
 #define WOLF_CRYPT_FIPS_CONSUMER_H
 
+#include <wolfssl/wolfcrypt/types.h>
+
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     #include <wolfssl/wolfcrypt/fips_test.h>
 #endif

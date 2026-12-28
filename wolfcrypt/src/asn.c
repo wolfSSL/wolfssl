@@ -272,6 +272,7 @@ ASN Options:
 
 #ifndef NO_ASN
 
+#include <wolfssl/wolfcrypt/fips_consumer.h>
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/coding.h>
 #include <wolfssl/wolfcrypt/md2.h>
@@ -306,7 +307,6 @@ ASN Options:
 
 #ifdef HAVE_ECC
     #include <wolfssl/wolfcrypt/ecc.h>
-    #include <wolfssl/wolfcrypt/fips_consumer.h>
 #endif
 
 #ifdef WOLFSSL_SM2
