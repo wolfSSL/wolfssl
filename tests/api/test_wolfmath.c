@@ -285,8 +285,9 @@ static int mp_wipe_op(int op, mp_int* a, mp_int* b, mp_int* m, mp_int* r)
 }
 
 /* Perform the operation with the tracking allocators and check that no freed
- * buffer holds the result. */
-static int mp_wipe_run(int op, mp_int* a, mp_int* b, mp_int* m)
+ * buffer holds the result, or the modulus when findMod is set. */
+static int mp_wipe_run_ex(int op, mp_int* a, mp_int* b, mp_int* m,
+    int findMod)
 {
     EXPECT_DECLS;
     wolfSSL_Malloc_cb prevM = NULL;
@@ -302,8 +303,14 @@ static int mp_wipe_run(int op, mp_int* a, mp_int* b, mp_int* m)
     ExpectIntGT(expect.used, 1);
 
     XMEMSET(mp_expt_ptr, 0, sizeof(mp_expt_ptr));
-    mp_expt_needle = (const byte*)expect.dp;
-    mp_expt_needle_sz = expect.used * sizeof(sp_int_digit);
+    if (findMod) {
+        mp_expt_needle = (const byte*)m->dp;
+        mp_expt_needle_sz = m->used * sizeof(sp_int_digit);
+    }
+    else {
+        mp_expt_needle = (const byte*)expect.dp;
+        mp_expt_needle_sz = expect.used * sizeof(sp_int_digit);
+    }
     mp_expt_found = 0;
     ExpectIntEQ(wolfSSL_GetAllocators(&prevM, &prevF, &prevR), 0);
     ExpectIntEQ(wolfSSL_SetAllocators(mp_expt_malloc, mp_expt_free,
@@ -317,6 +324,13 @@ static int mp_wipe_run(int op, mp_int* a, mp_int* b, mp_int* m)
     mp_forcezero(&r);
     mp_forcezero(&expect);
     return EXPECT_RESULT();
+}
+
+/* Perform the operation with the tracking allocators and check that no freed
+ * buffer holds the result. */
+static int mp_wipe_run(int op, mp_int* a, mp_int* b, mp_int* m)
+{
+    return mp_wipe_run_ex(op, a, b, m, 0);
 }
 #endif
 
@@ -333,6 +347,9 @@ int test_mp_exptmod_wipe(void)
     mp_int m;
     mp_int two;
     byte   val[80];
+#if SP_INT_BITS >= 2048
+    byte   mod[128];
+#endif
 
     XMEMSET(&b, 0, sizeof(mp_int));
     XMEMSET(&e, 0, sizeof(mp_int));
@@ -364,6 +381,17 @@ int test_mp_exptmod_wipe(void)
     ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &b, &e, &m), TEST_SUCCESS);
     ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD, &b, NULL, &m), TEST_SUCCESS);
 
+#if SP_INT_BITS >= 2048
+    /* A 1024-bit modulus uses the size specific implementation when there is
+     * one. The modulus may be a secret prime, as when testing for primality,
+     * so no freed buffer may hold it. */
+    XMEMSET(mod, 0xC3, sizeof(mod));
+    mod[sizeof(mod) - 1] = 0xC5;
+    ExpectIntEQ(mp_read_unsigned_bin(&m, mod, sizeof(mod)), MP_OKAY);
+    ExpectIntEQ(mp_wipe_run_ex(MP_WIPE_EXPTMOD, &b, &e, &m, 1),
+        TEST_SUCCESS);
+#endif
+
     mp_clear(&two);
     mp_clear(&m);
     mp_clear(&e);
@@ -371,6 +399,371 @@ int test_mp_exptmod_wipe(void)
 #endif
     return EXPECT_RESULT();
 } /* End test_mp_exptmod_wipe */
+
+#if defined(WOLFSSL_SP_MATH_ALL) && defined(WOLFSSL_SMALL_STACK) && \
+    !defined(WOLFSSL_SP_NO_MALLOC) && defined(WOLFSSL_PUBLIC_MP) && \
+    (SP_INT_BITS >= 512) && defined(USE_WOLFSSL_MEMORY) && \
+    !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY) && \
+    !defined(WOLFSSL_NO_MALLOC) && !defined(WOLFSSL_CHECK_MEM_ZERO) && \
+    !defined(WOLFSSL_MEMORY_LOG)
+/* CHECK_MEM_ZERO and MEMORY_LOG put a size header in each allocation. */
+#define TEST_MP_DIV_MUL_WIPE
+/* Maximum number of live allocations tracked. */
+#define MP_DMW_TRACK_MAX 16
+/* Live allocations made through the hooks. */
+static void*  mp_dmw_ptr[MP_DMW_TRACK_MAX];
+/* Sizes of the live allocations. */
+static size_t mp_dmw_sz[MP_DMW_TRACK_MAX];
+/* Number of allocations made while tracking. */
+static int    mp_dmw_allocs;
+/* Number of tracked buffers freed holding non-zero bytes. */
+static int    mp_dmw_dirty;
+/* Set when an allocation could not be tracked. */
+static int    mp_dmw_overflow;
+
+/* Stop tracking a buffer and count it when not fully zeroized.
+ *
+ * @param [in] p  Buffer being freed or reallocated. May be NULL.
+ */
+static void mp_dmw_untrack(void* p)
+{
+    int i;
+    size_t j;
+
+    for (i = 0; i < MP_DMW_TRACK_MAX; i++) {
+        if ((p != NULL) && (mp_dmw_ptr[i] == p)) {
+            for (j = 0; j < mp_dmw_sz[i]; j++) {
+                if (((byte*)p)[j] != 0) {
+                    mp_dmw_dirty++;
+                    break;
+                }
+            }
+            mp_dmw_ptr[i] = NULL;
+            break;
+        }
+    }
+}
+
+/* Allocate a zero-filled buffer and track it.
+ *
+ * Zero-filled, so that bytes the library never writes are not counted.
+ *
+ * @param [in] sz  Number of bytes to allocate.
+ *
+ * @return  Allocated buffer on success.
+ * @return  NULL when allocation fails.
+ */
+static void* mp_dmw_malloc(size_t sz)
+{
+    int i;
+    void* p = calloc(1, sz);
+
+    if (p != NULL) {
+        mp_dmw_allocs++;
+        for (i = 0; i < MP_DMW_TRACK_MAX; i++) {
+            if (mp_dmw_ptr[i] == NULL) {
+                mp_dmw_ptr[i] = p;
+                mp_dmw_sz[i] = sz;
+                break;
+            }
+        }
+        if (i == MP_DMW_TRACK_MAX) {
+            mp_dmw_overflow = 1;
+        }
+    }
+    return p;
+}
+
+/* Check and free a buffer.
+ *
+ * @param [in] p  Buffer to free. May be NULL.
+ */
+static void mp_dmw_free(void* p)
+{
+    mp_dmw_untrack(p);
+    free(p);
+}
+
+/* Reallocate a buffer. The new buffer is not tracked.
+ *
+ * @param [in] p   Buffer to reallocate. May be NULL.
+ * @param [in] sz  Number of bytes to allocate.
+ *
+ * @return  Reallocated buffer on success.
+ * @return  NULL when reallocation fails.
+ */
+static void* mp_dmw_realloc(void* p, size_t sz)
+{
+    mp_dmw_untrack(p);
+    return realloc(p, sz);
+}
+
+/* Start tracking allocations.
+ *
+ * @param [out] prevM  Previous malloc callback.
+ * @param [out] prevF  Previous free callback.
+ * @param [out] prevR  Previous realloc callback.
+ *
+ * @return  0 on success.
+ * @return  Other value when the callbacks could not be set.
+ */
+static int mp_dmw_start(wolfSSL_Malloc_cb* prevM, wolfSSL_Free_cb* prevF,
+    wolfSSL_Realloc_cb* prevR)
+{
+    int ret;
+
+    XMEMSET(mp_dmw_ptr, 0, sizeof(mp_dmw_ptr));
+    mp_dmw_allocs = 0;
+    mp_dmw_dirty = 0;
+    mp_dmw_overflow = 0;
+    ret = wolfSSL_GetAllocators(prevM, prevF, prevR);
+    if (ret == 0) {
+        ret = wolfSSL_SetAllocators(mp_dmw_malloc, mp_dmw_free,
+            mp_dmw_realloc);
+    }
+    return ret;
+}
+
+/* Divide with tracking and check the results and the freed buffers.
+ *
+ * @param [in]      a      Dividend.
+ * @param [in]      d      Divisor.
+ * @param [in, out] q      Quotient. May be NULL. May be d.
+ * @param [in, out] rem    Remainder. May be NULL. May be a.
+ * @param [in]      expQ   Expected quotient.
+ * @param [in]      expR   Expected remainder.
+ * @param [in]      isMod  Whether to use mp_mod() instead of mp_div().
+ *
+ * @return  TEST_SUCCESS on success.
+ * @return  TEST_FAIL on failure.
+ */
+static int mp_dmw_div(mp_int* a, mp_int* d, mp_int* q, mp_int* rem,
+    const mp_int* expQ, const mp_int* expR, int isMod)
+{
+    EXPECT_DECLS;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int ret = WC_NO_ERR_TRACE(MP_VAL);
+    int set;
+
+    set = (mp_dmw_start(&prevM, &prevF, &prevR) == 0);
+    ExpectTrue(set);
+    if (set) {
+        if (isMod) {
+            ret = mp_mod(a, d, rem);
+        }
+        else {
+            ret = mp_div(a, d, q, rem);
+        }
+        (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    }
+    ExpectIntEQ(ret, MP_OKAY);
+    /* td must have been allocated and wiped in full. */
+    ExpectIntGT(mp_dmw_allocs, 0);
+    ExpectIntEQ(mp_dmw_overflow, 0);
+    ExpectIntEQ(mp_dmw_dirty, 0);
+    if (q != NULL) {
+        ExpectIntEQ(mp_cmp((mp_int*)expQ, q), MP_EQ);
+    }
+    if (rem != NULL) {
+        ExpectIntEQ(mp_cmp((mp_int*)expR, rem), MP_EQ);
+    }
+    return EXPECT_RESULT();
+}
+
+/* Multiply or square with tracking and check the freed buffers.
+ *
+ * Sized implementations may not allocate, so the count is not checked.
+ *
+ * @param [in]  a    First operand.
+ * @param [in]  b    Second operand. NULL to square a.
+ * @param [out] r    Result. May be a.
+ * @param [in]  exp  Expected result.
+ *
+ * @return  TEST_SUCCESS on success.
+ * @return  TEST_FAIL on failure.
+ */
+static int mp_dmw_mul(mp_int* a, mp_int* b, mp_int* r, const mp_int* exp)
+{
+    EXPECT_DECLS;
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    int ret = WC_NO_ERR_TRACE(MP_VAL);
+    int set;
+
+    set = (mp_dmw_start(&prevM, &prevF, &prevR) == 0);
+    ExpectTrue(set);
+    if (set) {
+        if (b == NULL) {
+            ret = mp_sqr(a, r);
+        }
+        else {
+            ret = mp_mul(a, b, r);
+        }
+        (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    }
+    ExpectIntEQ(ret, MP_OKAY);
+    ExpectIntEQ(mp_dmw_overflow, 0);
+    ExpectIntEQ(mp_dmw_dirty, 0);
+    ExpectIntEQ(mp_cmp((mp_int*)exp, r), MP_EQ);
+    return EXPECT_RESULT();
+}
+
+/* Check whether XMALLOC() and XFREE() reach the tracking allocators.
+ *
+ * Some ports, such as FreeRTOS and embOS, define USE_WOLFSSL_MEMORY but
+ * allocate without calling the installed callbacks.
+ *
+ * @return  1 when both reach them.
+ * @return  0 when both bypass them.
+ * @return  -1 otherwise, which is a failure.
+ */
+static int mp_dmw_probe(void)
+{
+    wolfSSL_Malloc_cb prevM = NULL;
+    wolfSSL_Free_cb prevF = NULL;
+    wolfSSL_Realloc_cb prevR = NULL;
+    void* probe;
+    int ret = -1;
+
+    if (mp_dmw_start(&prevM, &prevF, &prevR) == 0) {
+        probe = XMALLOC(8, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+        if (probe != NULL) {
+            if ((mp_dmw_allocs == 1) && (mp_dmw_ptr[0] == probe)) {
+                XFREE(probe, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+                /* The free hook stops tracking the buffer. */
+                ret = (mp_dmw_ptr[0] == NULL) ? 1 : -1;
+            }
+            else {
+                XFREE(probe, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+                ret = (mp_dmw_allocs == 0) ? 0 : -1;
+            }
+        }
+        (void)wolfSSL_SetAllocators(prevM, prevF, prevR);
+    }
+    return ret;
+}
+
+/* Run the division, multiplication and squaring cases with tracking.
+ *
+ * @return  TEST_SUCCESS on success.
+ * @return  TEST_FAIL on failure.
+ */
+static int mp_dmw_cases(void)
+{
+    EXPECT_DECLS;
+    mp_int a;
+    mp_int a2;
+    mp_int b;
+    mp_int d;
+    mp_int d2;
+    mp_int q;
+    mp_int rem;
+    mp_int remS;
+    mp_int expQ;
+    mp_int expR;
+    byte   val[64];
+    int    top;
+
+    XMEMSET(&a, 0, sizeof(mp_int));
+    XMEMSET(&a2, 0, sizeof(mp_int));
+    XMEMSET(&b, 0, sizeof(mp_int));
+    XMEMSET(&d, 0, sizeof(mp_int));
+    XMEMSET(&d2, 0, sizeof(mp_int));
+    XMEMSET(&q, 0, sizeof(mp_int));
+    XMEMSET(&rem, 0, sizeof(mp_int));
+    XMEMSET(&remS, 0, sizeof(mp_int));
+    XMEMSET(&expQ, 0, sizeof(mp_int));
+    XMEMSET(&expR, 0, sizeof(mp_int));
+    ExpectIntEQ(mp_init_multi(&a, &a2, &b, &d, &d2, &q), MP_OKAY);
+    ExpectIntEQ(mp_init_multi(&rem, &expQ, &expR, NULL, NULL, NULL),
+        MP_OKAY);
+
+    XMEMSET(val, 0x5A, sizeof(val));
+    val[sizeof(val) - 1] = 0x5B;
+    ExpectIntEQ(mp_read_unsigned_bin(&a, val, sizeof(val)), MP_OKAY);
+    for (top = 0; top < 2; top++) {
+        /* A divisor with the top bit set is not shifted. */
+        XMEMSET(val, top ? 0xC3 : 0x43, sizeof(val) / 2);
+        ExpectIntEQ(mp_read_unsigned_bin(&d, val, sizeof(val) / 2), MP_OKAY);
+        ExpectIntEQ(mp_div(&a, &d, &expQ, &expR), MP_OKAY);
+
+        /* Quotient and remainder reused: 2 temporaries. */
+        ExpectIntEQ(mp_dmw_div(&a, &d, &q, &rem, &expQ, &expR, 0),
+            TEST_SUCCESS);
+        /* Remainder reused: 3 temporaries. */
+        ExpectIntEQ(mp_dmw_div(&a, &d, NULL, &rem, &expQ, &expR, 0),
+            TEST_SUCCESS);
+        ExpectIntEQ(mp_dmw_div(&a, &d, NULL, &rem, &expQ, &expR, 1),
+            TEST_SUCCESS);
+        /* Quotient reused: 3 temporaries. */
+        ExpectIntEQ(mp_dmw_div(&a, &d, &q, NULL, &expQ, &expR, 0),
+            TEST_SUCCESS);
+        /* Remainder too small to reuse: 4 temporaries. */
+        mp_clear(&remS);
+        ExpectIntEQ(mp_init_size(&remS, d.used + 1), MP_OKAY);
+        ExpectIntEQ(mp_dmw_div(&a, &d, NULL, &remS, &expQ, &expR, 0),
+            TEST_SUCCESS);
+        /* Quotient is the divisor so is not reused. */
+        ExpectIntEQ(mp_copy(&d, &d2), MP_OKAY);
+        ExpectIntEQ(mp_dmw_div(&a, &d2, &d2, &rem, &expQ, &expR, 0),
+            TEST_SUCCESS);
+        /* Remainder is the dividend. */
+        ExpectIntEQ(mp_copy(&a, &a2), MP_OKAY);
+        ExpectIntEQ(mp_dmw_div(&a2, &d, NULL, &a2, &expQ, &expR, 0),
+            TEST_SUCCESS);
+    }
+
+    /* Operands of uneven and unusual sizes use the generic implementations.
+     */
+    XMEMSET(val, 0xA7, sizeof(val));
+    ExpectIntEQ(mp_read_unsigned_bin(&a, val, 56), MP_OKAY);
+    ExpectIntEQ(mp_read_unsigned_bin(&b, val, 40), MP_OKAY);
+    ExpectIntEQ(mp_mul(&a, &b, &expQ), MP_OKAY);
+    ExpectIntEQ(mp_dmw_mul(&a, &b, &q, &expQ), TEST_SUCCESS);
+    ExpectIntEQ(mp_copy(&a, &a2), MP_OKAY);
+    ExpectIntEQ(mp_dmw_mul(&a2, &b, &a2, &expQ), TEST_SUCCESS);
+    ExpectIntEQ(mp_sqr(&a, &expQ), MP_OKAY);
+    ExpectIntEQ(mp_dmw_mul(&a, NULL, &q, &expQ), TEST_SUCCESS);
+
+    mp_forcezero(&expR);
+    mp_forcezero(&expQ);
+    mp_forcezero(&remS);
+    mp_forcezero(&rem);
+    mp_forcezero(&q);
+    mp_forcezero(&d2);
+    mp_forcezero(&d);
+    mp_forcezero(&b);
+    mp_forcezero(&a2);
+    mp_forcezero(&a);
+    return EXPECT_RESULT();
+}
+#endif
+
+/*
+ * Testing that division, multiplication and squaring wipe all of their heap
+ * temporaries, which hold the secret operands and values from them, before
+ * freeing them. Division is checked with the quotient and remainder reused
+ * as temporaries, or not, so that each count of temporaries is allocated.
+ */
+int test_mp_div_mul_wipe(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_MP_DIV_MUL_WIPE
+    int hooked = mp_dmw_probe();
+
+    ExpectIntGE(hooked, 0);
+    if (hooked == 1) {
+        ExpectIntEQ(mp_dmw_cases(), TEST_SUCCESS);
+    }
+    if ((hooked == 0) && EXPECT_SUCCESS()) {
+        return TEST_SKIPPED;
+    }
+#endif
+    return EXPECT_RESULT();
+} /* End test_mp_div_mul_wipe */
 
 /*
  * Testing heap-math mp_addmod_ct, mp_submod_ct and mp_div_2_mod_ct against
