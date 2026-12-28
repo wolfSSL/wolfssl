@@ -1761,6 +1761,16 @@ int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session)
 
         for (i = 0; i < SECRET_LEN; i++)
             nonZero |= ssl->session->masterSecret[i];
+    #ifdef HAVE_SECRET_CALLBACK
+        /* the callback supplies the secret in DoServerHello() */
+        if (ssl->sessionSecretCb != NULL
+        #ifdef HAVE_SESSION_TICKET
+                && ssl->session->ticketLen > 0
+        #endif
+                ) {
+            nonZero = 1;
+        }
+    #endif
         /* all zero when only hardware holds the master secret */
         if (nonZero == 0) {
             WOLFSSL_MSG("Session has no master secret, not resuming");

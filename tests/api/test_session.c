@@ -3382,7 +3382,7 @@ int test_wolfSSL_client_cache_is_setup(void)
 
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(HAVE_PK_CALLBACKS) && !defined(WOLFSSL_NO_TLS12) && \
-    !defined(NO_CERTS)
+    !defined(NO_CERTS) && !defined(NO_SESSION_CACHE)
 #define TEST_HW_MASTER_SECRET
 /* succeeds without giving wolfSSL the secret, like Renesas SCE/TSIP */
 static int test_hw_gen_master_cb(WOLFSSL* ssl, void* ctx)

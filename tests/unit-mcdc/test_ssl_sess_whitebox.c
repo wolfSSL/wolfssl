@@ -742,6 +742,7 @@ static int wb_session_ems_policy(WOLFSSL_CTX* ctx)
     session->version = MakeTLSv1_2();
     session->side = WOLFSSL_CLIENT_END;
     session->haveEMS = 1;
+    XMEMSET(session->masterSecret, 1, SECRET_LEN);
     ssl->version = MakeTLSv1_2();
 
     if (wolfSSL_RequireExtendedMasterSecret(ssl) != WOLFSSL_SUCCESS ||
@@ -794,6 +795,7 @@ static int wb_resume_version(WOLFSSL_CTX* ctx)
     sess->bornOn = LowResTimer();
     sess->timeout = 3600;
     sess->version = MakeTLSv1_2();
+    XMEMSET(sess->masterSecret, 1, SECRET_LEN);
     ssl->version = MakeTLSv1_2();
 
     if (CheckSessionMatch(NULL, sess) || CheckSessionMatch(ssl, NULL) ||
