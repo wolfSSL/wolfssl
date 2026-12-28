@@ -8614,10 +8614,12 @@ WOLFSSL_LOCAL int     CookieExpired(const byte* issued);
 
 #if !defined(NO_HASH_WRAPPER) && \
     (!defined(NO_SESSION_CACHE) || defined(HAVE_SESSION_TICKET))
-/* HashObject() is SipHash under a random key made in wolfSSL_Init(). Not
- * where wolfSSL_Init() can't run an RNG: a crypto callback only DRBG has no
- * device yet and a static memory build without malloc has no heap yet. */
-#if defined(WOLFSSL_SIPHASH) && !defined(WC_NO_RNG) && \
+/* HashObject() is SipHash under a random key made in wolfSSL_Init(). SipHash
+ * needs a 64-bit type. Not where wolfSSL_Init() can't run an RNG: a crypto
+ * callback only DRBG has no device yet and a static memory build without
+ * malloc has no heap yet. */
+#if defined(WOLFSSL_SIPHASH) && defined(WORD64_AVAILABLE) && \
+    !defined(WC_NO_RNG) && \
     !((defined(WOLF_CRYPTO_CB_ONLY_SHA256) || \
        defined(WOLF_CRYPTO_CB_ONLY_SHA512)) && defined(HAVE_HASHDRBG)) && \
     !(defined(WOLFSSL_STATIC_MEMORY) && defined(WOLFSSL_NO_MALLOC))
