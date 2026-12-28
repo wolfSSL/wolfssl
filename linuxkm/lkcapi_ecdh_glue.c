@@ -59,6 +59,10 @@
 
 #if defined(LINUXKM_LKCAPI_REGISTER_ECDH)
 
+#ifdef NO_ECC_CHECK_PUBKEY_ORDER
+    #error LINUXKM_LKCAPI_REGISTER_ECDH is incompatible with NO_ECC_CHECK_PUBKEY_ORDER.
+#endif
+
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/ecc.h>
 #include <crypto/ecdh.h>
@@ -742,6 +746,12 @@ static int km_ecdh_compute_shared_secret(struct kpp_request *req)
 
     raw_pub_len = (ctx->curve_len << 1);
 
+    if (! ctx->key_set) {
+        /* no secret has been set. */
+        err = -EINVAL;
+        goto ecdh_shared_secret_end;
+    }
+
     if (req->src_len != raw_pub_len) {
         #ifdef WOLFKM_DEBUG_ECDH
         pr_err("error: got src_len %d, expected %d\n", req->src_len, raw_pub_len);
@@ -773,11 +783,27 @@ static int km_ecdh_compute_shared_secret(struct kpp_request *req)
 
     err = wc_ecc_import_unsigned(ecc_pub, pub, (pub + ctx->curve_len),
                                  NULL, ctx->curve_id);
+    #ifndef WOLFSSL_VALIDATE_ECC_IMPORT
+    /* in this configuration the import does not validate the point. */
+    if (err == 0)
+        err = wc_ecc_check_key(ecc_pub);
+    #endif
     if (unlikely(err)) {
         #ifdef WOLFKM_DEBUG_ECDH
-        pr_err("error: wc_ecc_import_unsigned failed: %d\n", err);
+        pr_err("error: peer public key import failed: %d\n", err);
         #endif
-        err = -EINVAL;
+        switch (err) {
+        case WC_NO_ERR_TRACE(MEMORY_E):
+        case WC_NO_ERR_TRACE(MP_MEM):
+            err = -ENOMEM;
+            break;
+        case WC_NO_ERR_TRACE(INTERRUPTED_E):
+            err = -EINTR;
+            break;
+        default:
+            err = -EINVAL;
+            break;
+        }
         goto ecdh_shared_secret_end;
     }
 
@@ -1228,6 +1254,17 @@ static int linuxkm_test_ecdh_nist_driver(const char * driver,
     kpp_request_set_input(req, &src, src_len);
     kpp_request_set_output(req, &dst, dst_len);
 
+    /* a peer public key that is not on the curve must be refused. */
+    src_buf[src_len - 1] ^= 1;
+    err = crypto_kpp_compute_shared_secret(req);
+    if (err != -WC_NO_ERR_TRACE(EINVAL)) {
+        pr_err("error: crypto_kpp_compute_shared_secret (invalid peer key) "
+               "returned %d, expected %d\n", err, -WC_NO_ERR_TRACE(EINVAL));
+        test_rc = BAD_FUNC_ARG;
+        goto test_ecdh_nist_end;
+    }
+    src_buf[src_len - 1] ^= 1;
+
     err = crypto_kpp_compute_shared_secret(req);
     if (err) {
         pr_err("error: crypto_kpp_compute_shared_secret returned: %d\n", err);
@@ -1250,6 +1287,14 @@ static int linuxkm_test_ecdh_nist_driver(const char * driver,
     if (err != -WC_NO_ERR_TRACE(EINVAL)) {
         pr_err("error: crypto_kpp_set_secret (truncated) returned %d, "
                "expected %d\n", err, -WC_NO_ERR_TRACE(EINVAL));
+        test_rc = BAD_FUNC_ARG;
+        goto test_ecdh_nist_end;
+    }
+    err = crypto_kpp_compute_shared_secret(req);
+    if (err != -WC_NO_ERR_TRACE(EINVAL)) {
+        pr_err("error: crypto_kpp_compute_shared_secret after rejected "
+               "set_secret returned %d, expected %d\n", err,
+               -WC_NO_ERR_TRACE(EINVAL));
         test_rc = BAD_FUNC_ARG;
         goto test_ecdh_nist_end;
     }
