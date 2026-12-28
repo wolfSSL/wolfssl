@@ -5342,6 +5342,95 @@ void  wolfSSL_dtls13_set_send_more_acks(WOLFSSL *ssl, int value);
 int  wolfSSL_dtls_set_timeout_init(WOLFSSL* ssl, int timeout);
 
 /*!
+    \ingroup Setup
+
+    \brief This function sets the EC-JPAKE password that new WOLFSSL objects
+    copy from the context. The context is restricted to the
+    ECJPAKE-AES128-CCM-8 cipher suite and session resumption is turned off. A
+    server with a password doesn't need a certificate. Both peers must set the
+    same password. A wrong password isn't reported as an error: the peer's
+    Finished message can't be decrypted and is dropped, so the handshake times
+    out. If this function fails, the context keeps its earlier password and
+    cipher suites.
+
+    \return WOLFSSL_SUCCESS returned if the password was set.
+    \return BAD_FUNC_ARG returned if ctx or pw is NULL or pwSz is 0.
+    \return VERSION_ERROR returned if the context wasn't created with a DTLS
+    1.2 only method.
+    \return WOLFSSL_FAILURE returned if the cipher suite can't be set.
+    \return MEMORY_E returned if memory allocation fails.
+    \return NOT_COMPILED_IN returned if the build doesn't have the cipher
+    suite, which needs AES-128-CCM, TLS extensions and TLS 1.2.
+
+    \param ctx a pointer to a WOLFSSL_CTX structure, created using
+    wolfSSL_CTX_new().
+    \param pw the password. It is copied.
+    \param pwSz the length of the password in bytes.
+
+    _Example_
+    \code
+    const unsigned char pw[] = { 's', 'e', 'c', 'r', 'e', 't' };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_server_method());
+    ...
+    if (wolfSSL_CTX_set_ecjpake_password(ctx, pw, sizeof(pw)) !=
+            WOLFSSL_SUCCESS) {
+        // failed to set the password
+    }
+    \endcode
+
+    \sa wolfSSL_set_ecjpake_password
+    \sa wolfSSL_CTX_set_cipher_list
+*/
+int wolfSSL_CTX_set_ecjpake_password(WOLFSSL_CTX* ctx,
+                                     const unsigned char* pw,
+                                     unsigned int pwSz);
+
+/*!
+    \ingroup Setup
+
+    \brief This function sets the EC-JPAKE password of a WOLFSSL object,
+    replacing one copied from its context. The object is restricted to the
+    ECJPAKE-AES128-CCM-8 cipher suite and session resumption is turned off. The
+    password is kept when the object is reused with wolfSSL_clear(). For a
+    server without a certificate, set the password on the context with
+    wolfSSL_CTX_set_ecjpake_password() before creating the object. Changing the
+    object's context with wolfSSL_set_SSL_CTX(), as an SNI callback may do,
+    doesn't change its password. If this function fails, the object keeps its
+    earlier password and cipher suites.
+
+    \return WOLFSSL_SUCCESS returned if the password was set.
+    \return BAD_FUNC_ARG returned if ssl or pw is NULL or pwSz is 0.
+    \return VERSION_ERROR returned if the object isn't using a DTLS 1.2 only
+    method.
+    \return BAD_STATE_E returned if the EC-JPAKE exchange has started.
+    \return WOLFSSL_FAILURE returned if the cipher suite can't be set.
+    \return MEMORY_E returned if memory allocation fails.
+    \return NOT_COMPILED_IN returned if the build doesn't have the cipher
+    suite, which needs AES-128-CCM, TLS extensions and TLS 1.2.
+
+    \param ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
+    \param pw the password. It is copied.
+    \param pwSz the length of the password in bytes.
+
+    _Example_
+    \code
+    const unsigned char pw[] = { 's', 'e', 'c', 'r', 'e', 't' };
+    WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfDTLSv1_2_client_method());
+    WOLFSSL* ssl = wolfSSL_new(ctx);
+    ...
+    if (wolfSSL_set_ecjpake_password(ssl, pw, sizeof(pw)) !=
+            WOLFSSL_SUCCESS) {
+        // failed to set the password
+    }
+    \endcode
+
+    \sa wolfSSL_CTX_set_ecjpake_password
+    \sa wolfSSL_set_cipher_list
+*/
+int wolfSSL_set_ecjpake_password(WOLFSSL* ssl, const unsigned char* pw,
+                                 unsigned int pwSz);
+
+/*!
     \brief This function sets the maximum dtls timeout.
 
     \return SSL_SUCCESS returned if the function executed without an error.
