@@ -24194,7 +24194,8 @@ static int DecodeAltSigAlg(const byte* input, int sz, DecodedCert* cert)
         cert->altSigAlgOID = dataASN[ALTSIG_ALGOID_OID].data.oid.sum;
     #ifndef WOLFSSL_ECC_SIGALG_PARAMS_NULL_ALLOWED
         if (IsSigAlgoNoParams(cert->altSigAlgOID) &&
-                (dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0)) {
+                (dataASN[ALTSIG_ALGOID_PARAMS_NULL].tag != 0) &&
+                !IsSigAlgoLegacyNullParams(cert->altSigAlgOID)) {
             ret = ASN_PARSE_E;
         }
     #endif
