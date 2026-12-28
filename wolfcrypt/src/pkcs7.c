@@ -44,9 +44,7 @@
 
 #include <wolfssl/wolfcrypt/pkcs7.h>
 #include <wolfssl/wolfcrypt/hash.h>
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    #include <wolfssl/wolfcrypt/fips_test.h>
-#endif
+#include <wolfssl/wolfcrypt/fips_consumer.h>
 #ifndef NO_HMAC
     #include <wolfssl/wolfcrypt/hmac.h>
 #endif

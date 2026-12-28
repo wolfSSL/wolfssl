@@ -306,9 +306,7 @@ ASN Options:
 
 #ifdef HAVE_ECC
     #include <wolfssl/wolfcrypt/ecc.h>
-    #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-        #include <wolfssl/wolfcrypt/fips_test.h>
-    #endif
+    #include <wolfssl/wolfcrypt/fips_consumer.h>
 #endif
 
 #ifdef WOLFSSL_SM2

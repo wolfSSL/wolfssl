@@ -2972,57 +2972,6 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
     #define PRIVATE_KEY_UNLOCK() WC_DO_NOTHING
 #endif
 
-/* Consumer-layer treatment of a non-approved-service indication, outside
- * the algorithm boundary and outside the test layer: the consuming layer
- * either has no return convention that can carry the indication
- * (OpenSSL-style and length-returning callers) or has adjudicated the
- * construction, as annotated at each fold site.  With
- * WC_FIPS_CONSUMER_INDICATION_FATAL, every such fold instead converts the
- * indication to the fatal FIPS_UNAPPROVED_E (logged, under ERR_TRACE, at
- * the fold site), to support audits of applications that reach
- * FIPS-unapproved constructions through these layers, and pedantically
- * compliant deployments. */
-#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
-    #define WC_FIPS_CONSUMER_INDICATION WC_FIPS_SERVICE_INDICATION
-#elif defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
-    defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
-    #define WC_FIPS_CONSUMER_INDICATION WC_FIPS_NOT_APPROVED
-#endif
-
-#ifndef WC_FIPS_CONSUMER_INDICATION
-    #define WC_FIPS_CONSUMER_FOLD(ret) do { (void)(ret); } while (0)
-    #define WC_FIPS_CONSUMER_FOLD_WHEN(ret, cond) \
-        do { (void)(ret); } while (0)
-#elif defined(WC_FIPS_CONSUMER_INDICATION_FATAL)
-    #define WC_FIPS_CONSUMER_FOLD(ret)                  \
-        do {                                            \
-            if ((ret) == WC_FIPS_CONSUMER_INDICATION) { \
-                (ret) = FIPS_UNAPPROVED_E;              \
-                WOLFSSL_ERROR_VERBOSE(ret);             \
-            }                                           \
-        } while (0)
-    #define WC_FIPS_CONSUMER_FOLD_WHEN(ret, cond) WC_FIPS_CONSUMER_FOLD(ret)
-#else
-    #define WC_FIPS_CONSUMER_FOLD(ret)                  \
-        do {                                            \
-            if ((ret) == WC_FIPS_CONSUMER_INDICATION)   \
-                (ret) = 0;                              \
-        } while (0)
-    #define WC_FIPS_CONSUMER_FOLD_WHEN(ret, cond)       \
-        do {                                            \
-            if ((ret) == WC_FIPS_CONSUMER_INDICATION) { \
-                if (cond)                               \
-                    (ret) = 0;                          \
-                else {                                  \
-                    (ret) = FIPS_UNAPPROVED_E;          \
-                    WOLFSSL_ERROR_VERBOSE(ret);         \
-                }                                       \
-            }                                           \
-        } while (0)
-#endif
-
-
-
 #ifdef _MSC_VER
     /* disable buggy MSC warning (incompatible with clang-tidy
         * readability-avoid-const-params-in-decls)
