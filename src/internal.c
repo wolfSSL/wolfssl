@@ -29642,7 +29642,8 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
                         return ret;
                 #endif
-                    if (ret < 0) {
+                    /* any non-zero, incl. positive VerifyMacCb value, fails */
+                    if (ret != 0) {
                     #ifdef WOLFSSL_DTLS
                         /* If in DTLS mode, if the decrypt fails for any
                          * reason, pretend the datagram never happened. */
@@ -41414,11 +41415,14 @@ static int DoServerKeyExchange(WOLFSSL* ssl, const byte* input,
                             #if (defined(WOLFSSL_RENESAS_FSPSM_TLS) && \
                                 defined(WOLFSSL_RENESAS_FSPSM_ECC)) || \
                                 defined(WOLFSSL_RENESAS_TSIP_TLS)
-                            /* already checked signature result by SCE */
-                            /* skip the sign checks below              */
-                            if (Renesas_cmn_usable(ssl, 0)) {
+                            /* output is NULL only if hardware verified */
+                            if (Renesas_cmn_usable(ssl, 0) &&
+                                    args->output == NULL) {
+                                /* CLIENT: verified by hardware */
+                                ssl->options.peerAuthGood =
+                                    ssl->options.havePeerCert;
                                 break;
-                             }
+                            }
                             #endif
                             if (IsAtLeastTLSv1_2(ssl)) {
                                 /* DigestInfo encoding for RSA, never a PQC
