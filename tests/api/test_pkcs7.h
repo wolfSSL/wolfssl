@@ -34,6 +34,7 @@ int test_wc_PKCS7_EncodeSignedData(void);
 int test_wc_PKCS7_EncodeSignedData_SKID(void);
 int test_wc_PKCS7_EncodeSignedData_StreamOut(void);
 int test_wc_PKCS7_EncodeSignedData_StreamSize(void);
+int test_wc_PKCS7_EncodeSignedData_EmptyContent(void);
 int test_wc_PKCS7_EncodeSignedData_PureSignContent(void);
 int test_wc_PKCS7_EncodeSignedData_GetContent(void);
 int test_wc_PKCS7_EncodeSignedData_AttribOrderSkid(void);
@@ -193,6 +194,7 @@ int test_wc_PKCS7_DecodedAttribAsInput(void);
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_SKID),   \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_StreamOut), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_StreamSize), \
+    TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_EmptyContent), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_PureSignContent), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_GetContent), \
     TEST_DECL_GROUP("pkcs7_sd", test_wc_PKCS7_EncodeSignedData_AttribOrderSkid), \
