@@ -5050,7 +5050,7 @@ int test_TLSX_SupportedCurve_check_priority(void)
 
 /* The default list follows the version: groups TLS 1.3 does not allow are left
  * out unless TLS 1.2 can still be negotiated, and TLS 1.2 gets no TLS 1.3 only
- * groups. */
+ * groups. No version gets a SEC curve weaker than P-256. */
 int test_TLSX_SupportedGroups_default_filter(void)
 {
     EXPECT_DECLS;
@@ -5074,7 +5074,7 @@ int test_TLSX_SupportedGroups_default_filter(void)
     #endif
     #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
         !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 224
-        { WOLFSSL_ECC_SECP224R1, { 1, 0, 1 } },
+        { WOLFSSL_ECC_SECP224R1, { 0, 0, 0 } },
     #endif
         { WOLFSSL_NAMED_GROUP_INVALID, { 0, 0, 0 } }
     };
