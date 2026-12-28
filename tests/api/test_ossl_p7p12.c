@@ -1416,6 +1416,10 @@ int test_wolfSSL_PEM_write_bio_PKCS7(void)
     BIO* bio = NULL;
     const byte* cert_buf = NULL;
     int ret = 0;
+#ifdef WOLFSSL_PEM_TO_DER
+    static const char header[] = "-----BEGIN PKCS7-----\n";
+    DerBuffer* der = NULL;
+#endif
     WC_RNG rng;
     const byte data[] = { /* Hello World */
         0x48,0x65,0x6c,0x6c,0x6f,0x20,0x57,0x6f,
@@ -1512,7 +1516,7 @@ int test_wolfSSL_PEM_write_bio_PKCS7(void)
 
     if (pkcs7 != NULL) {
         pkcs7->rng = &rng;
-        pkcs7->content   = (byte*)data; /* not used for ex */
+        pkcs7->content   = (byte*)data;
         pkcs7->contentSz = (word32)sizeof(data);
         pkcs7->contentOID = SIGNED_DATA;
         pkcs7->privateKey = key;
@@ -1533,10 +1537,38 @@ int test_wolfSSL_PEM_write_bio_PKCS7(void)
 
     /* Read PKCS#7 PEM from BIO */
     ret = wolfSSL_BIO_get_mem_data(bio, &cert_buf);
-    ExpectIntGE(ret, 0);
+    ExpectIntGT(ret, 0);
+
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+#ifdef WOLFSSL_PEM_TO_DER
+    ExpectIntGT(ret, (int)sizeof(header));
+    ExpectNotNull(cert_buf);
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(cert_buf, header, sizeof(header) - 1);
+        /* no terminator in the BIO */
+        ExpectIntEQ(cert_buf[ret - 1], '\n');
+    }
+    ExpectIntEQ(wc_PemToDer(cert_buf, ret, PKCS7_TYPE, &der, HEAP_HINT, NULL,
+        NULL), 0);
+    ExpectNotNull(pkcs7 = wc_PKCS7_New(HEAP_HINT, testDevId));
+    ExpectIntEQ(wc_PKCS7_InitWithCert(pkcs7, NULL, 0), 0);
+    if (der != NULL) {
+        ExpectIntEQ(wc_PKCS7_VerifySignedData(pkcs7, der->buffer, der->length),
+            0);
+    }
+    if (pkcs7 != NULL) {
+        ExpectIntEQ(pkcs7->contentSz, sizeof(data));
+        if (EXPECT_SUCCESS()) {
+            ExpectBufEQ(pkcs7->content, data, sizeof(data));
+        }
+    }
+    wc_PKCS7_Free(pkcs7);
+    wc_FreeDer(&der);
+#endif
 
     BIO_free(bio);
-    wc_PKCS7_Free(pkcs7);
     wc_FreeRng(&rng);
 #endif
     return EXPECT_RESULT();
