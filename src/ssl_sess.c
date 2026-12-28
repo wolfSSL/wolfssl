@@ -1754,6 +1754,9 @@ int wolfSSL_SetSession(WOLFSSL* ssl, WOLFSSL_SESSION* session)
     /* A new session replaced the old one. Only resume it once it passes the
      * checks below. */
     ssl->options.resuming = 0;
+#ifndef NO_CLIENT_CACHE
+    ssl->clientSession = NULL;
+#endif
 
 #ifdef WOLFSSL_SESSION_ID_CTX
     /* check for application context id */
@@ -2100,8 +2103,8 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
 
     WOLFSSL_ENTER("AddSessionToCache");
 
-    if (idSz == 0) {
-        WOLFSSL_MSG("AddSessionToCache idSz == 0");
+    if (idSz != ID_LEN) {
+        WOLFSSL_MSG("AddSessionToCache idSz != ID_LEN");
         return BAD_FUNC_ARG;
     }
 
@@ -2171,8 +2174,8 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     #else
         cacheSession = &sessRow->Sessions[i];
     #endif
-        if (cacheSession && XMEMCMP(id,
-                cacheSession->sessionID, ID_LEN) == 0 &&
+        if (cacheSession && cacheSession->sessionIDSz == ID_LEN &&
+                XMEMCMP(id, cacheSession->sessionID, ID_LEN) == 0 &&
                 cacheSession->side == side) {
             WOLFSSL_MSG("Session already exists. Overwriting.");
             overwrite = 1;
@@ -2199,10 +2202,6 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
         SESSION_ROW_UNLOCK(sessRow);
         return MEMORY_E;
     }
-#ifdef SESSION_INDEX
-    if (sessionIndex != NULL)
-        *sessionIndex = (row << SESSIDX_ROW_SHIFT) | idx;
-#endif
 
 #ifdef SESSION_CACHE_DYNAMIC_MEM
     cacheSession = sessRow->Sessions[idx];
@@ -2328,6 +2327,10 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
                 sessRow->totalCount++;
             sessRow->nextIdx = (sessRow->nextIdx + 1) % SESSIONS_PER_ROW;
         }
+#ifdef SESSION_INDEX
+        if (sessionIndex != NULL)
+            *sessionIndex = (row << SESSIDX_ROW_SHIFT) | idx;
+#endif
         if (id != addSession->sessionID) {
             /* ssl->session->sessionID may contain the bogus ID or we want the
              * ID from the arrays object */
@@ -2407,6 +2410,13 @@ void AddSession(WOLFSSL* ssl)
     (void)error;
 
     WOLFSSL_ENTER("AddSession");
+
+#ifdef SESSION_INDEX
+    ssl->sessionIndex = -1;
+#endif
+#ifndef NO_CLIENT_CACHE
+    ssl->clientSession = NULL;
+#endif
 
     if (SslSessionCacheOff(ssl, session)) {
         WOLFSSL_MSG("Cache off");

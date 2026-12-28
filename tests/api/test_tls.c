@@ -7632,6 +7632,13 @@ static int test_tls12_scr_fresh_state_ex(const char* first, const char* second,
     ExpectIntEQ(wolfSSL_sk_SSL_CIPHER_num(wolfSSL_get_client_ciphers(ssl_s)),
         2);
 #endif
+#if !defined(NO_SESSION_CACHE) && !defined(NO_CLIENT_CACHE)
+    /* The renegotiated session is not cached. */
+    if (ssl_c != NULL) {
+        ExpectNotNull(ssl_c->clientSession);
+        ssl_c->options.sessionCacheOff = 1;
+    }
+#endif
 
     ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, second), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_Rehandshake(ssl_c), WOLFSSL_FATAL_ERROR);
@@ -7649,6 +7656,10 @@ static int test_tls12_scr_fresh_state_ex(const char* first, const char* second,
     /* The renegotiating hello's list, not the first one's. */
     ExpectIntEQ(wolfSSL_sk_SSL_CIPHER_num(wolfSSL_get_client_ciphers(ssl_s)),
         1);
+#endif
+#if !defined(NO_SESSION_CACHE) && !defined(NO_CLIENT_CACHE)
+    if (ssl_c != NULL)
+        ExpectNull(ssl_c->clientSession);
 #endif
     /* A DH public value can be a byte shorter. */
     ExpectTrue((pub2Sz != pub1Sz) || (XMEMCMP(pub2, pub1, pub1Sz) != 0));

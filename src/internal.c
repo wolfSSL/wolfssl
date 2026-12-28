@@ -9692,6 +9692,9 @@ int InitSSL(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
     int  ret;
 
     XMEMSET(ssl, 0, sizeof(WOLFSSL));
+#ifdef SESSION_INDEX
+    ssl->sessionIndex = -1;
+#endif
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Add("SSL Keys", &ssl->keys, sizeof(ssl->keys));
 #ifdef WOLFSSL_TLS13
@@ -11400,6 +11403,12 @@ void StartConnection(WOLFSSL* ssl)
         return;
     }
     ResetAlertHistory(ssl);
+#ifdef SESSION_INDEX
+    ssl->sessionIndex = -1;
+#endif
+#ifndef NO_CLIENT_CACHE
+    ssl->clientSession = NULL;
+#endif
 }
 
 /* Free any handshake resources no longer needed */

@@ -45,6 +45,8 @@ int test_wolfSSL_SESSION_get_ex_new_index(void);
 int test_wolfSSL_SESSION_dup_peer_fail(void);
 int test_wolfSSL_GetSessionAtIndex(void);
 int test_wolfSSL_session_cache_short_ticket_reuse(void);
+int test_wolfSSL_session_cache_stale_id(void);
+int test_wolfSSL_session_cache_ref_reset(void);
 int test_wolfSSL_client_cache_id_prefix(void);
 int test_wolfSSL_client_cache_id_overwrite(void);
 int test_wolfSSL_client_cache_set1_id(void);
@@ -76,6 +78,8 @@ int test_wolfSSL_client_cache_max_early_data(void);
     TEST_DECL_GROUP("session", test_wolfSSL_SESSION_dup_peer_fail),            \
     TEST_DECL_GROUP("session", test_wolfSSL_GetSessionAtIndex),                \
     TEST_DECL_GROUP("session", test_wolfSSL_session_cache_short_ticket_reuse), \
+    TEST_DECL_GROUP("session", test_wolfSSL_session_cache_stale_id),           \
+    TEST_DECL_GROUP("session", test_wolfSSL_session_cache_ref_reset),          \
     TEST_DECL_GROUP("session", test_wolfSSL_client_cache_id_prefix),           \
     TEST_DECL_GROUP("session", test_wolfSSL_client_cache_id_overwrite),        \
     TEST_DECL_GROUP("session", test_wolfSSL_client_cache_set1_id),             \
