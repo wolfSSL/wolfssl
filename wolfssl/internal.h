@@ -3275,6 +3275,19 @@ typedef struct WOLFSSL_DTLS_CTX {
     byte processingPendingRecord:1;
 #endif
 } WOLFSSL_DTLS_CTX;
+
+#ifndef NO_WOLFSSL_SERVER
+typedef struct DtlsCookiePeer {
+    const void*  sa;
+    unsigned int sz; /* 0 when the peer is not known */
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_BIO)
+    WOLFSSL_BIO_ADDR from; /* what sa points to when a BIO tells the peer */
+#endif
+} DtlsCookiePeer;
+WOLFSSL_LOCAL void wolfssl_local_DtlsGetCookiePeer(const WOLFSSL* ssl,
+    DtlsCookiePeer* peer);
+#endif
 #endif
 
 

@@ -440,6 +440,30 @@ int SslBioSend(WOLFSSL* ssl, char *buf, int sz, void *ctx)
 #endif /* !NO_BIO */
 #endif /* OPENSSL_EXTRA */
 
+#if defined(WOLFSSL_DTLS) && !defined(NO_WOLFSSL_SERVER)
+/* Get the peer to bind a DTLS cookie to: the one stored in ssl, else the sender
+ * of the last datagram the read BIO got. Only for the handshake phase, where
+ * peerLock is not needed. */
+void wolfssl_local_DtlsGetCookiePeer(const WOLFSSL* ssl, DtlsCookiePeer* peer)
+{
+    peer->sa = ssl->buffers.dtlsCtx.peer.sa;
+    peer->sz = ssl->buffers.dtlsCtx.peer.sz;
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(OPENSSL_EXTRA) && \
+    !defined(NO_BIO)
+    /* A peer native I/O stored did not send what the BIO read. */
+    if (((ssl->CBIORecv == SslBioReceive) ||
+            (ssl->CBIORecv == wolfSSL_BioReceive)) &&
+            !ssl->buffers.dtlsCtx.userSet)
+        peer->sz = 0;
+    if (peer->sz == 0) {
+        peer->sa = &peer->from;
+        peer->sz = (unsigned int)wolfSSL_BIO_dgram_get_peer(ssl->biord,
+            &peer->from);
+    }
+#endif
+}
+#endif
+
 
 #ifdef USE_WOLFSSL_IO
 

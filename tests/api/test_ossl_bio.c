@@ -1642,6 +1642,281 @@ int test_wolfSSL_BIO_datagram_empty(void)
     return EXPECT_RESULT();
 }
 
+#ifdef TEST_BIO_DGRAM_DTLS
+#ifdef WOLFSSL_IPV6
+/* Whether this host has an IPv6 loopback to test over. */
+static int test_bio_dgram_has_ipv6(void)
+{
+    SOCKET_T fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    SOCKADDR_IN6 sin6;
+    int ret = 0;
+
+    if (fd != SOCKET_INVALID) {
+        XMEMSET(&sin6, 0, sizeof(sin6));
+        sin6.sin6_family = AF_INET6;
+        sin6.sin6_addr = in6addr_loopback;
+        ret = (bind(fd, (const struct sockaddr*)&sin6,
+            (socklen_t)sizeof(sin6)) == 0);
+        CloseSocket(fd);
+    }
+    return ret;
+}
+#endif
+
+/* A transport over a datagram BIO that can stop telling the sender. */
+struct test_bio_dgram_relay {
+    WOLFSSL_BIO* dgram;
+    int blind;
+};
+
+static int test_bio_dgram_relay_read(WOLFSSL_BIO* bio, char* buf, int len)
+{
+    struct test_bio_dgram_relay* relay =
+        (struct test_bio_dgram_relay*)wolfSSL_BIO_get_data(bio);
+    int n = wolfSSL_BIO_read(relay->dgram, buf, len);
+
+    bio->flags &= ~WOLFSSL_BIO_FLAG_RETRY;
+    if ((n < 0) && (relay->dgram->flags & WOLFSSL_BIO_FLAG_RETRY))
+        bio->flags |= WOLFSSL_BIO_FLAG_RETRY;
+    return n;
+}
+
+static int test_bio_dgram_relay_write(WOLFSSL_BIO* bio, const char* buf,
+    int len)
+{
+    struct test_bio_dgram_relay* relay =
+        (struct test_bio_dgram_relay*)wolfSSL_BIO_get_data(bio);
+
+    return wolfSSL_BIO_write(relay->dgram, buf, len);
+}
+
+static long test_bio_dgram_relay_ctrl(WOLFSSL_BIO* bio, int cmd, long larg,
+    void* parg)
+{
+    struct test_bio_dgram_relay* relay =
+        (struct test_bio_dgram_relay*)wolfSSL_BIO_get_data(bio);
+
+    if ((cmd == BIO_CTRL_DGRAM_GET_PEER) && relay->blind)
+        return 0;
+    return wolfSSL_BIO_ctrl(relay->dgram, cmd, larg, parg);
+}
+
+/* Have the memio client queue its next flight, through any pending crypto. */
+static int test_bio_dgram_client_flight(WOLFSSL* ssl_c,
+    const struct test_memio_ctx* test_ctx)
+{
+    int ret;
+    int err;
+    int i = 0;
+
+    do {
+        ret = wolfSSL_connect(ssl_c);
+        err = wolfSSL_get_error(ssl_c, ret);
+    } while ((err == WC_NO_ERR_TRACE(WC_PENDING_E)) && (++i < 20) &&
+        test_bio_dgram_retry(ssl_c, ret));
+    return ((ret == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) &&
+        (err == WOLFSSL_ERROR_WANT_READ) &&
+        (test_ctx->s_msg_count > 0)) ? 0 : -1;
+}
+
+/* A receive callback of the application's that reads through the BIO. */
+static int test_bio_dgram_app_recv(WOLFSSL* ssl, char* buf, int sz, void* ctx)
+{
+    return wolfSSL_BioReceive(ssl, buf, sz, ctx);
+}
+
+/* Have the server read the queued ClientHello through bio and refuse its
+ * cookie: DTLS 1.2 asks for one again, DTLS 1.3 drops the ClientHello or
+ * answers with an alert only. */
+static int test_bio_dgram_cookie_refused(WOLFSSL* ssl_s,
+    struct test_memio_ctx* test_ctx, WOLFSSL_BIO* bio, char* buf, int bufSz,
+    int dtls13)
+{
+    EXPECT_DECLS;
+    int n;
+
+    ExpectIntEQ(test_bio_dgram_send_queued(test_ctx, bio), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    n = wolfSSL_BIO_read(bio, buf, bufSz);
+    if (!dtls13) {
+        ExpectIntGT(n, DTLS_RECORD_HEADER_SZ);
+        ExpectIntEQ(buf[0], handshake);
+        ExpectIntEQ(buf[DTLS_RECORD_HEADER_SZ], hello_verify_request);
+        n = wolfSSL_BIO_read(bio, buf, bufSz);
+    }
+    else if (n > 0) {
+        ExpectIntEQ(n, DTLS_RECORD_HEADER_SZ + ALERT_SIZE);
+        ExpectIntEQ(buf[0], alert);
+        n = wolfSSL_BIO_read(bio, buf, bufSz);
+    }
+    /* Nothing more is waiting, which is not an error. */
+    ExpectIntLT(n, 0);
+    ExpectIntNE(wolfSSL_BIO_should_retry(bio), 0);
+    return EXPECT_RESULT();
+}
+
+static int test_bio_dgram_cookie_peer(method_provider method_c,
+    method_provider method_s, int dtls13, int family)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    SOCKET_T fdS = SOCKET_INVALID, fdA = SOCKET_INVALID, fdB = SOCKET_INVALID;
+    WOLFSSL_BIO_ADDR sinS, sinA, sinB;
+    WOLFSSL_BIO *bioA = NULL, *bioB = NULL, *head = NULL;
+    WOLFSSL_BIO_METHOD* meth = NULL;
+    struct test_bio_dgram_relay relay;
+    CallbackIORecv bioRecv = NULL;
+    int headSet = 0;
+    char* buf = NULL;
+    const int bufSz = 4096;
+    WOLFSSL_BIO_ADDR peer;
+    unsigned int peerSz = (unsigned int)sizeof(peer);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&relay, 0, sizeof(relay));
+    StartTCP();
+
+    ExpectNotNull(buf = (char*)XMALLOC((size_t)bufSz, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(test_bio_dgram_socket(&fdS, &sinS, family), 0);
+    ExpectIntEQ(test_bio_dgram_socket(&fdA, &sinA, family), 0);
+    ExpectIntEQ(test_bio_dgram_socket(&fdB, &sinB, family), 0);
+    ExpectIntEQ(test_bio_dgram_peer(&bioA, fdA, &sinS), 0);
+    ExpectIntEQ(test_bio_dgram_peer(&bioB, fdB, &sinS), 0);
+    ExpectIntEQ(test_bio_dgram_server(&ctx_s, &ssl_s, fdS, method_s), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, NULL, &ssl_c, NULL,
+        method_c, NULL), 0);
+
+    /* The server reads through a relay; ssl_s frees it, the test its BIO. */
+    ExpectNotNull(relay.dgram = wolfSSL_BIO_new_dgram(fdS, 0 /* closeF */));
+    ExpectNotNull(meth = wolfSSL_BIO_meth_new(WOLFSSL_BIO_UNDEF, "relay"));
+    ExpectIntEQ(wolfSSL_BIO_meth_set_read(meth, test_bio_dgram_relay_read),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_BIO_meth_set_write(meth, test_bio_dgram_relay_write),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_BIO_meth_set_ctrl(meth, test_bio_dgram_relay_ctrl),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(head = wolfSSL_BIO_new(meth));
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_BIO_set_data(head, &relay);
+        wolfSSL_set_bio(ssl_s, head, head);
+        bioRecv = ssl_s->CBIORecv;
+        headSet = 1;
+    }
+
+    /* The server answers the first ClientHello, from A, with a cookie. */
+    ExpectIntEQ(test_bio_dgram_client_flight(ssl_c, &test_ctx), 0);
+    ExpectIntEQ(test_bio_dgram_to_server(&test_ctx, bioA), 0);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(test_bio_dgram_to_client(&test_ctx, bioA, buf, bufSz), 0);
+
+    /* The ClientHello carrying A's cookie arrives from B. */
+    ExpectIntEQ(test_bio_dgram_client_flight(ssl_c, &test_ctx), 0);
+    ExpectIntEQ(test_bio_dgram_cookie_refused(ssl_s, &test_ctx, bioB, buf,
+        bufSz, dtls13), TEST_SUCCESS);
+    /* The BIO tells the sender. The server's own peer is not touched. */
+    ExpectIntEQ(BIO_dgram_get_peer(head, &peer),
+        (int)test_bio_dgram_addr_len(&sinB));
+    ExpectIntEQ(test_bio_dgram_addr_eq(&peer, &sinB, sizeof(sinB)), 1);
+    ExpectIntNE(wolfSSL_dtls_get_peer(ssl_s, &peer, &peerSz), WOLFSSL_SUCCESS);
+
+    /* The same through a receive callback of the application's. */
+    wolfSSL_SSLSetIORecv(ssl_s, test_bio_dgram_app_recv);
+    ExpectIntEQ(test_bio_dgram_cookie_refused(ssl_s, &test_ctx, bioB, buf,
+        bufSz, dtls13), TEST_SUCCESS);
+
+    /* From A it is refused too when the BIO does not tell the sender... */
+    relay.blind = 1;
+    ExpectIntEQ(test_bio_dgram_cookie_refused(ssl_s, &test_ctx, bioA, buf,
+        bufSz, dtls13), TEST_SUCCESS);
+    relay.blind = 0;
+
+    /* ...or when a receive that is not the BIO's stored another peer... */
+    ExpectIntEQ(wolfSSL_dtls_set_peer(ssl_s, &sinS,
+        (unsigned int)test_bio_dgram_addr_len(&sinS)), WOLFSSL_SUCCESS);
+    if (ssl_s != NULL)
+        ssl_s->buffers.dtlsCtx.userSet = 0;
+    ExpectIntEQ(test_bio_dgram_cookie_refused(ssl_s, &test_ctx, bioA, buf,
+        bufSz, dtls13), TEST_SUCCESS);
+
+    /* ...or when the application set one, also when the BIO receives. */
+    wolfSSL_SSLSetIORecv(ssl_s, bioRecv);
+    if (ssl_s != NULL)
+        ssl_s->buffers.dtlsCtx.userSet = 1;
+    ExpectIntEQ(test_bio_dgram_cookie_refused(ssl_s, &test_ctx, bioA, buf,
+        bufSz, dtls13), TEST_SUCCESS);
+
+    /* A peer native I/O left is not who sent to the BIO, read through the
+     * public receive too: from A the ClientHello is accepted and the handshake
+     * completes. */
+    wolfSSL_SSLSetIORecv(ssl_s, wolfSSL_BioReceive);
+    if (ssl_s != NULL)
+        ssl_s->buffers.dtlsCtx.userSet = 0;
+    ExpectIntEQ(test_bio_dgram_to_server(&test_ctx, bioA), 0);
+    ExpectIntEQ(test_bio_dgram_handshake(ssl_c, ssl_s, &test_ctx, bioA, buf,
+        bufSz), 0);
+    ExpectIntEQ(BIO_dgram_get_peer(wolfSSL_SSL_get_rbio(ssl_s), &peer),
+        (int)test_bio_dgram_addr_len(&sinA));
+    ExpectIntEQ(test_bio_dgram_addr_eq(&peer, &sinA, sizeof(sinA)), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    if (!headSet)
+        wolfSSL_BIO_free(head);
+    wolfSSL_BIO_free(relay.dgram);
+    wolfSSL_BIO_meth_free(meth);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wolfSSL_BIO_free(bioA);
+    wolfSSL_BIO_free(bioB);
+    if (fdA != SOCKET_INVALID)
+        CloseSocket(fdA);
+    if (fdB != SOCKET_INVALID)
+        CloseSocket(fdB);
+    if (fdS != SOCKET_INVALID)
+        CloseSocket(fdS);
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    return EXPECT_RESULT();
+}
+#endif /* TEST_BIO_DGRAM_DTLS */
+
+/* A DTLS server reading through an unconnected datagram BIO binds its cookie
+ * to the sender: the cookie returned from another address does not complete
+ * the handshake. */
+int test_wolfSSL_BIO_datagram_cookie_peer(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_BIO_DGRAM_DTLS
+#ifdef TEST_BIO_DGRAM_DTLS12
+    ExpectIntEQ(test_bio_dgram_cookie_peer(wolfDTLSv1_2_client_method,
+        wolfDTLSv1_2_server_method, 0, AF_INET), TEST_SUCCESS);
+#ifdef WOLFSSL_IPV6
+    if (test_bio_dgram_has_ipv6()) {
+        ExpectIntEQ(test_bio_dgram_cookie_peer(wolfDTLSv1_2_client_method,
+            wolfDTLSv1_2_server_method, 0, AF_INET6), TEST_SUCCESS);
+    }
+#endif
+#endif
+#ifdef WOLFSSL_DTLS13
+    ExpectIntEQ(test_bio_dgram_cookie_peer(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method, 1, AF_INET), TEST_SUCCESS);
+#ifdef WOLFSSL_IPV6
+    if (test_bio_dgram_has_ipv6()) {
+        ExpectIntEQ(test_bio_dgram_cookie_peer(wolfDTLSv1_3_client_method,
+            wolfDTLSv1_3_server_method, 1, AF_INET6), TEST_SUCCESS);
+    }
+#endif
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_BIO_s_null(void)
 {
     EXPECT_DECLS;

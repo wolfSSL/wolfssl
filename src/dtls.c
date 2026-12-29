@@ -318,6 +318,7 @@ static int CreateDtls12Cookie(const WOLFSSL* ssl, const WolfSSL_CH* ch,
     int ret;
     /* The whole MAC. The cookie has room for less. */
     byte mac[DTLS_COOKIE_MAC_SZ];
+    DtlsCookiePeer peer;
     WC_DECLARE_VAR(cookieHmac, Hmac, 1, ssl->heap);
 
     if (secret == NULL || secretSz == 0) {
@@ -336,10 +337,8 @@ static int CreateDtls12Cookie(const WOLFSSL* ssl, const WolfSSL_CH* ch,
             ret = wc_HmacUpdate(cookieHmac, cookie, OPAQUE32_LEN);
         }
         if (ret == 0) {
-            /* peerLock not necessary. Still in handshake phase. */
-            ret = wc_HmacUpdate(cookieHmac,
-                   (const byte*)ssl->buffers.dtlsCtx.peer.sa,
-                                ssl->buffers.dtlsCtx.peer.sz);
+            wolfssl_local_DtlsGetCookiePeer(ssl, &peer);
+            ret = wc_HmacUpdate(cookieHmac, (const byte*)peer.sa, peer.sz);
         }
         if (ret == 0)
             ret = wc_HmacUpdate(cookieHmac, (byte*)ch->pv, OPAQUE16_LEN);
