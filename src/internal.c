@@ -48229,12 +48229,23 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         return ret;
     }
 
+    /* Returns 1 when the context has the default ticket encryption callback. */
+    int IsDefTicketEncCb(const WOLFSSL_CTX* ctx)
+    {
+    #if !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_WOLFSSL_SERVER)
+        return ctx->ticketEncCb == DefTicketEncCb;
+    #else
+        (void)ctx;
+        return 0;
+    #endif
+    }
+
     /* Returns 1 when the default ticket encryption callback is in use with a
      * hint of at least half the key lifetime. */
     int DefTicketHintTooLarge(WOLFSSL* ssl)
     {
     #if !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_WOLFSSL_SERVER)
-        return ssl->ctx->ticketEncCb == DefTicketEncCb &&
+        return IsDefTicketEncCb(ssl->ctx) &&
                2 * ssl->ctx->ticketHint >= WOLFSSL_TICKET_KEY_LIFETIME;
     #else
         (void)ssl;

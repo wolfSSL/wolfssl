@@ -14205,6 +14205,25 @@ static int test_ticket_cb(WOLFSSL* ssl, int enc, const unsigned char* in,
     return WOLFSSL_TICKET_RET_OK;
 }
 
+/* Only set, never called */
+static int test_ticket_enc_cb(WOLFSSL* ssl,
+    unsigned char keyName[WOLFSSL_TICKET_NAME_SZ],
+    unsigned char iv[WOLFSSL_TICKET_IV_SZ],
+    unsigned char mac[WOLFSSL_TICKET_MAC_SZ], int enc, unsigned char* ticket,
+    int inLen, int* outLen, void* ctx)
+{
+    (void)ssl;
+    (void)keyName;
+    (void)iv;
+    (void)mac;
+    (void)enc;
+    (void)ticket;
+    (void)inLen;
+    (void)outLen;
+    (void)ctx;
+    return WOLFSSL_TICKET_RET_FATAL;
+}
+
 #if !defined(NO_PSK) && defined(WOLFSSL_TLS13)
 /* Records the identity and finds no key */
 static unsigned int test_ticket_cb_psk(WOLFSSL* ssl, const char* identity,
@@ -14426,7 +14445,8 @@ int test_tls_ticket_cb_errors(void)
     return EXPECT_RESULT();
 }
 
-/* Setting one ticket callback clears the other, and NULL turns tickets off. */
+/* A ticket callback can not replace one the application set with the other
+ * setter, and NULL turns tickets off. */
 int test_tls_ticket_cb_set(void)
 {
     EXPECT_DECLS;
@@ -14450,16 +14470,33 @@ int test_tls_ticket_cb_set(void)
             &ssl_s, testTicketCbMethods[i].client,
             testTicketCbMethods[i].server), 0);
         ExpectIntEQ(wolfSSL_CTX_set_TicketEncCtx(ctx_s, &t), WOLFSSL_SUCCESS);
+        /* Replaces the default encryption callback */
         ExpectIntEQ(wolfSSL_CTX_set_TicketCb(ctx_s, test_ticket_cb),
             WOLFSSL_SUCCESS);
         if (ctx_s != NULL) {
             ExpectNull(ctx_s->ticketEncCb);
         }
+        ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, test_ticket_enc_cb),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+    #ifdef OPENSSL_EXTRA
+        ExpectIntEQ(wolfSSL_CTX_set_tlsext_ticket_key_cb(ctx_s, NULL),
+            WOLFSSL_FAILURE);
+    #endif
         ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, NULL), WOLFSSL_SUCCESS);
         if (ctx_s != NULL) {
             ExpectNull(ctx_s->ticketCb);
         }
+        ExpectIntEQ(wolfSSL_CTX_set_TicketCb(ctx_s, test_ticket_cb),
+            WOLFSSL_SUCCESS);
         ExpectIntEQ(wolfSSL_CTX_set_TicketCb(ctx_s, NULL), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_set_TicketEncCb(ctx_s, test_ticket_enc_cb),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_set_TicketCb(ctx_s, test_ticket_cb),
+            WC_NO_ERR_TRACE(BAD_STATE_E));
+        ExpectIntEQ(wolfSSL_CTX_set_TicketCb(ctx_s, NULL), WOLFSSL_SUCCESS);
+        if (ctx_s != NULL) {
+            ExpectNull(ctx_s->ticketEncCb);
+        }
         ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
 
         /* No ticket callback: the handshake completes with no ticket */

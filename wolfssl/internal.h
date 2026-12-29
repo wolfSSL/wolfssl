@@ -2574,6 +2574,7 @@ WOLFSSL_LOCAL void CopyDecodedName(WOLFSSL_X509_NAME* name, DecodedCert* dCert, 
 #endif
 WOLFSSL_LOCAL int  SetupTicket(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  CreateTicket(WOLFSSL* ssl);
+WOLFSSL_LOCAL int  IsDefTicketEncCb(const WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL int  DefTicketHintTooLarge(WOLFSSL* ssl);
 WOLFSSL_LOCAL int  HaveTicketCb(const WOLFSSL_CTX* ctx);
 WOLFSSL_LOCAL word32 GetTicketHint(const WOLFSSL* ssl);

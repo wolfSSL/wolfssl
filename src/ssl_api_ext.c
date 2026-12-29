@@ -1660,12 +1660,12 @@ int wolfSSL_NoTicketTLSv12(WOLFSSL* ssl)
 
 /* Set the session ticket encryption callback on the context.
  *
- * Replaces the callback set with wolfSSL_CTX_set_TicketCb().
- *
  * @param [in] ctx  SSL/TLS context object.
- * @param [in] cb   Session ticket encryption callback.
+ * @param [in] cb   Session ticket encryption callback. NULL turns tickets off.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  BAD_FUNC_ARG when ctx is NULL.
+ * @return  BAD_STATE_E when cb is not NULL and wolfSSL_CTX_set_TicketCb() set
+ *          a callback.
  */
 int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx, SessionTicketEncCb cb)
 {
@@ -1673,6 +1673,9 @@ int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx, SessionTicketEncCb cb)
 
     if (ctx == NULL) {
         ret = BAD_FUNC_ARG;
+    }
+    else if (cb != NULL && ctx->ticketCb != NULL) {
+        ret = BAD_STATE_E;
     }
     else {
         ctx->ticketEncCb = cb;
@@ -1684,12 +1687,14 @@ int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx, SessionTicketEncCb cb)
 
 /* Set the callback that writes and reads the whole session ticket.
  *
- * Replaces the callback set with wolfSSL_CTX_set_TicketEncCb().
+ * Replaces the default ticket encryption callback.
  *
  * @param [in] ctx  SSL/TLS context object.
  * @param [in] cb   Session ticket callback. NULL turns tickets off.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  BAD_FUNC_ARG when ctx is NULL.
+ * @return  BAD_STATE_E when cb is not NULL and the application set a ticket
+ *          encryption callback.
  */
 int wolfSSL_CTX_set_TicketCb(WOLFSSL_CTX* ctx, SessionTicketCb cb)
 {
@@ -1697,6 +1702,10 @@ int wolfSSL_CTX_set_TicketCb(WOLFSSL_CTX* ctx, SessionTicketCb cb)
 
     if (ctx == NULL) {
         ret = BAD_FUNC_ARG;
+    }
+    else if (cb != NULL && ctx->ticketEncCb != NULL &&
+             !IsDefTicketEncCb(ctx)) {
+        ret = BAD_STATE_E;
     }
     else {
         ctx->ticketCb = cb;
@@ -2962,15 +2971,17 @@ static int wolfSSL_TicketKeyCb(WOLFSSL* ssl,
  * @param [in] ctx  SSL/TLS context object.
  * @param [in] cb   OpenSSL session ticket key callback.
  * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when wolfSSL_CTX_set_TicketCb() set a callback.
  */
 int wolfSSL_CTX_set_tlsext_ticket_key_cb(WOLFSSL_CTX *ctx, ticketCompatCb cb)
 {
+    if (ctx->ticketCb != NULL)
+        return WOLFSSL_FAILURE;
 
     /* Set the ticket encryption callback to be a wrapper around OpenSSL
      * callback.
      */
     ctx->ticketEncCb = wolfSSL_TicketKeyCb;
-    ctx->ticketCb = NULL;
     ctx->ticketEncWrapCb = cb;
 
     return WOLFSSL_SUCCESS;

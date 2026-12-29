@@ -15856,14 +15856,18 @@ int wolfSSL_send_SessionTicket(WOLFSSL* ssl);
 /*!
     \brief This function sets the session ticket key encrypt callback function
     for a server to support session tickets as specified in RFC 5077. It
-    replaces the callback set with wolfSSL_CTX_set_TicketCb().
+    fails when a callback was set with wolfSSL_CTX_set_TicketCb(): clear it
+    first with wolfSSL_CTX_set_TicketCb(ctx, NULL).
 
     \return SSL_SUCCESS will be returned upon successfully setting the session.
     \return BAD_FUNC_ARG will be returned on failure. This is caused by passing
     invalid arguments to the function.
+    \return BAD_STATE_E will be returned when cb is not NULL and a callback
+    was set with wolfSSL_CTX_set_TicketCb().
 
     \param ctx pointer to the WOLFSSL_CTX object, created with wolfSSL_CTX_new().
-    \param cb user callback function to encrypt/decrypt session tickets
+    \param cb user callback function to encrypt/decrypt session tickets. NULL
+    turns session tickets off.
     \param ssl(Callback) pointer to the WOLFSSL object, created with
     wolfSSL_new()
     \param key_name(Callback) unique key name for this ticket context, should
@@ -15912,12 +15916,16 @@ int wolfSSL_CTX_set_TicketEncCb(WOLFSSL_CTX* ctx,
     \brief This function sets a session ticket callback that writes and
     reads the whole ticket. wolfSSL adds no key name, IV, length or MAC:
     the ticket is what the callback writes. For server side use. It replaces
-    the callback set with wolfSSL_CTX_set_TicketEncCb(), and that function
-    replaces this one.
+    the default ticket encryption callback. It fails when the application set
+    a callback with wolfSSL_CTX_set_TicketEncCb() or
+    wolfSSL_CTX_set_tlsext_ticket_key_cb(): clear it first with
+    wolfSSL_CTX_set_TicketEncCb(ctx, NULL).
 
     \return WOLFSSL_SUCCESS will be returned upon successfully setting the
     callback.
     \return BAD_FUNC_ARG will be returned when ctx is NULL.
+    \return BAD_STATE_E will be returned when cb is not NULL and the
+    application set a ticket encryption callback.
 
     \param ctx pointer to the WOLFSSL_CTX object, created with
     wolfSSL_CTX_new().
