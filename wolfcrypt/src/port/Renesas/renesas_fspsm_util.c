@@ -223,7 +223,7 @@ static int fspsm_ServerKeyExVerify(uint32_t type, WOLFSSL* ssl,
                                    const uint8_t* sig,
                                    uint32_t sigSz, void* ctx)
 {
-    int ret = WOLFSSL_FAILURE;
+    int ret;
     FSPSM_ST* cbInfo = (FSPSM_ST*)ctx;
     byte qx[MAX_ECC_BYTES], qy[MAX_ECC_BYTES];
     byte *peerkey = NULL;
@@ -234,7 +234,7 @@ static int fspsm_ServerKeyExVerify(uint32_t type, WOLFSSL* ssl,
     /* sanity check */
     if (ssl == NULL || sig == NULL || cbInfo == NULL ||
             cbInfo->internal == NULL)
-        return ret;
+        return BAD_FUNC_ARG;
 
     /* export public peer public key */
     ret = wc_ecc_export_public_raw(ssl->peerEccKey, qx, &qxLen, qy, &qyLen);
@@ -249,7 +249,7 @@ static int fspsm_ServerKeyExVerify(uint32_t type, WOLFSSL* ssl,
                                                     DYNAMIC_TYPE_TMP_BUFFER);
     if (peerkey == NULL) {
         WOLFSSL_MSG("failed to malloc ecc key");
-        return WOLFSSL_FAILURE;
+        return MEMORY_E;
     }
 
     XMEMSET(peerkey, 0, (3 + 1 + qxLen + qyLen));
@@ -406,7 +406,7 @@ int fspsm_EccSharedSecret(WOLFSSL* ssl, ecc_key* otherKey,
     if (ssl == NULL || pubKeyDer == NULL || pubKeySz == NULL ||
         out == NULL || outlen == NULL || cbInfo == NULL ||
         cbInfo->internal == NULL)
-      return WOLFSSL_FAILURE;
+      return BAD_FUNC_ARG;
 
     WOLFSSL_PKMSG("PK ECC PMS: Side %s, Peer Curve %d\n",
         side == WOLFSSL_CLIENT_END ? "client" : "server", otherKey->dp->id);
@@ -627,7 +627,7 @@ int wc_fspsm_Sha256GenerateHmac(const WOLFSSL *ssl,
                 digest);
 
     if (ret != FSP_SUCCESS)
-        ret = WOLFSSL_FAILURE;
+        ret = WC_HW_E;
 
     /* unlock hw */
     wc_fspsm_hw_unlock();
