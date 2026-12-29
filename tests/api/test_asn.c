@@ -8814,6 +8814,74 @@ int test_wc_MakeCertReq_custom_oid_size(void)
     return EXPECT_RESULT();
 }
 
+/* Name values with their own length are not NUL terminated strings. */
+int test_SetName_value_lengths(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_ASN) && defined(WOLFSSL_CERT_GEN) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL) || \
+     defined(WOLFSSL_TEST_CERT) || defined(WOLFSSL_PUBLIC_ASN)) && \
+    (defined(WOLFSSL_MULTI_ATTRIB) || defined(WOLFSSL_CUSTOM_OID))
+    CertName name;
+    byte     der[64];
+#ifdef WOLFSSL_MULTI_ATTRIB
+    static const byte multiDer[] = {
+        0x30, 0x0e, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x55, 0x04, 0x0b,
+        0x0c, 0x03, 0x41, 0x00, 0x42
+    };
+#endif
+#ifdef WOLFSSL_CUSTOM_OID
+    static byte oid[] = { 0x2a, 0x03, 0x04 };
+    static const byte vals[][3] = {
+        { 0x41, 0x42, 0x43 }, { 0x41, 0x00, 0x42 }, { 0x00, 0x41, 0x42 }
+    };
+    static const byte customHdr[] = {
+        0x30, 0x0e, 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x2a, 0x03, 0x04,
+        0x0c, 0x03
+    };
+    byte*  val = NULL;
+    int    i;
+#endif
+
+#ifdef WOLFSSL_MULTI_ATTRIB
+    XMEMSET(&name, 0, sizeof(name));
+    name.name[0].sz = 3;
+    name.name[0].id = ASN_ORGUNIT_NAME;
+    name.name[0].type = CTC_UTF8;
+    XMEMCPY(name.name[0].value, "A\0B", 3);
+    ExpectIntEQ(SetName(der, sizeof(der), &name), (int)sizeof(multiDer));
+    ExpectBufEQ(der, multiDer, sizeof(multiDer));
+#endif
+
+#ifdef WOLFSSL_CUSTOM_OID
+    /* Allocated to size so that a read past the end is seen. */
+    ExpectNotNull(val = (byte*)XMALLOC(sizeof(vals[0]), HEAP_HINT,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    XMEMSET(&name, 0, sizeof(name));
+    name.custom.oid = oid;
+    name.custom.oidSz = (int)sizeof(oid);
+    name.custom.enc = CTC_UTF8;
+    name.custom.val = val;
+    for (i = 0; (val != NULL) && (i < (int)XELEM_CNT(vals)); i++) {
+        XMEMCPY(val, vals[i], sizeof(vals[i]));
+        name.custom.valSz = (int)sizeof(vals[i]);
+        ExpectIntEQ(SetName(der, sizeof(der), &name),
+            (int)(sizeof(customHdr) + sizeof(vals[i])));
+        ExpectBufEQ(der, customHdr, sizeof(customHdr));
+        ExpectBufEQ(der + sizeof(customHdr), vals[i], sizeof(vals[i]));
+    }
+    /* No value and an empty value are left out. */
+    name.custom.valSz = 0;
+    ExpectIntEQ(SetName(der, sizeof(der), &name), 2);
+    name.custom.val = NULL;
+    name.custom.valSz = 3;
+    ExpectIntEQ(SetName(der, sizeof(der), &name), 2);
+    XFREE(val, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
 #if defined(WOLF_CRYPTO_CB) && !defined(WOLF_CRYPTO_CB_ONLY_SHA256)
     #if defined(TEST_SIGN_CERT_BOUNDS_ECC) && defined(HAVE_ECC_SIGN) && \
         !defined(WOLF_CRYPTO_CB_ONLY_ECC)

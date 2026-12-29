@@ -481,7 +481,7 @@ def run_config(cfg: Config, opts: argparse.Namespace) -> tuple[str | None,
     # hop. Measured across this pool, the jobserver default also utilizes
     # the CPUs better than a capped -j (configs' serial phases - configure,
     # link - get backfilled by other configs' compile jobs).
-    make = ["make"] + flags
+    make = ["nice", "make"] + flags
     steps: list[tuple[str, list[str] | Callable[[], object]]] = []
     if cfg.user_settings:
         # Staged before configure; --enable-usersettings builds pick it up

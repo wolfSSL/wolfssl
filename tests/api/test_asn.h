@@ -93,6 +93,7 @@ int test_wc_AltNameNewEx(void);
 
 int test_wc_MakeCertReq_version(void);
 int test_wc_MakeCertReq_custom_oid_size(void);
+int test_SetName_value_lengths(void);
 int test_wc_SignCert_hash_devId(void);
 int test_wc_ParseCert_CaSelfSigned(void);
 int test_dual_alg_verify_name(void);
@@ -175,6 +176,7 @@ int test_wc_MakeCRL_ex2(void);
     TEST_DECL_GROUP("asn", test_wc_AltNameNewEx),                   \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_version),            \
     TEST_DECL_GROUP("asn", test_wc_MakeCertReq_custom_oid_size),    \
+    TEST_DECL_GROUP("asn", test_SetName_value_lengths),             \
     TEST_DECL_GROUP("asn", test_wc_SignCert_hash_devId),            \
     TEST_DECL_GROUP("asn", test_wc_ParseCert_CaSelfSigned),         \
     TEST_DECL_GROUP("asn", test_dual_alg_verify_name),              \

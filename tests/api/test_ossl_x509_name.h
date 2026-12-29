@@ -35,6 +35,14 @@ int test_wolfSSL_X509_NAME_oneline_escape(void);
 int test_wolfSSL_X509_NAME_oneline_embedded_nul(void);
 int test_wolfSSL_X509_NAME_printable_attrs(void);
 int test_i2d_X509_NAME_oom(void);
+int test_wolfSSL_X509_NAME_title_description(void);
+int test_wolfSSL_X509_NAME_bit_string(void);
+int test_wolfSSL_X509_NAME_unknown_attr(void);
+int test_wolfSSL_X509_NAME_attr_encoding(void);
+int test_wolfSSL_X509_NAME_unknown_attr_oom(void);
+int test_wolfSSL_X509_NAME_unknown_attr_limits(void);
+int test_wolfSSL_X509_NAME_unknown_attr_issuer(void);
+int test_wolfSSL_X509_NAME_unknown_attr_cert(void);
 
 #define TEST_OSSL_X509_NAME_DECLS                                              \
     TEST_DECL_GROUP("ossl_x509_name", test_wolfSSL_X509_NAME_get_entry),       \
@@ -50,6 +58,19 @@ int test_i2d_X509_NAME_oom(void);
     TEST_DECL_GROUP("ossl_x509_name",                                          \
         test_wolfSSL_X509_NAME_oneline_embedded_nul),                          \
     TEST_DECL_GROUP("ossl_x509_name", test_wolfSSL_X509_NAME_printable_attrs), \
-    TEST_DECL_GROUP("ossl_x509_name", test_i2d_X509_NAME_oom)
+    TEST_DECL_GROUP("ossl_x509_name", test_i2d_X509_NAME_oom),                 \
+    TEST_DECL_GROUP("ossl_x509_name",                                          \
+        test_wolfSSL_X509_NAME_title_description),                             \
+    TEST_DECL_GROUP("ossl_x509_name", test_wolfSSL_X509_NAME_bit_string),      \
+    TEST_DECL_GROUP("ossl_x509_name", test_wolfSSL_X509_NAME_unknown_attr),    \
+    TEST_DECL_GROUP("ossl_x509_name", test_wolfSSL_X509_NAME_attr_encoding),   \
+    TEST_DECL_GROUP("ossl_x509_name",                                          \
+        test_wolfSSL_X509_NAME_unknown_attr_oom),                              \
+    TEST_DECL_GROUP("ossl_x509_name",                                          \
+        test_wolfSSL_X509_NAME_unknown_attr_limits),                           \
+    TEST_DECL_GROUP("ossl_x509_name",                                          \
+        test_wolfSSL_X509_NAME_unknown_attr_issuer),                           \
+    TEST_DECL_GROUP("ossl_x509_name",                                          \
+        test_wolfSSL_X509_NAME_unknown_attr_cert)
 
 #endif /* WOLFCRYPT_TEST_OSSL_X509_NAME_H */

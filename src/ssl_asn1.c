@@ -6252,7 +6252,8 @@ int wc_OBJ_sn2nid(const char *sn)
      *
      * o ASN1 object to get NID of
      *
-     * Return NID on success and a negative value on failure
+     * Return NID on success, WC_NID_undef for a name attribute without one and
+     * a negative value on failure
      */
     int wolfSSL_OBJ_obj2nid(const WOLFSSL_ASN1_OBJECT *o)
     {
@@ -6279,6 +6280,10 @@ int wc_OBJ_sn2nid(const char *sn)
 
         if (o->nid > 0)
             return o->nid;
+        /* The parser sets the NID of a name attribute it knows. There are no
+         * encodings of these to compare and OID sums are not unique. */
+        if (o->grp == oidCertNameType)
+            return WC_NID_undef;
         if ((ret = GetObjectId(o->obj, &idx, &oid,
                                     (word32)o->grp, o->objSz)) < 0) {
             if (ret == WC_NO_ERR_TRACE(ASN_OBJECT_ID_E)) {

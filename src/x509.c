@@ -4545,6 +4545,95 @@ char* wolfSSL_X509_NAME_oneline(WOLFSSL_X509_NAME* name, char* in, int sz)
 }
 
 #ifdef OPENSSL_EXTRA
+/* Get the OID of a name entry's object as text.
+ *
+ * The text is the OID in dotted form. An OID with an arc too big to convert is
+ * a '#' and its content bytes in hex, so that different OIDs always have
+ * different text.
+ *
+ * @param [in]  obj    Object of name entry.
+ * @param [out] out    Buffer to hold NUL terminated text. NULL to only get the
+ *                     length.
+ * @param [in]  outSz  Length of buffer in bytes.
+ * @return  Length of text, excluding the NUL terminator, on success.
+ * @return  0 when the object has no OID.
+ * @return  BUFFER_E when the buffer is too small.
+ */
+static int X509NameEntryOidText(const WOLFSSL_ASN1_OBJECT* obj, char* out,
+    word32 outSz)
+{
+    static const char hexDigit[] = "0123456789ABCDEF";
+    word32 idx = 0;
+    int oidSz = 0;
+    int len;
+    int i;
+
+    if (GetASNObjectId(obj->obj, &idx, &oidSz, obj->objSz) != 0) {
+        return 0;
+    }
+
+    len = DecodePolicyOID(NULL, 0, obj->obj + idx, (word32)oidSz);
+    if (len > 0) {
+        if (out != NULL) {
+            len = DecodePolicyOID(out, outSz, obj->obj + idx, (word32)oidSz);
+        }
+        return len;
+    }
+
+    len = 1 + 2 * oidSz;
+    if (out != NULL) {
+        if (outSz <= (word32)len) {
+            return BUFFER_E;
+        }
+        *out++ = '#';
+        for (i = 0; i < oidSz; i++) {
+            *out++ = hexDigit[obj->obj[idx + (word32)i] >> 4];
+            *out++ = hexDigit[obj->obj[idx + (word32)i] & 0x0F];
+        }
+        *out = '\0';
+    }
+    return len;
+}
+#endif /* OPENSSL_EXTRA */
+
+#if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
+/* Get the type of a name entry as text from its object.
+ *
+ * @param [in]  obj    Object of name entry.
+ * @param [out] out    Buffer to hold NUL terminated text. NULL to only get the
+ *                     length.
+ * @param [in]  outSz  Length of buffer in bytes.
+ * @return  Length of short name or, when there is none, OID text on success.
+ *          OID text is only available with OPENSSL_EXTRA.
+ * @return  0 when the object has neither a short name nor an OID.
+ * @return  BUFFER_E when the buffer is too small.
+ */
+static int X509NameEntryTypeText(const WOLFSSL_ASN1_OBJECT* obj, char* out,
+    word32 outSz)
+{
+    int len;
+
+    if (obj == NULL) {
+        return 0;
+    }
+
+    len = (int)XSTRLEN(obj->sName);
+#ifdef OPENSSL_EXTRA
+    if (len == 0) {
+        return X509NameEntryOidText(obj, out, outSz);
+    }
+#endif
+    if (out != NULL) {
+        if (outSz <= (word32)len) {
+            return BUFFER_E;
+        }
+        XMEMCPY(out, obj->sName, (size_t)len + 1);
+    }
+    return len;
+}
+#endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
+
+#ifdef OPENSSL_EXTRA
 /* Given an X509_NAME, convert it to canonical form and then hash
  * with the provided hash type. Returns the first 4 bytes of the hash
  * as unsigned long on success, and 0 otherwise. */
@@ -4656,6 +4745,54 @@ unsigned long wolfSSL_X509_issuer_name_hash(const WOLFSSL_X509* x509)
 #endif /* OPENSSL_EXTRA */
 
 #if defined(OPENSSL_EXTRA) && defined(XSNPRINTF)
+/* Longest value of a name entry in wolfSSL_X509_get_name_oneline(). */
+#define X509_ONELINE_MAX_VALUE  79
+
+/* Write a name entry as "<type>=<value>".
+ *
+ * @param [in]  entry  Name entry.
+ * @param [out] out    Buffer to hold text. NULL to only get the length.
+ * @param [in]  outSz  Length of buffer in bytes.
+ * @return  Length of text, excluding any NUL terminator, on success.
+ * @return  WOLFSSL_FATAL_ERROR when the entry has no type or value.
+ */
+static int X509NameEntryOneline(const WOLFSSL_X509_NAME_ENTRY* entry, char* out,
+    int outSz)
+{
+    const char* val;
+    int typeSz;
+    int valSz;
+    int i;
+
+    val = (const char*)wolfSSL_ASN1_STRING_get0_data(
+        wolfSSL_X509_NAME_ENTRY_get_data(entry));
+    if (val == NULL) {
+        return WOLFSSL_FATAL_ERROR;
+    }
+    typeSz = X509NameEntryTypeText(entry->object, out, (word32)outSz);
+    if (typeSz <= 0) {
+        return WOLFSSL_FATAL_ERROR;
+    }
+
+    valSz = wolfSSL_ASN1_STRING_length(entry->value);
+    if (valSz > X509_ONELINE_MAX_VALUE) {
+        valSz = X509_ONELINE_MAX_VALUE;
+    }
+    /* The result is a string so a value ends at a NUL. */
+    for (i = 0; (i < valSz) && (val[i] != '\0'); i++) {
+    }
+    valSz = i;
+
+    if (out != NULL) {
+        if (typeSz + 1 + valSz > outSz) {
+            return WOLFSSL_FATAL_ERROR;
+        }
+        out[typeSz] = '=';
+        XMEMCPY(out + typeSz + 1, val, (size_t)valSz);
+    }
+    return typeSz + 1 + valSz;
+}
+
 /* Copies X509 subject name into a buffer, with comma-separated name entries
  *   (matching OpenSSL v1.0.0 format)
  * Example Output for Issuer:
@@ -4667,7 +4804,8 @@ char* wolfSSL_X509_get_name_oneline(WOLFSSL_X509_NAME* name, char* in, int sz)
 {
     int count, i;
     int totalLen = 0;
-    char tmpBuf[256];
+    int idx = 0;
+    char* out = in;
     WOLFSSL_ENTER("wolfSSL_X509_get_name_oneline");
 
     if (name == NULL) {
@@ -4681,89 +4819,27 @@ char* wolfSSL_X509_get_name_oneline(WOLFSSL_X509_NAME* name, char* in, int sz)
     }
     #endif
 
-    /* Loop through X509 name entries and copy new format to buffer */
+    /* Get the length of the string */
     count = wolfSSL_X509_NAME_entry_count(name);
     for (i = 0; i < count; i++) {
-        WOLFSSL_X509_NAME_ENTRY* entry;
-        int nameSz;
-        int strSz;
-        int strLen;
-        char *str;
-        const int tmpBufSz = sizeof(tmpBuf);
-        char buf[80];
-        const char* sn;
-
-        /* Get name entry and size */
-        entry = wolfSSL_X509_NAME_get_entry(name, i);
-        if (entry == NULL) {
-            WOLFSSL_MSG("wolfSSL_X509_NAME_get_entry failed");
+        int len = X509NameEntryOneline(wolfSSL_X509_NAME_get_entry(name, i),
+            NULL, 0);
+        if (len < 0) {
+            WOLFSSL_MSG("X509NameEntryOneline failed");
             return NULL;
         }
-        nameSz = wolfSSL_X509_NAME_get_text_by_NID(name, entry->nid, buf,
-                                                                   sizeof(buf));
-        if (nameSz < 0) {
-            WOLFSSL_MSG("wolfSSL_X509_NAME_get_text_by_NID failed");
-            return NULL;
-        }
-
-        /* Get short name */
-        sn = wolfSSL_OBJ_nid2sn(entry->nid);
-        if (sn == NULL) {
-            WOLFSSL_MSG("OBJ_nid2sn failed");
-            return NULL;
-        }
-
-        /* Copy sn and name text to buffer
-         * Add extra strSz for '=', ',', ' ' and '\0' characters in XSNPRINTF.
-         */
+        totalLen += len;
         if (i != count - 1) {
-            strSz = (int)XSTRLEN(sn) + nameSz + 4;
-            str = (char*)XMALLOC(strSz, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-            if (str == NULL) {
-                WOLFSSL_MSG("Memory error");
-                return NULL;
-            }
-            strLen = XSNPRINTF(str, (size_t)strSz, "%s=%s, ", sn, buf);
-            if ((strLen  < 0) || (strLen  >= strSz)) {
-                WOLFSSL_MSG("buffer overrun");
-                XFREE(str, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-                return NULL;
-            }
+            totalLen += 2; /* ", " */
         }
-        else {
-            /* Copy last name entry
-            * Add extra strSz for '=' and '\0' characters in XSNPRINTF.
-            */
-            strSz = (int)XSTRLEN(sn) + nameSz + 2;
-            str = (char*)XMALLOC(strSz, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-            if (str == NULL) {
-                WOLFSSL_MSG("Memory error");
-                return NULL;
-            }
-            strLen = XSNPRINTF(str, (size_t)strSz, "%s=%s", sn, buf);
-            if ((strLen  < 0) || (strLen  >= strSz)) {
-                WOLFSSL_MSG("buffer overrun");
-                XFREE(str, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-                return NULL;
-            }
-        }
-        /* Copy string to tmpBuf */
-        if (totalLen + strLen > tmpBufSz) {
-            WOLFSSL_MSG("buffer overrun");
-            XFREE(str, NULL, DYNAMIC_TYPE_TMP_BUFFER);
-            return NULL;
-        }
-        XMEMCPY(tmpBuf + totalLen, str, strLen);
-        totalLen += strLen;
-        XFREE(str, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     }
 
     /* Allocate space based on total string size if no buffer was provided */
     if (!in) {
-        in = (char*)XMALLOC(totalLen+1, NULL, DYNAMIC_TYPE_OPENSSL);
-        if (in == NULL) {
+        out = (char*)XMALLOC(totalLen+1, NULL, DYNAMIC_TYPE_OPENSSL);
+        if (out == NULL) {
             WOLFSSL_MSG("Memory error");
-            return in;
+            return NULL;
         }
     }
     else {
@@ -4773,10 +4849,17 @@ char* wolfSSL_X509_get_name_oneline(WOLFSSL_X509_NAME* name, char* in, int sz)
         }
     }
 
-    XMEMCPY(in, tmpBuf, totalLen); /* cppcheck-suppress uninitvar */
-    in[totalLen] = '\0';
+    for (i = 0; i < count; i++) {
+        idx += X509NameEntryOneline(wolfSSL_X509_NAME_get_entry(name, i),
+            out + idx, totalLen + 1 - idx);
+        if (i != count - 1) {
+            out[idx++] = ',';
+            out[idx++] = ' ';
+        }
+    }
+    out[idx] = '\0';
 
-    return in;
+    return out;
 }
 #endif
 
@@ -7011,6 +7094,11 @@ static const WOLFSSL_X509_NAME_ENTRY* GetEntryByNID(
     int i;
     const WOLFSSL_X509_NAME_ENTRY* ret = NULL;
 
+    /* Unset entries and attributes without a NID are all WC_NID_undef. */
+    if (nid == WC_NID_undef) {
+        return NULL;
+    }
+
     for (i = *idx; i < MAX_NAME_ENTRIES; i++) {
         if (name->entry[i].nid == nid) {
             ret = &name->entry[i];
@@ -7691,6 +7779,11 @@ int wolfSSL_X509_cmp(const WOLFSSL_X509 *a, const WOLFSSL_X509 *b)
 
         if (name == NULL) {
             return BAD_FUNC_ARG;
+        }
+
+        /* Attributes without a NID are found with their object. */
+        if (nid == WC_NID_undef) {
+            return WOLFSSL_FATAL_ERROR;
         }
 
         i = pos + 1; /* start search after index passed in */
@@ -14696,6 +14789,8 @@ static int ConvertNIDToWolfSSL(int nid)
         case WC_NID_postalCode: return ASN_POSTAL_CODE;
         case WC_NID_rfc822Mailbox: return ASN_RFC822_MAILBOX;
         case WC_NID_favouriteDrink: return ASN_FAVOURITE_DRINK;
+        case WC_NID_title: return ASN_TITLE;
+        case WC_NID_description: return ASN_DESCRIPTION;
         default:
             WOLFSSL_MSG("Attribute NID not found");
             return WOLFSSL_FATAL_ERROR;
@@ -14706,6 +14801,80 @@ static int ConvertNIDToWolfSSL(int nid)
 
 #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA) || \
     defined(OPENSSL_EXTRA_X509_SMALL)
+#ifdef OPENSSL_EXTRA
+/* Get the OID in the object of a name entry.
+ *
+ * @param [in]  entry  Name entry.
+ * @param [out] oidSz  Length of OID in bytes.
+ * @return  Content bytes of the OID on success.
+ * @return  NULL when the entry has no object or its object has no OID.
+ */
+static const byte* X509NameEntryObjectOid(const WOLFSSL_X509_NAME_ENTRY* entry,
+    word32* oidSz)
+{
+    word32 idx = 0;
+    int len = 0;
+
+    if ((entry->object == NULL) || (GetASNObjectId(entry->object->obj, &idx,
+            &len, entry->object->objSz) != 0)) {
+        return NULL;
+    }
+    *oidSz = (word32)len;
+    return entry->object->obj + idx;
+}
+
+/* Get the OID of a name entry that has no wolfSSL id to encode it with.
+ *
+ * @param [in]  entry  Name entry.
+ * @param [out] oidSz  Length of OID in bytes.
+ * @return  Content bytes of the OID on success.
+ * @return  NULL when the entry has a wolfSSL id or its object has no OID.
+ */
+static const byte* X509NameEntryOid(const WOLFSSL_X509_NAME_ENTRY* entry,
+    word32* oidSz)
+{
+    if (ConvertNIDToWolfSSL(entry->nid) >= 0) {
+        return NULL;
+    }
+    return X509NameEntryObjectOid(entry, oidSz);
+}
+#endif /* OPENSSL_EXTRA */
+
+/* Encode a name entry as a RelativeDistinguishedName.
+ *
+ * @param [out] name   Structure to hold result of encoding.
+ * @param [in]  entry  Name entry to get the attribute type from.
+ * @param [in]  value  Value to encode.
+ * @param [in]  tag    ASN.1 tag of value.
+ * @param [in]  canon  Whether to use the canonical tag for an email address.
+ * @return  Length of encoding on success.
+ * @return  Negative value on failure.
+ */
+static int X509EncodeNameEntry(EncodedName* name,
+    const WOLFSSL_X509_NAME_ENTRY* entry, WOLFSSL_ASN1_STRING* value, byte tag,
+    int canon)
+{
+    const char* str = (const char*)wolfSSL_ASN1_STRING_data(value);
+    word32 strSz = (word32)wolfSSL_ASN1_STRING_length(value);
+    int id = ConvertNIDToWolfSSL(entry->nid);
+#ifdef OPENSSL_EXTRA
+    const byte* oid;
+    word32 oidSz = 0;
+
+    if ((id < 0) && ((oid = X509NameEntryObjectOid(entry, &oidSz)) != NULL)) {
+        return wc_EncodeNameOid(name, oid, oidSz, tag, (const byte*)str,
+            strSz);
+    }
+#endif
+#ifdef WOLFSSL_CERT_GEN
+    if (!canon) {
+        return wc_EncodeName(name, str, strSz, (char)tag, (byte)id);
+    }
+#endif
+    (void)canon;
+    return wc_EncodeNameCanonical(name, str, strSz, (char)tag, (byte)id);
+}
+
 /* This is to convert the x509 name structure into canonical DER format     */
 /*  , which has the following rules:                                        */
 /*   convert to UTF8                                                        */
@@ -14735,7 +14904,6 @@ int wolfSSL_i2d_X509_NAME_canon(WOLFSSL_X509_NAME* name, unsigned char** out)
 
         entry = wolfSSL_X509_NAME_get_entry(name, i);
         if (entry != NULL && entry->set >= 1) {
-            const char* nameStr;
             WOLFSSL_ASN1_STRING* data;
             WOLFSSL_ASN1_STRING* cano_data;
 
@@ -14757,13 +14925,12 @@ int wolfSSL_i2d_X509_NAME_canon(WOLFSSL_X509_NAME* name, unsigned char** out)
                 wolfSSL_ASN1_STRING_free(cano_data);
                 return WOLFSSL_FAILURE;
             }
-            nameStr = (const char*)wolfSSL_ASN1_STRING_data(cano_data);
 
             /* allow for blank values in the name structure, eg OU= */
-            if (nameStr)
+            if (wolfSSL_ASN1_STRING_data(cano_data) != NULL)
             {
-                ret = wc_EncodeNameCanonical(&names[i], nameStr, CTC_UTF8,
-                    (byte)ConvertNIDToWolfSSL(entry->nid));
+                ret = X509EncodeNameEntry(&names[i], entry, cano_data, CTC_UTF8,
+                    1);
                 if (ret < 0) {
                     WC_FREE_VAR_EX(names, NULL, DYNAMIC_TYPE_TMP_BUFFER);
                     wolfSSL_ASN1_STRING_free(cano_data);
@@ -14855,7 +15022,6 @@ int wolfSSL_i2d_X509_NAME(WOLFSSL_X509_NAME* name, unsigned char** out)
 
         entry = wolfSSL_X509_NAME_get_entry(name, i);
         if (entry != NULL && entry->set >= 1) {
-            const char* nameStr;
             int type;
             WOLFSSL_ASN1_STRING* data;
 
@@ -14866,8 +15032,7 @@ int wolfSSL_i2d_X509_NAME(WOLFSSL_X509_NAME* name, unsigned char** out)
                 return WOLFSSL_FATAL_ERROR;
             }
 
-            nameStr = (const char*)wolfSSL_ASN1_STRING_data(data);
-            type    = wolfSSL_ASN1_STRING_type(data);
+            type = wolfSSL_ASN1_STRING_type(data);
 
             switch (type) {
                 case WOLFSSL_MBSTRING_UTF8:
@@ -14882,8 +15047,7 @@ int wolfSSL_i2d_X509_NAME(WOLFSSL_X509_NAME* name, unsigned char** out)
                         "Unknown encoding type conversion UTF8 by default");
                     type = CTC_UTF8;
             }
-            ret = wc_EncodeName(&names[i], nameStr, (char)type,
-                (byte)ConvertNIDToWolfSSL(entry->nid));
+            ret = X509EncodeNameEntry(&names[i], entry, data, (byte)type, 0);
             if (ret < 0) {
                 WC_FREE_VAR_EX(names, NULL, DYNAMIC_TYPE_TMP_BUFFER);
                 WOLFSSL_MSG("EncodeName failed");
@@ -16108,14 +16272,54 @@ err:
         return type;
     }
 
-    static void wolfssl_x509_name_entry_set(WOLFSSL_X509_NAME_ENTRY* ne,
-        int nid, int type, const unsigned char *data, int dataSz)
+#ifdef OPENSSL_EXTRA
+    /* Make the object of a name entry from the OID of its type.
+     *
+     * @param [in] nid    NID of name attribute. WC_NID_undef when it has none.
+     * @param [in] oid    OID of attribute type, content bytes only.
+     * @param [in] oidSz  Length of OID in bytes.
+     * @return  New object on success.
+     * @return  NULL when dynamic memory allocation fails, OID is empty or NID
+     *          is not known.
+     */
+    static WOLFSSL_ASN1_OBJECT* X509NameOidObject(int nid, const byte* oid,
+        word32 oidSz)
     {
-        WOLFSSL_ASN1_OBJECT* obj = X509NameSharedObject(nid);
+        WOLFSSL_ASN1_OBJECT* obj;
+
+        if (nid != WC_NID_undef) {
+            obj = wolfSSL_OBJ_nid2obj(nid);
+        }
+        else {
+            obj = wolfSSL_ASN1_OBJECT_new();
+            if (obj != NULL) {
+                obj->grp = oidCertNameType;
+            }
+        }
+        if ((obj != NULL) &&
+                (wolfssl_asn1_obj_set(obj, oid, oidSz, 1) != WOLFSSL_SUCCESS)) {
+            wolfSSL_ASN1_OBJECT_free(obj);
+            obj = NULL;
+        }
+        return obj;
+    }
+#endif /* OPENSSL_EXTRA */
+
+    /* Set the entry. Takes ownership of newObj, the object to use. NULL to use
+     * the object for the NID. */
+    static void wolfssl_x509_name_entry_set(WOLFSSL_X509_NAME_ENTRY* ne,
+        int nid, WOLFSSL_ASN1_OBJECT* newObj, int type,
+        const unsigned char *data, int dataSz)
+    {
+        WOLFSSL_ASN1_OBJECT* obj = newObj;
+
+        if (obj == NULL) {
+            obj = X509NameSharedObject(nid);
+        }
 
         ne->nid = nid;
         if (obj != NULL) {
-            /* Use the shared object, freeing any object of the entry's own. */
+            /* Use the object, freeing any object of the entry's own. */
             wolfSSL_ASN1_OBJECT_free(ne->object);
             ne->object = obj;
         }
@@ -16177,7 +16381,7 @@ err:
                 }
             }
 
-            wolfssl_x509_name_entry_set(ne, nid,
+            wolfssl_x509_name_entry_set(ne, nid, NULL,
                 X509NameEntryType(nid, type, data, dataSz), data, dataSz);
         }
 
@@ -16215,7 +16419,7 @@ err:
             ne = *out;
         }
 
-        wolfssl_x509_name_entry_set(ne, nid, type, data, dataSz);
+        wolfssl_x509_name_entry_set(ne, nid, NULL, type, data, dataSz);
 
         return ne;
     }
@@ -16287,8 +16491,12 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
                 }
 
                 XMEMCPY(fullName + *idx, "/", 1); *idx = *idx + 1;
-                sz = (int)XSTRLEN(obj->sName);
-                XMEMCPY(fullName + *idx, obj->sName, sz);
+                /* fullName has room for a terminating NUL too. */
+                sz = X509NameEntryTypeText(obj, fullName + *idx,
+                    fullNameSz + 1 - (word32)*idx);
+                if (sz < 0) {
+                    return sz;
+                }
                 *idx += sz;
                 XMEMCPY(fullName + *idx, "=", 1); *idx = *idx + 1;
 
@@ -16336,7 +16544,8 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
                     return BAD_FUNC_ARG;
 
                 /* +2 for '/' and '=' */
-                intermediateVal = (word32)XSTRLEN(obj->sName) + 2;
+                intermediateVal =
+                    (word32)X509NameEntryTypeText(obj, NULL, 0) + 2;
                 if (intermediateVal > (word32)INT_MAX - 1 - totalLen)
                     return BUFFER_E;
                 totalLen += intermediateVal;
@@ -16384,13 +16593,16 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
     }
 
     /* Set an entry in name from the NID, string type and data.
+     * oid is the content bytes of the attribute type's OID, to keep with the
+     * entry, or NULL when the NID is all there is.
      * idx is the index to place the entry at or -1 for the first unset one.
      * returns 1 for success and 0 for error */
-    static int X509NameAddEntry(WOLFSSL_X509_NAME* name, int nid, int type,
-            const unsigned char* data, int dataSz, int idx)
+    static int X509NameAddEntry(WOLFSSL_X509_NAME* name, int nid,
+            const byte* oid, word32 oidSz, int type, const unsigned char* data,
+            int dataSz, int idx)
     {
         WOLFSSL_X509_NAME_ENTRY* current = NULL;
-        WOLFSSL_X509_NAME_ENTRY* ne;
+        WOLFSSL_ASN1_OBJECT* obj = NULL;
         int ret, i;
 
         if (idx >= 0) {
@@ -16417,6 +16629,23 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
             }
         }
 
+        /* Without a NID or an OID there is nothing to say what the value is. */
+        if ((data == NULL) || ((nid == WC_NID_undef) && (oid == NULL))) {
+            WOLFSSL_MSG("No value or type for name entry");
+            return WOLFSSL_FAILURE;
+        }
+    #ifdef OPENSSL_EXTRA
+        if (oid != NULL) {
+            obj = X509NameOidObject(nid, oid, oidSz);
+            if (obj == NULL) {
+                WOLFSSL_MSG("Error making object of name entry");
+                return WOLFSSL_FAILURE;
+            }
+        }
+    #else
+        (void)oidSz;
+    #endif
+
         current = &name->entry[i];
         if (current->set == 0)
             name->entrySz++;
@@ -16425,10 +16654,8 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         ClearX509NameRaw(name);
     #endif
 
-        ne = current;
-        if ((X509NameEntryCreate(&ne, nid, type, data, dataSz) != NULL) &&
-                (current->value != NULL))
-        {
+        wolfssl_x509_name_entry_set(current, nid, obj, type, data, dataSz);
+        if (current->value != NULL) {
             ret = WOLFSSL_SUCCESS;
         #ifdef OPENSSL_ALL
             if (name->entries == NULL) {
@@ -16471,6 +16698,9 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
     int wolfSSL_X509_NAME_add_entry(WOLFSSL_X509_NAME* name,
             WOLFSSL_X509_NAME_ENTRY* entry, int idx, int set)
     {
+        const byte* oid = NULL;
+        word32 oidSz = 0;
+
         WOLFSSL_ENTER_VERBOSE("wolfSSL_X509_NAME_add_entry");
 
         if (name == NULL || entry == NULL || entry->value == NULL) {
@@ -16479,7 +16709,10 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         }
 
         (void)set;
-        return X509NameAddEntry(name, entry->nid,
+    #ifdef OPENSSL_EXTRA
+        oid = X509NameEntryOid(entry, &oidSz);
+    #endif
+        return X509NameAddEntry(name, entry->nid, oid, oidSz,
             wolfSSL_ASN1_STRING_type(entry->value),
             wolfSSL_ASN1_STRING_data(entry->value),
             wolfSSL_ASN1_STRING_length(entry->value), idx);
@@ -16527,17 +16760,25 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         }
         (void)set;
         /* Set the entry in place rather than copying a temporary one. */
-        return X509NameAddEntry(name, nid,
+        return X509NameAddEntry(name, nid, NULL, 0,
             X509NameEntryType(nid, type, bytes, len), bytes, len, loc);
     }
 
-    /* Add an entry decoded from a certificate, keeping its string type. */
-    int X509NameAddDecodedEntry(WOLFSSL_X509_NAME* name, int nid, int type,
-        const byte* data, int dataSz)
+    /* Add an entry decoded from a certificate, keeping its string type.
+     * nid is WC_NID_undef for an attribute the parser doesn't know: its OID,
+     * content bytes only, is kept to tell it from other attributes. */
+    int X509NameAddDecodedEntry(WOLFSSL_X509_NAME* name, int nid,
+        const byte* oid, word32 oidSz, int type, const byte* data, int dataSz)
     {
-        if ((name == NULL) || (data == NULL))
-            return WOLFSSL_FAILURE;
-        return X509NameAddEntry(name, nid, type, data, dataSz, -1);
+    #ifdef OPENSSL_EXTRA
+        if (ConvertNIDToWolfSSL(nid) >= 0) {
+            /* Encoded with the wolfSSL id. */
+            oid = NULL;
+        }
+    #else
+        oid = NULL;
+    #endif
+        return X509NameAddEntry(name, nid, oid, oidSz, type, data, dataSz, -1);
     }
 
     WOLFSSL_X509_NAME_ENTRY *wolfSSL_X509_NAME_delete_entry(
@@ -16593,10 +16834,17 @@ WOLFSSL_ASN1_OBJECT* wolfSSL_X509_NAME_ENTRY_get_object(
         for (idx++; idx < MAX_NAME_ENTRIES; idx++) {
             /* Find index of desired name */
             if (name->entry[idx].set) {
-                if (XSTRLEN(obj->sName) ==
-                        XSTRLEN(name->entry[idx].object->sName) &&
-                    XSTRNCMP((const char*) obj->sName,
-                        name->entry[idx].object->sName, obj->objSz - 1) == 0) {
+                const WOLFSSL_ASN1_OBJECT* entryObj = name->entry[idx].object;
+                word32 oidSz = 0;
+
+                /* An attribute with an OID of its own may have no name. */
+                if ((X509NameEntryOid(&name->entry[idx], &oidSz) != NULL) &&
+                        (obj->objSz == entryObj->objSz) &&
+                        (XMEMCMP(obj->obj, entryObj->obj, obj->objSz) == 0)) {
+                    return idx;
+                }
+                if ((obj->sName[0] != '\0') &&
+                        (XSTRCMP(obj->sName, entryObj->sName) == 0)) {
                     return idx;
                 }
             }
@@ -17413,15 +17661,18 @@ int wolfSSL_X509_NAME_print_ex(WOLFSSL_BIO* bio, WOLFSSL_X509_NAME* name,
 #ifdef OPENSSL_EXTRA
         else if (fnOpt == WOLFSSL_XN_FLAG_FN_LN) {
             attr = wolfSSL_OBJ_nid2ln(ne->nid);
-            if (attr == NULL)
-                return WOLFSSL_FAILURE;
-            attrSz = (int)XSTRLEN(attr);
+            if (attr != NULL)
+                attrSz = (int)XSTRLEN(attr);
         }
 #endif
         else {
             /* attrSz is without null terminator */
             attrSz = get_dn_attr_by_nid(ne->nid, &attr);
-            if (attrSz == 0 || attr == NULL)
+        }
+        if ((fnOpt != WOLFSSL_XN_FLAG_FN_NONE) && (attr == NULL)) {
+            /* Use the short name or OID of the entry's object. */
+            attrSz = X509NameEntryTypeText(ne->object, NULL, 0);
+            if (attrSz <= 0)
                 return WOLFSSL_FAILURE;
         }
         if (attrSz < fnWidth)
@@ -17442,7 +17693,12 @@ int wolfSSL_X509_NAME_print_ex(WOLFSSL_BIO* bio, WOLFSSL_X509_NAME* name,
 
         idx = 0;
         if (fnOpt != WOLFSSL_XN_FLAG_FN_NONE) {
-            XMEMCPY(tmp, attr, (size_t)attrSz);
+            if (attr != NULL) {
+                XMEMCPY(tmp, attr, (size_t)attrSz);
+            }
+            else {
+                (void)X509NameEntryTypeText(ne->object, tmp, (word32)tmpSz);
+            }
             idx = attrSz;
             XMEMSET(tmp + idx, ' ', (size_t)padSz);
             idx += padSz;

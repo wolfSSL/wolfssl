@@ -4700,7 +4700,8 @@ static int SetCertificatePolicies(byte *output, word32 outputSz, char input[MAX_
 #endif
 #endif
 #if defined(WOLFSSL_CERT_GEN) || defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
-static int EncodeName(EncodedName* name, const char* nameStr, byte nameTag, byte type, byte emailTag, CertName* cname);
+static int EncodeName(EncodedName* name, const char* nameStr, word32 nameSz,
+    byte nameTag, byte type, byte emailTag, CertName* cname);
 #endif
 #ifdef WOLFSSL_CERT_GEN
 static int SetValidity(byte* output, int daysValid);
@@ -16060,6 +16061,15 @@ static int GetRDN(DecodedCert* cert, char* full, word32* idx, int* nid,
             *nid = WC_NID_x500UniqueIdentifier;
         #endif
         }
+    #if defined(WOLFSSL_X509_NAME_AVAILABLE) && defined(OPENSSL_EXTRA)
+        /* Not stored or in the full string but have a NID. */
+        else if (id == ASN_TITLE) {
+            *nid = WC_NID_title;
+        }
+        else if (id == ASN_DESCRIPTION) {
+            *nid = WC_NID_description;
+        }
+    #endif
     }
     else if (oidSz == sizeof(attrEmailOid) && XMEMCMP(oid, attrEmailOid, oidSz) == 0) {
         /* Set the email id, type string, length and NID. */
@@ -16230,8 +16240,8 @@ static int GetRDN(DecodedCert* cert, char* full, word32* idx, int* nid,
  * @param [in, out] dName    X509_NAME to add to. NULL when the X509_NAME is
  *                           not being built.
  * @param [in]      nid      OpenSSL NID of the attribute type. 0 when unknown,
- *                           in which case nothing is added.
- * @param [in]      val      Parsed attribute value (rdnChoice data).
+ *                           in which case only OPENSSL_EXTRA adds an entry.
+ * @param [in]      dataASN  Decoded data of RDN. Expected rdnASN type.
  * @param [in, out] entries  Number of entries the X509_NAME would hold. Used
  *                           when dName is NULL.
  * @return  0 on success.
@@ -16239,17 +16249,20 @@ static int GetRDN(DecodedCert* cert, char* full, word32* idx, int* nid,
  *          added.
  */
 #ifdef WOLFSSL_X509_NAME_AVAILABLE
-static int AddRDNToName(WOLFSSL_X509_NAME* dName, int nid, ASNGetData* val,
+static int AddRDNToName(WOLFSSL_X509_NAME* dName, int nid, ASNGetData* dataASN,
     int* entries)
 {
     int ret = 0;
     int enc;
+    const byte* oid;
+    word32 oidSz;
     const byte* str;
     word32 strLen;
-    byte   tag = val->tag;
+    byte   tag = dataASN[RDNASN_IDX_ATTR_VAL].tag;
 
-    /* Get string reference. */
-    GetASN_GetRef(val, &str, &strLen);
+    /* Get type OID and string reference. */
+    GetASN_OIDData(&dataASN[RDNASN_IDX_ATTR_TYPE], &oid, &oidSz);
+    GetASN_GetRef(&dataASN[RDNASN_IDX_ATTR_VAL], &str, &strLen);
 
     /* Strip the BIT STRING unused-bits count octet before the length check
      * below. GetRDN() has already validated the tag and that the value is
@@ -16285,14 +16298,20 @@ static int AddRDNToName(WOLFSSL_X509_NAME* dName, int nid, ASNGetData* val,
             WOLFSSL_MSG("Unknown encoding type, default UTF8");
             enc = WOLFSSL_MBSTRING_UTF8;
     }
-    if ((nid != 0) && (dName != NULL)) {
+#ifndef OPENSSL_EXTRA
+    /* The small X509 API doesn't keep attributes without a NID. */
+    if (nid == 0) {
+        return 0;
+    }
+#endif
+    if (dName != NULL) {
         /* Add an entry to the X509_NAME. */
-        if (X509NameAddDecodedEntry(dName, nid, enc, str, (int)strLen) !=
-                WOLFSSL_SUCCESS) {
+        if (X509NameAddDecodedEntry(dName, nid, oid, oidSz, enc, str,
+                (int)strLen) != WOLFSSL_SUCCESS) {
             ret = ASN_PARSE_E;
         }
     }
-    else if (nid != 0) {
+    else {
         /* Fail when the X509_NAME, built later by GetCertX509Name(), can't
          * hold all the entries - as when it is built now. */
         if (++(*entries) > MAX_NAME_ENTRIES) {
@@ -16383,8 +16402,7 @@ static int GetCertNameRDNs(DecodedCert* cert, char* full, word32* fullIdx,
          * GetCertX509Name() builds it on demand when parsing skipped it,
          * but the checks are always done. */
         if (ret == 0) {
-            ret = AddRDNToName(dName, nid, &dataASN[RDNASN_IDX_ATTR_VAL],
-                               &nameEntries);
+            ret = AddRDNToName(dName, nid, dataASN, &nameEntries);
         }
     #endif
 
@@ -16406,9 +16424,7 @@ static int GetCertNameRDNs(DecodedCert* cert, char* full, word32* fullIdx,
             }
         #ifdef WOLFSSL_X509_NAME_AVAILABLE
             if (ret == 0) {
-                ret = AddRDNToName(dName, nid,
-                                   &dataASN[RDNASN_IDX_ATTR_VAL],
-                                   &nameEntries);
+                ret = AddRDNToName(dName, nid, dataASN, &nameEntries);
             }
         #endif
         }
@@ -31248,6 +31264,21 @@ const char* GetOneCertName(CertName* name, int idx)
     }
 }
 
+/* Get Length of Which Name from index */
+static word32 GetOneCertNameLen(CertName* name, int idx)
+{
+    const char* nameStr = GetOneCertName(name, idx);
+
+    if (nameStr == NULL)
+        return 0;
+#ifdef WOLFSSL_CUSTOM_OID
+    /* The custom value has a length and may not be NUL terminated. */
+    if (GetCertNameId(idx) == ASN_CUSTOM_NAME)
+        return (word32)name->custom.valSz;
+#endif
+    return (word32)XSTRLEN(nameStr);
+}
+
 
 /* Get Which Name Encoding from index */
 static char GetNameType(CertName* name, int idx)
@@ -31605,10 +31636,67 @@ int wc_FlattenAltNames(byte* output, word32 outputSz, const DNS_entry* names)
 /* Simple domain name OID size. */
 #define DN_OID_SZ     3
 
+#ifdef WOLFSSL_ASN_TEMPLATE
+static void SetRdnItems(ASNItem* namesASN, ASNSetData* dataASN, const byte* oid,
+    word32 oidSz, byte tag, const byte* data, word32 sz)
+{
+    XMEMCPY(namesASN, rdnASN, sizeof(rdnASN));
+    SetASN_Buffer(&dataASN[RDNASN_IDX_ATTR_TYPE], oid, oidSz);
+    namesASN[RDNASN_IDX_ATTR_VAL].tag = tag;
+    SetASN_Buffer(&dataASN[RDNASN_IDX_ATTR_VAL], data, sz);
+}
+
+/* Encode one attribute of a name.
+ *
+ * @param [out] name   Structure to hold result of encoding.
+ * @param [in]  oid    OID of attribute type, content bytes only.
+ * @param [in]  oidSz  Length of OID in bytes.
+ * @param [in]  tag    ASN.1 tag of value.
+ * @param [in]  val    Value of attribute.
+ * @param [in]  valSz  Length of value in bytes.
+ * @return  Length of encoding on success.
+ * @return  BUFFER_E when the encoding is too big for name.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static int EncodeRdn(EncodedName* name, const byte* oid, word32 oidSz, byte tag,
+    const byte* val, word32 valSz)
+{
+    DECL_ASNSETDATA(dataASN, rdnASN_Length);
+    ASNItem namesASN[rdnASN_Length];
+    int ret = 0;
+    word32 sz = 0;
+
+    CALLOC_ASNSETDATA(dataASN, rdnASN_Length, ret, NULL);
+    if (ret == 0) {
+        SetRdnItems(namesASN, dataASN, oid, oidSz, tag, val, valSz);
+        /* Calculate size of encoded name and indexes of components. */
+        ret = SizeASN_Items(namesASN, dataASN, rdnASN_Length, &sz);
+    }
+    /* Check if name's buffer is big enough. */
+    if ((ret == 0) && (sz > (word32)sizeof(name->encoded))) {
+        ret = BUFFER_E;
+    }
+    if (ret == 0) {
+        /* Encode name into the buffer. */
+        SetASN_Items(namesASN, dataASN, rdnASN_Length, name->encoded);
+        /* Cache the size, and set that it is used. */
+        name->totalLen = (int)sz;
+        name->used = 1;
+
+        /* Return size of encoding. */
+        ret = (int)sz;
+    }
+
+    FREE_ASNSETDATA(dataASN, NULL);
+    return ret;
+}
+#endif /* WOLFSSL_ASN_TEMPLATE */
+
 /* Encodes one attribute of the name (issuer/subject)
  *
  * name     structure to hold result of encoding
  * nameStr  value to be encoded
+ * nameSz   length of value in bytes
  * nameTag  tag of encoding i.e CTC_UTF8
  * type     id of attribute i.e ASN_COMMON_NAME
  * emailTag tag of email i.e CTC_UTF8
@@ -31616,16 +31704,13 @@ int wc_FlattenAltNames(byte* output, word32 outputSz, const DNS_entry* names)
  */
 #ifdef WOLFSSL_ASN_TEMPLATE
 static int EncodeName(EncodedName* name, const char* nameStr,
-                    byte nameTag, byte type, byte emailTag, CertName* cname)
+                    word32 nameSz, byte nameTag, byte type, byte emailTag,
+                    CertName* cname)
 {
-    DECL_ASNSETDATA(dataASN, rdnASN_Length);
-    ASNItem namesASN[rdnASN_Length];
     byte dnOid[DN_OID_SZ] = { 0x55, 0x04, 0x00 };
     int ret = 0;
-    word32 sz = 0;
     const byte* oid;
     word32 oidSz = 0;
-    word32 nameSz = 0;
 
     /* Validate input parameters. */
     if ((name == NULL) || (nameStr == NULL)) {
@@ -31643,14 +31728,8 @@ static int EncodeName(EncodedName* name, const char* nameStr,
     #else
         (void)cname;
     #endif
-        CALLOC_ASNSETDATA(dataASN, rdnASN_Length, ret, NULL);
     }
     if (ret == 0) {
-        nameSz = (word32)XSTRLEN(nameStr);
-        /* Copy the RDN encoding template. ASN.1 tag for the name string is set
-         * based on type. */
-        XMEMCPY(namesASN, rdnASN, sizeof(namesASN));
-
         /* Set OID and ASN.1 tag for name depending on type. */
         switch (type) {
             case ASN_EMAIL_NAME:
@@ -31707,35 +31786,14 @@ static int EncodeName(EncodedName* name, const char* nameStr,
                 break;
         }
 
-        /* Set OID corresponding to the name type. */
-        SetASN_Buffer(&dataASN[RDNASN_IDX_ATTR_TYPE], oid, oidSz);
-        /* Set name string. */
-        SetASN_Buffer(&dataASN[RDNASN_IDX_ATTR_VAL], (const byte *)nameStr,
-                      nameSz);
-        /* Set the ASN.1 tag for the name string. */
-        namesASN[RDNASN_IDX_ATTR_VAL].tag = nameTag;
-
-        /* Calculate size of encoded name and indexes of components. */
-        ret = SizeASN_Items(namesASN, dataASN, rdnASN_Length, &sz);
-    }
-    /* Check if name's buffer is big enough. */
-    if ((ret == 0) && (sz > (word32)sizeof(name->encoded))) {
-        ret = BUFFER_E;
-    }
-    if (ret == 0) {
-        /* Encode name into the buffer. */
-        SetASN_Items(namesASN, dataASN, rdnASN_Length, name->encoded);
-        /* Cache the type and size, and set that it is used. */
-        name->type = type;
-        name->totalLen = (int)sz;
-        name->used = 1;
-
-        /* Return size of encoding. */
-        ret = (int)sz;
+        ret = EncodeRdn(name, oid, oidSz, nameTag, (const byte*)nameStr,
+            nameSz);
+        if (ret >= 0) {
+            name->type = type;
+        }
     }
     (void)cname;
 
-    FREE_ASNSETDATA(dataASN, NULL);
     return ret;
 }
 #endif /* WOLFSSL_ASN_TEMPLATE */
@@ -31744,17 +31802,83 @@ static int EncodeName(EncodedName* name, const char* nameStr,
  *
  * name     structure to hold result of encoding
  * nameStr  value to be encoded
+ * nameSz   length of value in bytes
  * nameType type of encoding i.e CTC_UTF8
  * type     id of attribute i.e ASN_COMMON_NAME
  *
  * returns length on success
  */
 int wc_EncodeNameCanonical(EncodedName* name, const char* nameStr,
-                           char nameType, byte type)
+                           word32 nameSz, char nameType, byte type)
 {
-    return EncodeName(name, nameStr, (byte)nameType, type,
+    return EncodeName(name, nameStr, nameSz, (byte)nameType, type,
         ASN_UTF8STRING, NULL);
 }
+
+#ifdef OPENSSL_EXTRA
+/* Encode one attribute of a name with the type given as an OID.
+ *
+ * @param [out] name   Structure to hold result of encoding.
+ * @param [in]  oid    OID of attribute type, content bytes only.
+ * @param [in]  oidSz  Length of OID in bytes.
+ * @param [in]  tag    ASN.1 tag of value.
+ * @param [in]  val    Value of attribute.
+ * @param [in]  valSz  Length of value in bytes.
+ * @return  Length of encoding on success.
+ * @return  BAD_FUNC_ARG when name is NULL.
+ * @return  BUFFER_E when the encoding is too big for name.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+int wc_EncodeNameOid(EncodedName* name, const byte* oid, word32 oidSz, byte tag,
+    const byte* val, word32 valSz)
+{
+#ifdef WOLFSSL_ASN_TEMPLATE
+    int ret;
+
+    if (name == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    ret = EncodeRdn(name, oid, oidSz, tag, val, valSz);
+    if (ret >= 0) {
+        name->type = 0;
+    }
+    return ret;
+#else
+    word32 idx;
+    word32 attrSz;
+    word32 seqSz;
+    word32 sz;
+
+    if (name == NULL) {
+        return BAD_FUNC_ARG;
+    }
+
+    attrSz = (word32)SetObjectId((int)oidSz, NULL) + oidSz +
+             ASN_TAG_SZ + SetLength(valSz, NULL) + valSz;
+    seqSz = SetSequence(attrSz, NULL) + attrSz;
+    sz = SetSet(seqSz, NULL) + seqSz;
+    if (sz > (word32)sizeof(name->encoded)) {
+        return BUFFER_E;
+    }
+
+    idx = SetSet(seqSz, name->encoded);
+    idx += SetSequence(attrSz, name->encoded + idx);
+    idx += (word32)SetObjectId((int)oidSz, name->encoded + idx);
+    XMEMCPY(name->encoded + idx, oid, oidSz);
+    idx += oidSz;
+    name->encoded[idx++] = tag;
+    idx += SetLength(valSz, name->encoded + idx);
+    XMEMCPY(name->encoded + idx, val, valSz);
+
+    name->type = 0;
+    name->totalLen = (int)sz;
+    name->used = 1;
+
+    return (int)sz;
+#endif /* WOLFSSL_ASN_TEMPLATE */
+}
+#endif /* OPENSSL_EXTRA */
 #endif /* WOLFSSL_CERT_GEN || OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */
 
 #ifdef WOLFSSL_ASN_PARSE_KEYUSAGE
@@ -31903,28 +32027,20 @@ int ParseExtKeyUsageStr(const char* value, byte* extKeyUsage, void* heap)
  * call we_EncodeName_ex with 0x16, IA5String for email type
  * name     structure to hold result of encoding
  * nameStr  value to be encoded
+ * nameSz   length of value in bytes
  * nameType type of encoding i.e CTC_UTF8
  * type     id of attribute i.e ASN_COMMON_NAME
  *
  * returns length on success
  */
-int wc_EncodeName(EncodedName* name, const char* nameStr, char nameType,
-                  byte type)
+int wc_EncodeName(EncodedName* name, const char* nameStr, word32 nameSz,
+                  char nameType, byte type)
 {
-    return EncodeName(name, nameStr, (byte)nameType, type,
+    return EncodeName(name, nameStr, nameSz, (byte)nameType, type,
         ASN_IA5_STRING, NULL);
 }
 
 #ifdef WOLFSSL_ASN_TEMPLATE
-static void SetRdnItems(ASNItem* namesASN, ASNSetData* dataASN, const byte* oid,
-    word32 oidSz, byte tag, const byte* data, word32 sz)
-{
-    XMEMCPY(namesASN, rdnASN, sizeof(rdnASN));
-    SetASN_Buffer(&dataASN[RDNASN_IDX_ATTR_TYPE], oid, oidSz);
-    namesASN[RDNASN_IDX_ATTR_VAL].tag = tag;
-    SetASN_Buffer(&dataASN[RDNASN_IDX_ATTR_VAL], data, sz);
-}
-
 #ifdef WOLFSSL_MULTI_ATTRIB
 static int FindMultiAttrib(CertName* name, int id, int* idx)
 {
@@ -31982,8 +32098,7 @@ static int SetNameRdnItems(ASNSetData* dataASN, ASNItem* namesASN,
 
     for (i = 0; i < NAME_ENTRIES; i++) {
         /* Keep name length to identify component is to be encoded. */
-        const char* nameStr = GetOneCertName(name, i);
-        nameLen[i] = nameStr ? (word32)XSTRLEN(nameStr) : 0;
+        nameLen[i] = GetOneCertNameLen(name, i);
     }
 
     idx = nameASN_Length;

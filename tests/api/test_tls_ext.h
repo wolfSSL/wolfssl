@@ -53,6 +53,7 @@ int test_certificate_authorities_client_hello(void);
 int test_certificate_authorities_empty_client_hello(void);
 int test_certificate_authorities_empty_cert_request(void);
 int test_certificate_authorities_short_parse(void);
+int test_certificate_authorities_empty_dn(void);
 int test_wolfSSL_UseCertificateAuthority_args(void);
 int test_wolfSSL_UseCertificateAuthority_size_limits(void);
 int test_wolfSSL_UseCertificateAuthority_counts(void);
