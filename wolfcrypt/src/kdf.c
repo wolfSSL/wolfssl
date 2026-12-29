@@ -50,6 +50,11 @@
     #include <wolfssl/wolfcrypt/cryptocb.h>
 #endif
 
+/* The v7 module has no HMAC-MD5. Plain MD5 in md5.c is not affected. */
+#if FIPS_VERSION3_GE(7,0,0) && !defined(NO_MD5)
+    #define NO_MD5
+#endif
+
 #if FIPS_VERSION3_GE(6,0,0)
     const unsigned int wolfCrypt_FIPS_kdf_ro_sanity[2] =
                                                      { 0x1a2b3c4d, 0x00000009 };
