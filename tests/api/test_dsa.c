@@ -1212,6 +1212,7 @@ int test_wc_DsaVerify_cert_sig_narrower_than_q(void)
             0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01
     };
     /* 256 bit q, so the verifier reads r and s as 32 bytes each. */
+    byte zeroSig[sizeof(cert) - 40 + 64];
     byte   key[TWOK_BUF];
     word32 keySz = 0;
     XFILE  fp = XBADFILE;
@@ -1223,6 +1224,15 @@ int test_wc_DsaVerify_cert_sig_narrower_than_q(void)
 
     ExpectIntNE(wc_CheckCertSigPubKey(cert, (word32)sizeof(cert), NULL, key,
         keySz, DSAk), 0);
+
+    /* A full-width signature with zero r and s fails the range check.
+     * Adjust the outer SEQUENCE and BIT STRING lengths for 64 bytes. */
+    XMEMCPY(zeroSig, cert, sizeof(cert) - 40);
+    zeroSig[2] += 64 - 40;
+    zeroSig[sizeof(cert) - 42] = 65;
+    XMEMSET(zeroSig + sizeof(cert) - 40, 0, 64);
+    ExpectIntEQ(wc_CheckCertSigPubKey(zeroSig, (word32)sizeof(zeroSig), NULL,
+        key, keySz, DSAk), WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E));
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_DsaVerify_cert_sig_narrower_than_q */

@@ -408,6 +408,11 @@
     /***** END CONFIG_IDF_TARGET_ESP32C2 *****/
 
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)
+    /* The DTLS sketches exceed the 1.25 MB app partition on the RSA-2048
+     * certificate set. Use the ECC-256 set, as on the UNO R4 WiFi. */
+    #undef USE_CERT_BUFFERS_2048
+    #define USE_CERT_BUFFERS_256
+
     /* wolfSSL HW Acceleration supported on ESP32-C3. Uncomment to disable: */
 
     /*  #define NO_ESP32_CRYPT                 */
