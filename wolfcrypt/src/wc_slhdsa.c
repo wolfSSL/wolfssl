@@ -9324,35 +9324,6 @@ int wc_SlhDsaKey_MakeKey(SlhDsaKey* key, WC_RNG* rng)
 }
 
 #ifndef WOLF_CRYPTO_CB_ONLY_SLHDSA
-/* Wipe the hash object that absorbed SK.seed or SK.prf, once per operation
- * (ISO/IEC 19790:2012 7.9.7). */
-static void slhdsakey_wipe_secret_hash(SlhDsaKey* key)
-{
-#ifdef WOLFSSL_SLHDSA_SHA2
-    if (SLHDSA_IS_SHA2(key->params->param)) {
-        ForceZero(key->sha2Digest, sizeof(key->sha2Digest));
-        if (key->hash.sha2.sha256_inited) {
-            wc_Sha256Free(&key->hash.sha2.sha256);
-            key->hash.sha2.sha256_inited = 0;
-        }
-    }
-    #ifndef WOLFSSL_SLHDSA_NO_SHAKE
-    else
-    #endif
-#endif
-#ifndef WOLFSSL_SLHDSA_NO_SHAKE
-    {
-        wc_Shake* shake = &key->hash.shk.shake;
-
-        ForceZero(shake->s, sizeof(shake->s));
-        ForceZero(shake->t, sizeof(shake->t));
-    #ifdef WC_SHA3_HAVE_N
-        ForceZero(shake->n, sizeof(shake->n));
-    #endif
-        shake->i = 0;
-    }
-#endif
-}
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
 /* Register the hash state that slhdsakey_wipe_secret_hash must clear. */
