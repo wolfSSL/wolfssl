@@ -1266,6 +1266,7 @@ static int Dtls13SendFragmented(WOLFSSL* ssl, byte* message, word16 length,
 
     ssl->dtls13MessageLength = messageSize;
     ssl->dtls13FragHandshakeType = handshake_type;
+    ssl->dtls13FragEpoch = ssl->dtls13EncryptEpoch->epochNumber;
     ssl->dtls13SendingFragments = 1;
 
     return Dtls13SendFragmentedInternal(ssl);
@@ -2290,6 +2291,18 @@ int wolfssl_local_Dtls13HandshakeRecv(WOLFSSL* ssl, byte* input,
 int Dtls13FragmentsContinue(WOLFSSL* ssl)
 {
     int ret;
+
+    if (ssl->dtls13EncryptEpoch == NULL)
+        return BAD_STATE_E;
+
+    /* The epoch may have changed since the message was started. */
+    if (!w64Equal(ssl->dtls13EncryptEpoch->epochNumber, ssl->dtls13FragEpoch)) {
+        ret = Dtls13SetEpochKeys(ssl, ssl->dtls13FragEpoch, ENCRYPT_SIDE_ONLY);
+        if (ret != 0) {
+            Dtls13FreeFragmentsBuffer(ssl);
+            return ret;
+        }
+    }
 
     ret = Dtls13SendFragmentedInternal(ssl);
     if (ret == 0)
