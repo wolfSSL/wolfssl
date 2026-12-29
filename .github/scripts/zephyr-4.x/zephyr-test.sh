@@ -96,6 +96,17 @@ select_docker_image() {
     fi
 }
 
+# Run a command up to 3 times, for transient network errors
+retry() {
+    local i
+    for i in 1 2; do
+        "$@" && return 0
+        echo "==> '$*' failed, retrying in $((i * 30))s..."
+        sleep $((i * 30))
+    done
+    "$@"
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -r|--repo)    WOLFSSL_REPO="$2"; shift 2 ;;
@@ -163,7 +174,7 @@ echo ""
 
 # Pull the Docker image
 echo "==> Pulling Docker image..."
-docker pull "${DOCKER_IMAGE}"
+retry docker pull "${DOCKER_IMAGE}"
 
 # Build the script that runs inside the container
 BUILD_SCRIPT=$(cat <<'INNER_SCRIPT'
