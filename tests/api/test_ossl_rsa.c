@@ -916,6 +916,9 @@ typedef struct RsaThreadData {
 #ifdef TEST_RSA_THREADS_CRL
     WOLFSSL_X509_CRL* crl;
 #endif
+#ifdef TEST_RSA_THREADS_CANCEL
+    unsigned char* out;
+#endif
     unsigned int sigLen;
     int derSz;
     int wrap;
@@ -1174,15 +1177,14 @@ static int test_RSA_cancel_cryptocb(int devId, wc_CryptoInfo* info,
     return CRYPTOCB_UNAVAILABLE;
 }
 
-/* Sign once; a cancel held off under the lock must act after it. */
+/* Sign once; a cancel held off under the lock must act after it.  The buffers
+ * live in data: a cancel skips the epilogue that clears their ASan redzones. */
 static void* test_RSA_cancel_sign_thread(void* arg)
 {
     RsaThreadData* data = (RsaThreadData*)arg;
-    unsigned char sig[2048 / 8];
-    unsigned int sigLen = sizeof(sig);
 
-    data->ok = (RSA_sign(NID_sha256, data->hash, SHA256_DIGEST_LENGTH, sig,
-        &sigLen, data->rsa) == 1);
+    data->ok = (RSA_sign(NID_sha256, data->hash, SHA256_DIGEST_LENGTH,
+        data->out, &data->sigLen, data->rsa) == 1);
     pthread_testcancel();
     return NULL;
 }
@@ -2603,6 +2605,7 @@ int test_wolfSSL_RSA_lock_cancel(void)
     void* res = NULL;
     unsigned char hash[SHA256_DIGEST_LENGTH];
     unsigned char sig[2048 / 8];
+    unsigned char threadSig[2048 / 8];
     unsigned int sigLen = sizeof(sig);
     RSA* rsa = NULL;
     int registered = 0;
@@ -2627,6 +2630,8 @@ int test_wolfSSL_RSA_lock_cancel(void)
     if (EXPECT_SUCCESS()) {
         data.rsa = rsa;
         data.hash = hash;
+        data.out = threadSig;
+        data.sigLen = sizeof(threadSig);
         /* A key left locked fails the run rather than hanging it. */
         (void)alarm(30);
         WOLFSSL_ATOMIC_STORE(test_RSA_cancelStage, 1);
