@@ -516,6 +516,15 @@ enum {
         /* build configuration not supported */
         #error ECC non-blocking only supports SP (--enable-sp=nonblock)
     #endif
+        /* What the operation in sp_ctx is bound to. A call with anything
+         * else discards it and starts over. */
+        const void* owner;
+        const byte* out;
+        word32 outSz;
+        word32 hashLen;
+        int curveId;
+        byte op;
+        byte bind[6 * MAX_ECC_BYTES];
     } ecc_nb_ctx_t;
 #endif /* WC_ECC_NONBLOCK */
 
