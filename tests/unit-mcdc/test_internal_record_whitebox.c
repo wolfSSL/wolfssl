@@ -1538,6 +1538,24 @@ static int wb_scr_read(void)
     !defined(WOLFSSL_ASYNC_CRYPT) && !defined(WOLF_CRYPTO_CB_ONLY_AES) && \
     defined(HAVE_SECURE_RENEGOTIATION)
 #ifdef HAVE_ENCRYPT_THEN_MAC
+#ifdef ATOMIC_USER
+static int wb_atomic_calls;
+static int wb_atomic_error(WOLFSSL* ssl, byte* out, const byte* in,
+    unsigned int sz, int content, int verify, unsigned int* padSz, void* ctx)
+{
+    (void)ssl;
+    (void)out;
+    (void)in;
+    (void)sz;
+    (void)content;
+    (void)verify;
+    (void)padSz;
+    (void)ctx;
+    wb_atomic_calls++;
+    return WC_NO_ERR_TRACE(DECRYPT_ERROR);
+}
+#endif
+
 /* Re-enter at the two MAC stages with a completed operation. A record
  * whose MAC was already verified must not be checked twice. Use a failing
  * HMAC callback to detect any extra work and for the unverified controls. */
@@ -1548,11 +1566,18 @@ static int wb_record_mac_resume(void)
         byte etm;
         byte decrypted;
         int macCalls;
+        byte atomicUser;
     } cases[] = {
-        { verifyEncryptedMessage, 1, 0, 1 },
-        { verifyEncryptedMessage, 1, 1, 0 },
-        { verifyMessage,          0, 0, 1 },
-        { verifyMessage,          1, 0, 0 }
+        { verifyEncryptedMessage, 1, 0, 1, 0 },
+        { verifyEncryptedMessage, 1, 1, 0, 0 },
+        { verifyMessage,          0, 0, 1, 0 },
+        { verifyMessage,          1, 0, 0, 0 },
+#ifdef ATOMIC_USER
+        /* ETM dispatches to the combined callback. On return from a
+         * completed decrypt-and-verify, neither MAC should run again. */
+        { verifyEncryptedMessage, 1, 0, 0, 1 },
+        { verifyMessage,          0, 0, 0, 1 },
+#endif
     };
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
     int failed = ctx == NULL;
@@ -1560,6 +1585,9 @@ static int wb_record_mac_resume(void)
 
     for (i = 0; i < XELEM_CNT(cases) && !failed; i++) {
         WOLFSSL* ssl = wolfSSL_new(ctx);
+        int atomicCall = cases[i].atomicUser &&
+            cases[i].stage == verifyEncryptedMessage;
+        int reject = cases[i].macCalls || atomicCall;
         int ret;
 
         if (ssl == NULL || GrowInputBuffer(ssl, 48, 0) != 0) {
@@ -1582,14 +1610,27 @@ static int wb_record_mac_resume(void)
         ssl->CBIOSend = wb_alert_write;
         ssl->CBIORecv = wb_no_more_records;
         ssl->hmac = wb_record_hmac;
+#ifdef ATOMIC_USER
+        wb_atomic_calls = 0;
+        ctx->DecryptVerifyCb = cases[i].atomicUser ? wb_atomic_error : NULL;
+        ctx->VerifyDecryptCb = ctx->DecryptVerifyCb;
+        if (atomicCall)
+            ssl->specs.block_size = AES_BLOCK_SIZE;
+        else if (cases[i].atomicUser)
+            /* The completed callback counted the MAC as padding. */
+            ssl->keys.padSz = ssl->specs.hash_size;
+#endif
         wb_mac_status = BAD_STATE_E;
         wb_mac_calls = 0;
         ret = DoProcessReplyEx(ssl, 0);
         wb_mac_status = 0;
         if (wb_mac_calls != cases[i].macCalls ||
-                ret != (cases[i].macCalls ? WC_NO_ERR_TRACE(DECRYPT_ERROR) : 0) ||
+#ifdef ATOMIC_USER
+                wb_atomic_calls != atomicCall ||
+#endif
+                ret != (reject ? WC_NO_ERR_TRACE(DECRYPT_ERROR) : 0) ||
                 ssl->buffers.clearOutputBuffer.length !=
-                    (cases[i].macCalls ? 0U : 16U)) {
+                    (reject ? 0U : 16U)) {
             printf("MAC resume row %u got %d, calls %d, bytes %u\n",
                 i, ret, wb_mac_calls, (unsigned)ssl->buffers.clearOutputBuffer.length);
             failed = 1;

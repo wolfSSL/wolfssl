@@ -693,6 +693,17 @@ static int wb_option_inheritance(void)
 #ifdef WB_EXTERNAL_SESSION
     failed |= wb_cache_ownership(ssl);
 #endif
+#ifdef HAVE_SESSION_TICKET
+    /* Even without either session ID, a ticket must be cleared on a
+     * full handshake. A second reset has nothing left to discard. */
+    ssl->session->sessionIDSz = 0;
+    ssl->session->haveAltSessionID = 0;
+    if (SetSessionTicket(ssl->session, (const byte*)"t", 1) != 0 ||
+            ResetSessionForFullHandshake(ssl) != 0 ||
+            ssl->session->ticketLen != 0 ||
+            ResetSessionForFullHandshake(ssl) != 0)
+        failed = 1;
+#endif
 #if !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_TLS13)
     failed |= wb_legacy_hello(ctx);
 #ifndef NO_WOLFSSL_SERVER

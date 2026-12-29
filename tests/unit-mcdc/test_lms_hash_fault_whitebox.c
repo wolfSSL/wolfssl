@@ -164,12 +164,17 @@ static const WbFamily wb_families[] = {
 #define WB_NFAMILIES (sizeof(wb_families) / sizeof(wb_families[0]))
 #define WB_NSHAPES   (sizeof(wb_shapes) / sizeof(wb_shapes[0]))
 
-/* Sweep budget. WB_DENSE leading indices are visited one by one (the
- * entry-guard chains live there); the rest of [1..K] is covered by a stride
- * chosen so the total never exceeds WB_POINTS. */
+/* Visit the first WB_DENSE calls individually, then sample the rest of
+ * each operation at a stride based on WB_POINTS. Share the strided budget
+ * across hash families. Small-memory signing recomputes the tree and needs
+ * a smaller budget to finish both shapes. Keep the dense prefix in each. */
 #define WB_DENSE    48
-#define WB_POINTS   192
-/* Hard CPU-time ceiling for the whole program, well under the
+#ifdef WOLFSSL_WC_LMS_SMALL
+    #define WB_POINTS 32
+#else
+    #define WB_POINTS (192 / WB_NFAMILIES)
+#endif
+/* Hard wall-clock ceiling for the whole program, well under the
  * 600 s TEST_TIMEOUT even with variants running concurrently and even in the
  * (much slower) WOLFSSL_WC_LMS_SMALL recompute build. Every sweep tests it, so
  * the program degrades to fewer points rather than being killed -- a killed
@@ -310,11 +315,13 @@ static word32     wb_priv_data_cap = 0;
 static const byte wb_msg[] = "wc_lms_impl hash-fault white-box message";
 
 #if !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
-/* Exercise each hash family before the bounded HSS sweep. In particular,
- * failing the first SHAKE update stops before the chain loop and failing
- * the second stops before the first iteration of its inner loop. */
+/* Exercise each hash family before the bounded HSS sweep. For the public
+ * key candidate, the first update precedes the message hash. Its four
+ * calls make the sixth SHAKE call the first update in the chain loop.
+ * The SHA-256 cases also check propagation to the final digest selection. */
 static int wb_check_hash_status(void)
 {
+    static const char* const names[] = { "message", "public", "candidate" };
     byte input[WB_HLEN_MAX] = { 0 };
     byte digest[WB_HLEN_MAX];
     LmsParams params;
@@ -324,11 +331,11 @@ static int wb_check_hash_status(void)
 
     for (f = 0; f < WB_NFAMILIES; f++) {
         wb_make_params(&params, &wb_families[f], &wb_shapes[0]);
-        for (op = 0; op < 2; op++) {
+        for (op = 0; op < 3; op++) {
             int last = 1;
 #ifdef WOLFSSL_LMS_SHAKE256
-            if (op == 1 && LMS_IS_SHAKE(params.lmOtsType))
-                last = 2;
+            if (LMS_IS_SHAKE(params.lmOtsType) && op != 0)
+                last = op == 1 ? 2 : 6;
 #endif
             for (failAt = 0; failAt <= last; failAt++) {
                 if (wb_state_init(&state, &params) != 0)
@@ -338,14 +345,20 @@ static int wb_check_hash_status(void)
                     ret = wc_lmots_msg_hash(&state, wb_msg, sizeof(wb_msg),
                         input, digest);
                 }
-                else {
+                else if (op == 1) {
                     ret = wc_lmots_make_public_hash(&state, input, digest);
+                }
+                else {
+                    /* Only the candidate computation is under test. The
+                     * zero-filled signature buffer supplies all p blocks. */
+                    ret = wc_lmots_compute_kc_from_sig(&state, wb_msg,
+                        sizeof(wb_msg), input, wb_sig, digest);
                 }
                 mcdc_fh_disarm();
                 wb_state_free(&state);
                 if (ret != (failAt == 0 ? 0 : WC_NO_ERR_TRACE(BAD_FUNC_ARG))) {
                     printf("  [wb] %s %s hash fault %d returned %d\n",
-                        wb_families[f].name, op ? "public" : "message",
+                        wb_families[f].name, names[op],
                         failAt, ret);
                     return 1;
                 }
@@ -712,7 +725,5 @@ int main(void)
 #endif
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
-    /* Setup/skip conditions are notes, not process failures: a non-zero exit
-     * makes the harness discard this binary's whole coverage. */
-    return 0;
+    return wb_fail;
 }

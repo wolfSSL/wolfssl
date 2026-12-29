@@ -1944,6 +1944,10 @@ static void wb_parse_cert_relative_matrix(void)
             WB_CHECK(ConfirmSelfSignature(&dc, certTypes[t], VERIFY) == 0,
                 "verify root signature for certificate role");
         }
+        /* A truncated public key must fail the decode before verification. */
+        dc.pubKeySize = 1;
+        WB_CHECK(ConfirmSelfSignature(&dc, CERT_TYPE, VERIFY) ==
+            WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E), "self-signature key decode");
     }
     wc_FreeDecodedCert(&dc);
 #endif

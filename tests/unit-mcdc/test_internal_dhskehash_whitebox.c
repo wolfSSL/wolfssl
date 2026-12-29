@@ -933,18 +933,32 @@ static int wb_server_keygen(void)
  * them. Only the classic control may queue a CertificateVerify message. */
 static int wb_legacy_verify_keys(void)
 {
-    static const char* const files[] = {
-        "certs/client-key.der",
+    static const struct {
+        const char* file;
+        int expected;
+        byte legacy;
+        byte pssKey;
+        byte pssScheme;
+    } cases[] = {
+        { "certs/client-key.der", 0, 0, 0, 0 },
+    #if defined(WC_RSA_PSS) && !defined(NO_OLD_TLS) && !defined(NO_SHA)
+        /* Compare both PSS selection flags across the TLS 1.2 boundary.
+         * Earlier versions omit the signature scheme from the message. */
+        { "certs/client-key.der", 0, 0, 1, 0 },
+        { "certs/client-key.der", 0, 0, 0, 1 },
+        { "certs/client-key.der", 0, 1, 1, 0 },
+        { "certs/client-key.der", 0, 1, 0, 1 },
+    #endif
     #if defined(HAVE_FALCON) && !defined(WOLFSSL_NO_FALCON_LEVEL1)
-        "certs/falcon/bench_falcon_level1_key.der",
+        { "certs/falcon/bench_falcon_level1_key.der", SIG_TYPE_E, 0, 0, 0 },
     #endif
     #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
         !defined(WOLFSSL_NO_ML_DSA_44) && !defined(WOLFSSL_MLDSA_NO_ASN1)
-        "certs/mldsa/mldsa44-key.der",
+        { "certs/mldsa/mldsa44-key.der", SIG_TYPE_E, 0, 0, 0 },
     #endif
     #if defined(WOLFSSL_HAVE_SLHDSA) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY) && \
         defined(WOLFSSL_SLHDSA_PARAM_128S) && !defined(WOLFSSL_SLHDSA_NO_SHAKE)
-        "certs/slhdsa/bench_slhdsa_shake128s_key.der",
+        { "certs/slhdsa/bench_slhdsa_shake128s_key.der", SIG_TYPE_E, 0, 0, 0 },
     #endif
     };
     WOLFSSL_CTX* ctx = wolfSSL_CTX_new(wolfTLSv1_2_client_method());
@@ -953,12 +967,12 @@ static int wb_legacy_verify_keys(void)
 
     if (ctx == NULL)
         return 1;
-    for (i = 0; i < XELEM_CNT(files); i++) {
+    for (i = 0; i < XELEM_CNT(cases); i++) {
         WOLFSSL* ssl = wolfSSL_new(ctx);
         int ret;
-        if (ssl == NULL || wolfSSL_use_PrivateKey_file(ssl, files[i],
+        if (ssl == NULL || wolfSSL_use_PrivateKey_file(ssl, cases[i].file,
                 WOLFSSL_FILETYPE_ASN1) != WOLFSSL_SUCCESS) {
-            printf("unable to load TLS 1.2 test credential %s\n", files[i]);
+            printf("unable to load test credential %s\n", cases[i].file);
             failed = 1;
             wolfSSL_free(ssl);
             continue;
@@ -966,13 +980,43 @@ static int wb_legacy_verify_keys(void)
         ssl->options.groupMessages = 1;
         ssl->options.sendVerify = SEND_CERT;
         ssl->options.hashAlgo = sha256_mac;
+    #if defined(WC_RSA_PSS) && !defined(NO_OLD_TLS) && !defined(NO_SHA)
+        if (cases[i].legacy)
+            ssl->version.minor = TLSv1_1_MINOR;
+        ssl->useRsaPss = cases[i].pssKey;
+        ssl->pssAlgo = cases[i].pssScheme ? (1 << sha256_mac) : 0;
+    #endif
         ret = SendCertificateVerify(ssl);
-        if (ret != (i == 0 ? 0 : WC_NO_ERR_TRACE(SIG_TYPE_E)) ||
-                (ssl->buffers.outputBuffer.length != 0) != (i == 0)) {
-            printf("TLS 1.2 CertificateVerify %s returned %d, queued %u\n",
-                files[i], ret, (unsigned)ssl->buffers.outputBuffer.length);
+        if (ret != cases[i].expected ||
+                (ssl->buffers.outputBuffer.length != 0) != (ret == 0)) {
+            printf("CertificateVerify row %u (%s) returned %d, queued %u\n",
+                i, cases[i].file, ret,
+                (unsigned)ssl->buffers.outputBuffer.length);
             failed = 1;
         }
+    #if defined(WC_RSA_PSS) && !defined(NO_OLD_TLS) && !defined(NO_SHA)
+        else if (cases[i].pssKey || cases[i].pssScheme) {
+            const byte* msg = ssl->buffers.outputBuffer.buffer;
+            word32 len = ssl->buffers.outputBuffer.length;
+            word32 off = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
+            word16 sigSz;
+
+            if (!cases[i].legacy) {
+                if (len < off + HASH_SIG_SIZE || msg[off] != rsa_pss_sa_algo ||
+                        msg[off + 1] != (cases[i].pssKey ?
+                            RSA_PSS_PSS_SHA256_MINOR : RSA_PSS_RSAE_SHA256_MINOR))
+                    failed = 1;
+                off += HASH_SIG_SIZE;
+            }
+            if (len < off + VERIFY_HEADER)
+                failed = 1;
+            else {
+                ato16(msg + off, &sigSz);
+                if (sigSz == 0 || off + VERIFY_HEADER + sigSz != len)
+                    failed = 1;
+            }
+        }
+    #endif
         wolfSSL_free(ssl);
     }
     wolfSSL_CTX_free(ctx);

@@ -257,6 +257,21 @@ static int wb_store_groups(void)
     int failed = 1;
     if (ssl == NULL || store == NULL)
         goto done;
+#if defined(HAVE_RENEGOTIATION_INDICATION) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256)
+    /* Both views must omit the signaling value before the real suite. */
+    if (AllocateSuites(ssl) != 0)
+        goto done;
+    ssl->suites->suites[0] = CIPHER_BYTE;
+    ssl->suites->suites[1] = TLS_EMPTY_RENEGOTIATION_INFO_SCSV;
+    ssl->suites->suites[2] = TLS13_BYTE;
+    ssl->suites->suites[3] = TLS_AES_128_GCM_SHA256;
+    ssl->suites->suiteSz = 4;
+    if (wolfSSL_sk_SSL_CIPHER_num(wolfSSL_get_ciphers_compat(ssl)) != 1 ||
+            wolfSSL_get_cipher_list_compat(ssl, 0) == NULL ||
+            wolfSSL_get_cipher_list_compat(ssl, 1) != NULL)
+        goto done;
+#endif
 #ifdef WB_STORE_REF
     wb_fail_ref = &store->ref;
     if (wolfSSL_set1_verify_cert_store(ssl, store) != 0 ||

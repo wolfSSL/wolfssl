@@ -1597,6 +1597,18 @@ static int wb_context_credential_ownership(WbFix* f)
     if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
         failed = 1;
 
+#ifdef WOLFSSL_DUAL_ALG_CERTS
+    /* A change to the alternate key alone invalidates a borrowed key. */
+    f->ssl->buffers.altKey = f->ctx->altPrivateKey = &key;
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) != 0)
+        failed = 1;
+    f->ctx->altPrivateKey = NULL;
+    if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) !=
+            WC_NO_ERR_TRACE(BAD_STATE_E))
+        failed = 1;
+    f->ssl->buffers.altKey = NULL;
+#endif
+
     f->ctx->certificate = NULL;
     if (wolfssl_local_CheckSSL_CTX_CertsAndKeys(f->ssl) !=
             WC_NO_ERR_TRACE(BAD_STATE_E))
@@ -2218,6 +2230,17 @@ static unsigned int wb_flight_key(WOLFSSL* ssl, const char* hint,
     return 16;
 }
 
+static unsigned int wb_long_id_key(WOLFSSL* ssl, const char* hint,
+    char* identity, unsigned int idSz, unsigned char* key, unsigned int keySz)
+{
+    unsigned int len = wb_flight_key(ssl, hint, identity, idSz, key, keySz);
+    if (len != 0 && idSz >= MAX_ENCRYPT_SZ + 2U) {
+        XMEMSET(identity, 'i', MAX_ENCRYPT_SZ + 1U);
+        identity[MAX_ENCRYPT_SZ + 1U] = '\0';
+    }
+    return len;
+}
+
 static int wb_flight_send(WOLFSSL* ssl, char* data, int sz, void* ctx)
 {
     int result = *(int*)ctx;
@@ -2243,7 +2266,10 @@ static int wb_client_psk_flight(void)
         { 0, 0, 0, WOLFSSL_CBIO_ERR_GENERAL, SOCKET_ERROR_E },
         { 0, 1, 0, 0, 0 },
         { 1, 1, 0, 0, 0 },
-        { 1, 1, 1, 0, DTLS_POOL_SZ_E }
+        { 1, 1, 1, 0, DTLS_POOL_SZ_E },
+        /* The identity fits the callback buffer but not the TLS 1.2
+         * key exchange buffer in builds with larger PSK identities. */
+        { 0, 0, 0, 0, CLIENT_ID_ERROR }
     };
     unsigned int i;
     int failed = 0;
@@ -2263,7 +2289,15 @@ static int wb_client_psk_flight(void)
         ssl->options.havePSK = 1;
         ssl->options.cipherSuite0 = CHACHA_BYTE;
         ssl->options.cipherSuite = TLS_PSK_WITH_CHACHA20_POLY1305_SHA256;
-        ssl->options.client_psk_cb = wb_flight_key;
+        if (cases[i].expected == CLIENT_ID_ERROR) {
+            if (MAX_PSK_ID_LEN < MAX_ENCRYPT_SZ + 2U) {
+                wolfSSL_free(ssl);
+                continue;
+            }
+            ssl->options.client_psk_cb = wb_long_id_key;
+        }
+        else
+            ssl->options.client_psk_cb = wb_flight_key;
         wolfSSL_SSLSetIOSend(ssl, wb_flight_send);
         wolfSSL_SetIOWriteCtx(ssl, &sendResult);
         ret = SetCipherSpecs(ssl);
