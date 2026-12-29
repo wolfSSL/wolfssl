@@ -31,7 +31,7 @@
 #include <wolfssl/ssl.h>
 #include <wolfssl/internal.h>
 #include <wolfssl/ocsp.h>
-#ifdef TEST_CRL_DATE_H
+#if defined(TEST_CRL_DATE_H) || defined(HAVE_CRL)
     #include <wolfssl/crl.h>
 #endif
 #include <tests/api/api.h>
@@ -9388,6 +9388,62 @@ int test_wolfSSL_CrlLoadWaiver(void)
     }
     wolfSSL_CertManagerFree(cm);
     cm = NULL;
+
+#ifdef WOLFSSL_TEST_STATIC_BUILD
+    /* CRL_CHECKALL looks up a held CA by serial hash. After a signature
+     * waiver, a declined expiration still reports the expired CRL. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        DecodedCert cert;
+        byte serialHash[KEYID_SIZE];
+        int certInit = 0;
+
+        crlFile = XFOPEN("./certs/crl/crl.der", "rb");
+        crlSz = 0;
+        ExpectTrue(crlFile != XBADFILE);
+        if (crlFile != XBADFILE) {
+            crlSz = (long)XFREAD(crlBuf, 1, sizeof(crlBuf), crlFile);
+            XFCLOSE(crlFile);
+        }
+        ExpectIntGT(crlSz, 1);
+        ExpectIntLT(crlSz, (long)sizeof(crlBuf));
+        if ((crlSz > 1) && (crlSz < (long)sizeof(crlBuf)))
+            crlBuf[crlSz - 1] ^= 0x01;
+        /* The previous case leaves the clock after nextUpdate. */
+        ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECKALL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.signatureOnly = 1;
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, crlBuf, (int)crlSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectNotNull(cm->crl != NULL ? cm->crl->crlList : NULL);
+        if (EXPECT_SUCCESS()) {
+            XMEMCPY(cm->crl->crlList->nextDate, "010101000000Z", 13);
+            cm->crl->crlList->nextDateFormat = ASN_UTC_TIME;
+            cm->crl->crlList->nextDateSz = 13;
+        }
+        wc_InitDecodedCert(&cert, server_cert_der_2048,
+            (word32)sizeof_server_cert_der_2048, NULL);
+        certInit = 1;
+        ExpectIntEQ(wc_ParseCert(&cert, CERT_TYPE, NO_VERIFY, NULL), 0);
+        ExpectIntEQ(CalcHashId(cert.serial, (word32)cert.serialSz, serialHash),
+            0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(CheckCertCRL_ex(cm, cert.issuerHash, NULL, 0,
+                serialHash, NULL, 0, NULL, NULL),
+                WC_NO_ERR_TRACE(CRL_CERT_DATE_ERR));
+        }
+        if (certInit)
+            wc_FreeDecodedCert(&cert);
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+#endif
 
     wc_SetTimeCb(NULL);
 
