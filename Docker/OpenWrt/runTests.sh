@@ -24,10 +24,19 @@ runCMD() { # usage: runCMD "<command>" "<retVal>[ <retVal> ...]" [<tries>]
     exit 1
 }
 
+updateFeeds() { # try the archive server first, then the downloads CDN
+    for HOST in archive.openwrt.org downloads.openwrt.org; do
+        sed "s|https://[^/]*/releases/|https://$HOST/releases/|" \
+            -i /etc/opkg/distfeeds.conf
+        opkg update && return 0
+    done
+    return 1
+}
+
 # Successful tests
 runCMD "ldd /lib/libustream-ssl.so" 0
-runCMD "sed 's|https://downloads.openwrt.org/releases/|https://archive.openwrt.org/releases/|' -i /etc/opkg/distfeeds.conf" 0
-runCMD "opkg update" 0 3
+runCMD "updateFeeds" 0 3
+echo "Package feeds: $(grep -m1 -o 'https://[^/]*' /etc/opkg/distfeeds.conf)"
 runCMD "uclient-fetch 'https://letsencrypt.org'" 0
 # Negative tests: each must fail TLS verification, so a non-zero exit is expected.
 # BAND-AID: accept exit 4 OR 5. 5 = clean "invalid certificate"; 4 = "connection
