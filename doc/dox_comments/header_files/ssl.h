@@ -16753,6 +16753,38 @@ WOLFSSL_X509_STORE* wolfSSL_CTX_get_cert_store(WOLFSSL_CTX* ctx);
 size_t wolfSSL_BIO_ctrl_pending(WOLFSSL_BIO *b);
 
 /*!
+    \ingroup IO
+
+    \brief Creates a BIO that reads and writes datagrams on a UDP socket.
+
+    A read of an empty datagram returns 0 and sets no retry flag, as in
+    OpenSSL. A DTLS connection reading through this BIO drops the empty
+    datagram and reads the next one, up to WOLFSSL_MAX_EMPTY_RECORDS of them
+    in one call, and then fails with WOLFSSL_ERROR_WANT_READ. A BIO callback
+    that answers a read with 0 counts as an empty datagram. Do not read again
+    after shutting down the socket for reading: each read then looks like an
+    empty datagram.
+
+    \return WOLFSSL_BIO pointer to the new BIO.
+    \return NULL on failure.
+
+    \param fd the UDP socket.
+    \param closeF BIO_CLOSE to close fd when the BIO is freed, BIO_NOCLOSE to
+    leave it open.
+
+    _Example_
+    \code
+    WOLFSSL_BIO* bio = wolfSSL_BIO_new_dgram(fd, BIO_NOCLOSE);
+    wolfSSL_set_bio(ssl, bio, bio);
+    ret = wolfSSL_read(ssl, buf, sizeof(buf));
+    \endcode
+
+    \sa wolfSSL_set_bio
+    \sa wolfSSL_BIO_read
+*/
+WOLFSSL_BIO* wolfSSL_BIO_new_dgram(int fd, int closeF);
+
+/*!
     \ingroup Setup
 
     \brief This is used to get the random data sent by the server

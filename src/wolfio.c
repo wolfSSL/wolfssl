@@ -291,8 +291,21 @@ int wolfSSL_BioReceive(WOLFSSL* ssl, char* buf, int sz, void* ctx)
     return SslBioReceive(ssl, buf, sz, ctx);
 }
 
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(WOLFSSL_DTLS) && \
+    defined(USE_WOLFSSL_IO)
+/* Whether a read through bio ends at wolfSSL's own datagram BIO. */
+static int BioReadsDatagram(const WOLFSSL_BIO* bio)
+{
+    while ((bio->next != NULL) && (bio->type != WOLFSSL_BIO_SSL))
+        bio = bio->next;
+    return (bio->type == WOLFSSL_BIO_DGRAM) &&
+           ((bio->method == NULL) || (bio->method->readCb == NULL));
+}
+#endif
+
+/* emptyOk: an empty datagram is a read of 0, not an error. */
 int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
-                       int sz)
+                       int sz, int emptyOk)
 {
     int recvd = WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_GENERAL);
 
@@ -304,6 +317,13 @@ int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
     }
 
     recvd = wolfSSL_BIO_read(biord, buf, sz);
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(WOLFSSL_DTLS) && \
+    defined(USE_WOLFSSL_IO)
+    if ((recvd == 0) && emptyOk && BioReadsDatagram(biord))
+        return 0;
+#else
+    (void)emptyOk;
+#endif
     if (recvd <= 0) {
         if (biowr != NULL &&
             /* ssl->biowr->wrIdx is checked for Bind9 */
@@ -356,9 +376,15 @@ int BioReceiveInternal(WOLFSSL_BIO* biord, WOLFSSL_BIO* biowr, char* buf,
  */
 int SslBioReceive(WOLFSSL* ssl, char* buf, int sz, void* ctx)
 {
+    int emptyOk = 0;
+
     WOLFSSL_ENTER("SslBioReceive");
     (void)ctx;
-    return BioReceiveInternal(ssl->biord, ssl->biowr, buf, sz);
+#ifdef WOLFSSL_DTLS
+    /* GetInputData_ex() drops an empty datagram and reads the next. */
+    emptyOk = IsDtlsNotSctpMode(ssl);
+#endif
+    return BioReceiveInternal(ssl->biord, ssl->biowr, buf, sz, emptyOk);
 }
 
 
