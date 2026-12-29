@@ -10773,6 +10773,16 @@ int wolfSSL_X509_CRL_set_issuer_name(WOLFSSL_X509_CRL* crl,
     if (newName == NULL)
         return WOLFSSL_FAILURE;
 
+#if !defined(NO_SKID) && !defined(NO_ASN)
+    /* A loaded authority key id belongs to the old issuer. */
+    if (crl->crlList->issuer == NULL ||
+            wolfSSL_X509_NAME_cmp(crl->crlList->issuer, name) != 0) {
+        crl->crlList->extAuthKeyIdSet = 0;
+        crl->crlList->extAuthKeyIdRawIdx = 0;
+        crl->crlList->extAuthKeyIdRawSz = 0;
+    }
+#endif
+
     if (crl->crlList->issuer != NULL) {
         FreeX509Name(crl->crlList->issuer);
         XFREE(crl->crlList->issuer, crl->heap, DYNAMIC_TYPE_X509);

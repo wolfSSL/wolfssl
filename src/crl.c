@@ -2830,6 +2830,14 @@ int wolfSSL_X509_CRL_add_revoked(WOLFSSL_X509_CRL* crl,
         return BAD_FUNC_ARG;
     }
 
+    /* RFC 5280 5.3.1: 7 is not used and removeFromCRL is only for delta CRLs,
+     * which are not generated. */
+    if (rev->reason < CRL_REASON_NONE ||
+            rev->reason > CRL_REASON_AA_COMPROMISE || rev->reason == 7 ||
+            rev->reason == CRL_REASON_REMOVE_FROM_CRL) {
+        return BAD_FUNC_ARG;
+    }
+
     entry = crl->crlList;
     if (entry == NULL) {
         return BAD_FUNC_ARG;
@@ -3317,6 +3325,7 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
         word32 newTbsSz = 0;
         word32 newSignatureSz = 0;
         word32 newSignatureOid = 0;
+        byte newIssuerHash[CRL_DIGEST_SIZE];
 
         /* Extract TBS and signature from the complete CRL buffer.
          * After AddSignature, the buffer layout is:
@@ -3404,6 +3413,16 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
             }
         }
 
+        /* Same hash as when parsing, used to match the CRL to an issuer. */
+        if (ret == WOLFSSL_SUCCESS) {
+            int hashRet = CalcHashId_ex(issuerDer, (word32)issuerSz,
+                newIssuerHash, HashIdAlg((word32)sigType));
+            if (hashRet != 0) {
+                WOLFSSL_MSG("CRL issuer hash failed");
+                ret = hashRet;
+            }
+        }
+
         if (ret == WOLFSSL_SUCCESS) {
             if (entry->toBeSigned != NULL) {
                 XFREE(entry->toBeSigned, crl->heap, DYNAMIC_TYPE_CRL_ENTRY);
@@ -3418,6 +3437,7 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
                 XFREE(entry->sigParams, crl->heap, DYNAMIC_TYPE_CRL_ENTRY);
                 entry->sigParams = NULL;
             }
+            entry->sigParamsSz = 0;
         #endif
 
             entry->toBeSigned = newToBeSigned;
@@ -3425,8 +3445,10 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
             entry->signature = newSignature;
             entry->signatureSz = newSignatureSz;
             entry->signatureOID = newSignatureOid;
+            XMEMCPY(entry->issuerHash, newIssuerHash, CRL_DIGEST_SIZE);
         #if !defined(NO_SKID) && !defined(NO_ASN)
             /* The authority key id, when present, ends the re-encoded TBS. */
+            entry->extAuthKeyIdSet = (authKeyIdSz > 0);
             entry->extAuthKeyIdRawIdx = (authKeyIdSz > 0) ?
                                         newTbsSz - authKeyIdSz : 0;
             entry->extAuthKeyIdRawSz = authKeyIdSz;
@@ -3442,9 +3464,9 @@ int wolfSSL_X509_CRL_sign(WOLFSSL_X509_CRL* crl, WOLFSSL_EVP_PKEY* pkey,
         }
     }
 
-    /* Mark the CRL as verified/signed for future reference. */
+    /* As when loaded: a store checks the signature against its own CAs. */
     if (ret == WOLFSSL_SUCCESS) {
-        entry->verified = 1;
+        entry->verified = 0;
     }
 
     if (issuerDer) {
