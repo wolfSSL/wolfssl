@@ -10499,8 +10499,9 @@ int test_wc_GeneratePreTBS_excision(void)
     !defined(NO_SHA256)
 #define TEST_DUAL_ALG_E2E
 
-/* Size of each scratch buffer; holds an ML-DSA-44 signed certificate. */
-#define DUAL_E2E_BUF_SZ 4096
+/* Size of each scratch buffer; holds a certificate with an ML-DSA-44 key and
+ * signature. */
+#define DUAL_E2E_BUF_SZ 8192
 
 /* Keys and scratch space for building dual-algorithm certificates. */
 typedef struct DualE2E {
@@ -10607,9 +10608,10 @@ static word32 dualE2eTbs(byte* out, const byte* issuer, word32 issuerSz,
     return i + extsSz;
 }
 
-/* Make a leaf issued by the root. The altSignatureValue goes between the
- * extensions in before and after; alt is the BIT STRING to use, or empty
- * to sign the PreTBS with the root's ML-DSA key. Returns the leaf size. */
+/* Make a certificate issued by the root, or the root itself. The SAPKI comes
+ * first and the altSignatureValue goes between the extensions in before and
+ * after; alt is the BIT STRING to use, or empty to sign the PreTBS with the
+ * root's ML-DSA key. Returns the certificate size. */
 static int dualE2eLeaf(DualE2E* t, byte* out, const byte* issuer,
     word32 issuerSz, const byte* subject, word32 subjectSz, const byte* spki,
     word32 spkiSz, const byte* before, word32 beforeSz, const byte* after,
@@ -10619,10 +10621,13 @@ static int dualE2eLeaf(DualE2E* t, byte* out, const byte* issuer,
     word32 sz;
 
     if (*altSz == 0) {
-        XMEMCPY(t->exts, before, beforeSz);
-        XMEMCPY(t->exts + beforeSz, after, afterSz);
+        XMEMCPY(t->exts, t->sapki, t->sapkiSz);
+        sz = t->sapkiSz;
+        XMEMCPY(t->exts + sz, before, beforeSz);
+        sz += beforeSz;
+        XMEMCPY(t->exts + sz, after, afterSz);
         sz = dualE2eTbs(t->pre, issuer, issuerSz, subject, subjectSz, spki,
-            spkiSz, t->exts, beforeSz + afterSz, 1);
+            spkiSz, t->exts, sz + afterSz, 1);
         *altSz = wc_MakeSigWithBitStr(t->alt, DUAL_E2E_BUF_SZ, CTC_ML_DSA_44,
             t->pre, sz, ML_DSA_44_TYPE, &t->mldsa, &t->rng);
         if (*altSz <= 0) {
@@ -10630,8 +10635,10 @@ static int dualE2eLeaf(DualE2E* t, byte* out, const byte* issuer,
         }
     }
     if (ret == 0) {
-        XMEMCPY(t->exts, before, beforeSz);
-        sz = beforeSz;
+        XMEMCPY(t->exts, t->sapki, t->sapkiSz);
+        sz = t->sapkiSz;
+        XMEMCPY(t->exts + sz, before, beforeSz);
+        sz += beforeSz;
         sz += dualE2eExt(t->exts + sz, 0x4a, t->alt, (word32)*altSz);
         XMEMCPY(t->exts + sz, after, afterSz);
         sz = dualE2eTbs(out, issuer, issuerSz, subject, subjectSz, spki,
@@ -10762,7 +10769,6 @@ int test_dual_alg_e2e_issued_bytes(void)
     int leafSz = 0;
     int altSz = 0;
     int altPubSz = 0;
-    word32 sz = 0;
     int eccInit = 0;
     int mldsaInit = 0;
     int rngInit = 0;
@@ -10799,19 +10805,17 @@ int test_dual_alg_e2e_issued_bytes(void)
     ExpectIntGT(spkiSz = wc_EccPublicKeyToDer(&t->ecc, spki,
         DUAL_E2E_BUF_SZ, 1), 0);
 
-    /* Root: basicConstraints and the ML-DSA key as SAPKI. */
+    /* One ML-DSA key is every certificate's SAPKI. */
     ExpectIntGT(altPubSz = wc_MlDsaKey_PublicKeyToDer(&t->mldsa, t->alt,
         DUAL_E2E_BUF_SZ, 1), 0);
     if (EXPECT_SUCCESS()) {
         t->sapkiSz = dualE2eExt(t->sapki, 0x48, t->alt, (word32)altPubSz);
-        XMEMCPY(buf, bcCa, sizeof(bcCa));
-        XMEMCPY(buf + sizeof(bcCa), t->sapki, t->sapkiSz);
-        sz = (word32)sizeof(bcCa) + t->sapkiSz;
-        sz = dualE2eTbs(root, rootName, sizeof(rootName), rootName,
-            sizeof(rootName), spki, (word32)spkiSz, buf, sz, 0);
+        altSz = 0;
+        rootSz = dualE2eLeaf(t, root, rootName, sizeof(rootName), rootName,
+            sizeof(rootName), spki, (word32)spkiSz, bcCa, sizeof(bcCa),
+            altAlg, sizeof(altAlg), &altSz);
     }
-    ExpectIntGT(rootSz = wc_SignCert_ex((int)sz, CTC_SHA256wECDSA, root,
-        DUAL_E2E_BUF_SZ, ECC_TYPE, &t->ecc, &t->rng), 0);
+    ExpectIntGT(rootSz, 0);
     ExpectNotNull(cm = wolfSSL_CertManagerNew());
     ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, root, rootSz,
         WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
