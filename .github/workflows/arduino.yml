@@ -154,7 +154,12 @@ jobs:
           CLI_URL="https://raw.githubusercontent.com/arduino/arduino-cli/master"
           INSTALL_SH="$RUNNER_TEMP/arduino-cli-install.sh"
           curl $CURL_OPTS -o "$INSTALL_SH" "$CLI_URL/install.sh"
-          BINDIR="$ROOT_BIN" sh -x "$INSTALL_SH"
+          # install.sh does its own downloads without retries
+          for i in 1 2 3; do
+            BINDIR="$ROOT_BIN" sh -x "$INSTALL_SH" && break
+            [ "$i" -lt 3 ] || exit 1
+            sleep 30
+          done
 
       - name: Confirm Arduino CLI Install
         run: arduino-cli version
@@ -282,8 +287,7 @@ jobs:
 
       - name: Get compile-all-examples.sh
         run: |
-          # Fetch compile script FROM THE CURRENT OWNER.
-          # This repo is Arduino-wolfssl; we'll fetch the script from the wolfssl-examples for the same repository owner.
+          # Copy compile script from the wolfssl-examples clone of REPO_OWNER
           echo "Repository owner: $REPO_OWNER"
           echo "Current directory: $PWD"
           echo "Current pwd for wolfssl-examples clone fetch: $PWD"
@@ -291,14 +295,11 @@ jobs:
           THIS_BOARD_LIST="board_list.txt"
           echo "WOLFSSL_EXAMPLES_DIRECTORY=$WOLFSSL_EXAMPLES_DIRECTORY"
 
-          # Fetch script and board list into WOLFSSL_EXAMPLES_DIRECTORY
-          RAW_URL="https://raw.githubusercontent.com/$REPO_OWNER"
-          SKETCHES_URL="$RAW_URL/wolfssl-examples/master/Arduino/sketches"
-          for f in "$THIS_BOARD_LIST" compile-all-examples.sh; do
-            echo "Fetching $f from REPO_OWNER=$REPO_OWNER"
-            curl $CURL_OPTS -o "$WOLFSSL_EXAMPLES_DIRECTORY/$f" \
-              "$SKETCHES_URL/$f"
-          done
+          # Copy script and board list into WOLFSSL_EXAMPLES_DIRECTORY
+          SKETCHES_DIR="$GITHUB_WORK/wolfssl-examples-publish/Arduino/sketches"
+          cp "$SKETCHES_DIR/$THIS_BOARD_LIST" \
+            "$SKETCHES_DIR/compile-all-examples.sh" \
+            "$WOLFSSL_EXAMPLES_DIRECTORY/"
 
           pushd "$WOLFSSL_EXAMPLES_DIRECTORY"
             echo "Current directory:           $PWD"
@@ -308,7 +309,7 @@ jobs:
             ls -al
             find ./ -type f | sort
 
-            # ensure we can execute the script here (permissions lost during curl fetch)
+            # not tracked as executable in wolfssl-examples
             chmod +x ./compile-all-examples.sh
             echo "Found compile script: $(ls -al ./compile-all-examples.sh ./$THIS_BOARD_LIST)"
           popd
