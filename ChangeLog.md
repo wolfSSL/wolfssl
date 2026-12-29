@@ -25,6 +25,35 @@
   `-DWOLFSSL_SCT=no`) to handle the extension in the application. by
   @SparkiDev (PR 12257)
 
+* **Behavioral change (raw RSA encrypt operations range check the
+  message)**: `wc_RsaFunction()` and `wc_RsaDirect()` with
+  `RSA_PUBLIC_ENCRYPT` or `RSA_PRIVATE_ENCRYPT`, and the OpenSSL-compat
+  `RSA_NO_PADDING` calls built on them, now return `RSA_OUT_OF_RANGE_E`
+  for a message m >= n, as RFC 8017 RSAEP and RSASP1 require. Before, a
+  non-FIPS build computed on m mod n and returned success. FIPS v7 builds
+  keep their stricter 1 < m < n-1. Padded operations always produce an
+  in-range m and are not affected. `NO_RSA_BOUNDS_CHECK` turns the check
+  off.
+* **Behavioral change (`wc_DsaImportParamsRawCheck()` without an RNG uses
+  random Miller-Rabin witnesses)**: with `trusted` 0 and a NULL `rng` the
+  primality test on p now draws its witnesses from a temporary RNG, as
+  `wc_DhSetKey_ex()` does, instead of using fixed bases that a crafted
+  composite can pass. Such a p now fails with `DH_CHECK_PUB_E`. Fixed bases
+  are used only if no RNG can be created or with `WC_NO_RNG`.
+* **Behavioral change (RSA key generation rejects sizes that are not a
+  multiple of 16 and takes d modulo lcm(p-1, q-1))**: software RSA key
+  generation (`wc_MakeRsaKey()` and the OpenSSL-compat and EVP wrappers that
+  call it) now returns `BAD_FUNC_ARG` (NULL or 0 from the compat layer) for a
+  size that is not a multiple of 16, instead of silently producing a smaller
+  modulus (e.g. 2992 bits for 2999).  `wc_CheckProbablePrime()` and
+  `wc_CheckProbablePrime_ex()` return `PRIME_GEN_E` for such an `nlen`.
+  Devices and crypto callbacks that do their own prime generation may still
+  accept other sizes.  Builds with `WC_RSA_BLINDING` (the default) now
+  compute d = e^-1 mod lcm(p-1, q-1), as FIPS 186-5 A.1.1 requires, instead
+  of modulo (p-1)(q-1); generated keys stay valid but their d differs.
+  `WOLFSSL_RSA_CHECK_D_ON_DECRYPT` now checks d modulo p-1 and q-1, so it
+  accepts any valid private exponent.
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA
