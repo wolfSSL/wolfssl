@@ -2705,6 +2705,15 @@ static int test_session_at_index_add(WOLFSSL_CTX* ctx, const byte* id,
 
     ExpectNotNull(tic = (byte*)XMALLOC(ticLen, NULL, DYNAMIC_TYPE_TMP_BUFFER));
     ExpectNotNull(sess = wolfSSL_SESSION_new());
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
+    ExpectIntEQ(wc_AllocDer(&sess->chain.certs[0].der, 1, CERT_TYPE,
+        sess->heap), 0);
+    if (EXPECT_SUCCESS()) {
+        sess->chain.certs[0].der->buffer[0] = fill;
+        sess->chain.certs[0].length = 1;
+        sess->chain.count = 1;
+    }
+#endif
     if (EXPECT_SUCCESS()) {
         XMEMSET(tic, fill, ticLen);
         XMEMCPY(sess->sessionID, id, ID_LEN);
@@ -2787,6 +2796,15 @@ int test_wolfSSL_GetSessionAtIndex(void)
         TEST_SUCCESS);
     ExpectIntEQ(test_session_at_index_ticket_is(copy, ticLen, 0xA1), 1);
     ExpectIntEQ(test_session_at_index_ticket_is(copy2, ticLen, 0xA1), 1);
+#ifdef WOLFSSL_DYNAMIC_SESSION_CERTS
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(copy->chain.count, 1);
+        ExpectIntEQ(copy->chain.certs[0].der->buffer[0], 0xA1);
+        ExpectIntEQ(wolfSSL_GetSessionAtIndex(idx, copy2), WOLFSSL_SUCCESS);
+        ExpectIntEQ(copy2->chain.count, 1);
+        ExpectIntEQ(copy2->chain.certs[0].der->buffer[0], 0xB2);
+    }
+#endif
 
     /* Longer ticket makes the cache free its buffer, and releasing a copy must
      * not free a buffer the cache still uses. */
