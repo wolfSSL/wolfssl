@@ -27,6 +27,8 @@
 int test_wolfSSL_CertManagerAPI(void);
 int test_certman_decision_coverage(void);
 int test_wolfSSL_X509_CRL_sign_loaded(void);
+int test_wolfSSL_X509_CRL_add_revoked_reason(void);
+int test_wolfSSL_X509_CRL_sign_store(void);
 int test_wolfSSL_CertManagerLoadCABuffer(void);
 int test_wolfSSL_CertManager_CA_min_key_size(void);
 int test_wolfSSL_CertManagerLoadCABuffer_ex(void);
@@ -171,6 +173,8 @@ int test_wolfSSL_win_store_certs(void);
     TEST_DECL_GROUP("certman",                                             \
         test_wolfSSL_CertManagerVerify_crl_date_callback),                      \
     TEST_DECL_GROUP("certman", test_certman_decision_coverage),             \
-    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_sign_loaded)
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_sign_loaded),          \
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_add_revoked_reason),   \
+    TEST_DECL_GROUP("certman", test_wolfSSL_X509_CRL_sign_store)
 
 #endif /* WOLFCRYPT_TEST_CERTMAN_H */
