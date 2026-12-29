@@ -3160,7 +3160,9 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
         sha224->devId = devId;
         sha224->devCtx = NULL;
     #endif
-    #if defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW)
+    #if defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW) && \
+       (!defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256) || \
+        !defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224))
         #if defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224)
         /* We know this is a fresh, uninitialized item, so set to INIT */
         if (sha224->ctx.mode != ESP32_SHA_SW) {
@@ -3238,8 +3240,8 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
     #endif /* WOLFSSL_ASYNC_CRYPT */
 
     #if defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW) && \
-       (defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256) || \
-        defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224))
+       (defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256) != \
+        defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224)) /* no ctx if both */
         sha224->ctx.mode = ESP32_SHA_SW; /* no SHA224 HW, so always SW */
     #endif
 
@@ -3275,11 +3277,11 @@ int wc_Sha224Reset(wc_Sha224* sha224) {
         }
     #endif /* WOLFSSL_ASYNC_CRYPT */
 
-    #if defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW) &&      \
-       ( !defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256) || \
-         !defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224) )
-
-        /* nothing enabled here for RISC-V C2/C3/C6 success */
+    #if defined(WOLFSSL_USE_ESP32_CRYPT_HASH_HW) && \
+       (defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA256) != \
+        defined(NO_WOLFSSL_ESP32_CRYPT_HASH_SHA224))
+        /* Update returns early for no data, so select SW here as well */
+        sha224->ctx.mode = ESP32_SHA_SW;
     #endif
 
         ret = Sha256Final((wc_Sha256*)sha224);
