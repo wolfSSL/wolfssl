@@ -3840,6 +3840,9 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
                 ((func_args*)args)->return_code = err;
                 wolfSSL_free(ssl); ssl = NULL;
                 wolfSSL_CTX_free(ctx); ctx = NULL;
+                if (clientfd != sockfd)
+                    CloseSocket(clientfd);
+                CloseSocket(sockfd);
                 goto exit;
             }
             /* else */
