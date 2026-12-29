@@ -815,9 +815,49 @@ void BlockSha3(word64* s)
 
 #else /* !WC_SHA3_SPLIT64 */
 
-void BlockSha3(word64* s)
+/* WC_BARRIER() is a compiler memory barrier: the compiler must assume that all
+ * memory may have changed, so it cannot keep copies of state lanes in registers
+ * across it.  With too few registers to hold them, the compiler would otherwise
+ * spill copies of the lanes to the stack where they cannot be cleared.  The
+ * working data stays in s and n, which the caller owns and clears. */
+
+/* Theta, first half: the column parities. */
+#define SHA3_COL_PARITY(s, b)                                       \
+do {                                                                \
+    (b)[0] = (s)[0] ^ (s)[5] ^ (s)[10] ^ (s)[15] ^ (s)[20];         \
+    (b)[1] = (s)[1] ^ (s)[6] ^ (s)[11] ^ (s)[16] ^ (s)[21];         \
+    (b)[2] = (s)[2] ^ (s)[7] ^ (s)[12] ^ (s)[17] ^ (s)[22];         \
+    (b)[3] = (s)[3] ^ (s)[8] ^ (s)[13] ^ (s)[18] ^ (s)[23];         \
+    (b)[4] = (s)[4] ^ (s)[9] ^ (s)[14] ^ (s)[19] ^ (s)[24];         \
+} while (0)
+
+/* Theta, second half: XOR each column with its neighbours' parities. */
+#define SHA3_COL_APPLY(s, b, t)                                                     \
+do {                                                                                \
+    (t) = (b)[4] ^ ROTL64((b)[1], 1);                                               \
+    (s)[ 0] ^= (t); (s)[ 5] ^= (t); (s)[10] ^= (t); (s)[15] ^= (t); (s)[20] ^= (t); \
+    (t) = (b)[0] ^ ROTL64((b)[2], 1);                                               \
+    (s)[ 1] ^= (t); (s)[ 6] ^= (t); (s)[11] ^= (t); (s)[16] ^= (t); (s)[21] ^= (t); \
+    (t) = (b)[1] ^ ROTL64((b)[3], 1);                                               \
+    (s)[ 2] ^= (t); (s)[ 7] ^= (t); (s)[12] ^= (t); (s)[17] ^= (t); (s)[22] ^= (t); \
+    (t) = (b)[2] ^ ROTL64((b)[4], 1);                                               \
+    (s)[ 3] ^= (t); (s)[ 8] ^= (t); (s)[13] ^= (t); (s)[18] ^= (t); (s)[23] ^= (t); \
+    (t) = (b)[3] ^ ROTL64((b)[0], 1);                                               \
+    (s)[ 4] ^= (t); (s)[ 9] ^= (t); (s)[14] ^= (t); (s)[19] ^= (t); (s)[24] ^= (t); \
+} while (0)
+
+#if WC_SHA3_N_WORDS == 25
+/* The block operation performed on the state.
+ *
+ * Barriers after the column parities and after each half round keep few
+ * enough values live that nothing is spilled to the stack.
+ *
+ * s  The state.
+ * n  Temporary state of 25 64-bit words. Holds the state part way through the
+ *    rounds. Taken from the wc_Sha3 object when WC_SHA3_HAVE_N.
+ */
+static void Sha3Block(word64* s, word64* n)
 {
-    word64 n[25];
     word64 b[5];
     word64 t0;
 #ifndef SHA3_BY_SPEC
@@ -827,15 +867,107 @@ void BlockSha3(word64* s)
 
     for (i = 0; i < 24; i += 2)
     {
-        COL_MIX(s, b, x, t0);
+        SHA3_COL_PARITY(s, b);
+        WC_BARRIER();
+        SHA3_COL_APPLY(s, b, t0);
         ROW_MIX(n, s, b, t0, t1);
         n[0] ^= hash_keccak_r[i];
+        WC_BARRIER();
 
-        COL_MIX(n, b, x, t0);
+        SHA3_COL_PARITY(n, b);
+        WC_BARRIER();
+        SHA3_COL_APPLY(n, b, t0);
         ROW_MIX(s, n, b, t0, t1);
         s[0] ^= hash_keccak_r[i+1];
+        WC_BARRIER();
     }
 }
+#else
+/* Rho, pi, chi and the round constant for one row, with the five rotated lanes
+ * in memory b.  The barriers keep only a few values live. */
+#define SHA3_ROW(s2, s1, b, o, k0, k1, k2, k3, k4)                     \
+do {                                                                   \
+    (b)[0] = k0; (b)[1] = k1; (b)[2] = k2; (b)[3] = k3; (b)[4] = k4;   \
+    WC_BARRIER();                                                \
+    (s2)[(o)+0] = (b)[0] ^ (~(b)[1] & (b)[2]);                         \
+    (s2)[(o)+1] = (b)[1] ^ (~(b)[2] & (b)[3]);                         \
+    (s2)[(o)+2] = (b)[2] ^ (~(b)[3] & (b)[4]);                         \
+    (s2)[(o)+3] = (b)[3] ^ (~(b)[4] & (b)[0]);                         \
+    (s2)[(o)+4] = (b)[4] ^ (~(b)[0] & (b)[1]);                         \
+    WC_BARRIER();                                                \
+} while (0)
+
+#define SHA3_ROW_MIX_MEM(s2, s1, b)                                            \
+do {                                                                           \
+    SHA3_ROW(s2, s1, b,  0, (s1)[0],  S(s1, 0),  S(s1, 1),  S(s1, 2),  S(s1, 3));  \
+    SHA3_ROW(s2, s1, b,  5, S(s1, 4),  S(s1, 5),  S(s1, 6),  S(s1, 7),  S(s1, 8));  \
+    SHA3_ROW(s2, s1, b, 10, S(s1, 9),  S(s1, 10), S(s1, 11), S(s1, 12), S(s1, 13)); \
+    SHA3_ROW(s2, s1, b, 15, S(s1, 14), S(s1, 15), S(s1, 16), S(s1, 17), S(s1, 18)); \
+    SHA3_ROW(s2, s1, b, 20, S(s1, 19), S(s1, 20), S(s1, 21), S(s1, 22), S(s1, 23)); \
+} while (0)
+
+/* The block operation performed on the state, with all working data in memory
+ * provided by the caller.
+ *
+ * A 64-bit lane takes two registers on a CPU without 64-bit registers, so the
+ * column values, rotated lanes and a temporary are kept in w as well to keep
+ * the compiler from spilling.  Not inlined, so the compiler does not see that
+ * w is part of n, which can lead it to spill.
+ *
+ * s  The state.
+ * n  Temporary state of 25 64-bit words.
+ * w  Working data of 6 64-bit words.
+ */
+static WC_NO_INLINE void Sha3BlockW(word64* s, word64* n, word64* w)
+{
+    word32 i;
+
+    for (i = 0; i < 24; i += 2)
+    {
+        SHA3_COL_PARITY(s, w);
+        WC_BARRIER();
+        SHA3_COL_APPLY(s, w, w[5]);
+        WC_BARRIER();
+        SHA3_ROW_MIX_MEM(n, s, w);
+        n[0] ^= hash_keccak_r[i];
+        WC_BARRIER();
+
+        SHA3_COL_PARITY(n, w);
+        WC_BARRIER();
+        SHA3_COL_APPLY(n, w, w[5]);
+        WC_BARRIER();
+        SHA3_ROW_MIX_MEM(s, n, w);
+        s[0] ^= hash_keccak_r[i+1];
+        WC_BARRIER();
+    }
+}
+
+/* The block operation performed on the state.
+ *
+ * s  The state.
+ * n  Temporary state of WC_SHA3_N_WORDS (31) 64-bit words. The first 25 hold
+ *    the state part way through the rounds and the last 6 the working data.
+ *    Taken from the wc_Sha3 object when WC_SHA3_HAVE_N.
+ */
+static void Sha3Block(word64* s, word64* n)
+{
+    Sha3BlockW(s, n, n + 25);
+}
+#endif /* WC_SHA3_N_WORDS == 25 */
+
+/* The block operation performed on the state, for callers without a wc_Sha3
+ * object. Temporary state is on the stack.
+ *
+ * s  The state.
+ */
+void BlockSha3(word64* s)
+{
+    word64 n[WC_SHA3_N_WORDS];
+
+    Sha3Block(s, n);
+    ForceZero(n, sizeof(n));
+}
+#define SHA3_BLOCK_TAKES_N
 
 #endif /* WC_SHA3_SPLIT64 */
 #endif /* WC_SHA3_SW_KECCAK */
@@ -886,6 +1018,17 @@ void BlockSha3(word64* s)
 #endif
 /* Scalar PowerPC32 assembly provides BlockSha3 directly (see
  * wolfcrypt/src/port/ppc32/ppc32-sha3-asm.S), so nothing is needed here. */
+
+/* Block operation on a wc_Sha3 object's state, when not through a function
+ * pointer. The object holds the temporary state when WC_SHA3_HAVE_N. */
+#ifdef WC_SHA3_HAVE_N
+    #if !defined(SHA3_BLOCK_TAKES_N) || defined(SHA3_FUNC_PTR)
+        #error "WC_SHA3_HAVE_N in sha3.h does not match the block selection"
+    #endif
+    #define SHA3_BLOCK_OBJ(obj)     Sha3Block((obj)->s, (obj)->n)
+#else
+    #define SHA3_BLOCK_OBJ(obj)     BlockSha3((obj)->s)
+#endif
 
 #ifdef WC_SHA3_SW_KECCAK
 #if defined(BIG_ENDIAN_ORDER) || defined(WOLFSSL_WIDE_BYTE)
@@ -946,6 +1089,9 @@ static int InitSha3(wc_Sha3* sha3)
     for (i = 0; i < 25; i++)
         sha3->s[i] = 0;
     XMEMSET(sha3->t, 0, sizeof(sha3->t));
+#ifdef WC_SHA3_HAVE_N
+    XMEMSET(sha3->n, 0, sizeof(sha3->n));
+#endif
     sha3->i = 0;
 #ifdef WOLFSSL_HASH_FLAGS
     sha3->flags = 0;
@@ -1186,7 +1332,7 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
         #elif defined(SHA3_OBJ_IL)
             sha3_il_block_arm32((word32*)sha3->s);
         #else
-            BlockSha3(sha3->s);
+            SHA3_BLOCK_OBJ(sha3);
         #endif
             sha3->i = 0;
         }
@@ -1228,7 +1374,7 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
     #elif defined(SHA3_OBJ_IL)
         sha3_il_block_arm32((word32*)sha3->s);
     #else
-        BlockSha3(sha3->s);
+        SHA3_BLOCK_OBJ(sha3);
     #endif
         len -= blockSz;
         data += blockSz;
@@ -1383,7 +1529,7 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     #elif defined(SHA3_OBJ_IL)
         sha3_il_block_arm32((word32*)sha3->s);
     #else
-        BlockSha3(sha3->s);
+        SHA3_BLOCK_OBJ(sha3);
     #endif
     #if defined(SHA3_OBJ_IL)
         Sha3IlOut(sha3, hash + j, rate);
@@ -1401,7 +1547,7 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     #elif defined(SHA3_OBJ_IL)
         sha3_il_block_arm32((word32*)sha3->s);
     #else
-        BlockSha3(sha3->s);
+        SHA3_BLOCK_OBJ(sha3);
     #endif
     #if defined(SHA3_OBJ_IL)
         Sha3IlOut(sha3, hash + j, l - j);
@@ -1418,6 +1564,10 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
     if (SHA3_BLOCK_VREGS(sha3_block)) {
         RESTORE_VECTOR_REGISTERS();
     }
+#endif
+#ifdef WC_SHA3_HAVE_N
+    /* KMAC and cSHAKE finalize here without resetting the state. */
+    ForceZero(sha3->n, sizeof(sha3->n));
 #endif
 
     return 0;
@@ -1764,6 +1914,9 @@ static void wc_Sha3Wipe(wc_Sha3* sha3)
 #else
     ForceZero(sha3->s, sizeof(sha3->s));
     ForceZero(sha3->t, sizeof(sha3->t));
+#ifdef WC_SHA3_HAVE_N
+    ForceZero(sha3->n, sizeof(sha3->n));
+#endif
 #ifdef STM32_HASH_SHA3
     ForceZero(&sha3->stmCtx, sizeof(sha3->stmCtx));
 #endif
@@ -1771,7 +1924,9 @@ static void wc_Sha3Wipe(wc_Sha3* sha3)
 #endif
 }
 
-static void wc_Sha3Free(wc_Sha3* sha3)
+/* Not inlined: it is called from many places and is not performance critical,
+ * so inlining it and the wipe only increases code size. */
+static WC_NO_INLINE void wc_Sha3Free(wc_Sha3* sha3)
 {
 #if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_FREE)
     int ret = 0;
@@ -2692,7 +2847,7 @@ int wc_Shake128_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     #elif defined(SHA3_OBJ_IL)
         sha3_il_block_arm32((word32*)shake->s);
     #else
-        BlockSha3(shake->s);
+        SHA3_BLOCK_OBJ(shake);
     #endif
     #if defined(SHA3_OBJ_IL)
         Sha3IlOut(shake, out, WC_SHA3_128_COUNT * 8);
@@ -3044,7 +3199,7 @@ int wc_Shake256_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
     #elif defined(SHA3_OBJ_IL)
         sha3_il_block_arm32((word32*)shake->s);
     #else
-        BlockSha3(shake->s);
+        SHA3_BLOCK_OBJ(shake);
     #endif
     #if defined(SHA3_OBJ_IL)
         Sha3IlOut(shake, out, WC_SHA3_256_COUNT * 8);
@@ -3386,8 +3541,13 @@ static int KmacInit(wc_Kmac* kmac, word32 count, const byte* key, word32 keyLen,
             if (ret == 0) {
                 ret = CshakeBytePad(&kmac->shake, count, rate);
             }
-            /* The block buffer staged the key (ISO/IEC 19790 7.9.7). */
+            /* The block buffer staged the key and the block operation's
+             * temporary state holds data derived from it (ISO/IEC 19790
+             * 7.9.7). */
             ForceZero(kmac->shake.t, sizeof(kmac->shake.t));
+        #ifdef WC_SHA3_HAVE_N
+            ForceZero(kmac->shake.n, sizeof(kmac->shake.n));
+        #endif
         }
     }
 

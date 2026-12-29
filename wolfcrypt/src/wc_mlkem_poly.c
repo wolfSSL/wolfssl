@@ -101,6 +101,10 @@
 #endif
 #endif /* WOLF_CRYPTO_CB_ONLY_MLKEM */
 
+/* Include sha3.h before undefining the assembly macros: the wc_Sha3 layout
+ * (WC_SHA3_HAVE_N) must match the rest of the library. */
+#include <wolfssl/wolfcrypt/sha3.h>
+
 #ifdef WC_MLKEM_NO_ASM
     #undef USE_INTEL_SPEEDUP
     #undef WOLFSSL_ARMASM
