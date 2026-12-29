@@ -2120,6 +2120,81 @@ int test_tls13_feat_ech_psk_rejected_hrr_outer_identity(void)
 #endif
 }
 
+/* A client that requires a PSK holds a stale ECHConfig: the server has
+ * rotated its ECH key. The outer ClientHello offers the server no PSK, so
+ * none is negotiated. The requirement must not end the handshake at the
+ * ServerHello: the client goes on to the retry configs and ends on the ECH
+ * rejection itself. No connection is established without the PSK. */
+int test_tls13_feat_ech_psk_required_stale_config(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_ECH) && defined(HAVE_SNI) && !defined(NO_PSK) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_RSA) && !defined(HAVE_FIPS) && !defined(HAVE_SELFTEST)
+    static const char publicName[] = "example.com";
+    static const char privateName[] = "private.example.com";
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL_CTX* previous = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte oldConfig[512];
+    byte newConfig[512];
+    byte retry[512];
+    word32 oldLen = (word32)sizeof(oldConfig);
+    word32 newLen = (word32)sizeof(newConfig);
+    word32 retryLen = (word32)sizeof(retry);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    wolfSSL_set_psk_client_callback(ssl_c, test_tls13_feat_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, test_tls13_feat_psk_server_cb);
+    ExpectIntEQ(wolfSSL_require_psk(ssl_c), 0);
+    ExpectIntEQ(ssl_c->options.havePSK, 1);
+    ExpectIntEQ(ssl_c->options.failNoPSK, 1);
+
+    /* The client holds the config of the key the server has replaced. */
+    ExpectNotNull(previous = wolfSSL_CTX_new(wolfTLSv1_3_server_method()));
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(previous, publicName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(previous, oldConfig, &oldLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GenerateEchConfig(ctx_s, publicName, 0, 0, 0),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_GetEchConfigs(ctx_s, newConfig, &newLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_SetEchConfigs(ssl_c, oldConfig, oldLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSNI(ssl_c, WOLFSSL_SNI_HOST_NAME, privateName,
+        sizeof(privateName) - 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_check_domain_name(ssl_c, publicName), WOLFSSL_SUCCESS);
+
+    ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    /* Not PSK_MISSING_ERROR, which would leave no retry configs. */
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)),
+        WC_NO_ERR_TRACE(ECH_REQUIRED_E));
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_c), WOLFSSL_ECH_STATUS_REJECTED);
+    ExpectIntEQ(wolfSSL_GetEchStatus(ssl_s), WOLFSSL_ECH_STATUS_REJECTED);
+    ExpectIntEQ(ssl_c->options.pskNegotiated, 0);
+    ExpectIntEQ(ssl_s->options.pskNegotiated, 0);
+    ExpectIntEQ(wolfSSL_GetEchRetryConfigs(ssl_c, retry, &retryLen),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(retryLen, newLen);
+    ExpectBufEQ(retry, newConfig, newLen);
+    /* The requirement stands: nothing can be sent on this connection. */
+    ExpectIntNE(wolfSSL_write(ssl_c, "x", 1), 1);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(previous);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A session ticket is a PSK too. Resuming under ECH, the outer ClientHello
  * must carry neither the ticket nor the session ID wolfSSL derives from it,
  * and the handshake must resume with ECH accepted. */
@@ -2774,6 +2849,10 @@ int test_tls13_feat_ech_psk_rejected_no_outer_psk(void)
     return TEST_SKIPPED;
 }
 int test_tls13_feat_ech_psk_rejected_hrr_outer_identity(void)
+{
+    return TEST_SKIPPED;
+}
+int test_tls13_feat_ech_psk_required_stale_config(void)
 {
     return TEST_SKIPPED;
 }

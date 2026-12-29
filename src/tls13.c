@@ -4921,6 +4921,7 @@ static int DerivePSKBinders(WOLFSSL* ssl, PreSharedKey* list,
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     if (current != NULL) {
+        XMEMSET(binderKey, 0, sizeof(binderKey));
         wc_MemZero_Add("DerivePSKBinders binderKey", binderKey,
             sizeof(binderKey));
     }
@@ -5940,12 +5941,12 @@ int SendTls13ClientHello(WOLFSSL* ssl)
         {
             ret = EchHashHelloInner(ssl, args->ech);
         }
-        args->ech->innerClientHelloLen = encodedBodyLen + args->ech->hpke->Nt;
         if (ret != 0) {
             args->ech->type = ECH_TYPE_OUTER;
             ssl->options.downgrade = downgrade;
             return ret;
         }
+        args->ech->innerClientHelloLen = encodedBodyLen + args->ech->hpke->Nt;
 
         /* zero padding bytes sealed with the inner hello */
         XMEMSET(args->ech->innerClientHello +
@@ -6913,8 +6914,11 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
              * resumption) is accepted. The error only fires when no PSK was
              * chosen at all. havePSK is only set by an external-PSK callback,
              * so a peer relying solely on session-ticket resumption is
-             * unaffected. */
-            if (ssl->options.havePSK && ssl->options.failNoPSK) {
+             * unaffected. A rejected ECH offered no PSK to this server: the
+             * outer handshake goes on to the retry configs and ends on the
+             * rejection itself. */
+            if (ssl->options.havePSK && ssl->options.failNoPSK &&
+                    !EchRejected(ssl)) {
                 WOLFSSL_MSG("Server did not negotiate a mandatory PSK");
                 WOLFSSL_ERROR_VERBOSE(PSK_MISSING_ERROR);
                 return PSK_MISSING_ERROR;
