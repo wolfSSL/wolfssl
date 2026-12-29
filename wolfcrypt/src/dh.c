@@ -2030,9 +2030,28 @@ static int _ffc_pairwise_consistency_test(DhKey* key,
     /* Calculate checkKey = g^privateKey mod p */
     if (ret == 0) {
 #ifdef WOLFSSL_HAVE_SP_DH
+        /* Use the buffer length, up to the size of p, so that time doesn't
+         * depend on the private key value. Zero and values longer than p are
+         * rejected by the exponentiation. */
+        int bits;
+
+        if (mp_iszero(privateKey)) {
+            bits = 0;
+        }
+        else if (privSz > (word32)mp_unsigned_bin_size(&key->p)) {
+            bits = mp_count_bits(privateKey);
+            if (bits < mp_count_bits(&key->p))
+                bits = mp_count_bits(&key->p);
+        }
+        else {
+            bits = (int)privSz * WOLFSSL_BIT_SIZE;
+        }
+        (void)bits;
+
 #ifndef WOLFSSL_SP_NO_2048
         if (mp_count_bits(&key->p) == 2048) {
-            ret = sp_ModExp_2048(&key->g, privateKey, &key->p, checkKey);
+            ret = sp_ModExp_2048_ex(&key->g, privateKey, bits, &key->p,
+                checkKey);
             if (ret != 0)
                 ret = MP_EXPTMOD_E;
         }
@@ -2040,7 +2059,8 @@ static int _ffc_pairwise_consistency_test(DhKey* key,
 #endif
 #ifndef WOLFSSL_SP_NO_3072
         if (mp_count_bits(&key->p) == 3072) {
-            ret = sp_ModExp_3072(&key->g, privateKey, &key->p, checkKey);
+            ret = sp_ModExp_3072_ex(&key->g, privateKey, bits, &key->p,
+                checkKey);
             if (ret != 0)
                 ret = MP_EXPTMOD_E;
         }
@@ -2048,7 +2068,8 @@ static int _ffc_pairwise_consistency_test(DhKey* key,
 #endif
 #ifdef WOLFSSL_SP_4096
         if (mp_count_bits(&key->p) == 4096) {
-            ret = sp_ModExp_4096(&key->g, privateKey, &key->p, checkKey);
+            ret = sp_ModExp_4096_ex(&key->g, privateKey, bits, &key->p,
+                checkKey);
             if (ret != 0)
                 ret = MP_EXPTMOD_E;
         }
