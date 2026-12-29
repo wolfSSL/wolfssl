@@ -263,8 +263,9 @@ int main(int argc, char** argv)
                 wc_FrodoKemKey_Free(&key);
             }
 
-            /* --- encapsulate: reuses the good public key (encap does not
-             * mutate it); reaches mul_add_sa_plus_e + a second matrix-A gen. */
+            /* --- encapsulate: reuses the good public key (encap only adds the
+             * public key hash); reaches mul_add_sa_plus_e + a second matrix-A
+             * gen. */
             if (haveCt) {
                 for (n = 1; n <= K; n++) {
                     byte c2[FRODOKEM_MAX_CIPHER_TEXT_SIZE];

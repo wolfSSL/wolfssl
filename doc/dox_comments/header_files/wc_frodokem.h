@@ -123,6 +123,8 @@ int wc_FrodoKemKey_Free(FrodoKemKey* key);
     the provided random number generator. On success the key holds both
     the public and private keys, which can be serialized with
     wc_FrodoKemKey_EncodePublicKey() and wc_FrodoKemKey_EncodePrivateKey().
+    Any key held is cleared when generation fails after it has started, or
+    when a crypto callback returns an error other than CRYPTOCB_UNAVAILABLE.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if key or rng is NULL.
@@ -164,7 +166,8 @@ int wc_FrodoKemKey_MakeKey(FrodoKemKey* key, WC_RNG* rng);
     bytes rather than an RNG. This is primarily for testing and known
     answer tests; production code should use wc_FrodoKemKey_MakeKey().
     The required length depends on the parameter set (for example
-    WC_FRODOKEM_640_MAKEKEY_RAND_SZ for FrodoKEM-640).
+    WC_FRODOKEM_640_MAKEKEY_RAND_SZ for FrodoKEM-640). Any key held is
+    cleared when generation fails after it has started.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if key or rand is NULL.
@@ -232,7 +235,7 @@ int wc_FrodoKemKey_SharedSecretSize(FrodoKemKey* key, word32* len);
     \return BAD_STATE_E if key does not hold a public key.
     \return MEMORY_E on allocation failure.
 
-    \param [in] key A FrodoKemKey holding a public key.
+    \param [in,out] key A FrodoKemKey holding a public key.
     \param [out] ct Buffer to receive the ciphertext.
     \param [out] ss Buffer to receive the shared secret.
     \param [in] rng An initialized random number generator.
@@ -278,7 +281,7 @@ int wc_FrodoKemKey_Encapsulate(FrodoKemKey* key, unsigned char* ct,
     parameter set.
     \return BAD_STATE_E if key does not hold a public key.
 
-    \param [in] key A FrodoKemKey holding a public key.
+    \param [in,out] key A FrodoKemKey holding a public key.
     \param [out] ct Buffer to receive the ciphertext.
     \param [out] ss Buffer to receive the shared secret.
     \param [in] rand Buffer of random bytes.
@@ -310,7 +313,7 @@ int wc_FrodoKemKey_EncapsulateWithRandom(FrodoKemKey* key,
     \return BAD_STATE_E if key does not hold a private key.
     \return MEMORY_E on allocation failure.
 
-    \param [in] key A FrodoKemKey holding a private key.
+    \param [in,out] key A FrodoKemKey holding a private key.
     \param [out] ss Buffer to receive the shared secret.
     \param [in] ct The ciphertext to decapsulate.
     \param [in] len Length of ct in bytes; must equal the ciphertext
@@ -431,8 +434,11 @@ int wc_FrodoKemKey_PublicKeySize(FrodoKemKey* key, word32* len);
     \return BAD_FUNC_ARG if key or out is NULL, or len is smaller than
     the private key size for the key's parameter set.
     \return BAD_STATE_E if key does not hold a private key.
+    \return A negative error code from hashing on failure.
 
-    \param [in] key A FrodoKemKey holding a private key.
+    \param [in,out] key A FrodoKemKey holding a private key. The public key
+    hash is computed and stored in it when a crypto callback generated the
+    key without one.
     \param [out] out Buffer to receive the serialized private key.
     \param [in] len Length of the out buffer in bytes.
 
