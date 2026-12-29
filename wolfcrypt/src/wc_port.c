@@ -487,7 +487,8 @@ static WC_DECLARE_INIT_STATE(wolfcrypt_init_state);
 int aarch64_use_sb = 0;
 #endif
 
-#ifdef WC_RNG_HAVE_AUTO_LOCK
+#if defined(WC_RNG_HAVE_AUTO_LOCK) || \
+    (defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED))
 /* Cancellation off while a lock is held, so a cancel cannot strand it.  Where
  * the platform has no cancellation both are empty and the value is unused.
  */
@@ -510,7 +511,7 @@ WOLFSSL_LOCAL void wc_CancelRestore(int state)
     (void)state;
 #endif
 }
-#endif /* WC_RNG_HAVE_AUTO_LOCK */
+#endif /* WC_RNG_HAVE_AUTO_LOCK || (OPENSSL_EXTRA && !SINGLE_THREADED) */
 
 #ifdef WC_RNG_LOCK_ATFORK
 #if !defined(RTLD_NOLOAD) || !defined(RTLD_NODELETE)

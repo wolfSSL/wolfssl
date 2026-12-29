@@ -38,7 +38,9 @@
     WOLFSSL_RSA, wolfSSL_RSA_size() for one, or create or free one, and the
     first may not call fork(): each can deadlock against another thread
     or a concurrent fork().  Nor may any thread call fork() while it holds
-    a mutex that such a callback takes.
+    a mutex that such a callback takes.  With WOLFSSL_CMSIS_RTOS one lock
+    covers every WOLFSSL_RSA, so the first also may not wait on a task that
+    uses any of them.
 
     SHAKE-128 and SHAKE-256 reach the callback as WC_ALGO_TYPE_HASH with
     info->hash.type WC_HASH_TYPE_SHAKE128 or WC_HASH_TYPE_SHAKE256: an

@@ -122,8 +122,9 @@ typedef struct WOLFSSL_RSA {
 #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
   #ifdef WC_RNG_LOCK_ATFORK
     struct wc_ForkLock* opLock;      /* One operation at a time on internal. */
-  #else
+  #elif !defined(WOLFSSL_CMSIS_RTOS)
     wolfSSL_Mutex opMutex;           /* One operation at a time on internal. */
+    int opCancel;                    /* Holder's cancel state, for unlock. */
   #endif
 #endif
 } WOLFSSL_RSA;

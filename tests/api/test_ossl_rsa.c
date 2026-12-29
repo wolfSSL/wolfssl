@@ -882,6 +882,21 @@ int test_wolfSSL_RSA_verify(void)
         #endif
     #endif
 #endif
+/* A crypto callback holds the key's lock while its thread is cancelled, then
+ * falls back to software RSA. */
+#if defined(WOLF_CRYPTO_CB) && !defined(WOLFSSL_ASYNC_CRYPT) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_RSA) && !defined(WOLFSSL_MICROCHIP_TA100) && \
+    (!defined(WOLFSSL_SE050) || defined(WOLFSSL_SE050_NO_RSA) || \
+     defined(WOLFSSL_SE050_ONLY_KEY_ID)) && defined(WOLFSSL_PTHREADS) && \
+    !defined(USE_WINDOWS_API) && defined(PTHREAD_CANCEL_DISABLE) && \
+    !defined(__FILC__) && !defined(WOLFSSL_NO_ATOMICS) && \
+    !defined(__STRICT_ANSI__)
+    #define TEST_RSA_THREADS_CANCEL
+    #define RSA_CANCEL_DEVID 0xca9c
+    #include <time.h>
+    #include <unistd.h>
+    #include <wolfssl/wolfcrypt/cryptocb.h>
+#endif
 
 typedef struct RsaThreadData {
     RSA* rsa;
@@ -1119,6 +1134,59 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_set0_thread(void* arg)
     data->ok = ok;
     WOLFSSL_RETURN_FROM_THREAD(0);
 }
+
+#ifdef TEST_RSA_THREADS_CANCEL
+static wolfSSL_Atomic_Int test_RSA_cancelStage =
+    WOLFSSL_ATOMIC_INITIALIZER(0);
+
+/* nanosleep() is a cancellation point. */
+static void test_RSA_cancel_sleep_ms(long ms)
+{
+    struct timespec t;
+
+    t.tv_sec = ms / 1000;
+    t.tv_nsec = (ms % 1000) * 1000000L;
+    (void)nanosleep(&t, NULL);
+}
+
+/* Runs with the RSA lock held: wait, past the watchdog if need be, for the
+ * cancel, then reach a cancellation point and get past it to stage 4. */
+static int test_RSA_cancel_cryptocb(int devId, wc_CryptoInfo* info,
+    void* ctx)
+{
+    int i;
+
+    (void)devId;
+    (void)ctx;
+    if ((info->algo_type == WC_ALGO_TYPE_PK) &&
+            (info->pk.type == WC_PK_TYPE_RSA) &&
+            (WOLFSSL_ATOMIC_LOAD(test_RSA_cancelStage) == 1)) {
+        WOLFSSL_ATOMIC_STORE(test_RSA_cancelStage, 2);
+        for (i = 0; (i < 60000) &&
+                (WOLFSSL_ATOMIC_LOAD(test_RSA_cancelStage) < 3); i++) {
+            test_RSA_cancel_sleep_ms(1);
+        }
+        if (WOLFSSL_ATOMIC_LOAD(test_RSA_cancelStage) == 3) {
+            pthread_testcancel();
+            WOLFSSL_ATOMIC_STORE(test_RSA_cancelStage, 4);
+        }
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+
+/* Sign once; a cancel held off under the lock must act after it. */
+static void* test_RSA_cancel_sign_thread(void* arg)
+{
+    RsaThreadData* data = (RsaThreadData*)arg;
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+
+    data->ok = (RSA_sign(NID_sha256, data->hash, SHA256_DIGEST_LENGTH, sig,
+        &sigLen, data->rsa) == 1);
+    pthread_testcancel();
+    return NULL;
+}
+#endif
 
 #ifdef TEST_RSA_THREADS_FORK
 static THREAD_RETURN WOLFSSL_THREAD test_RSA_fork_thread(void* arg)
@@ -2520,6 +2588,86 @@ int test_wolfSSL_RSA_lock_fail(void)
     wolfSSL_EVP_PKEY_free(pkey);
     RSA_free(rsa);
     BIO_free(bio);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A thread cancelled while it holds a key's lock, in its first signature,
+ * leaves the key unlocked and is cancelled once it lets go. */
+int test_wolfSSL_RSA_lock_cancel(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_CANCEL)
+    RsaThreadData data;
+    pthread_t thread;
+    void* res = NULL;
+    unsigned char hash[SHA256_DIGEST_LENGTH];
+    unsigned char sig[2048 / 8];
+    unsigned int sigLen = sizeof(sig);
+    RSA* rsa = NULL;
+    int registered = 0;
+    int started = 0;
+    int joined = 0;
+    int unlocked = 0;
+    int oldState = 0;
+    int state = 0;
+    int i;
+
+    XMEMSET(hash, 0x5a, sizeof(hash));
+    XMEMSET(&data, 0, sizeof(data));
+    XMEMSET(&thread, 0, sizeof(thread));
+    WOLFSSL_ATOMIC_STORE(test_RSA_cancelStage, 0);
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(RSA_CANCEL_DEVID,
+        test_RSA_cancel_cryptocb, NULL), 0);
+    registered = EXPECT_SUCCESS();
+    ExpectNotNull(rsa = wolfSSL_RSA_new_ex(NULL, RSA_CANCEL_DEVID));
+    ExpectIntEQ(wolfSSL_RSA_LoadDer_ex(rsa, client_key_der_2048,
+        sizeof_client_key_der_2048, WOLFSSL_RSA_LOAD_PRIVATE), 1);
+
+    if (EXPECT_SUCCESS()) {
+        data.rsa = rsa;
+        data.hash = hash;
+        /* A key left locked fails the run rather than hanging it. */
+        (void)alarm(30);
+        WOLFSSL_ATOMIC_STORE(test_RSA_cancelStage, 1);
+        ExpectIntEQ(pthread_create(&thread, NULL, test_RSA_cancel_sign_thread,
+            &data), 0);
+        started = EXPECT_SUCCESS();
+    }
+    if (started) {
+        for (i = 0; (i < 1000) &&
+                (WOLFSSL_ATOMIC_LOAD(test_RSA_cancelStage) < 2); i++) {
+            test_RSA_cancel_sleep_ms(10);
+        }
+        ExpectIntEQ(WOLFSSL_ATOMIC_LOAD(test_RSA_cancelStage), 2);
+        ExpectIntEQ(pthread_cancel(thread), 0);
+        WOLFSSL_ATOMIC_STORE(test_RSA_cancelStage, 3);
+        joined = (pthread_join(thread, &res) == 0);
+        ExpectTrue(joined);
+        /* Held off under the lock, the cancel acted once it was let go. */
+        ExpectIntEQ(WOLFSSL_ATOMIC_LOAD(test_RSA_cancelStage), 4);
+        ExpectTrue(res == PTHREAD_CANCELED);
+    }
+
+    ExpectIntEQ(RSA_size(rsa), (int)sizeof(sig));
+    unlocked = EXPECT_SUCCESS();
+    ExpectIntEQ(RSA_sign(NID_sha256, hash, sizeof(hash), sig, &sigLen, rsa),
+        1);
+    /* A caller that had cancellation off still has it off. */
+    ExpectIntEQ(pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &oldState), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(RSA_size(rsa), (int)sizeof(sig));
+        DoExpectIntEQ(pthread_setcancelstate(oldState, &state), 0);
+        ExpectIntEQ(state, PTHREAD_CANCEL_DISABLE);
+    }
+    (void)alarm(0);
+    /* A key whose lock a cancelled thread may still hold is left. */
+    if (!started || unlocked || (joined && (res != PTHREAD_CANCELED))) {
+        RSA_free(rsa);
+    }
+    if (registered) {
+        wc_CryptoCb_UnRegisterDevice(RSA_CANCEL_DEVID);
+    }
 #endif
     return EXPECT_RESULT();
 }

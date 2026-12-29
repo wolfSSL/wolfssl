@@ -151,6 +151,40 @@ int wolfSSL_RSA_meth_set(WOLFSSL_RSA_METHOD *meth, void* p)
 
 #if defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
 #ifdef OPENSSL_EXTRA
+#ifdef WOLFSSL_RSA_SHARED_LOCK
+/* Every key shares this one, so a crypto callback run under it must not use
+ * another RSA key. */
+static wolfSSL_Mutex rsaOpMutex;
+static volatile int rsaOpMutexValid = 0;   /* set after rsaOpMutex */
+
+/* From each wolfSSL_Init().  No mutex can be made before the kernel runs, so
+ * RSA then works only until the kernel starts or a later call makes one. */
+int wolfssl_local_rsa_lock_init(void)
+{
+    int ret = 0;
+
+    if (!rsaOpMutexValid && osKernelRunning()) {
+        /* wc_InitMutex() reports success when osMutexCreate() fails. */
+        if ((wc_InitMutex(&rsaOpMutex) != 0) || (rsaOpMutex == NULL)) {
+            ret = BAD_MUTEX_E;
+        }
+        else {
+            rsaOpMutexValid = 1;
+        }
+    }
+    return ret;
+}
+
+/* From wolfSSL_Cleanup(), giving the pool slot back. */
+void wolfssl_local_rsa_lock_free(void)
+{
+    if (rsaOpMutexValid) {
+        rsaOpMutexValid = 0;
+        (void)wc_FreeMutex(&rsaOpMutex);
+    }
+}
+#endif
+
 /* wolfCrypt keeps per-operation state in the RsaKey, so threads sharing one
  * RSA object take turns using it. Returns 1 when locked, 0 on failure. */
 int wolfssl_local_rsa_lock(WOLFSSL_RSA* rsa)
@@ -162,11 +196,27 @@ int wolfssl_local_rsa_lock(WOLFSSL_RSA* rsa)
         WOLFSSL_ERROR_MSG("RSA lock failure");
         return 0;
     }
-#else
-    if (wc_LockMutex(&rsa->opMutex) != 0) {
+#elif defined(WOLFSSL_RSA_SHARED_LOCK)
+    int valid = rsaOpMutexValid;   /* once: a later wolfSSL_Init() may set it */
+
+    (void)rsa;
+    /* Before the kernel starts only one thread runs and no lock is needed. */
+    if ((valid && (wc_LockMutex(&rsaOpMutex) != 0)) ||
+            (!valid && osKernelRunning())) {
         WOLFSSL_ERROR_MSG("RSA lock failure");
         return 0;
     }
+#else
+    /* Cancellation stays off while the lock is held: seeding the blinding RNG
+     * reads a device, which is a cancellation point. */
+    int old = wc_CancelDisable();
+
+    if (wc_LockMutex(&rsa->opMutex) != 0) {
+        wc_CancelRestore(old);
+        WOLFSSL_ERROR_MSG("RSA lock failure");
+        return 0;
+    }
+    rsa->opCancel = old;
 #endif
     return 1;
 }
@@ -177,8 +227,16 @@ void wolfssl_local_rsa_unlock(WOLFSSL_RSA* rsa)
     (void)rsa;
 #elif defined(WC_RNG_LOCK_ATFORK)
     wc_ForkLock_Exit(rsa->opLock);
+#elif defined(WOLFSSL_RSA_SHARED_LOCK)
+    (void)rsa;
+    if (rsaOpMutexValid) {
+        (void)wc_UnLockMutex(&rsaOpMutex);
+    }
 #else
+    int old = rsa->opCancel;   /* read before the unlock hands the key on */
+
     (void)wc_UnLockMutex(&rsa->opMutex);
+    wc_CancelRestore(old);
 #endif
 }
 
@@ -254,7 +312,7 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
         else {
             wc_ForkLock_Free(&rsa->opLock);
         }
-        #else
+        #elif !defined(WOLFSSL_RSA_SHARED_LOCK)
         wc_FreeMutex(&rsa->opMutex);
         #endif
     #endif
@@ -375,7 +433,8 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
     int err = 0;
     int rsaKeyInited = 0;
     int refInited = 0;
-#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+#if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED) && \
+    !defined(WOLFSSL_RSA_SHARED_LOCK)
     int mutexInited = 0;
 #endif
 
@@ -417,7 +476,8 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
     }
     if (!err) {
 #endif
-    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED) && \
+        !defined(WOLFSSL_RSA_SHARED_LOCK)
         #ifdef WC_RNG_LOCK_ATFORK
         if (wc_ForkLock_New_ex(&rsa->opLock, heap, 1) != 0) {
         #else
@@ -457,7 +517,8 @@ WOLFSSL_RSA* wolfSSL_RSA_new_ex(void* heap, int devId)
         if (rsaKeyInited) {
             wc_FreeRsaKey(key);
         }
-    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED)
+    #if defined(OPENSSL_EXTRA) && !defined(SINGLE_THREADED) && \
+        !defined(WOLFSSL_RSA_SHARED_LOCK)
         if (mutexInited) {
         #ifdef WC_RNG_LOCK_ATFORK
             wc_ForkLock_Free(&rsa->opLock);

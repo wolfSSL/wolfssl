@@ -45,6 +45,7 @@ int test_wolfSSL_RSA_fork_contended(void);
 int test_wolfSSL_RSA_fork_new_in_cb(void);
 int test_wolfSSL_RSA_fork_cancel(void);
 int test_wolfSSL_RSA_lock_fail(void);
+int test_wolfSSL_RSA_lock_cancel(void);
 int test_wolfSSL_RSA_free_ex_data(void);
 int test_wolfSSL_RSA_sign(void);
 int test_wolfSSL_RSA_sign_ex(void);
@@ -85,6 +86,7 @@ int test_wolfSSL_PEM_write_mem_RSAPrivateKey(void);
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_new_in_cb),           \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_fork_cancel),              \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_lock_fail),                \
+    TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_lock_cancel),              \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_free_ex_data),             \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_sign),                     \
     TEST_DECL_GROUP("ossl_rsa", test_wolfSSL_RSA_sign_ex),                  \

@@ -8844,6 +8844,13 @@ WOLFSSL_LOCAL int SetRsaInternal(WOLFSSL_RSA* rsa);
 #if defined(OPENSSL_EXTRA) && !defined(NO_RSA)
 WOLFSSL_LOCAL int wolfssl_local_rsa_lock(WOLFSSL_RSA* rsa);
 WOLFSSL_LOCAL void wolfssl_local_rsa_unlock(WOLFSSL_RSA* rsa);
+#if !defined(SINGLE_THREADED) && !defined(WC_RNG_LOCK_ATFORK) && \
+    defined(WOLFSSL_CMSIS_RTOS)
+/* CMSIS-RTOS v1 has a pool of ten mutexes, so all keys share one lock. */
+#define WOLFSSL_RSA_SHARED_LOCK
+WOLFSSL_LOCAL int wolfssl_local_rsa_lock_init(void);
+WOLFSSL_LOCAL void wolfssl_local_rsa_lock_free(void);
+#endif
 #endif
 
 typedef enum elem_set {
