@@ -87,6 +87,7 @@ int test_wolfSSL_sys_ca_no_side(void);
 int test_wolfSSL_sys_ca_same_name(void);
 int test_wolfSSL_sys_ca_nc_barred_root(void);
 int test_wolfSSL_win_store_certs(void);
+int test_wolfSSL_trust_peer_cert_chain(void);
 
 #define TEST_CERTMAN_DECLS                                                  \
     TEST_DECL_GROUP("certman", test_wolfSSL_CertManagerAPI),                \
@@ -162,6 +163,7 @@ int test_wolfSSL_win_store_certs(void);
     TEST_DECL_GROUP("certman", test_wolfSSL_sys_ca_same_name),              \
     TEST_DECL_GROUP("certman", test_wolfSSL_sys_ca_nc_barred_root),         \
     TEST_DECL_GROUP("certman", test_wolfSSL_win_store_certs),               \
+    TEST_DECL_GROUP("certman", test_wolfSSL_trust_peer_cert_chain),         \
     TEST_DECL_GROUP("certman",                                             \
         test_wolfSSL_CertManagerCheckCRL_out_of_date),                      \
     TEST_DECL_GROUP("certman",                                             \

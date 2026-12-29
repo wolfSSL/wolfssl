@@ -1133,6 +1133,7 @@ static int wb_cert_request_context(WbFix* f)
             (*tail)->len = lengths[i];
             (*tail)->ctx = contents[i];
             (*tail)->next = NULL;
+            (*tail)->hsHashes = NULL;
             tail = &(*tail)->next;
         }
         XMEMSET(&args, 0, sizeof(args));
