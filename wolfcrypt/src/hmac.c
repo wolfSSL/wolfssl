@@ -80,6 +80,11 @@
     #define wc_HmacFinal   wc_HmacFinal_Software
 #endif
 
+/* The v7 module has no HMAC-MD5. Plain MD5 in md5.c is not affected. */
+#if FIPS_VERSION3_GE(7,0,0) && !defined(NO_MD5)
+    #define NO_MD5
+#endif
+
 #if FIPS_VERSION3_GE(6,0,0)
     const unsigned int wolfCrypt_FIPS_hmac_ro_sanity[2] =
                                                      { 0x1a2b3c4d, 0x00000008 };
@@ -694,10 +699,8 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
     }
 
 #ifdef HAVE_FIPS
-#ifndef NO_MD5
     if (type == WC_MD5)
         return BAD_FUNC_ARG;
-#endif
 #ifdef WOLFSSL_SM3
     /* SM3 is not an approved hash (FIPS 198-1 Section 3). */
     if (type == WC_SM3)

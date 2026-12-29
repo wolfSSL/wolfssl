@@ -945,6 +945,11 @@ int test_wc_HmacSizeByType(void)
     /* Invalid type: every operand false. */
     ExpectIntEQ(wc_HmacSizeByType(9999), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 #endif /* !NO_HMAC && !HAVE_SELFTEST && !HAVE_FIPS */
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && !defined(NO_HMAC) && \
+    !defined(NO_MD5)
+    /* MD5 built outside the v7 module does not add HMAC-MD5 to it. */
+    ExpectIntLT(wc_HmacSizeByType(WC_MD5), 0);
+#endif
     return EXPECT_RESULT();
 } /* END test_wc_HmacSizeByType */
 
