@@ -17,6 +17,8 @@ Measure MC/DC coverage of library source FILEs (paths from the repo root).
            default: tests/unit.test --api)
   -w FILE  white-box driver (tests/unit-mcdc/test_*_whitebox.c) to run too
            (repeatable)
+  -W       run only the specified white-box drivers (no default API test)
+  -o DIR   save successful LLVM exports in a new directory (one per profile)
   -r REV   measure revision REV instead of the working tree
   -d REF   list uncovered conditions on lines changed since REF
 
@@ -29,21 +31,32 @@ EOF
 die() { echo "mcdc-measure: $*" >&2; exit 2; }
 trap 'die "line $LINENO failed"' ERR
 
-conf="--enable-all" rev="" ref="" tests=() wbs=()
-while getopts "c:t:w:r:d:h" o; do
+conf="--enable-all" rev="" ref="" evidence="" wb_only=0 tests=() wbs=()
+while getopts "c:t:w:Wr:d:o:h" o; do
     case $o in
         c) conf=$OPTARG ;;
         t) tests+=("$OPTARG") ;;
         w) wbs+=("$OPTARG") ;;
+        W) wb_only=1 ;;
         r) rev=$OPTARG ;;
         d) ref=$OPTARG ;;
+        o) evidence=$OPTARG ;;
         *) usage ;;
     esac
 done
 shift $((OPTIND - 1))
 [ $# -gt 0 ] || usage
 set -- "${@#./}"
-[ ${#tests[@]} -gt 0 ] || tests=("tests/unit.test --api")
+if [ "$wb_only" -eq 1 ]; then
+    [ ${#tests[@]} -eq 0 ] && [ ${#wbs[@]} -gt 0 ] ||
+        die "-W requires -w and cannot be combined with -t"
+elif [ ${#tests[@]} -eq 0 ]; then
+    tests=("tests/unit.test --api")
+fi
+if [ -n "$evidence" ]; then
+    mkdir -- "$evidence" || die "use a new export directory: $evidence"
+    evidence=$(cd "$evidence" && pwd)
+fi
 
 flags="-fprofile-instr-generate -fcoverage-mapping -fcoverage-mcdc"
 command -v clang >/dev/null && command -v python3 >/dev/null ||
@@ -111,24 +124,26 @@ then
 fi
 bins=()
 for t in "${tests[@]}"; do bins+=("${t%% *}"); done
-make -j"$(getconf _NPROCESSORS_ONLN)" src/libwolfssl.la "${bins[@]}" \
+make -j"${MCDC_JOBS:-$(getconf _NPROCESSORS_ONLN)}" src/libwolfssl.la "${bins[@]}" \
     >"$log" 2>&1 || { tail -20 "$log"; die "build failed: $log"; }
 
 # Programs are merged into one profile, as CI does for unit.test and
-# testwolfcrypt.
+# testwolfcrypt. A white-box-only run has no main profile.
 rc=0
-mkdir "$out/main"
-for t in "${tests[@]}"; do
-    echo "running $t"
-    LLVM_PROFILE_FILE=$out/main/%p.profraw eval "$t" >"$tree/mcdc-test.log" \
-        2>&1 || { tail -20 "$tree/mcdc-test.log"; echo "FAILED: $t"; rc=1; }
-done
-"$profdata" merge -sparse "$out"/main/*.profraw -o "$out/main.profdata" ||
-    die "the tests wrote no profile"
-objs=("${bins[0]}")
-for b in "${bins[@]:1}"; do objs+=(-object "$b"); done
-"$cov" export "${objs[@]}" -instr-profile="$out/main.profdata" \
-    --skip-expansions --skip-functions --skip-branches "$@" >"$out/main.json"
+if [ "$wb_only" -eq 0 ]; then
+    mkdir "$out/main"
+    for t in "${tests[@]}"; do
+        echo "running $t"
+        LLVM_PROFILE_FILE=$out/main/%p.profraw eval "$t" >"$tree/mcdc-test.log" \
+            2>&1 || { tail -20 "$tree/mcdc-test.log"; echo "FAILED: $t"; rc=1; }
+    done
+    "$profdata" merge -sparse "$out"/main/*.profraw -o "$out/main.profdata" ||
+        die "the tests wrote no profile"
+    objs=("${bins[0]}")
+    for b in "${bins[@]:1}"; do objs+=(-object "$b"); done
+    "$cov" export "${objs[@]}" -instr-profile="$out/main.profdata" \
+        --skip-expansions --skip-functions --skip-branches "$@" >"$out/main.json"
+fi
 
 # White-boxes include one library source; link them against the library
 # without that object and keep their profiles apart.
@@ -220,4 +235,7 @@ for f in files:
                 print("    " + s)
 sys.exit(status)
 EOF
+if [ "$rc" -eq 0 ] && [ -n "$evidence" ]; then
+    cp "$out"/*.json "$evidence/"
+fi
 exit $rc

@@ -2282,10 +2282,11 @@ static void wb_parse_acert_bad_dates(void)
 #ifdef WOLFSSL_SMALL_STACK
             acert = (DecodedAcert*)XMALLOC(sizeof(DecodedAcert), NULL,
                     DYNAMIC_TYPE_DCERT);
+            if (acert != NULL)
 #else
             XMEMSET(acert, 0, sizeof(DecodedAcert));
 #endif
-            if (acert != NULL) {
+            {
                 (void)wc_AsnSetSkipDateCheck(1);
                 wc_InitDecodedAcert(acert, der->buffer, der->length, NULL);
                 ret = wc_ParseX509Acert(acert, VERIFY);
@@ -2386,10 +2387,11 @@ static void wb_parse_acert_bad_dates(void)
 #ifdef WOLFSSL_SMALL_STACK
                 acert = (DecodedAcert*)XMALLOC(sizeof(DecodedAcert), NULL,
                         DYNAMIC_TYPE_DCERT);
+                if (acert != NULL)
 #else
                 XMEMSET(acert, 0, sizeof(DecodedAcert));
 #endif
-                if (acert != NULL) {
+                {
                     (void)wc_AsnSetSkipDateCheck(1);
                     wc_InitDecodedAcert(acert, shortDer, sz, NULL);
                     ret = wc_ParseX509Acert(acert, VERIFY);

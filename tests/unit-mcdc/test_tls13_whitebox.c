@@ -3170,7 +3170,7 @@ static void wb_encrypted_extensions_early_data(void)
         word32 size;
         int preexisting;
         int identity;
-        int earlyData;
+        EarlyDataState earlyData;
         int keyCalls;
         int expected;
     } cases[] = {

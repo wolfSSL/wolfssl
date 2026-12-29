@@ -20,6 +20,12 @@ It builds the working tree with clang coverage instrumentation (cached per
 configuration in `~/.cache/wolfssl-mcdc`), runs the tests and white-boxes and
 prints the conditions not covered per file. `-h` lists the options.
 
+Use `-W` with one or more `-w` arguments to run just those drivers. With
+`-o DIR`, choose a new directory under an existing parent. After all tests
+pass, the script saves the main test profile as `main.json` (unless using
+`-W`) and each white-box profile as `<driver>.json`. Set `MCDC_JOBS` to
+limit the number of parallel make jobs.
+
 The signature wrapper propagates `MP_WOULDBLOCK` from RSA and ECC verification
 only with nonblocking keys. Run the existing public tests on the C backend
 with the low-memory RSA path required by nonblocking SP.

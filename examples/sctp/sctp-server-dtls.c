@@ -53,7 +53,7 @@ static int err_sys(const char* msg)
 }
 
 /* errno says nothing about a wolfSSL failure, so report the library error. */
-static void err_ssl(WOLFSSL* ssl, int ret, const char* msg)
+static WC_NORETURN void err_ssl(WOLFSSL* ssl, int ret, const char* msg)
 {
     char buf[WOLFSSL_MAX_ERROR_SZ];
 

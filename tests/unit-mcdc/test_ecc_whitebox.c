@@ -84,7 +84,7 @@ static int wb_curve_cache_ownership(void)
     ecc_set_type custom = ecc_sets[0];
     int ret;
 
-    if (idx < 0 || idx >= ECC_SET_COUNT)
+    if (idx < 0 || (size_t)idx >= ECC_SET_COUNT)
         return 1;
     XMEMSET(&slot, 0, sizeof(slot));
     custom.id = ECC_CURVE_CUSTOM;

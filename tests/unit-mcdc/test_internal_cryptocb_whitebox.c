@@ -271,7 +271,7 @@ static int wb_session_tickets(void)
         WC_NO_ERR_TRACE(BAD_TICKET_KEY_CB_SZ),
         WC_NO_ERR_TRACE(BAD_TICKET_ENCRYPT)
     };
-    WOLFSSL_CTX* ctx;
+    WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* issuer = NULL;
     WOLFSSL* peer = NULL;
     InternalTicket* it = NULL;

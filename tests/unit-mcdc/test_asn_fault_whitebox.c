@@ -155,6 +155,9 @@ static int wb_get_curve_oid(word32 id, const byte** oid, word32* size)
 #include <wolfssl/wolfcrypt/wc_port.h>
 #ifdef XVSNPRINTF
 static int wb_format_error;
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 3, 4)))
+#endif
 static int wb_snprintf(char* out, size_t size, const char* fmt, ...)
 {
     int ret;
