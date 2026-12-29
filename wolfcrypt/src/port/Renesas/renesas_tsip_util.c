@@ -398,9 +398,8 @@ int tsip_Tls13GenEccKeyPair(WOLFSSL* ssl, KeyShareEntry* kse)
     if (ret == 0) {
         ecckey = (ecc_key*)kse->key;
         ret = wc_ecc_set_curve(ecckey, kse->keyLen, curveId);
+        kse->pubKey[0] = ECC_POINT_UNCOMP;
     }
-
-    kse->pubKey[0] = ECC_POINT_UNCOMP;
 
     /* generate ecc key pair with TSIP */
     if (ret == 0) {
