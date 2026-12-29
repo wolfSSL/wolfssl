@@ -33,6 +33,11 @@
 #include <tests/api/api.h>
 #include <tests/api/test_chacha.h>
 
+#if defined(HAVE_CHACHA) && defined(WOLFSSL_ARMASM) && !defined(__aarch64__) \
+    && defined(__linux__)
+    #include <sys/mman.h>
+#endif
+
 /*
  * Testing wc_Chacha_SetKey() and wc_Chacha_SetIV()
  */
@@ -831,3 +836,57 @@ int test_wc_Chacha_MissingKey(void)
 #endif
     return EXPECT_RESULT();
 } /* END test_wc_Chacha_MissingKey */
+
+/* ARM32/Thumb2 misread a >= 2 GiB length as negative and left the
+ * buffer unencrypted; not reachable on other backends. */
+int test_wc_Chacha_LargeLength(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_CHACHA) && defined(WOLFSSL_ARMASM) && !defined(__aarch64__)
+    ChaCha enc;
+    const byte key[CHACHA_MAX_KEY_SZ] = { 0 };
+    const byte nonce[CHACHA_IV_BYTES] = { 0 };
+    /* Past the 2 GiB sign boundary; the 0x7F remainder (64+32+16+8+4+2+1)
+     * walks every block-size tier's actual encipher code on the way down,
+     * not just the tier-skip branches. */
+    word32 len = 0x80000000U + 0x7FU;
+    word32 i, unchanged = 0;
+    byte* buf;
+#if defined(__linux__)
+    /* 32-bit glibc malloc() rejects requests over PTRDIFF_MAX outright;
+     * mmap() does not have that ceiling. */
+    buf = (byte*)mmap(NULL, len, PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (buf == MAP_FAILED) {
+        buf = NULL;
+    }
+#else
+    buf = (byte*)XMALLOC(len, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+
+    XMEMSET(&enc, 0, sizeof(enc));
+    /* 2 GiB is not available on every 32-bit target; skip, don't fail. */
+    if (buf != NULL) {
+        for (i = 0; i < len; i++) {
+            buf[i] = (byte)i;
+        }
+        ExpectIntEQ(wc_Chacha_SetKey(&enc, key, sizeof(key)), 0);
+        ExpectIntEQ(wc_Chacha_SetIV(&enc, nonce, 0), 0);
+        ExpectIntEQ(wc_Chacha_Process(&enc, buf, buf, len), 0);
+        for (i = 0; i < len; i++) {
+            if (buf[i] == (byte)i) {
+                unchanged++;
+            }
+        }
+        /* real keystream matches ~1/256 of plaintext bytes by chance */
+        ExpectTrue(unchanged < len / 10);
+
+#if defined(__linux__)
+        munmap(buf, len);
+#else
+        XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    }
+#endif
+    return EXPECT_RESULT();
+} /* END test_wc_Chacha_LargeLength */
