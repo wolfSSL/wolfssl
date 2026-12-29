@@ -161,9 +161,6 @@ static int quieter = 0; /* Print fewer messages. This is helpful with overly
 
 #ifdef HAVE_SESSION_TICKET
 
-#ifndef SESSION_TICKET_LEN
-#define SESSION_TICKET_LEN 2048
-#endif
     static int sessionTicketCB(WOLFSSL* ssl,
                         const unsigned char* ticket, int ticketSz,
                         void* ctx)
@@ -4686,14 +4683,12 @@ THREAD_RETURN WOLFSSL_THREAD client_test(void* args)
 
 #if defined(HAVE_SESSION_TICKET)
     while (waitTicket == 1) {
-        unsigned char ticketBuf[SESSION_TICKET_LEN];
         int zeroReturn = 0;
-        word32 size;
+        word32 size = 0;
 
         (void)zeroReturn;
-        size = sizeof(ticketBuf);
-        err = wolfSSL_get_SessionTicket(ssl, ticketBuf, &size);
-        if (err < 0)
+        err = wolfSSL_get_SessionTicket(ssl, NULL, &size);
+        if (err != WC_NO_ERR_TRACE(LENGTH_ONLY_E))
             err_sys("wolfSSL_get_SessionTicket failed");
 
         if (size == 0) {

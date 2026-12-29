@@ -4236,9 +4236,17 @@ WOLFSSL_LOCAL int SetupClientSecureRenegotiation(WOLFSSL* ssl);
 #endif
 
 #ifdef HAVE_SESSION_TICKET
-/* Max peer cert size for ticket: 2KB is reasonable for most RSA/ECC certs */
+/* Max peer cert size for ticket: 2KB is reasonable for most RSA/ECC certs.
+ * MAX_X509_SIZE is larger when post-quantum certs are supported. Limit it to
+ * 9KB, as a ClientHello must hold the ticket in one record. */
 #ifndef MAX_TICKET_PEER_CERT_SZ
-#define MAX_TICKET_PEER_CERT_SZ 2048
+    #if MAX_X509_SIZE > (9 * 1024)
+        #define MAX_TICKET_PEER_CERT_SZ (9 * 1024)
+    #elif MAX_X509_SIZE > 2048
+        #define MAX_TICKET_PEER_CERT_SZ MAX_X509_SIZE
+    #else
+        #define MAX_TICKET_PEER_CERT_SZ 2048
+    #endif
 #endif
 
 /* Our ticket format. All members need to be a byte or array of byte to

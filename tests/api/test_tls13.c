@@ -16438,7 +16438,8 @@ int test_tls13_ticket_peer_cert_reverify(void)
     defined(HAVE_SESSION_TICKET) && defined(OPENSSL_ALL) && \
     defined(KEEP_PEER_CERT) && !defined(NO_CERT_IN_TICKET) && \
     !defined(NO_RSA) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
-    !defined(WOLFSSL_NO_CLIENT_AUTH)
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_FILESYSTEM) && \
+    !defined(NO_CERTS)
 /* Resume with sess and check the server's peer certificate is cliCert. The
  * server has no session cache, so the certificate can only come from the
  * ticket. */
@@ -16473,7 +16474,7 @@ static int test_ticket_peer_cert_resume_one(WOLFSSL_CTX* ctx_c,
 /* Full handshake with client authentication, then resume with the ticket,
  * which carries the client certificate. */
 static int test_ticket_peer_cert_resume_run(method_provider method_c,
-    method_provider method_s)
+    method_provider method_s, const char* certFile, const char* keyFile)
 {
     EXPECT_DECLS;
     struct test_memio_ctx test_ctx;
@@ -16489,15 +16490,15 @@ static int test_ticket_peer_cert_resume_run(method_provider method_c,
     int derSz = 0;
 #endif
 
-    ExpectNotNull(cliCert = wolfSSL_X509_load_certificate_file(cliCertFile,
+    ExpectNotNull(cliCert = wolfSSL_X509_load_certificate_file(certFile,
         CERT_FILETYPE));
 
     ExpectNotNull(ctx_c = wolfSSL_CTX_new(method_c()));
     ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_c, caCertFile, 0),
         WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, certFile,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, keyFile,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_UseSessionTicket(ctx_c), WOLFSSL_SUCCESS);
     wolfSSL_SetIORecv(ctx_c, test_memio_read_cb);
@@ -16508,7 +16509,7 @@ static int test_ticket_peer_cert_resume_run(method_provider method_c,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_s, svrKeyFile,
         CERT_FILETYPE), WOLFSSL_SUCCESS);
-    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, 0),
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, certFile, 0),
         WOLFSSL_SUCCESS);
     wolfSSL_CTX_set_verify(ctx_s, WOLFSSL_VERIFY_PEER |
         WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
@@ -16599,11 +16600,20 @@ int test_tls13_ticket_peer_cert_resume(void)
     !defined(WOLFSSL_NO_CLIENT_AUTH)
 #ifdef WOLFSSL_TLS13
     ExpectIntEQ(test_ticket_peer_cert_resume_run(wolfTLSv1_3_client_method,
-        wolfTLSv1_3_server_method), TEST_SUCCESS);
+        wolfTLSv1_3_server_method, cliCertFile, cliKeyFile), TEST_SUCCESS);
+#if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_NO_ML_DSA_44) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    !defined(WOLFSSL_MLDSA_NO_ASN1) && defined(WOLFSSL_PEM_TO_DER) && \
+    MAX_TICKET_PEER_CERT_SZ >= (5 * 1024)
+    /* A certificate larger than 2048 bytes */
+    ExpectIntEQ(test_ticket_peer_cert_resume_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, "./certs/mldsa/mldsa44-cert.pem",
+        "./certs/mldsa/mldsa44-key.pem"), TEST_SUCCESS);
+#endif
 #endif
 #ifndef WOLFSSL_NO_TLS12
     ExpectIntEQ(test_ticket_peer_cert_resume_run(wolfTLSv1_2_client_method,
-        wolfTLSv1_2_server_method), TEST_SUCCESS);
+        wolfTLSv1_2_server_method, cliCertFile, cliKeyFile), TEST_SUCCESS);
 #endif
 #endif
     return EXPECT_RESULT();

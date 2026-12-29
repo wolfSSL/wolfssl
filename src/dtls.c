@@ -519,7 +519,7 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
                             int* resume, int* skipSessionIdCheck)
 {
     WolfSSL_ConstVector tlsxSessionTicket;
-    byte tempTicket[SESSION_TICKET_LEN];
+    WC_DECLARE_VAR(tempTicket, byte, SESSION_TICKET_LEN, 0);
     InternalTicket* it = NULL;
     int ret = 0;
     int tlsxFound;
@@ -541,6 +541,8 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
     if (ssl->options.noTicketTls12 ||
             tlsxSessionTicket.size > SESSION_TICKET_LEN)
         return 0;
+    WC_ALLOC_VAR_EX(tempTicket, byte, tlsxSessionTicket.size, ssl->heap,
+        DYNAMIC_TYPE_TMP_BUFFER, return MEMORY_E);
     XMEMCPY(tempTicket, tlsxSessionTicket.elements, tlsxSessionTicket.size);
     ret = DoDecryptTicket(ssl, tempTicket, (word32)tlsxSessionTicket.size, &it);
     if (ret == WOLFSSL_TICKET_RET_OK || ret == WOLFSSL_TICKET_RET_CREATE) {
@@ -550,7 +552,8 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
     }
     /* `it` points into tempTicket on successful decryption so clearing it will
      * also satisfy the WOLFSSL_CHECK_MEM_ZERO check. */
-    ForceZero(tempTicket, SESSION_TICKET_LEN);
+    ForceZero(tempTicket, tlsxSessionTicket.size);
+    WC_FREE_VAR_EX(tempTicket, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
     return 0;
 }
 #endif /* HAVE_SESSION_TICKET */
