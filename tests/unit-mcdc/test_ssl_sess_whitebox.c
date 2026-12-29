@@ -978,11 +978,15 @@ static int wb_version_cipher_list(WOLFSSL_CTX* ctx)
             goto done;
         *ssl->suites = saved;
     }
-    if (wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2) != WOLFSSL_SUCCESS ||
-        ssl->suitesUser == NULL || ssl->suites->suiteSz != 0 ||
-        ssl->suitesUser->suiteSz != 2 ||
-        wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2) != WOLFSSL_SUCCESS ||
-        ssl->suites->suiteSz != 0)
+    /* The two user suites are TLS 1.3 only, so selecting TLS 1.2 filters both
+     * out. FilterSuitesForVersion() then puts the configured list back rather
+     * than leaving the connection with no suites at all, so the active list
+     * still holds the 2 the user set, and suitesUser is left untouched. */
+    if ((wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2) != WOLFSSL_SUCCESS) ||
+            (ssl->suitesUser == NULL) || (ssl->suites->suiteSz != 2) ||
+            (ssl->suitesUser->suiteSz != 2) ||
+            (wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_2) != WOLFSSL_SUCCESS) ||
+            (ssl->suites->suiteSz != 2))
         goto done;
     /* A method with an unselected side must tolerate deferred suites. */
     {
@@ -1003,7 +1007,10 @@ static int wb_version_cipher_list(WOLFSSL_CTX* ctx)
         user->setSuites = 1;
         ret |= ResetSuitesForVersion(ssl);
         ssl->options.side = WOLFSSL_CLIENT_END;
-        if (ret != 0 || current->suiteSz != 0)
+        /* The last reset above runs with setSuites back on, so the configured
+         * list is put back rather than left empty - the same reason the active
+         * list still holds 2 above. */
+        if ((ret != 0) || (current->suiteSz != 2))
             goto done;
     }
     if (wolfSSL_SetVersion(ssl, WOLFSSL_TLSV1_3) == WOLFSSL_SUCCESS &&

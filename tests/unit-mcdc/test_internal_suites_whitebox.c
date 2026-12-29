@@ -132,16 +132,22 @@ static int wb_verify_suite_policy(void)
     enum { WB_RSA = 1, WB_DHE = 2, WB_ECC = 4, WB_STATIC_ECC = 8,
            WB_PSK = 16, WB_ECDSA = 32 };
     static const struct {
-        byte first, second, need, rsaSig, aead;
+        byte first;       /* first suite byte */
+        byte second;      /* second suite byte */
+        byte need;        /* key-exchange flags the suite requires */
+        byte rsaSig;      /* suite is signed with RSA */
+        byte aead;        /* suite's cipher is an AEAD */
+        byte sha2;        /* suite's MAC is SHA-256 or SHA-384 */
     } policy[] = {
-        { 0, TLS_RSA_WITH_AES_128_GCM_SHA256, WB_RSA, 0, 1 },
-        { 0, TLS_DHE_RSA_WITH_AES_128_CBC_SHA256, WB_RSA | WB_DHE, 0, 0 },
+        { 0, TLS_RSA_WITH_AES_128_GCM_SHA256, WB_RSA, 0, 1, 1 },
+        { 0, TLS_DHE_RSA_WITH_AES_128_CBC_SHA256, WB_RSA | WB_DHE, 0, 0, 1 },
 #if defined(HAVE_ECC) || defined(HAVE_CURVE25519) || defined(HAVE_CURVE448)
-        { ECC_BYTE, TLS_ECDH_RSA_WITH_AES_128_GCM_SHA256, WB_STATIC_ECC, 1, 1 },
-        { ECC_BYTE, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, WB_ECC, 0, 1 },
+        { ECC_BYTE, TLS_ECDH_RSA_WITH_AES_128_GCM_SHA256, WB_STATIC_ECC, 1, 1,
+            1 },
+        { ECC_BYTE, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, WB_ECC, 0, 1, 1 },
 #endif
 #ifndef NO_PSK
-        { 0, TLS_DHE_PSK_WITH_AES_128_CBC_SHA256, WB_PSK | WB_DHE, 0, 0 },
+        { 0, TLS_DHE_PSK_WITH_AES_128_CBC_SHA256, WB_PSK | WB_DHE, 0, 0, 1 },
 #endif
     };
     static const byte versions[][2] = {
@@ -181,9 +187,45 @@ static int wb_verify_suite_policy(void)
                     expected = ((mask & policy[i].need) == policy[i].need);
                     if (server && policy[i].rsaSig && (mask & WB_ECDSA))
                         expected = 0;
-#if !defined(WOLFSSL_OLDTLS_AEAD_CIPHERSUITES)
-                    if (policy[i].aead && v == 0)
+#ifndef NO_OLD_TLS
+                    /* The server's own check refuses both the AEAD suites and
+                     * the SHA-2 MAC suites below TLS 1.2, and uses
+                     * IsAtLeastTLSv1_2(), so it covers DTLS 1.0 as well. The
+                     * library compiles it only when a version below TLS 1.2
+                     * can exist: NO_OLD_TLS leaves no SSL 3.0, TLS 1.0, TLS
+                     * 1.1 or DTLS 1.0 for it to fire on - those methods are
+                     * compiled out with it - so the version this fixture sets
+                     * by hand is not refused there. Each half honours the
+                     * opt-in that lets a build offer those suites below TLS
+                     * 1.2, as the library's own check does. */
+                    if (server && (!IsAtLeastTLSv1_2(&ssl)) &&
+                            (
+                    #ifndef WOLFSSL_OLDTLS_AEAD_CIPHERSUITES
+                            policy[i].aead ||
+                    #endif
+                    #ifndef WOLFSSL_OLDTLS_SHA2_CIPHERSUITES
+                            policy[i].sha2 ||
+                    #endif
+                            0)) {
                         expected = 0;
+                    }
+#endif /* !NO_OLD_TLS */
+#ifndef WOLFSSL_OLDTLS_AEAD_CIPHERSUITES
+                    /* The older REQUIRES_AEAD check applies to both roles but
+                     * tests the version numbers directly, so it is TLS only:
+                     * DTLS carries major DTLS_MAJOR and counts its minors
+                     * backwards, and never matches here. A DTLS 1.0 client
+                     * therefore passes both gates - which is not a hole in the
+                     * client, since VerifyServerSuite() is the server's
+                     * selection function and a client only reaches it because
+                     * this fixture calls it directly. The client's own refusal
+                     * is CheckSuiteVersion(), covered by
+                     * test_dtls1_suite_version_mismatch(). */
+                    if (policy[i].aead &&
+                            (ssl.version.major == SSLv3_MAJOR) &&
+                            (ssl.version.minor < TLSv1_2_MINOR)) {
+                        expected = 0;
+                    }
 #endif
 #ifdef WOLFSSL_TLS13
                     if (server && ssl.version.major == SSLv3_MAJOR &&
@@ -314,6 +356,12 @@ static int wb_resume_suite_policy(void)
                     ssl->options.verifyNone = 1;
                     ssl->options.resuming = 1;
                     ssl->options.useTicket = 1;
+                    /* Only a decrypted ticket puts the session in
+                     * ssl->session; useTicket alone just means the extension
+                     * is in play. Without this the resume path falls through
+                     * to a session-cache lookup, finds nothing and declines
+                     * before the EMS and suite policy under test is reached. */
+                    ssl->options.ticketResumed = 1;
                     ssl->options.peerAuthGood = 1;
                     ssl->options.requireEMS = (byte)require;
                     ssl->options.disableEMS = (byte)disabled;

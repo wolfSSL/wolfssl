@@ -468,11 +468,34 @@ int ServerEchoData(WOLFSSL* ssl, int clientfd, int echoData, int block,
                     {
                         LOG_ERROR("SSL_read echo error %d\n", err);
                         err_sys_ex(runWithErrors, "SSL_read failed");
-                        break;
+                        /* err_sys_ex() logs and returns instead of exiting when
+                         * -x was given, and this connection is finished either
+                         * way. Give up on it here: "break" only left the read
+                          * loop, so the write below failed too and then the
+                          * outer
+                         * "while (echoData && throughput == 0)" read the same
+                         * broken connection again, forever - a core at 100%, an
+                         * error log that grew without bound, and no further
+                         * connection ever accepted. Return 0 rather than the
+                         * error so the caller closes this connection and goes
+                         * back to accept(): a non-zero return makes it stop the
+                         * server altogether, which is what -x asks it not to
+                         * do. */
+                        XFREE(buffer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+                        return 0;
                     }
                     if (err == WOLFSSL_ERROR_ZERO_RETURN) {
                         XFREE(buffer, NULL, DYNAMIC_TYPE_TMP_BUFFER);
                         return WOLFSSL_ERROR_ZERO_RETURN;
+                    }
+                    if ((err == WOLFSSL_ERROR_WANT_READ) ||
+                            (err == WOLFSSL_ERROR_WANT_WRITE)) {
+                        /* Wait for the socket instead of calling
+                         * wolfSSL_read() again straight away. The one second
+                         * tcp_select() above guards the OUTER loop only, so
+                         * without this the retry here is a busy spin. */
+                        if (tcp_select(clientfd, 1) == TEST_SELECT_FAIL)
+                            break;
                     }
                 }
                 else {
@@ -1166,10 +1189,13 @@ static const char* server_usage_msg[][75] = {
             "                            Supplied as 3 integers (ex: 32,1,3)\n",
                                                                         /* 73 */
 #endif
+        "--optional-client-cert  Ask for a client certificate but allow\n"
+           "                        the handshake to complete without one\n",
+                                                                        /* 74 */
         "\n"
            "For simpler wolfSSL TLS server examples, visit\n"
            "https://github.com/wolfSSL/wolfssl-examples/tree/master/tls\n",
-                                                                        /* 74 */
+                                                                        /* 75 */
         NULL,
     },
 #ifndef NO_MULTIBYTE_PRINT
@@ -1403,11 +1429,14 @@ static const char* server_usage_msg[][75] = {
             "                            Supplied as 3 integers (ex: 32,1,3)\n",
                                                                         /* 73 */
 #endif
+        "--optional-client-cert  Ask for a client certificate but allow\n"
+           "                        the handshake to complete without one\n",
+                                                                        /* 74 */
         "\n"
         "より簡単なwolfSSL TLS サーバーの例については"
                                           "下記にアクセスしてください\n"
         "https://github.com/wolfSSL/wolfssl-examples/tree/master/tls\n",
-                                                                        /* 74 */
+                                                                        /* 75 */
         NULL,
     },
 #endif
@@ -1582,10 +1611,18 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
         { "reassemble-before-cookie", 2, 272 }, /* optional argument */
         { "ch-pool-max-bytes", 1, 273 },
 #endif
+        { "optional-client-cert", 0, 274 },
         { 0, 0, 0 }
     };
 #endif
     int    version = SERVER_DEFAULT_VERSION;
+    /* Ask for a client certificate but complete the handshake when the client
+     * sends none - SSL_VERIFY_PEER without SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+     * which is what OpenSSL s_server's lowercase -verify does. Without it the
+     * only choices are "required" (default with -A) and "never asked for"
+     * (-d), and a client that legitimately answers with an empty Certificate
+     * cannot be tested at all. */
+    int    cliCertOptional = 0;
 #ifndef WOLFSSL_NO_CLIENT_AUTH
     int    doCliCertCheck = 1;
 #else
@@ -1832,6 +1869,7 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
     (void)ourDhParam;
     (void)verifyCert;
     (void)doCliCertCheck;
+    (void)cliCertOptional;
     (void)minDhKeyBits;
     (void)minRsaKeyBits;
     (void)minEccKeyBits;
@@ -2554,6 +2592,10 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
             break;
 #endif
 
+        case 274:
+            cliCertOptional = 1;
+            break;
+
         case -1:
             default:
                 Usage();
@@ -3081,7 +3123,8 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
     if (doCliCertCheck && (usePsk == 0 || usePskPlus) && useAnon == 0) {
         unsigned int verify_flags = 0;
         wolfSSL_CTX_set_verify(ctx, WOLFSSL_VERIFY_PEER |
-                            (usePskPlus ? WOLFSSL_VERIFY_FAIL_EXCEPT_PSK :
+                            (cliCertOptional ? 0 :
+                             usePskPlus ? WOLFSSL_VERIFY_FAIL_EXCEPT_PSK :
                                 WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT),
                   (myVerifyAction == VERIFY_OVERRIDE_DATE_ERR ||
                    myVerifyAction == VERIFY_FORCE_FAIL) ? myVerify : NULL);

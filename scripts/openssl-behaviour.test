@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+
+# openssl-behaviour.test
+#
+# Protocol behaviour interop against the OpenSSL command line tools, in the
+# style of BoGo's runner.
+#
+# scripts/openssl.test next door is a suite and version matrix: it asks whether
+# the two stacks can speak cipher X at version Y, and every case there is
+# expected to connect. These cases ask what the two do when the protocol itself
+# is exercised - a server name that does or does not match, a version the peer
+# will not accept, a client certificate that is or is not supplied, a session
+# that must or must not be reused. That is the ground BoGo covers, and it is
+# where interop bugs actually live: a suite matrix cannot catch a version floor
+# applied to the wrong side, or a session silently not being reused, because
+# both of those still look like a successful handshake.
+#
+# Two properties make these different from a connectivity check, and both are
+# taken from how BoGo works:
+#
+#   - A case may expect the handshake to be REFUSED. An unexpected success is a
+#     failure. Without that, a build that stopped rejecting anything would
+#     score full marks.
+#   - A case may require particular text in the peer's output. "Connected" is
+#     not the same as "resumed", and a full handshake where a resumption was
+#     expected exits 0.
+#
+# Both directions are covered: OpenSSL client against wolfSSL server, and
+# wolfSSL client against OpenSSL server. A behaviour can be right on one side
+# and wrong on the other.
+#
+# Environment variables used:
+#   OPENSSL                 openssl app to use (default: openssl)
+#   WOLFSSL_OPENSSL_TEST    must be set, as for scripts/openssl.test
+
+if [ -z "$WOLFSSL_OPENSSL_TEST" ]; then
+    echo "WOLFSSL_OPENSSL_TEST NOT set, won't run"
+    exit 77
+fi
+
+# Isolate the network namespace where we can, so ports cannot collide with a
+# concurrently running test. Mirrors scripts/openssl.test.
+if [ -n "$NETWORK_UNSHARE_HELPER" ]; then
+    if [ -z "$NETWORK_UNSHARE_HELPER_CALLED" ]; then
+        export NETWORK_UNSHARE_HELPER_CALLED=yes
+        exec "$NETWORK_UNSHARE_HELPER" "$0" "$@" || exit $?
+    fi
+elif [ "${AM_BWRAPPED-}" != "yes" ]; then
+    bwrap_path="$(command -v bwrap)"
+    if [ -n "$bwrap_path" ]; then
+        export AM_BWRAPPED=yes
+        exec "$bwrap_path" --unshare-net --dev-bind / / "$0" "$@"
+    fi
+    unset AM_BWRAPPED
+fi
+
+# timeout(1) is GNU coreutils and absent on macOS; run unbounded there.
+if command -v timeout >/dev/null 2>&1; then
+    TIMEOUT=(timeout -s KILL 30s)
+else
+    TIMEOUT=()
+fi
+# timeout(1) exits 124, or 128+signal when it must signal the child.
+timed_out() { [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; }
+
+# A VPATH build has certs/ in the build directory - a symlink, or a private
+# copy when the CI runner passes --private-dir=certs - while an in-tree build
+# and a direct invocation find it beside the script. Deriving it only from $0
+# worked when the script was run by hand but not under "make check", where the
+# path did not resolve and every case died with "can't load server cert file".
+if [ -d "$PWD/certs" ]; then
+    # In-tree, or a VPATH build once BUILT_SOURCES has linked it in.
+    CERT_DIR="$PWD/certs"
+elif [ -n "$srcdir" ] && [ -d "$srcdir/certs" ]; then
+    # Under "make check": automake exports srcdir, which is the only reliable
+    # way back to the source tree from a build directory that has not had
+    # certs/ linked into it yet.
+    CERT_DIR="$srcdir/certs"
+else
+    CERT_DIR="$(cd "$(dirname "$0")/../certs" && pwd)"
+fi
+WOLFSSL_SERVER=./examples/server/server
+WOLFSSL_CLIENT=./examples/client/client
+: "${OPENSSL:=openssl}"
+
+server_pid=
+srv_log=
+cleanup() {
+    if [ -n "$server_pid" ]; then
+        kill "$server_pid" 2>/dev/null
+        wait "$server_pid" 2>/dev/null
+    fi
+    server_pid=
+    [ -n "$srv_log" ] && rm -f "$srv_log"
+    srv_log=
+}
+trap cleanup EXIT INT TERM
+
+fail_out() {
+    echo "$1"
+    cleanup
+    exit 1
+}
+
+# --- capability probes ------------------------------------------------------
+#
+# A probe that is killed by timeout(1) would read as "feature not supported"
+# and silently drop coverage, so a timed-out probe is an error, not a skip.
+
+if ! command -v "$OPENSSL" >/dev/null 2>&1; then
+    echo "openssl not available, skipping"
+    exit 77
+fi
+if [ ! -x "$WOLFSSL_SERVER" ] || [ ! -x "$WOLFSSL_CLIENT" ]; then
+    echo "wolfSSL example client/server not built, skipping"
+    exit 77
+fi
+
+# Command substitution rather than a temp file: /tmp/ob_help.$$ was a
+# predictable name written with a plain redirect, and it leaked whenever the
+# probe timed out because fail_out exits before the rm. The output and the
+# status are both wanted, and this yields both.
+openssl_help=$("${TIMEOUT[@]}" "$OPENSSL" s_client -help 2>&1)
+rc=$?
+timed_out "$rc" && fail_out "openssl s_client -help probe timed out"
+
+openssl_tls13=yes
+echo "$openssl_help" | grep -q -- "-tls1_3" || openssl_tls13=
+openssl_noservername=yes
+echo "$openssl_help" | grep -q -- "-noservername" || openssl_noservername=
+
+# stdout only, and a non-zero status is an error rather than "no versions":
+# the client prints a colon-delimited list like "2:3:4:d:e:" on success, and
+# matching bare digits across stdout+stderr took any diagnostic that happened
+# to contain them. "cannot open shared object file libwolfssl.so.43" carries
+# both a 4 and a 3, which enabled every gated case for a client that cannot
+# start. Whole-token matching, as the cipher-suite probe further down does.
+wolf_versions=$("${TIMEOUT[@]}" "$WOLFSSL_CLIENT" -V 2>/dev/null)
+rc=$?
+timed_out "$rc" && fail_out "wolfSSL client -V probe timed out"
+[ "$rc" -ne 0 ] && fail_out "wolfSSL client -V probe failed (rc=$rc)"
+wolf_tls13=
+echo "$wolf_versions" | tr ':' '\n' | grep -qx 4 && wolf_tls13=yes
+wolf_tls12=
+echo "$wolf_versions" | tr ':' '\n' | grep -qx 3 && wolf_tls12=yes
+
+# The wolfSSL side is probed for SNI the way scripts/pem.test probes for its
+# features. It cannot be probed by running the example: without HAVE_SNI the
+# server takes -S and ignores it, so it answers to any name - which is exactly
+# what SNI-Mismatch expects not to happen, and the case would abort the script
+# on a --disable-sni build. SNI is not unconditional: configure.ac defaults it
+# on only for x86_64/x86/aarch64/amd64, and --disable-sni exists everywhere.
+wolf_sni=
+grep -q -E '^#define HAVE_SNI$' wolfssl/options.h 2>/dev/null && wolf_sni=yes
+
+echo "# openssl: $($OPENSSL version 2>/dev/null)"
+echo "# wolfSSL versions available: $wolf_versions"
+echo
+
+total=0
+passed=0
+skipped=0
+
+# Pick a free port. Bind-testing with the shell is unreliable, so this retries
+# on server start failure instead (see behaviour_case).
+# Equivalent to generate_port() in scripts/openssl.test, which these two should
+# eventually share. A bare random number was not enough: tcp_listen() in
+# wolfssl/test.h sets SO_REUSEPORT, so a second server binding a port another
+# one already holds SUCCEEDS - bind() does not fail, the process stays alive,
+# and the kernel then load-balances connections between the two, so a client
+# can be answered by an unrelated test's server. These scripts run under the
+# parallel .test harness, so that is not hypothetical.
+used_ports=()
+pick_port() {
+    local attempts=0 collision up
+
+    while true; do
+        port=$(( (RANDOM % 20000) + 25000 ))
+        collision=0
+        for up in "${used_ports[@]}"; do
+            [ "$up" = "$port" ] && { collision=1; break; }
+        done
+        if [ "$collision" -eq 0 ]; then
+            # TCP and UDP, listening or established: anything holding the port
+            # blocks a bind, and a false positive only costs another loop.
+            if command -v ss >/dev/null 2>&1; then
+                [ -n "$(ss -Hantu "sport = :${port}" 2>/dev/null)" ] && collision=1
+            elif command -v netstat >/dev/null 2>&1; then
+                netstat -an 2>/dev/null | grep -q "[:.]${port}[[:space:]]" && collision=1
+            fi
+        fi
+        [ "$collision" -eq 0 ] && break
+        attempts=$((attempts+1))
+        [ "$attempts" -gt 50 ] && fail_out "could not find a free port"
+    done
+    used_ports+=("$port")
+}
+
+# Wait for the server to say it is listening, rather than assuming a fixed
+# sleep was long enough. "kill -0" only proves the process exists; on a loaded
+# machine it may not have reached bind()/listen() yet, and the connect that
+# follows then gets ECONNREFUSED - scored as a pass for an "expect fail" case
+# and a spurious failure for an "expect pass" one.
+#
+# Neither signal costs a connection. A TCP connect probe would: both servers
+# count their accepts, so the probe consumes one and the real client is left
+# with none.
+#   wolfSSL example server: -R <file>, created once it is accepting.
+#   openssl s_server:       prints "ACCEPT" on the same event.
+wait_ready() {
+    local pid="$1" kind="$2" what="$3" tries=0
+    while [ "$tries" -lt 200 ]; do
+        kill -0 "$pid" 2>/dev/null || return 1
+        if [ "$kind" = file ]; then
+            [ -s "$what" ] && return 0
+        else
+            grep -q '^ACCEPT' "$what" 2>/dev/null && return 0
+        fi
+        sleep 0.05
+        tries=$((tries+1))
+    done
+    return 1
+}
+
+# --- OpenSSL client against wolfSSL server ---------------------------------
+#
+#   $1 case name
+#   $2 "pass" or "fail" - what the handshake is expected to do
+#   $3 extra wolfSSL server arguments
+#   $4 extra openssl s_client arguments
+#   $5 optional text that must appear in the client output on a pass
+ossl_client() {
+    local name="$1" expect="$2" srv_extra="$3" cli_extra="$4" want="$5"
+    local out rc verdict tries=0
+
+    total=$((total+1))
+
+    # The wolfSSL example server verifies the client certificate unless told
+    # not to, so -d is the default here and a case that is actually about
+    # client authentication asks for it back with the +clientauth token. Making
+    # it explicit stops every unrelated case from quietly also being a
+    # client-auth test.
+    local srv_verify="-d"
+    case "$srv_extra" in
+        *+clientauth*)
+            srv_verify=
+            srv_extra=${srv_extra//+clientauth/}
+            ;;
+    esac
+
+    srv_log=$(mktemp)
+    while [ "$tries" -lt 10 ]; do
+        pick_port
+        rm -f "$srv_log"
+        # shellcheck disable=SC2086
+        $WOLFSSL_SERVER -p "$port" -g -i $srv_verify -R "$srv_log" \
+            -c "${CERT_DIR}/server-cert.pem" -k "${CERT_DIR}/server-key.pem" \
+            $srv_extra >/dev/null 2>&1 &
+        server_pid=$!
+        wait_ready "$server_pid" file "$srv_log" && break
+        kill "$server_pid" 2>/dev/null
+        wait "$server_pid" 2>/dev/null
+        server_pid=
+        tries=$((tries+1))
+    done
+    [ -n "$server_pid" ] || fail_out "$name: wolfSSL server would not start"
+
+    # -no_ign_eof so the client exits when stdin closes rather than waiting on
+    # the server for input it will never send.
+    # shellcheck disable=SC2086
+    out=$(echo Q | "${TIMEOUT[@]}" "$OPENSSL" s_client -connect "127.0.0.1:$port" \
+            -no_ign_eof -CAfile "${CERT_DIR}/ca-cert.pem" $cli_extra 2>&1)
+    rc=$?
+    cleanup
+
+    timed_out "$rc" && fail_out "$name: timed out"
+
+    verdict=fail
+    [ "$rc" -eq 0 ] && verdict=pass
+
+    if [ "$verdict" != "$expect" ]; then
+        echo "$out" | tail -6
+        fail_out "BEHAVIOUR $name: expected the handshake to $expect, it did $verdict"
+    fi
+    if [ "$expect" = "pass" ] && [ -n "$want" ] && \
+            ! echo "$out" | grep -q -- "$want"; then
+        echo "$out" | tail -6
+        fail_out "BEHAVIOUR $name: connected but '$want' not found in the output"
+    fi
+    if [ "$expect" = "fail" ]; then
+        # The tool refusing its own arguments, or never reaching the peer, is
+        # not the refusal under test. Every genuine case here reports through
+        # OpenSSL's "SSL routines" error stack; a local setup failure reports
+        # from tls_setup_handshake instead and never opens a socket.
+        if echo "$out" | grep -qE 'tls_setup_handshake|no protocols available|unknown option|Connection refused'; then
+            # The peer tool rejected its own arguments, or never reached us, so
+            # nothing about wolfSSL was exercised. Reported as skipped: scoring
+            # it a pass is the silent-coverage-loss this file's header warns
+            # against, and failing would turn a local policy into a test error.
+            skipped=$((skipped+1))
+            echo "BEHAVIOUR $name: skipped (openssl refused locally, no handshake attempted)"
+            return 0
+        fi
+        if ! echo "$out" | grep -qE ':error:.*SSL routines'; then
+            echo "$out" | tail -6
+            fail_out "BEHAVIOUR $name: exited non-zero without a protocol-level refusal"
+        fi
+    fi
+
+    passed=$((passed+1))
+    echo "BEHAVIOUR $name: ok ($expect)"
+}
+
+# --- wolfSSL client against OpenSSL server ---------------------------------
+#
+#   $1 case name
+#   $2 "pass" or "fail"
+#   $3 extra openssl s_server arguments
+#   $4 extra wolfSSL client arguments
+wolf_client() {
+    local name="$1" expect="$2" srv_extra="$3" cli_extra="$4" want="$5"
+    local rc verdict tries=0 out srv_out
+
+    total=$((total+1))
+
+    srv_log=$(mktemp)
+    while [ "$tries" -lt 10 ]; do
+        pick_port
+        # shellcheck disable=SC2086
+        "$OPENSSL" s_server -accept "$port" -naccept 4 \
+            -cert "${CERT_DIR}/server-cert.pem" \
+            -key "${CERT_DIR}/server-key.pem" \
+            -www $srv_extra >"$srv_log" 2>&1 &
+        server_pid=$!
+        wait_ready "$server_pid" log "$srv_log" && break
+        kill "$server_pid" 2>/dev/null
+        wait "$server_pid" 2>/dev/null
+        server_pid=
+        tries=$((tries+1))
+    done
+    [ -n "$server_pid" ] || fail_out "$name: openssl s_server would not start"
+
+    # -g sends an HTTP GET, which is what "openssl s_server -www" answers;
+    # without it the client waits for a reply the server will not send and the
+    # case times out rather than reporting anything useful.
+    # shellcheck disable=SC2086
+    out=$("${TIMEOUT[@]}" $WOLFSSL_CLIENT -p "$port" -h 127.0.0.1 -g \
+            -A "${CERT_DIR}/ca-cert.pem" $cli_extra 2>&1)
+    rc=$?
+    # Read the server transcript before cleanup, which removes it. Some
+    # assertions are about what the server saw rather than what the client
+    # printed - the SNI case is only provable from the server side.
+    srv_out=$(cat "$srv_log" 2>/dev/null)
+    cleanup
+
+    timed_out "$rc" && fail_out "$name: timed out"
+
+    verdict=fail
+    [ "$rc" -eq 0 ] && verdict=pass
+
+    if [ "$verdict" != "$expect" ]; then
+        echo "$out" | tail -6
+        fail_out "BEHAVIOUR $name: expected the handshake to $expect, it did $verdict"
+    fi
+    if [ "$expect" = "pass" ] && [ -n "$want" ] && \
+            ! { echo "$out"; echo "$srv_out"; } | grep -q -- "$want"; then
+        echo "$out" | tail -6
+        fail_out "BEHAVIOUR $name: connected but '$want' not found in the output"
+    fi
+
+    passed=$((passed+1))
+    echo "BEHAVIOUR $name: ok ($expect)"
+}
+
+skip() {
+    total=$((total+1)); skipped=$((skipped+1))
+    echo "BEHAVIOUR $1: skipped ($2)"
+}
+
+echo "# OpenSSL client -> wolfSSL server"
+echo
+
+# Server name indication (RFC 6066). The server is told which name it answers
+# to, so a client asking for a different one must be refused with
+# unrecognized_name rather than quietly served the default certificate.
+if [ -n "$wolf_sni" ]; then
+    ossl_client "SNI-Match"    pass "-S localhost" "-servername localhost"
+    ossl_client "SNI-Mismatch" fail "-S localhost" "-servername not.the.name"
+    # The extension is optional, so a client that offers none must still be
+    # served.
+    if [ -n "$openssl_noservername" ]; then
+        ossl_client "SNI-Absent" pass "-S localhost" "-noservername"
+    else
+        skip "SNI-Absent" "openssl has no -noservername"
+    fi
+else
+    skip "SNI-Match"    "wolfSSL built without HAVE_SNI"
+    skip "SNI-Mismatch" "wolfSSL built without HAVE_SNI"
+    skip "SNI-Absent"   "wolfSSL built without HAVE_SNI"
+fi
+
+# Version negotiation. -v d is the downgrade-capable method, so the server
+# offers up to its maximum and must meet a client that caps lower. The
+# negotiated version is checked, not just the exit status: a connection that
+# landed somewhere else entirely would pass on the status alone.
+if [ -n "$wolf_tls13" ] && [ -n "$openssl_tls13" ] && [ -n "$wolf_tls12" ]; then
+    ossl_client "Version-Downgrade-From13" pass "-v d" "-tls1_2" "TLSv1.2"
+    # -v 4 is TLS 1.3 exactly, not "up to 1.3". The two flags read alike and
+    # the difference between them is the whole of version negotiation, so the
+    # refusal is worth stating as its own case.
+    ossl_client "Version-13Only-Refuses12" fail "-v 4" "-tls1_2"
+fi
+# A server pinned to TLS 1.2 must not be talked down by a client offering only
+# TLS 1.1.
+if [ -n "$wolf_tls12" ]; then
+    # Counted as skipped rather than passed where the local OpenSSL policy
+    # (MinProtocol) refuses TLS 1.1 outright - see the local-refusal branch in
+    # ossl_client(). It cannot be probed for in advance: s_client reports the
+    # connection error before it consults the policy, so a probe against a dead
+    # port always reports the option as usable.
+    ossl_client "Version-12Only-Refuses11" fail "-v 3" "-tls1_1"
+fi
+
+# Resumption. -r allows one resumption, so the second connection of a
+# -reconnect run must actually reuse the session; a full handshake there would
+# be a silent failure, which is why the output is checked and not the status.
+ossl_client "Resume-Reused"     pass "-r" "-reconnect" "Reused"
+# There is deliberately no negative resumption case here. The obvious one -
+# run without -r and assert the handshakes are full - cannot fail for two
+# separate reasons. "openssl s_client -reconnect" prints one status block per
+# connection and the first is always "New, ", so that string appears whether or
+# not anything resumed; and -r does not do what such a case would assume, since
+# in examples/server/server.c it only sets the resume variable and never gates
+# the session cache or ticket issuance. Reaching a genuinely non-resuming
+# server needs NO_SESSION_CACHE or no tickets, which is a build property rather
+# than a flag, so Resume-Reused above carries the assertion on its own.
+
+# Client authentication. +clientauth makes the server verify the client
+# certificate, so a client offering none must be refused and the same client
+# with one must get through.
+ossl_client "ClientAuth-Missing" fail "+clientauth" ""
+ossl_client "ClientAuth-Present" pass "+clientauth" \
+    "-cert ${CERT_DIR}/client-cert.pem -key ${CERT_DIR}/client-key.pem"
+# Without it the server does not ask, and the same bare client connects.
+ossl_client "ClientAuth-NotRequired" pass "" ""
+
+# Certificate verification on the client side. Pointed at a CA that did not
+# sign the server's certificate, the handshake must not be completed -
+# -verify_return_error is required for s_client to treat that as fatal.
+ossl_client "UntrustedCA-Refused" fail "" \
+    "-verify_return_error -CAfile ${CERT_DIR}/client-cert.pem"
+
+# Cipher suite negotiation. With no suite in common the handshake must fail,
+# rather than either side falling back to something it never offered.
+#
+# The two suites are probed for rather than assumed: which are compiled in
+# varies with the build, and a hard-coded name that is simply absent would make
+# the server fail to start and read as a defect.
+suite_a=ECDHE-RSA-AES128-SHA
+suite_b=ECDHE-RSA-AES256-SHA
+wolf_suites=$("${TIMEOUT[@]}" "$WOLFSSL_CLIENT" -e 2>&1)
+have_pair=yes
+echo "$wolf_suites" | tr ':' '\n' | grep -qx "$suite_a" || have_pair=
+echo "$wolf_suites" | tr ':' '\n' | grep -qx "$suite_b" || have_pair=
+
+if [ -n "$wolf_tls12" ] && [ -n "$have_pair" ]; then
+    ossl_client "CipherOverlap-Present" pass "-v 3 -l $suite_a" \
+        "-tls1_2 -cipher $suite_a"
+    ossl_client "CipherOverlap-None"    fail "-v 3 -l $suite_a" \
+        "-tls1_2 -cipher $suite_b"
+else
+    skip "CipherOverlap-Present" "need $suite_a and $suite_b at TLS 1.2"
+    skip "CipherOverlap-None"    "need $suite_a and $suite_b at TLS 1.2"
+fi
+
+echo
+echo "# wolfSSL client -> OpenSSL server"
+echo
+
+# The same behaviours from the other side. A stack can be right as a server and
+# wrong as a client, so neither direction stands in for the other.
+if [ -n "$wolf_tls12" ]; then
+    wolf_client "Rev-Version-Downgrade" pass "-tls1_2" "-v d"
+    wolf_client "Rev-Version-Mismatch"  fail "-tls1_2" "-v 4"
+fi
+if [ -n "$wolf_tls13" ] && [ -n "$openssl_tls13" ]; then
+    wolf_client "Rev-TLS13" pass "-tls1_3" "-v 4"
+fi
+# Resumption driven by the wolfSSL client.
+# "reused session id" is the wolfSSL client's own line for a resumed session,
+# so the case fails if the second connection was a full handshake - which exits
+# 0 just the same and made this report ok(pass) either way.
+wolf_client "Rev-Resume" pass "" "-r" "reused session id"
+# SNI from the wolfSSL side.
+# The handshake outcome alone cannot show the extension was sent:
+# -servername_fatal rejects a name the server does not answer to, but a client
+# sending nothing is not a mismatch and is served normally, so the case passed
+# either way. -tlsextdebug makes s_server dump the extensions it received, and
+# the assertion is on that dump naming server_name - which a client that sent
+# none cannot produce. Checked by removing -S from the client, which now fails
+# the case instead of passing it.
+if [ -n "$wolf_sni" ]; then
+    wolf_client "Rev-SNI" pass \
+        "-servername localhost -servername_fatal -cert2 ${CERT_DIR}/server-cert.pem -key2 ${CERT_DIR}/server-key.pem -tlsextdebug" \
+        "-S localhost" \
+        'client extension "server name"'
+    # The real assertion: the server answers only to "localhost", so the handshake
+    # is refused only if the client genuinely put "not.the.name" on the wire.
+    # Verified by removing -S from the client, which makes this case pass and the
+    # script report the mismatch.
+    wolf_client "Rev-SNI-Mismatch" fail \
+        "-servername localhost -servername_fatal -cert2 ${CERT_DIR}/server-cert.pem -key2 ${CERT_DIR}/server-key.pem" \
+        "-S not.the.name"
+else
+    skip "Rev-SNI"          "wolfSSL built without HAVE_SNI"
+    skip "Rev-SNI-Mismatch" "wolfSSL built without HAVE_SNI"
+fi
+# And the client's own certificate check: the wrong CA must be fatal.
+wolf_client "Rev-UntrustedCA-Refused" fail "" \
+    "-A ${CERT_DIR}/client-cert.pem"
+
+echo
+echo "# Behaviour cases: $passed passed, $skipped skipped, $total total"
+if [ "$passed" -ne $((total - skipped)) ]; then
+    echo "FAILED"
+    exit 1
+fi
+echo
+echo "Success!"
+exit 0

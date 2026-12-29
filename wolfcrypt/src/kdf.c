@@ -237,6 +237,9 @@ int wc_PRF_TLSv1(byte* digest, word32 digLen, const byte* secret,
     const byte* md5_half;
     const byte* sha_half;
     byte*      md5_result;
+    byte*      sha_out;         /* where the SHA half is built */
+    byte*      shaHeap = NULL;  /* set only when digLen needs more than the
+                                 * fixed buffer below */
     WC_DECLARE_VAR(sha_result, byte, MAX_PRF_DIG, heap); /* digLen is real size */
     WC_DECLARE_VAR(labelSeed, byte, MAX_PRF_LABSEED, heap);
 
@@ -250,10 +253,19 @@ int wc_PRF_TLSv1(byte* digest, word32 digLen, const byte* secret,
     /* labLen + seedLen is checked with subtraction to avoid word32 wraparound
      * (the labLen bound first ensures MAX_PRF_LABSEED - labLen cannot
      * underflow). */
-    if (half > MAX_PRF_HALF ||
-        labLen > MAX_PRF_LABSEED || seedLen > (MAX_PRF_LABSEED - labLen) ||
-        digLen > MAX_PRF_DIG)
+    if ((half > MAX_PRF_HALF) || (labLen > MAX_PRF_LABSEED) ||
+            (seedLen > (MAX_PRF_LABSEED - labLen)))
     {
+        return BUFFER_E;
+    }
+
+    /* An upper bound remains, just a far larger one than the fixed buffer.
+     * digLen reaches here from wolfSSL_export_keying_material(), where the
+     * caller chooses it, so an unbounded XMALLOC would let an application ask
+     * for an arbitrary allocation. RFC 5705 sets no limit; this one is well
+     * past any real exporter use (SRTP needs about 60 bytes, EAP-TLS 128) and
+     * exists only to keep the request finite. */
+    if (digLen > WC_MAX_PRF_DIG) {
         return BUFFER_E;
     }
 
@@ -262,6 +274,26 @@ int wc_PRF_TLSv1(byte* digest, word32 digLen, const byte* secret,
     WC_ALLOC_VAR_EX(labelSeed, byte, MAX_PRF_LABSEED, heap, DYNAMIC_TYPE_DIGEST,
                     { WC_FREE_VAR_EX(sha_result, heap, DYNAMIC_TYPE_DIGEST);
                       return MEMORY_E; });
+
+    /* digLen is not bounded by MAX_PRF_DIG. That constant sizes the fixed
+     * buffer holding the SHA half of the XOR, and rejecting anything larger
+     * turned it into a limit on the output of this PRF - so a TLS 1.0/1.1
+     * exporter (RFC 5705, which sets no limit) failed outright above 224
+     * bytes while TLS 1.2, which does not come through here, had no such
+     * ceiling. A larger request gets a heap buffer; the common small ones stay
+     * on the fixed one and cost no allocation. */
+    if (digLen > MAX_PRF_DIG) {
+        shaHeap = (byte*)XMALLOC(digLen, heap, DYNAMIC_TYPE_DIGEST);
+        if (shaHeap == NULL) {
+            WC_FREE_VAR_EX(sha_result, heap, DYNAMIC_TYPE_DIGEST);
+            WC_FREE_VAR_EX(labelSeed, heap, DYNAMIC_TYPE_DIGEST);
+            return MEMORY_E;
+        }
+        sha_out = shaHeap;
+    }
+    else {
+        sha_out = sha_result;
+    }
 
     md5_half = secret;
     sha_half = secret + half - secLen % 2;
@@ -274,22 +306,35 @@ int wc_PRF_TLSv1(byte* digest, word32 digLen, const byte* secret,
 
     if ((ret = wc_PRF(md5_result, digLen, md5_half, half, labelSeed,
                                 labLen + seedLen, md5_mac, heap, devId)) == 0) {
-        if ((ret = wc_PRF(sha_result, digLen, sha_half, half, labelSeed,
+        if ((ret = wc_PRF(sha_out, digLen, sha_half, half, labelSeed,
                                 labLen + seedLen, sha_mac, heap, devId)) == 0) {
         #ifdef WOLFSSL_CHECK_MEM_ZERO
-            wc_MemZero_Add("wc_PRF_TLSv1 sha_result", sha_result, digLen);
+            wc_MemZero_Add("wc_PRF_TLSv1 sha_result", sha_out, digLen);
         #endif
             /* calculate XOR for TLSv1 PRF */
             /* md5 result is placed directly in digest */
-            xorbuf(digest, sha_result, digLen);
-            ForceZero(sha_result, digLen);
+            xorbuf(digest, sha_out, digLen);
+            ForceZero(sha_out, digLen);
         }
     }
 
 #if defined(WOLFSSL_CHECK_MEM_ZERO)
-    wc_MemZero_Check(sha_result, MAX_PRF_DIG);
+    wc_MemZero_Check(sha_out, digLen);
 #endif
 
+    /* Unconditionally, and on the error paths too: wc_PRF() may have written
+     * part of the SHA half before failing, and the XOR above only clears it
+     * when both calls succeeded. */
+    if (shaHeap != NULL) {
+        ForceZero(shaHeap, digLen);
+        XFREE(shaHeap, heap, DYNAMIC_TYPE_DIGEST);
+    }
+    else {
+        /* Reached only after WC_ALLOC_VAR_EX() succeeded, so this is valid;
+          * it is a fixed array unless WOLFSSL_SMALL_STACK, hence no NULL
+          * test. */
+        ForceZero(sha_result, MAX_PRF_DIG);
+    }
     WC_FREE_VAR_EX(sha_result, heap, DYNAMIC_TYPE_DIGEST);
     WC_FREE_VAR_EX(labelSeed, heap, DYNAMIC_TYPE_DIGEST);
 

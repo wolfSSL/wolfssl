@@ -2966,8 +2966,13 @@ void wolfSSL_CTX_set_cert_cb(WOLFSSL_CTX* ctx,
  * @return  0 when no callback is set or the callback reported success.
  * @return  CLIENT_CERT_CB_ERROR when the callback failed or returned an
  *          unrecognized value. A fatal alert is sent when it failed.
- * @return  WOLFSSL_ERROR_WANT_X509_LOOKUP when the callback returned a
- *          negative value to ask to be called again.
+ * @return  WOLFSSL_ERROR_WANT_X509_LOOKUP_E (negative) when the callback
+ *          returned a negative value to ask to be called again. Callers test
+ *          for < 0 to spot an error, so the positive
+ *          WOLFSSL_ERROR_WANT_X509_LOOKUP
+ *          this used to return was read as success. TLS 1.2 and below only -
+ *          there is no resume path for TLS 1.3, where it becomes
+ *          CLIENT_CERT_CB_ERROR.
  * @return  BAD_STATE_E when the callback replaced a certificate or key on the
  *          CTX that the SSL uses. A fatal alert is sent.
  */
@@ -2993,7 +2998,32 @@ int CertSetupCbWrapper(WOLFSSL* ssl)
             ret = CLIENT_CERT_CB_ERROR;
         }
         else if (ret < 0) {
-            ret = WOLFSSL_ERROR_WANT_X509_LOOKUP;
+            /* The callback asked to be called again. This has to be the
+             * negative internal code: callers test the return for < 0 to spot
+             * an error, so the positive WOLFSSL_ERROR_WANT_X509_LOOKUP (4,
+             * which is a wolfSSL_get_error() value) sailed through as success
+             * and the handshake carried on without a certificate, failing
+             * later in SendCertificate() with a buffer error.
+             * wolfSSL_get_error() maps the _E form back to the positive value
+             * for the application. */
+            ret = WOLFSSL_ERROR_WANT_X509_LOOKUP_E;
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_SERVER)
+            if (IsAtLeastTLSv1_3(ssl->version) &&
+                    (ssl->options.side == WOLFSSL_SERVER_END)) {
+                /* The client half of this is resumable:
+                 * DoTls13CertificateRequest() keeps what its tail needs on ssl
+                 * and wolfSSL_connect_TLSv13() runs that tail again. The
+                 * server half is not: the callback sits inside
+                 * DoTls13ClientHello()'s async state machine, whose tail -
+                 * suite selection among it - depends on per-message state that
+                 * is gone once the message is parsed. Refuse rather than stall
+                 * a handshake nothing will drive forward. */
+                WOLFSSL_MSG("Cert setup callback retry not supported for a "
+                            "TLS 1.3 server");
+                SendAlert(ssl, alert_fatal, internal_error);
+                ret = CLIENT_CERT_CB_ERROR;
+            }
+#endif
         }
         else {
             WOLFSSL_MSG("Unexpected user callback return");

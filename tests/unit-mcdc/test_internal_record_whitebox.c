@@ -119,6 +119,13 @@ static int wb_record(const Rec* r, WOLFSSL* ssl)
     ssl->buffers.inputBuffer.length = (word32)sizeof(g_input);
     ssl->buffers.inputBuffer.idx = 0;
 
+#ifdef HAVE_MAX_FRAGMENT
+    /* InitSSL() starts every WOLFSSL at the full record size. Without this a
+     * zeroed fixture caps the TLSPlaintext length at 0 and every row with a
+     * non-zero length is rejected before the decision under test. */
+    ssl->max_fragment = MAX_RECORD_SIZE;
+#endif
+
     ssl->version.major = SSLv3_MAJOR;
     ssl->version.minor = r->verMinor;
     ssl->options.side = r->side;
@@ -205,6 +212,11 @@ static int wb_transport_retry(WOLFSSL_CTX* ctx, WOLFSSL* ssl)
         XMEMSET(ssl, 0, sizeof(*ssl));
         ssl->ctx = ctx;
         ctx->autoRetry = cases[i].autoRetry;
+        /* InitSSL() copies the CTX setting into the connection, which is what
+         * the retry test reads so that wolfSSL_set_mode() on one SSL is
+         * honoured. A zeroed fixture never runs InitSSL(), so set it here too
+         * or auto-retry never engages. */
+        ssl->options.autoRetry = cases[i].autoRetry;
         ssl->options.handShakeDone = cases[i].handshakeDone;
         ssl->options.dtls = cases[i].dtls;
         ssl->CBIOSend = wb_send_retry;

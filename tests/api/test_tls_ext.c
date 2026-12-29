@@ -1821,6 +1821,351 @@ int test_scr_resumed_different_cert(void)
     return EXPECT_RESULT();
 }
 
+/* ClientHello.client_version is the version the client wishes to speak
+ * (RFC 5246 7.4.1.2), not the one already negotiated, so the ClientHello of a
+ * renegotiation has to repeat what the first one offered. wolfSSL sent
+ * ssl->version, which by then holds the negotiated version: once a connection
+ * had been downgraded it could never offer anything higher again, and a peer
+ * that checks the two ClientHellos agree rejects the renegotiation.
+ *
+ * The server records the client_version it received in ssl->chVersion, so that
+ * is what the offer on the wire is read back from here.
+ */
+int test_scr_client_version_repeated(void)
+{
+    EXPECT_DECLS;
+/* wolfSSL_set_max_proto_version() is declared under
+ * OPENSSL_EXTRA/OPENSSL_ALL. */
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+        !defined(NO_OLD_TLS) && !defined(NO_SHA) && \
+        defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA) && \
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+        (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    byte readBuf[16];
+    byte verifyBefore[TLS_FINISHED_SZ];
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(verifyBefore, 0, sizeof(verifyBefore));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-SHA";
+
+    /* A TLS 1.2 capable client against a TLS 1.1 server, so the connection is
+     * downgraded and the offered and negotiated versions differ. */
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfSSLv23_client_method, wolfTLSv1_1_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_max_proto_version(ssl_c, TLS1_2_VERSION),
+            WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_1_VERSION);
+
+    /* The first ClientHello offered TLS 1.2 even though TLS 1.1 was agreed. */
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->chVersion.major, SSLv3_MAJOR);
+        ExpectIntEQ(ssl_s->chVersion.minor, TLSv1_2_MINOR);
+    }
+
+    /* Remember the verify data so the renegotiation can be shown to have
+     * actually happened, rather than the assertions below passing because
+     * nothing was renegotiated at all. */
+    if ((ssl_s != NULL) && (ssl_s->secure_renegotiation != NULL)) {
+        XMEMCPY(verifyBefore, ssl_s->secure_renegotiation->client_verify_data,
+                TLS_FINISHED_SZ);
+    }
+
+    ExpectIntLT(wolfSSL_Rehandshake(ssl_c), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    for (i = 0; i < 10; i++) {
+        (void)wolfSSL_read(ssl_s, readBuf, sizeof(readBuf));
+        (void)wolfSSL_read(ssl_c, readBuf, sizeof(readBuf));
+    }
+
+    /* The renegotiation ran ... */
+    if ((ssl_s != NULL) && (ssl_s->secure_renegotiation != NULL)) {
+        ExpectIntNE(XMEMCMP(verifyBefore,
+                ssl_s->secure_renegotiation->client_verify_data,
+                TLS_FINISHED_SZ), 0);
+    }
+    /* ... its ClientHello repeated the original offer ... */
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->chVersion.major, SSLv3_MAJOR);
+        ExpectIntEQ(ssl_s->chVersion.minor, TLSv1_2_MINOR);
+    }
+    /* ... and the connection stayed on the version already agreed. */
+    ExpectIntEQ(wolfSSL_version(ssl_c), TLS1_1_VERSION);
+    ExpectIntEQ(wolfSSL_version(ssl_s), TLS1_1_VERSION);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A client must not cache a session it could never resume.
+ *
+ * When the server names a session with a ticket instead of an ID (RFC 5077
+ * 3.4) the client has no ID to key its own cache on, so AddSession() mints a
+ * random altSessionID as a local handle. That fired whenever the ID was empty,
+ * including when there was no ticket either - leaving an entry nothing can ever
+ * present on resumption, and a new-session callback telling the application it
+ * has a resumable session when it does not. BoGo's EmptySessionID covers it:
+ * the runner disables both tickets and its session cache, then passes
+ * -expect-no-session. OpenSSL declines the same case in ssl_update_cache():
+ * "If the session_id_length is 0, we are not supposed to cache it".
+ *
+ * A wolfSSL server always sends a 32-byte session ID, so the empty-ID shape
+ * cannot be produced between two wolfSSL endpoints; the session state is set up
+ * directly instead. */
+int test_client_no_cache_without_id_or_ticket(void)
+{
+    EXPECT_DECLS;
+#if !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* The server did supply an ID, so this connection is cacheable as it
+     * stands - that is the case the guard must not disturb. */
+    ExpectIntGT(ssl_c->session->sessionIDSz, 0);
+
+    /* Now the shape BoGo builds: no ID from the server, no ticket, and none
+     * announced in the ServerHello. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->session->sessionIDSz      = 0;
+        ssl_c->session->haveAltSessionID = 0;
+    #if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT)
+        ssl_c->session->ticketLen        = 0;
+        ssl_c->expect_session_ticket     = 0;
+    #endif
+        AddSession(ssl_c);
+        /* No local handle was minted, so nothing was cached under one. */
+        ExpectIntEQ(ssl_c->session->haveAltSessionID, 0);
+    }
+
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT)
+    /* The case the handle exists for still works: the server echoed the
+     * session_ticket extension, so a ticket is on its way even though it has
+     * not arrived by the time the client sends its Finished. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->session->sessionIDSz      = 0;
+        ssl_c->session->haveAltSessionID = 0;
+        ssl_c->session->ticketLen        = 0;
+        ssl_c->expect_session_ticket     = 1;
+        AddSession(ssl_c);
+        ExpectIntEQ(ssl_c->session->haveAltSessionID, 1);
+    }
+
+    /* And so does a ticket already in hand. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->session->sessionIDSz      = 0;
+        ssl_c->session->haveAltSessionID = 0;
+        ssl_c->session->ticketLen        = 16;
+        ssl_c->expect_session_ticket     = 0;
+        AddSession(ssl_c);
+        ExpectIntEQ(ssl_c->session->haveAltSessionID, 1);
+    }
+#endif
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A server must refuse a renegotiation that changes the cipher suite.
+ *
+ * wolfSSL's policy is that a renegotiation keeps the suite already in use
+ * (NO_FORCE_SCR_SAME_SUITE, off by default). The client enforced it in both
+ * directions - it offers only the current suite, and rejects a ServerHello that
+ * names a different one - but the server did not, so a peer that offered
+ * something else had it selected. That mattered because MatchSuite() calls
+ * SetCipherSpecs(), which overwrites ssl->specs in place: the keys are staged
+ * for renegotiation (secure_renegotiation->tmp_keys) but the cipher parameters
+ * are not, so the record layer began reading the new suite's algorithm, key
+ * size and MAC length while the old cipher was still installed and still
+ * protecting the records of the renegotiation itself.
+ *
+ * Measured before the fix, with the client's offer changed as below, the three
+ * shapes it takes are all connection-breaking:
+ *
+ *   RC4-SHA    -> AES128-SHA      server BAD_FUNC_ARG   (no AES object)
+ *   AES128-SHA -> AES128-SHA256   server DECRYPT_ERROR  (MAC length changed)
+ *   AES128-SHA -> AES256-SHA      no error, key size silently disagrees
+ *
+ * A wolfSSL client cannot produce this, because it pins its own offer. Any
+ * other implementation can, so the test sets the client's idea of the current
+ * suite directly - which is all the pin consults - to stand in for a peer that
+ * does not pin. */
+int test_scr_server_refuses_suite_change(void)
+{
+    EXPECT_DECLS;
+/* Both suites named below are static-RSA ones, so !NO_RC4 on its own is not
+ * enough: a build with RC4 but without static RSA has neither, and the
+ * handshake this test needs to succeed first cannot happen. */
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_FORCE_SCR_SAME_SUITE) && \
+        !defined(WOLFSSL_NO_TLS12) && !defined(NO_RC4) && \
+        defined(BUILD_SSL_RSA_WITH_RC4_128_SHA) && \
+        defined(BUILD_TLS_RSA_WITH_AES_128_CBC_SHA) && \
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char readBuf[256];
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = "RC4-SHA";
+    test_ctx.s_ciphers = "RC4-SHA:AES128-SHA";
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* The connection is on RC4-SHA and the server's record layer is set up for
+     * it. */
+    ExpectIntEQ(ssl_s->options.cipherSuite0, CIPHER_BYTE);
+    ExpectIntEQ(ssl_s->options.cipherSuite, SSL_RSA_WITH_RC4_128_SHA);
+    ExpectIntEQ(ssl_s->specs.bulk_cipher_algorithm, wolfssl_rc4);
+
+    /* Stand in for a client that does not pin: offer AES128-SHA instead. Only
+     * the offer changes - ssl_c->specs is untouched, so the client keeps
+     * protecting records with RC4-SHA, exactly as a real peer would. */
+    if (ssl_c != NULL) {
+        ssl_c->options.cipherSuite0 = CIPHER_BYTE;
+        ssl_c->options.cipherSuite  = TLS_RSA_WITH_AES_128_CBC_SHA;
+    }
+
+    (void)wolfSSL_Rehandshake(ssl_c);
+    for (i = 0; i < 10; i++) {
+        (void)wolfSSL_read(ssl_s, readBuf, sizeof(readBuf));
+        (void)wolfSSL_read(ssl_c, readBuf, sizeof(readBuf));
+    }
+
+    /* The server refused, rather than selecting the new suite and overwriting
+     * the cipher parameters its record layer is still using. */
+    ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
+    /* Its record layer is still on the suite it negotiated. */
+    ExpectIntEQ(ssl_s->options.cipherSuite, SSL_RSA_WITH_RC4_128_SHA);
+    ExpectIntEQ(ssl_s->specs.bulk_cipher_algorithm, wolfssl_rc4);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* RFC 7366 3.1: a server must refuse a renegotiation that drops
+ * encrypt-then-MAC once the current session uses it.
+ *
+ * Table 1 lists encrypt-then-MAC to MAC-then-encrypt as "Error", and the text
+ * states it as a requirement: "implementations MUST NOT renegotiate a
+ * downgrade from encrypt-then-MAC to MAC-then-encrypt." Accepting the
+ * renegotiation would put the records of a CBC suite back on MAC-then-encrypt,
+ * which is what RFC 7366 exists to replace.
+ *
+ * A wolfSSL client re-offers the extension on a renegotiation, so the test
+ * takes it off the client's extension list to stand in for a peer that drops
+ * it - the same approach as test_scr_server_refuses_suite_change(). Only the
+ * offer changes; the client keeps protecting records the way it already was.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_scr_etm_renegotiation_downgrade(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && defined(HAVE_ENCRYPT_THEN_MAC) && \
+        !defined(WOLFSSL_AEAD_ONLY) && !defined(WOLFSSL_NO_TLS12) && \
+        defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA) && \
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    char readBuf[256];
+    int i;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    /* A CBC suite: encrypt-then-MAC only means anything for one. ECDHE
+     * rather than static RSA, which is off in most builds. */
+    test_ctx.c_ciphers = "ECDHE-RSA-AES128-SHA";
+    test_ctx.s_ciphers = "ECDHE-RSA-AES128-SHA";
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* The session negotiated encrypt-then-MAC and both sides are keyed for
+     * it. startedETMRead is what the refusal consults. */
+    ExpectIntEQ(ssl_s->options.encThenMac, 1);
+    ExpectIntEQ(ssl_s->options.startedETMRead, 1);
+
+    /* Stand in for a peer that drops the extension: stop it being re-added,
+     * and unlink the one left over from the first handshake. TLSX_Remove() is
+     * WOLFSSL_LOCAL and not exported to the test binary, so the node is
+     * unlinked here; EtM carries no data, so freeing the node is all that is
+     * needed. */
+    if (EXPECT_SUCCESS()) {
+        TLSX** pp = &ssl_c->extensions;
+
+        ExpectIntEQ(wolfSSL_AllowEncryptThenMac(ssl_c, 0), WOLFSSL_SUCCESS);
+        while (*pp != NULL) {
+            if ((*pp)->type == TLSX_ENCRYPT_THEN_MAC) {
+                TLSX* gone = *pp;
+
+                *pp = gone->next;
+                XFREE(gone, ssl_c->heap, DYNAMIC_TYPE_TLSX);
+                break;
+            }
+            pp = &(*pp)->next;
+        }
+        ExpectNull(TLSX_Find(ssl_c->extensions, TLSX_ENCRYPT_THEN_MAC));
+    }
+
+    (void)wolfSSL_Rehandshake(ssl_c);
+    for (i = 0; i < 10; i++) {
+        (void)wolfSSL_read(ssl_s, readBuf, sizeof(readBuf));
+        (void)wolfSSL_read(ssl_c, readBuf, sizeof(readBuf));
+    }
+
+    /* Refused, rather than answered with a MAC-then-encrypt renegotiation. */
+    ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(ENCRYPT_THEN_MAC_NEEDED_E));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* F-4144: WOLFSSL_OP_NO_RENEGOTIATION on the server must refuse a
  * client-initiated renegotiation with a no_renegotiation *warning* while
  * keeping the established connection alive, rather than aborting it. */
@@ -1882,6 +2227,64 @@ int test_scr_no_renegotiation_option(void)
         ret = wolfSSL_read(ssl_c, readBuf, sizeof(readBuf));
     ExpectIntEQ(ret, 5);
     ExpectIntEQ(XMEMCMP(readBuf, "hello", 5), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Answering a refused renegotiation with a warning keeps the connection up, as
+ * RFC 5246 7.2.2 asks, but it also means a peer can keep sending ClientHellos
+ * and keep being answered. renegRefuseCount bounds that at the same number of
+ * refusals the alert flood limit allows, after which the server gives up with a
+ * fatal unexpected_message. */
+int test_scr_refuse_count_bound(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_SECURE_RENEGOTIATION) && !defined(WOLFSSL_NO_TLS12) && \
+        defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) && \
+        defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+    WOLFSSL_ALERT_HISTORY history;
+    byte readBuf[16];
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&history, 0, sizeof(history));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
+
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method,
+            wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_UseSecureRenegotiation(ctx_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseSecureRenegotiation(ssl_s), WOLFSSL_SUCCESS);
+    wolfSSL_set_options(ssl_s, WOLFSSL_OP_NO_RENEGOTIATION);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    /* Drive the counter to one short of the limit. A client will not start a
+     * second renegotiation once its first has been refused, so the repetition
+     * an attacker supplies is staged here instead - what is under test is the
+     * bound, not the client's willingness to ask again. */
+    if (EXPECT_SUCCESS())
+        ssl_s->options.renegRefuseCount = WOLFSSL_ALERT_COUNT_MAX - 1;
+
+    /* One more refusal is one too many: the server stops answering with a
+     * warning and closes with a fatal unexpected_message instead. */
+    ExpectIntLT(wolfSSL_Rehandshake(ssl_c), 0);
+    ExpectIntLT(wolfSSL_read(ssl_s, readBuf, sizeof(readBuf)), 0);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, -1), WC_NO_ERR_TRACE(OUT_OF_ORDER_E));
+    ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &history), WOLFSSL_SUCCESS);
+    ExpectIntEQ(history.last_tx.level, alert_fatal);
+    ExpectIntEQ(history.last_tx.code, unexpected_message);
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);

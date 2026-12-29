@@ -1001,6 +1001,36 @@ elseif("-DWOLFSSL_TLS13_MIDDLEBOX_COMPAT" IN_LIST WOLFSSL_DEFINITIONS)
     endif()
 endif()
 
+# TLS v1.3 second ClientHello must repeat the first one unchanged
+add_option("WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO"
+    "Refuse a ClientHello sent after a HelloRetryRequest that differs from the first by anything RFC 9846 section 4.2.2 does not permit - that section binds the client, not the server, so this is hardening rather than conformance (default: disabled)"
+    "no" "yes;no")
+
+if(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO)
+    if(NOT WOLFSSL_TLS13)
+        message(WARNING "TLS 1.3 is disabled - disabling strict second ClientHello")
+        override_cache(WOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO "no")
+    else()
+        list(APPEND WOLFSSL_DEFINITIONS
+            "-DWOLFSSL_TLS13_STRICT_SECOND_CLIENT_HELLO")
+    endif()
+endif()
+
+# TLS v1.3 key share completed before the ServerHello is written
+add_option("WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO"
+    "Finish the TLS v1.3 key exchange before sending the ServerHello, so a bad client key share is refused with an alert and no ServerHello (default: disabled)"
+    "no" "yes;no")
+
+if(WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO)
+    if(NOT WOLFSSL_TLS13)
+        message(WARNING "TLS 1.3 is disabled - disabling key share before ServerHello")
+        override_cache(WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO "no")
+    else()
+        list(APPEND WOLFSSL_DEFINITIONS
+            "-DWOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO")
+    endif()
+endif()
+
 # DTLS v1.3
 add_option("WOLFSSL_DTLS13"
     "Enable wolfSSL DTLS v1.3 (default: disabled)"
@@ -1037,14 +1067,14 @@ if(WOLFSSL_DTLS_CID)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_DTLS_CID")
 endif()
 
-# DTLS 1.3 ClientHello fragmentation handling
+# DTLS ClientHello fragmentation handling
 add_option("WOLFSSL_DTLS_CH_FRAG"
-    "Compile DTLS 1.3 ClientHello fragmentation handling: server-side reassembly and the client key-share policy. Forced on with ML-KEM. (default: disabled)"
+    "Compile DTLS ClientHello fragmentation handling: server-side reassembly and the client key-share policy. Applies to DTLS 1.2 as well as DTLS 1.3. Forced on when ML-KEM and DTLS 1.3 are both enabled. (default: disabled)"
     "no" "yes;no")
 
 if(WOLFSSL_DTLS_CH_FRAG)
-    if(NOT WOLFSSL_DTLS13)
-        message(FATAL_ERROR "DTLS 1.3 Fragment ClientHello is supported only for DTLSv1.3")
+    if(NOT WOLFSSL_DTLS)
+        message(FATAL_ERROR "Fragment ClientHello requires DTLS")
     endif()
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_DTLS_CH_FRAG")
 endif()
@@ -1104,6 +1134,25 @@ add_option(WOLFSSL_ALPN
 
 if(WOLFSSL_ALPN)
     list(APPEND WOLFSSL_DEFINITIONS "-DHAVE_ALPN" "-DHAVE_TLS_EXTENSIONS")
+endif()
+
+# TLS v1.2 ALPN bound into the session
+# Must come after the ALPN option above and after the application bundles:
+# it tests the HAVE_ALPN define rather than the WOLFSSL_ALPN option, because
+# the bundles (nginx, haproxy, lighty, apache, ...) append -DHAVE_ALPN without
+# setting WOLFSSL_ALPN, so -DWOLFSSL_NGINX=yes does enable ALPN.
+add_option("WOLFSSL_TLS12_ALPN_BINDS_SESSION"
+    "Refuse to resume a TLS v1.2 session when the ALPN list changes - RFC 7301 section 3.1 makes ALPN a property of the connection, not the session, so this is off by default (default: disabled)"
+    "no" "yes;no")
+
+if(WOLFSSL_TLS12_ALPN_BINDS_SESSION)
+    # Refusing to resume on an ALPN change is a hardening measure, so quietly
+    # building without it is the wrong answer to a request for it. configure.ac
+    # errors here too (--enable-tls12-alpn-binds-session requires ALPN).
+    if(NOT "-DHAVE_ALPN" IN_LIST WOLFSSL_DEFINITIONS)
+        message(FATAL_ERROR "ALPN bound to session requires ALPN")
+    endif()
+    list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_TLS12_ALPN_BINDS_SESSION")
 endif()
 
 # altcertchains
@@ -4452,6 +4501,59 @@ add_option("WOLFSSL_DTLS_MTU"
 if(WOLFSSL_DTLS_MTU)
     list(APPEND WOLFSSL_DEFINITIONS
         "-DWOLFSSL_DTLS_MTU"
+        )
+endif()
+
+add_option("WOLFSSL_TLS_SHA1"
+    "Allow SHA-1 signature hashes and cipher suites in TLS 1.2, which RFC 9155 deprecates (default: disabled)"
+    "no" "yes;no")
+if(WOLFSSL_TLS_SHA1)
+    list(APPEND WOLFSSL_DEFINITIONS
+        "-DWOLFSSL_ALLOW_TLS_SHA1"
+        )
+endif()
+
+add_option("WOLFSSL_DRAIN_BEFORE_CLOSE"
+    "Drain pending input before closing on a fatal alert, so the peer can read the alert instead of seeing a connection reset. Takes effect only with the built-in socket I/O on platforms with MSG_DONTWAIT, since the drain must never wait (default: disabled)"
+    "no" "yes;no")
+if(WOLFSSL_DRAIN_BEFORE_CLOSE)
+    list(APPEND WOLFSSL_DEFINITIONS
+        "-DWOLFSSL_DRAIN_BEFORE_CLOSE"
+        )
+endif()
+
+add_option("WOLFSSL_OLD_HELLO"
+    "Accept a ClientHello in the SSLv2 record format, which then negotiates a TLS version - RFC 5246 appendix E.2. Not SSLv2 itself (default: disabled)"
+    "no" "yes;no")
+if(WOLFSSL_OLD_HELLO)
+    list(APPEND WOLFSSL_DEFINITIONS
+        "-DOLD_HELLO_ALLOWED"
+        )
+endif()
+
+add_option("WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT"
+    "Retransmit a DTLS flight only when the retransmission timer fires, rather than also on out-of-order or repeated messages from the peer (default: disabled)"
+    "no" "yes;no")
+if(WOLFSSL_DTLS_RESEND_ONLY_TIMEOUT)
+    list(APPEND WOLFSSL_DEFINITIONS
+        "-DWOLFSSL_DTLS_RESEND_ONLY_TIMEOUT"
+        )
+endif()
+
+# Number of disjoint fragment ranges a single DTLS handshake message may be
+# reassembled from. The count it is compared against is a byte, so 255 is the
+# largest value that can still stop reassembly rather than wrap.
+set(WOLFSSL_DTLS_FRAG_POOL_SZ "" CACHE STRING
+    "Number of disjoint fragment ranges a single DTLS handshake message may be reassembled from (1-255)")
+# Emptiness, not truthiness: CMake reads "0" as false, so if() would skip the
+# range check below for exactly the value it most needs to reject.
+if(NOT WOLFSSL_DTLS_FRAG_POOL_SZ STREQUAL "")
+    if(NOT WOLFSSL_DTLS_FRAG_POOL_SZ MATCHES "^[0-9]+$" OR
+       WOLFSSL_DTLS_FRAG_POOL_SZ LESS 1 OR WOLFSSL_DTLS_FRAG_POOL_SZ GREATER 255)
+        message(FATAL_ERROR "WOLFSSL_DTLS_FRAG_POOL_SZ must be an integer between 1 and 255 inclusive.")
+    endif()
+    list(APPEND WOLFSSL_DEFINITIONS
+        "-DWOLFSSL_DTLS_FRAG_POOL_SZ=${WOLFSSL_DTLS_FRAG_POOL_SZ}"
         )
 endif()
 

@@ -57,8 +57,17 @@ enum max_prf {
     MAX_PRF_HALF        = 260, /* Maximum half secret len */
 #endif
     MAX_PRF_LABSEED     = 128, /* Maximum label + seed len */
-    MAX_PRF_DIG         = 224  /* Maximum digest len      */
+    MAX_PRF_DIG         = 224  /* Size of the fixed SHA-half buffer */
 };
+
+/* Largest output wc_PRF_TLSv1() will produce. MAX_PRF_DIG above only sizes the
+ * fixed buffer used for smaller requests; anything larger is heap allocated, so
+ * a bound is still needed to keep a caller-chosen length finite.
+ * wolfSSL_export_keying_material() is the path that reaches it (RFC 5705 sets
+ * no limit of its own). */
+#ifndef WC_MAX_PRF_DIG
+    #define WC_MAX_PRF_DIG 4096
+#endif
 
 
 #ifdef WOLFSSL_HAVE_PRF

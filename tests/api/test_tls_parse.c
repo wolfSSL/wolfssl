@@ -563,8 +563,10 @@ int test_TLSX_ALPN_parse(void)
 int test_TLSX_TCA_parse(void)
 {
     EXPECT_DECLS;
+/* Uses a *_client_method(). */
 #if defined(HAVE_TRUSTED_CA) && defined(HAVE_TLS_EXTENSIONS) &&  !defined(NO_TLS) && !defined(NO_WOLFSSL_SERVER) && !defined(NO_SHA) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     byte ext[64];
@@ -1086,10 +1088,12 @@ int test_TLSX_SessionTicket_parse(void)
 int test_TLSX_SecureRenegotiation_parse(void)
 {
     EXPECT_DECLS;
+/* Uses a *_client_method(). */
 #if defined(HAVE_SECURE_RENEGOTIATION) && !defined(NO_TLS) &&  !defined(NO_WOLFSSL_SERVER) && defined(WOLFSSL_TEST_STATIC_BUILD) && \
     defined(HAVE_TLS_EXTENSIONS) && \
     !defined(WOLFSSL_NO_TLS12) && \
-    defined(USE_WOLFSSL_MEMORY)
+    defined(USE_WOLFSSL_MEMORY) && \
+    !defined(NO_WOLFSSL_CLIENT)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     byte ext[8 + 2 * TLS_FINISHED_SZ];
@@ -1908,9 +1912,11 @@ int test_TLSX_PointFormat_parse(void)
 int test_TLSX_SNI_parse(void)
 {
     EXPECT_DECLS;
+/* Uses a *_client_method(). */
 #if defined(HAVE_SNI) && !defined(NO_TLS) && !defined(NO_WOLFSSL_SERVER) &&  (!defined(NO_RSA) || defined(HAVE_ECC)) && \
     defined(HAVE_TLS_EXTENSIONS) && \
-    !defined(WOLFSSL_NO_TLS12)
+    !defined(WOLFSSL_NO_TLS12) && \
+    !defined(NO_WOLFSSL_CLIENT)
     WOLFSSL_CTX* ctx = NULL;
     WOLFSSL* ssl = NULL;
     byte ext[64];
@@ -2689,6 +2695,197 @@ int test_TLSX_SupportedGroups_parse(void)
  * (guarded), with a client list built by hand for the shapes that would be
  * awkward to reach through a real handshake.
  */
+/* RFC 9846 4.2.8: "Clients MUST NOT offer any KeyShareEntry values for groups
+ * not listed in the client's 'supported_groups' extension. Servers MAY check
+ * for violations of these rules and abort the handshake with an
+ * 'illegal_parameter' alert if one is violated."
+ *
+ * The check runs against the peer's RAW supported_groups bytes, because the
+ * parsed list on ssl->extensions has already had every unsupported codepoint
+ * dropped - so it is not what the peer actually offered. BAD_KEY_SHARE_DATA is
+ * the return, which TranslateErrorToAlert() maps to illegal_parameter, the
+ * alert the RFC names. */
+int test_TLSX_KeyShare_supported_groups(void)
+{
+    EXPECT_DECLS;
+/* WOLFSSL_TEST_STATIC_BUILD: TLSX_KeyShare_Parse_ClientHello() is
+ * WOLFSSL_LOCAL, so it is only linkable from a static build - the same
+ * condition the other TLSX_* tests in this file carry. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_TEST_STATIC_BUILD) && defined(HAVE_TLS_EXTENSIONS) && \
+    !defined(NO_CERTS) && !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    /* supported_groups data: 2-byte list length, then one group - secp256r1. */
+    const byte sgHasP256[]  = { 0x00, 0x02, 0x00, 0x17 };
+    /* Same shape, but offering only secp384r1. */
+    const byte sgHasP384[]  = { 0x00, 0x02, 0x00, 0x18 };
+    /* A key_share ClientHello offering exactly one entry for secp256r1:
+     * 2-byte client_shares length, then group 0x0017 and a 65-byte
+     * uncompressed point. The point is never examined on the rejection path -
+     * the supported_groups check runs before the entry is stored - so its
+     * contents only have to be well formed. */
+    byte ks[2 + 2 + 2 + 65];
+    word16 ksLen = (word16)sizeof(ks);
+    int i;
+
+    ks[0] = 0x00; ks[1] = (byte)(sizeof(ks) - 2); /* client_shares length */
+    ks[2] = 0x00; ks[3] = 0x17;                   /* group: secp256r1 */
+    ks[4] = 0x00; ks[5] = 0x41;                   /* key_exchange length: 65 */
+    ks[6] = 0x04;                                 /* uncompressed point */
+    for (i = 7; i < (int)sizeof(ks); i++)
+        ks[i] = (byte)i;
+
+    /* Offered in supported_groups: accepted. */
+    ExpectNotNull(ctx = test_tls_parse_server_ctx(wolfTLSv1_3_server_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL) {
+        TLSX* extensions = NULL;
+        ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, ks, ksLen,
+                    &extensions, sgHasP256, (word16)sizeof(sgHasP256)), 0);
+        TLSX_FreeAll(extensions, NULL);
+    }
+    wolfSSL_free(ssl); ssl = NULL;
+    wolfSSL_CTX_free(ctx); ctx = NULL;
+
+    /* Not offered in supported_groups: refused, and with the error that
+     * becomes illegal_parameter rather than a bare parse failure. */
+    ExpectNotNull(ctx = test_tls_parse_server_ctx(wolfTLSv1_3_server_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL) {
+        TLSX* extensions = NULL;
+        ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, ks, ksLen,
+                    &extensions, sgHasP384, (word16)sizeof(sgHasP384)),
+                    WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA));
+        TLSX_FreeAll(extensions, NULL);
+    }
+    wolfSSL_free(ssl); ssl = NULL;
+    wolfSSL_CTX_free(ctx); ctx = NULL;
+
+    /* No raw block to check against - the DTLS 1.3 cookie replay path - and
+     * the rule is left unenforced rather than guessed at. Pins that a NULL
+     * sgData is a deliberate waiver and not an accidental rejection. */
+    ExpectNotNull(ctx = test_tls_parse_server_ctx(wolfTLSv1_3_server_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL) {
+        TLSX* extensions = NULL;
+        ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, ks, ksLen,
+                    &extensions, NULL, 0), 0);
+        TLSX_FreeAll(extensions, NULL);
+    }
+    wolfSSL_free(ssl); ssl = NULL;
+    wolfSSL_CTX_free(ctx); ctx = NULL;
+
+    /* A malformed supported_groups block must not be read as a match. An odd
+     * list length, and a list length running past the data, are both treated
+     * as "does not contain it" rather than walked. */
+    ExpectNotNull(ctx = test_tls_parse_server_ctx(wolfTLSv1_3_server_method()));
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (ssl != NULL) {
+        TLSX* extensions = NULL;
+        const byte sgOddLen[]  = { 0x00, 0x03, 0x00, 0x17, 0x00 };
+        const byte sgOverrun[] = { 0x00, 0x40, 0x00, 0x17 };
+        const byte sgTooShort[] = { 0x00 };
+
+        ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, ks, ksLen,
+                    &extensions, sgOddLen, (word16)sizeof(sgOddLen)),
+                    WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA));
+        TLSX_FreeAll(extensions, NULL);
+        extensions = NULL;
+
+        ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, ks, ksLen,
+                    &extensions, sgOverrun, (word16)sizeof(sgOverrun)),
+                    WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA));
+        TLSX_FreeAll(extensions, NULL);
+        extensions = NULL;
+
+        ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, ks, ksLen,
+                    &extensions, sgTooShort, (word16)sizeof(sgTooShort)),
+                    WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA));
+        TLSX_FreeAll(extensions, NULL);
+    }
+    wolfSSL_free(ssl);
+    wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A TLS 1.2-only named group is not a TLS 1.3 key exchange group. RFC 8734
+ * gives brainpool its own TLS 1.3 codepoints, so the TLS 1.2 ones
+ * (0x001A..0x001C) - and secp224r1 and friends below 0x0017 - must not be
+ * selected for a key share. wolfSSL knows these curves for TLS 1.2 and nothing
+ * scoped them to the negotiated version, so one offered in a TLS 1.3
+ * ClientHello used to be chosen, and TLSX_KeyShare_GenKey() then failed with
+ * BAD_FUNC_ARG - which has no TranslateErrorToAlert() entry, so the peer was
+ * told nothing. Skipping them makes it a group we have nothing in common with,
+ * which is a HelloRetryRequest or handshake_failure per RFC 9846 4.2.1. */
+int test_TLSX_KeyShare_obsolete_group(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(NO_WOLFSSL_SERVER) && defined(HAVE_ECC) && \
+    defined(HAVE_ECC_BRAINPOOL) && defined(WOLFSSL_TEST_STATIC_BUILD) && \
+    defined(HAVE_TLS_EXTENSIONS) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM)
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl = NULL;
+    int i;
+    /* group id -> whether TLSX_KeyShare_Choose() may select it. 0x001A is
+     * brainpoolP256r1's TLS 1.2 codepoint; 0x0017 is secp256r1, a real TLS 1.3
+     * group, and is the control that keeps this from passing vacuously. */
+    struct { word16 group; int selectable; } cases[] = {
+        { 0x001A, 0 },
+        { 0x0017, 1 },
+    };
+
+    for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++) {
+        byte ks[2 + 2 + 2 + 65];
+        byte sg[4];
+        KeyShareEntry* kse = NULL;
+        byte searched = 0;
+        TLSX* extensions = NULL;
+        int j;
+
+        ks[0] = 0x00; ks[1] = (byte)(sizeof(ks) - 2);
+        ks[2] = (byte)(cases[i].group >> 8);
+        ks[3] = (byte)(cases[i].group & 0xFF);
+        ks[4] = 0x00; ks[5] = 0x41;
+        ks[6] = 0x04;
+        for (j = 7; j < (int)sizeof(ks); j++)
+            ks[j] = (byte)j;
+        /* Offer the same group in supported_groups so the 4.2.8 check passes
+         * and the entry reaches the chooser. */
+        sg[0] = 0x00; sg[1] = 0x02; sg[2] = ks[2]; sg[3] = ks[3];
+
+        ExpectNotNull(ctx =
+            test_tls_parse_server_ctx(wolfTLSv1_3_server_method()));
+        ExpectNotNull(ssl = wolfSSL_new(ctx));
+        if (ssl != NULL) {
+            /* TLSX_KeyShare_Choose() requires the group to appear in a
+             * supported_groups TLSX as well; pushed directly so an id this
+             * build does not recognise as a TLS 1.3 group still gets there,
+             * which is the whole point for the obsolete codepoint. */
+            ExpectIntEQ(test_tls_parse_push_curve(&extensions, ssl,
+                        cases[i].group), 0);
+            ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, ks,
+                        (word16)sizeof(ks), &extensions, sg,
+                        (word16)sizeof(sg)), 0);
+            ExpectIntEQ(TLSX_KeyShare_Choose(ssl, extensions, 0, 0, &kse,
+                        &searched), 0);
+            if (cases[i].selectable)
+                ExpectNotNull(kse);
+            else
+                ExpectNull(kse);
+            TLSX_FreeAll(extensions, NULL);
+        }
+        wolfSSL_free(ssl); ssl = NULL;
+        wolfSSL_CTX_free(ctx); ctx = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_TLSX_KeyShare_negotiate(void)
 {
     EXPECT_DECLS;
@@ -2857,17 +3054,17 @@ int test_TLSX_KeyShare_negotiate(void)
         const byte empty[] = { 0x00, 0x00 };
 
         ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, lenMismatch, 10,
-                    &extensions), WC_NO_ERR_TRACE(BUFFER_ERROR));
+                    &extensions, NULL, 0), WC_NO_ERR_TRACE(BUFFER_ERROR));
         TLSX_FreeAll(extensions, NULL);
         extensions = NULL;
 
         ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, overLarge, 65535,
-                    &extensions), WC_NO_ERR_TRACE(BUFFER_ERROR));
+                    &extensions, NULL, 0), WC_NO_ERR_TRACE(BUFFER_ERROR));
         TLSX_FreeAll(extensions, NULL);
         extensions = NULL;
 
         ExpectIntEQ(TLSX_KeyShare_Parse_ClientHello(ssl, empty,
-                    (word16)sizeof(empty), &extensions), 0);
+                    (word16)sizeof(empty), &extensions, NULL, 0), 0);
         TLSX_FreeAll(extensions, NULL);
     }
     wolfSSL_free(ssl);
@@ -2903,7 +3100,7 @@ int test_TLSX_KeyShare_negotiate(void)
         ExpectNotNull(test_tls_parse_push_kse(&ssl->extensions, ssl,
                     WOLFSSL_FFDHE_2048));
 
-        ExpectIntEQ(TLSX_KeyShare_Parse(ssl, body, off, server_hello),
+        ExpectIntEQ(TLSX_KeyShare_Parse(ssl, body, off, server_hello, NULL, 0),
                     WC_NO_ERR_TRACE(BAD_KEY_SHARE_DATA));
     }
     wolfSSL_free(ssl);
@@ -2943,7 +3140,7 @@ int test_TLSX_KeyShare_negotiate(void)
         /* key != NULL, privKey == NULL: gate passes; the derivation itself
          * then rejects the all-zero peer public value (never a valid DH
          * public key) before privKey's absence would even matter. */
-        ExpectIntEQ(TLSX_KeyShare_Parse(ssl, body, off, server_hello),
+        ExpectIntEQ(TLSX_KeyShare_Parse(ssl, body, off, server_hello, NULL, 0),
                     WC_NO_ERR_TRACE(PEER_KEY_ERROR));
     }
     wolfSSL_free(ssl);
@@ -2984,7 +3181,7 @@ int test_TLSX_KeyShare_negotiate(void)
             }
         }
 
-        ExpectIntEQ(TLSX_KeyShare_Parse(ssl, body, off, server_hello),
+        ExpectIntEQ(TLSX_KeyShare_Parse(ssl, body, off, server_hello, NULL, 0),
                     WC_NO_ERR_TRACE(PEER_KEY_ERROR));
     }
     wolfSSL_free(ssl);
@@ -3007,6 +3204,7 @@ int test_TLSX_KeyShare_negotiate(void)
 int test_TLSX_KeyShare_gen(void)
 {
     EXPECT_DECLS;
+/* Uses wolfTLSv1_3_client_method(). */
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_TEST_STATIC_BUILD) && \
     defined(HAVE_TLS_EXTENSIONS) && !defined(NO_WOLFSSL_CLIENT) && \
     defined(USE_WOLFSSL_MEMORY)
@@ -3381,6 +3579,7 @@ int test_TLSX_KeyShare_gen(void)
 int test_TLSX_KeyShare_freesizewrite(void)
 {
     EXPECT_DECLS;
+/* Uses wolfTLSv1_3_client_method(). */
 #if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES) &&  !defined(NO_DH) && defined(HAVE_FFDHE_2048) &&  defined(WOLFSSL_TEST_STATIC_BUILD) && \
     defined(HAVE_TLS_EXTENSIONS) && !defined(NO_WOLFSSL_CLIENT)
     WOLFSSL_CTX* ctx = NULL;
@@ -3539,6 +3738,7 @@ int test_TLSX_KeyShare_freesizewrite(void)
 int test_TLSX_KeyShare_process(void)
 {
     EXPECT_DECLS;
+/* Uses a *_client_method(). */
 #if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES) &&  defined(WOLFSSL_TEST_STATIC_BUILD) && \
     defined(HAVE_TLS_EXTENSIONS) && !defined(NO_WOLFSSL_CLIENT)
     WOLFSSL_CTX* ctx = NULL;

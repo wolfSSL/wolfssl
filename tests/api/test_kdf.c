@@ -246,9 +246,47 @@ int test_wc_KdfDecisionCoverage(void)
         ExpectIntEQ(wc_PRF_TLSv1(digestBuf, 16, secretBig, 2, labelBuf, 70,
             seedBuf, 70, HEAP_HINT, INVALID_DEVID), WC_NO_ERR_TRACE(BUFFER_E));
 
-        /* c0, c1 false; c2 = digLen > MAX_PRF_DIG (224): true. */
+        /* digLen above MAX_PRF_DIG (224) is no longer a rejection. That
+         * constant sizes the fixed buffer holding the SHA half of the XOR, and
+         * treating it as a bound on digLen made it a limit on the output of
+         * this PRF - which is why a TLS 1.0/1.1 exporter could not produce more
+         * than 224 bytes while TLS 1.2 had no such ceiling. A larger request
+         * now takes a heap buffer and succeeds. */
         ExpectIntEQ(wc_PRF_TLSv1(digestBuf, 225, secretBig, 2, labelBuf, 4,
-            seedBuf, 4, HEAP_HINT, INVALID_DEVID), WC_NO_ERR_TRACE(BUFFER_E));
+            seedBuf, 4, HEAP_HINT, INVALID_DEVID), 0);
+
+        /* WC_MAX_PRF_DIG is what does bound digLen, keeping a caller-chosen
+         * length finite - wolfSSL_export_keying_material() reaches this with a
+         * length RFC 5705 puts no limit of its own on. The boundary is
+         * accepted and one past it is not, so the bound is a bound rather than
+         * a blanket refusal of large requests. */
+        {
+            byte* big = (byte*)XMALLOC(WC_MAX_PRF_DIG + 1, HEAP_HINT,
+                                       DYNAMIC_TYPE_TMP_BUFFER);
+            byte* ref = (byte*)XMALLOC(64, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+            ExpectNotNull(big);
+            ExpectNotNull(ref);
+
+            ExpectIntEQ(wc_PRF_TLSv1(big, WC_MAX_PRF_DIG, secretBig, 2,
+                labelBuf, 4, seedBuf, 4, HEAP_HINT, INVALID_DEVID), 0);
+            ExpectIntEQ(wc_PRF_TLSv1(big, WC_MAX_PRF_DIG + 1, secretBig, 2,
+                labelBuf, 4, seedBuf, 4, HEAP_HINT, INVALID_DEVID),
+                WC_NO_ERR_TRACE(BUFFER_E));
+
+            /* The heap path has to compute the same stream as the fixed
+             * buffer, not merely return success. P_hash is a stream, so a
+             * short request is a prefix of a long one over the same inputs -
+             * which pins the heap path's output without needing a published
+             * vector for a 4096-byte expansion. */
+            ExpectIntEQ(wc_PRF_TLSv1(ref, 64, secretBig, 2, labelBuf, 4,
+                seedBuf, 4, HEAP_HINT, INVALID_DEVID), 0);
+            ExpectIntEQ(wc_PRF_TLSv1(big, 1024, secretBig, 2, labelBuf, 4,
+                seedBuf, 4, HEAP_HINT, INVALID_DEVID), 0);
+            ExpectBufEQ(big, ref, 64);
+
+            XFREE(big, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+            XFREE(ref, HEAP_HINT, DYNAMIC_TYPE_TMP_BUFFER);
+        }
 
         /* Baseline: every leaf false, a real PRF computation. */
         ExpectIntEQ(wc_PRF_TLSv1(digestBuf, 16, secretBig, 4, labelBuf, 4,

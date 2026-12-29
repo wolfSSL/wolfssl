@@ -1459,11 +1459,18 @@ int TLS_hmac(WOLFSSL* ssl, byte* digest, const byte* in, word32 sz, int padSz,
     WC_ALLOC_VAR_EX(hmac, Hmac, 1, ssl->heap, DYNAMIC_TYPE_HMAC,
                     return MEMORY_E);
 
+    /* Per-record, so it must use the parameters the direction is keyed for,
+     * not the suite currently being negotiated: across a renegotiation that
+     * changes suite these differ until the matching ChangeCipherSpec. verify
+     * distinguishes the peer's record from our own. */
 #ifdef HAVE_TRUNCATED_HMAC
-    hashSz = ssl->truncated_hmac ? (byte)TRUNCATED_HMAC_SZ
-                                        : ssl->specs.hash_size;
+    hashSz = ssl->truncated_hmac ?
+        (byte)TRUNCATED_HMAC_SZ :
+        (verify ? WOLFSSL_SPECS_R(ssl)->hash_size :
+            WOLFSSL_SPECS_W(ssl)->hash_size);
 #else
-    hashSz = ssl->specs.hash_size;
+    hashSz = verify ? WOLFSSL_SPECS_R(ssl)->hash_size
+                    : WOLFSSL_SPECS_W(ssl)->hash_size;
 #endif
 
     /* Pre-compute sz + hashSz + padSz + 1 with overflow checking.
@@ -1512,9 +1519,13 @@ int TLS_hmac(WOLFSSL* ssl, byte* digest, const byte* in, word32 sz, int padSz,
     else
 #endif
         macSecret = wolfSSL_GetMacSecret(ssl, verify);
-    ret = wc_HmacSetKey(hmac, wolfSSL_GetHmacType(ssl),
-                                              macSecret,
-                                              ssl->specs.hash_size);
+    {
+        CipherSpecs* recSpecs = verify ? WOLFSSL_SPECS_R(ssl)
+                                       : WOLFSSL_SPECS_W(ssl);
+        ret = wc_HmacSetKey(hmac, wolfSSL_GetHmacType_ex(recSpecs),
+                                                  macSecret,
+                                                  recSpecs->hash_size);
+    }
 
     if (ret == 0) {
         /* Constant time verification required. */
@@ -1533,7 +1544,8 @@ int TLS_hmac(WOLFSSL* ssl, byte* digest, const byte* in, word32 sz, int padSz,
             else
     #endif
     #ifdef HAVE_BLAKE2B
-            if (wolfSSL_GetHmacType(ssl) == WC_HASH_TYPE_BLAKE2B) {
+            if (wolfSSL_GetHmacType_ex(verify ? WOLFSSL_SPECS_R(ssl)
+                    : WOLFSSL_SPECS_W(ssl)) == WC_HASH_TYPE_BLAKE2B) {
                 ret = Hmac_UpdateFinal(hmac, digest, in,
                         totalSz, myInner, innerSz);
             }
@@ -1835,6 +1847,30 @@ void TLSX_SetResponse(WOLFSSL* ssl, TLSX_Type type);
 void TLSX_SetResponse(WOLFSSL* ssl, TLSX_Type type)
 {
     TLSX_SetResponseInList(ssl->extensions, type);
+}
+
+/** Forget which extensions were answered in the previous handshake.
+ *
+ * ssl->extensions and its resp flags outlive a handshake, so they are cleared
+ * before a renegotiation hello is parsed. RFC 5246 7.4.1.4: "An extension type
+ * MUST NOT appear in the ServerHello unless the same extension type appeared
+ * in the corresponding ClientHello." Cleared, the renegotiation hello decides
+ * the answers on its own; anything it offers sets its flag again as it is
+ * parsed.
+ *
+ * @param [in, out] ssl  SSL/TLS object being renegotiated.
+ */
+void TLSX_ClearResponses(WOLFSSL* ssl)
+{
+    TLSX* extension;
+
+    if (ssl == NULL)
+        return;
+
+    for (extension = ssl->extensions; extension != NULL;
+            extension = extension->next) {
+        extension->resp = 0;
+    }
 }
 #endif
 
@@ -6009,6 +6045,7 @@ int TLSX_SupportedCurve_Parse(const WOLFSSL* ssl, const byte* input,
 
 #if !defined(NO_WOLFSSL_SERVER)
 
+
 #if defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_SERVER_GROUPS_EXT)
 
 /* Checks the priority of the groups on the server and set the supported groups
@@ -6999,7 +7036,18 @@ static int TLSX_SecureRenegotiation_Parse(WOLFSSL* ssl, const byte* input,
             }
             else if (ssl->secure_renegotiation == NULL) {
             }
-            else if (!ssl->secure_renegotiation->enabled) {
+            /* An initial ClientHello, whatever enabled says. RFC 5746 3.6 has
+             * the server set its flag on seeing either the SCSV or this
+             * extension, and 3.4 lets an initial hello carry either without
+             * forbidding both. When both arrive, CompleteClientHello() acts on
+             * the SCSV first and has already set enabled = 1, which sent the
+             * hello down the renegotiation path and refused its correctly zero-
+             * length renegotiated_connection with SECURE_RENEGOTIATION_E.
+             * enabled only means secure renegotiation is in play; what decides
+             * which form to expect is whether a handshake has completed, so
+             * test that instead. */
+            else if ((!ssl->secure_renegotiation->enabled) ||
+                    (!ssl->options.handShakeDone)) {
                 if (*input == 0) {
                     input++; /* get past size */
 
@@ -7008,8 +7056,20 @@ static int TLSX_SecureRenegotiation_Parse(WOLFSSL* ssl, const byte* input,
                     ret = 0;
                 }
                 else {
-                    /* already in error state */
+                    /* RFC 5746 3.6, initial handshake: having seen
+                     * renegotiation_info the server must verify the
+                     * renegotiated_connection field is zero length and abort
+                     * with handshake_failure if not.
+                     *
+                     * Set the error rather than relying on ret still holding
+                     * the SECURE_RENEGOTIATION_E it was initialised with: when
+                     * this hello is what created ssl->secure_renegotiation the
+                     * wolfSSL_UseSecureRenegotiation() call above set ret to 0,
+                     * so the handshake carried on and answered a non-empty
+                     * renegotiated_connection. It only aborted when the
+                     * application had enabled secure renegotiation itself. */
                     WOLFSSL_MSG("SCR client verify data present");
+                    ret = SECURE_RENEGOTIATION_E;
                 }
             }
             else if (*input == TLS_FINISHED_SZ) {
@@ -7203,6 +7263,18 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
 #ifdef HAVE_SECURE_RENEGOTIATION
         if (IsSCR(ssl)) {
             WOLFSSL_MSG("Client sent session ticket during SCR. Ignoring.");
+            /* No echo, because no NewSessionTicket will follow: createTicket is
+             * cleared per handshake in ResetHandshakeStateForReneg(), so a
+             * renegotiation that drops the extension is not answered with a
+             * ticket (RFC 5077 3.1). Echoing without sending is what a client
+             * cannot cope with - it sets expect_session_ticket on the echo and
+             * then fails with SESSION_TICKET_EXPECT_E when no ticket arrives.
+             * Saying nothing leaves the peer expecting nothing, which 3.1
+             * permits.
+             *
+             * Setting createTicket here instead is what not to try: done
+             * unconditionally it breaks test_wolfSSL_SCR_Reconnect, skipping
+             * the noTicketTls12 check the blank-ticket path below makes. */
             return 0;
         }
 #endif
@@ -7236,16 +7308,26 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
                 TLSX_SetResponse(ssl, TLSX_SESSION_TICKET);
                 ssl->options.createTicket = 1;  /* will send ticket msg */
                 ssl->options.useTicket    = 1;
-                ssl->options.resuming     = 0;  /* no standard resumption */
-                ssl->arrays->sessionIDSz  = 0;  /* no echo on blank ticket */
+                /* A blank ticket says the client supports tickets and does not
+                 * have one yet. It does not say the client has nothing to
+                 * resume: it may have offered a session ID alongside, and RFC
+                 * 5077 has it do exactly that. Throwing the ID away here meant
+                 * a client that advertised ticket support could never resume by
+                 * ID against this server. Only give up on standard resumption
+                 * when there is nothing to resume by. The ID is not echoed
+                 * unless the resumption actually succeeds - see getSessionID(),
+                 * which keys that off ssl->options.resuming. */
+                if (ssl->arrays->sessionIDSz == 0)
+                    ssl->options.resuming = 0;
             }
         } else {
             /* got actual ticket from client */
             ret = DoClientTicket(ssl, input, length);
             if (ret == WOLFSSL_TICKET_RET_OK) {    /* use ticket to resume */
                 WOLFSSL_MSG("Using existing client ticket");
-                ssl->options.useTicket    = 1;
-                ssl->options.resuming     = 1;
+                ssl->options.useTicket     = 1;
+                ssl->options.ticketResumed = 1;
+                ssl->options.resuming      = 1;
                 /* SERVER: ticket is peer auth. */
                 ssl->options.peerAuthGood = 1;
             } else if (ret == WOLFSSL_TICKET_RET_CREATE) {
@@ -7256,11 +7338,12 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
                     ret = 0;
                     TLSX_SetResponse(ssl, TLSX_SESSION_TICKET);
                                                     /* send blank ticket */
-                    ssl->options.createTicket = 1;  /* will send ticket msg */
-                    ssl->options.useTicket    = 1;
-                    ssl->options.resuming     = 1;
+                    ssl->options.createTicket  = 1; /* will send ticket msg */
+                    ssl->options.useTicket     = 1;
+                    ssl->options.ticketResumed = 1;
+                    ssl->options.resuming      = 1;
                     /* SERVER: ticket is peer auth. */
-                    ssl->options.peerAuthGood = 1;
+                    ssl->options.peerAuthGood  = 1;
                 }
             } else if (ret == WOLFSSL_TICKET_RET_REJECT ||
                     ret == WC_NO_ERR_TRACE(VERSION_ERROR)) {
@@ -9017,7 +9100,19 @@ static int TLSX_SignatureAlgorithms_Parse(WOLFSSL *ssl, const byte* input,
     }
     XMEMCPY(suites->hashSigAlgo, input, suites->hashSigAlgoSz);
 
-    return TLSX_SignatureAlgorithms_MapPss(ssl, input, suites->hashSigAlgoSz);
+    /* Map PSS over the WHOLE list the peer sent, not the truncated copy above.
+     * TLSX_SignatureAlgorithms_MapPss() scans the buffer only to record which
+     * rsa_pss hashes the peer offered, so handing it the truncated size makes a
+     * capability scan read part of its input: a peer offering rsa_pss past the
+     * WOLFSSL_MAX_SIGALGO cut is recorded as not offering it.
+     *
+     * Honest scope: no observable behaviour change could be produced against
+     * examples/server, because the TLS 1.2 consumer of ssl->pssAlgo is on the
+     * client CertificateVerify path and the TLS 1.3 one needs a key with the
+     * RSA-PSS OID. Corrected because reading a capability list short is a
+     * latent bug. The truncation of the copy itself is left alone; see the
+     * note on WOLFSSL_MAX_SIGALGO in wolfssl/internal.h. */
+    return TLSX_SignatureAlgorithms_MapPss(ssl, input, len);
 }
 
 /* Sets a new SignatureAlgorithms extension into the extension list.
@@ -11781,9 +11876,105 @@ static int TLSX_KeyShare_Process(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
  * returns a positive number to indicate amount of data parsed and a negative
  * number on error.
  */
+/* Find an extension in a raw, not-yet-parsed extension block.
+ *
+ * The block is a sequence of {type:2, len:2, data[len]}. This exists because
+ * the parsed view is not always usable for validation: the supported_groups
+ * list on ssl->extensions is not the peer's raw offer, since
+ * TLSX_SupportedCurve_Parse() drops groups this build does not support and the
+ * resumption path stores the intersection with the configured curves instead.
+ * A rule about what the peer actually sent must be checked on the wire bytes.
+ *
+ * @param [in]  input    The raw extension block.
+ * @param [in]  length   Its length in bytes.
+ * @param [in]  extType  Extension type to look for.
+ * @param [out] extLen   Length of the extension's data on success.
+ *
+ * @return  Pointer to the extension's data within input.
+ * @return  NULL when the type is absent or the block is malformed before it.
+ */
+static const byte* TLSX_FindExtension(const byte* input, word16 length,
+                                      word16 extType, word16* extLen)
+{
+    word32 idx = 0;
+
+    if ((input == NULL) || (extLen == NULL))
+        return NULL;
+
+    while ((word32)length - idx >= (word32)(OPAQUE16_LEN + OPAQUE16_LEN)) {
+        word16 type;
+        word16 size;
+
+        ato16(input + idx, &type);
+        idx += OPAQUE16_LEN;
+        ato16(input + idx, &size);
+        idx += OPAQUE16_LEN;
+
+        /* A length running past the end of the block is malformed; stop rather
+         * than read beyond it. The caller's own parse reports the error. */
+        if ((word32)size > (word32)length - idx)
+            return NULL;
+
+        if (type == extType) {
+            *extLen = size;
+            return input + idx;
+        }
+
+        idx += size;
+    }
+
+    return NULL;
+}
+
+#ifdef WOLFSSL_TLS13
+/* Is a named group present in a raw supported_groups extension?
+ *
+ * The data is a 2-byte list length followed by 2-byte group ids (RFC 8446
+ * 4.2.7). Walked directly rather than through TLSX_SupportedCurve_Parse(),
+ * which would both mutate the extension list and discard the unsupported
+ * codepoints this check exists to notice.
+ *
+ * @param [in] data   The supported_groups extension data.
+ * @param [in] len    Its length in bytes.
+ * @param [in] group  The named group to look for.
+ *
+ * @return  1 when the group is present.
+ * @return  0 when it is absent or the list is malformed.
+ */
+static int TLSX_SupportedGroups_Contains(const byte* data, word16 len,
+                                         word16 group)
+{
+    word16 listLen;
+    word32 idx = 0;
+
+    if ((data == NULL) || (len < OPAQUE16_LEN))
+        return 0;
+
+    ato16(data, &listLen);
+    idx += OPAQUE16_LEN;
+
+    /* Must be a whole number of groups and must fit. */
+    if (((listLen % OPAQUE16_LEN) != 0) ||
+            ((word32)listLen > (word32)len - idx))
+        return 0;
+
+    for (; listLen >= OPAQUE16_LEN; listLen -= OPAQUE16_LEN) {
+        word16 name;
+
+        ato16(data + idx, &name);
+        if (name == group)
+            return 1;
+        idx += OPAQUE16_LEN;
+    }
+
+    return 0;
+}
+#endif /* WOLFSSL_TLS13 */
+
 static int TLSX_KeyShareEntry_Parse(const WOLFSSL* ssl, const byte* input,
             word16 length, KeyShareEntry **kse, word16* seenGroups,
-            int* seenGroupsCnt, TLSX** extensions)
+            int* seenGroupsCnt, TLSX** extensions,
+            const byte* sgData, word16 sgLen)
 {
     int    ret;
     word16 group;
@@ -11816,6 +12007,21 @@ static int TLSX_KeyShareEntry_Parse(const WOLFSSL* ssl, const byte* input,
         }
         seenGroups[i] = group;
         *seenGroupsCnt = i + 1;
+    }
+
+    /* RFC 9846 4.2.8: clients must not offer KeyShareEntry values for groups
+     * absent from supported_groups, and servers may abort with
+     * illegal_parameter. The duplicate-group half of that sentence is enforced
+     * just above; this is the other half. Checked against the raw
+     * supported_groups bytes because the parsed list is not the peer's offer -
+     * see TLSX_FindExtension(). sgData is NULL when the caller has no raw block
+     * (DTLS 1.3 cookie replay, the unit tests), and the rule is then not
+     * enforced rather than guessed at. BAD_KEY_SHARE_DATA already maps to
+     * illegal_parameter. */
+    if ((sgData != NULL) &&
+            (!TLSX_SupportedGroups_Contains(sgData, sgLen, group))) {
+        WOLFSSL_MSG("key_share group not offered in supported_groups");
+        return BAD_KEY_SHARE_DATA;
     }
 
     /* Store a copy in the key share object. */
@@ -11899,7 +12105,8 @@ static int TLSX_SupportedGroups_Find(const WOLFSSL* ssl, word16 name,
 }
 
 int TLSX_KeyShare_Parse_ClientHello(const WOLFSSL* ssl,
-        const byte* input, word16 length, TLSX** extensions)
+        const byte* input, word16 length, TLSX** extensions,
+        const byte* sgData, word16 sgLen)
 {
     int ret;
     int    offset = 0;
@@ -11934,7 +12141,7 @@ int TLSX_KeyShare_Parse_ClientHello(const WOLFSSL* ssl,
     while (offset < (int)length) {
         ret = TLSX_KeyShareEntry_Parse(ssl, &input[offset],
                 length - (word16)offset, NULL, seenGroups, &seenGroupsCnt,
-                extensions);
+                extensions, sgData, sgLen);
         if (ret < 0)
             return ret;
 
@@ -11954,7 +12161,7 @@ int TLSX_KeyShare_Parse_ClientHello(const WOLFSSL* ssl,
  * returns 0 on success and other values indicate failure.
  */
 int TLSX_KeyShare_Parse(WOLFSSL* ssl, const byte* input, word16 length,
-                               byte msgType)
+                               byte msgType, const byte* sgData, word16 sgLen)
 {
     int ret = 0;
     KeyShareEntry *keyShareEntry = NULL;
@@ -11962,7 +12169,7 @@ int TLSX_KeyShare_Parse(WOLFSSL* ssl, const byte* input, word16 length,
 
     if (msgType == client_hello) {
         ret = TLSX_KeyShare_Parse_ClientHello(ssl, input, length,
-                                              &ssl->extensions);
+                                              &ssl->extensions, sgData, sgLen);
     }
     else if (msgType == server_hello) {
         int len;
@@ -11988,8 +12195,10 @@ int TLSX_KeyShare_Parse(WOLFSSL* ssl, const byte* input, word16 length,
         }
 
         /* ServerHello contains one key share entry. */
+        /* The subset rule is a ClientHello rule, so no supported_groups block
+         * is passed here. */
         len = TLSX_KeyShareEntry_Parse(ssl, input, length, &keyShareEntry, NULL,
-                NULL, &ssl->extensions);
+                NULL, &ssl->extensions, NULL, 0);
         if (len != (int)length)
             return BUFFER_ERROR;
 
@@ -12122,7 +12331,11 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
 
     if (clientData == NULL) {
         WOLFSSL_MSG("No KEM public key from the client.");
-        return BAD_FUNC_ARG;
+        /* The peer's key share is at fault, not our own arguments, so report it
+         * as key share data. BAD_FUNC_ARG has no entry in
+         * TranslateErrorToAlert() and would leave the peer with no alert at
+         * all; BAD_KEY_SHARE_DATA maps to illegal_parameter. */
+        return BAD_KEY_SHARE_DATA;
     }
 
     if (kemKey == NULL) {
@@ -12172,6 +12385,7 @@ static int TLSX_KeyShare_HandlePqcKeyServer(WOLFSSL* ssl,
     /* FIPS 203 7.2 encapsulation key type check. */
     if (ret == 0 && clientLen != pubSz) {
         WOLFSSL_MSG("Invalid public key.");
+        /* Peer data, not our arguments - see above. */
         WOLFSSL_ERROR_VERBOSE(BAD_KEY_SHARE_DATA);
         ret = BAD_KEY_SHARE_DATA;
     }
@@ -12278,7 +12492,9 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
     if (data == NULL) {
         WOLFSSL_MSG("No hybrid key share data from the client.");
-        return BAD_FUNC_ARG;
+        /* Peer's key share, not our arguments - BAD_FUNC_ARG has no entry in
+         * TranslateErrorToAlert() and would leave the peer unanswered. */
+        return BAD_KEY_SHARE_DATA;
     }
 
     /* Determine the ECC and PQC group of the hybrid combination */
@@ -12431,6 +12647,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
     if (ret == 0 && len != pubSz + ecc_kse->pubKeyLen) {
         WOLFSSL_MSG("Invalid public key.");
+        /* The concatenated hybrid share is the wrong length - peer data. */
         WOLFSSL_ERROR_VERBOSE(BAD_KEY_SHARE_DATA);
         ret = BAD_KEY_SHARE_DATA;
     }
@@ -12837,6 +13054,30 @@ static int TLSX_KeyShare_GroupRank(const WOLFSSL* ssl, int group)
     return WOLFSSL_FATAL_ERROR;
 }
 
+/* Is this named group one the TLS 1.3 registry marks obsolete_RESERVED?
+ *
+ * RFC 9846's NamedGroup enum reserves 0x0001..0x0016, 0x001A..0x001C and
+ * 0xFF01..0xFF02, so the TLS 1.2 codepoints for secp224r1 and the brainpool
+ * curves are not TLS 1.3 key exchange groups at all - RFC 8734 gives brainpool
+ * its own. wolfSSL knows these curves for TLS 1.2 and nothing scoped them to
+ * the negotiated version, so a TLS 1.3 hello offering one had it selected for
+ * the key share; TLSX_KeyShare_GenKey() then failed with BAD_FUNC_ARG, which
+ * TranslateErrorToAlert() has no entry for, dropping the connection with no
+ * alert. Skipping them yields a HelloRetryRequest or handshake_failure as
+ * RFC 9846 4.2.1 requires.
+ *
+ * @param [in] group  Named group from the peer.
+ *
+ * @return  1 when the group must not be used for a TLS 1.3 key exchange.
+ * @return  0 otherwise.
+ */
+static int TLSX_KeyShare_GroupIsObsolete(word16 group)
+{
+    return ((group >= 0x0001 && group <= 0x0016) ||
+            (group >= 0x001A && group <= 0x001C) ||
+            (group >= 0xFF01 && group <= 0xFF02));
+}
+
 /* Set a key share that is supported by the client into extensions.
  *
  * ssl  The SSL/TLS object.
@@ -12865,6 +13106,14 @@ int TLSX_KeyShare_SetSupported(const WOLFSSL* ssl, TLSX** extensions)
             continue;
         if (wolfSSL_curve_is_disabled(ssl, curves->name[i]))
             continue;
+    #ifdef WOLFSSL_TLS13
+        /* Never ask for a group TLS 1.3 does not define - see
+         * TLSX_KeyShare_GroupIsObsolete(). */
+        if (IsAtLeastTLSv1_3(ssl->version) &&
+                TLSX_KeyShare_GroupIsObsolete(curves->name[i])) {
+            continue;
+        }
+    #endif
 
         rank = TLSX_KeyShare_GroupRank(ssl, curves->name[i]);
         if (rank == -1)
@@ -13195,6 +13444,15 @@ int TLSX_KeyShare_Choose(const WOLFSSL *ssl, TLSX* extensions,
             if (wolfSSL_curve_is_disabled(ssl, clientKSE->group))
                 continue;
         }
+    #ifdef WOLFSSL_TLS13
+        /* A TLS 1.2-only codepoint is not a TLS 1.3 key exchange group, even
+         * though we know the curve - see TLSX_KeyShare_GroupIsObsolete(). */
+        if (IsAtLeastTLSv1_3(ssl->version) &&
+                TLSX_KeyShare_GroupIsObsolete(clientKSE->group)) {
+            WOLFSSL_MSG("Ignoring obsolete_RESERVED group in key_share");
+            continue;
+        }
+    #endif
         if (!TLSX_IsGroupSupported(clientKSE->group, ssl->options.side))
             continue;
 
@@ -13261,7 +13519,16 @@ int TLSX_KeyShare_Setup(WOLFSSL *ssl, KeyShareEntry* clientKSE)
             }
         }
 #endif
-        return BAD_FUNC_ARG;
+        /* No usable client key share and the caller did not ask for a
+         * HelloRetryRequest. Reached from MatchSuite(), where MatchSuite_ex()
+         * selected a suite but left cs.clientKSE NULL without setting
+         * cs.doHelloRetry. It means we could not agree on a group, which RFC
+         * 9846 4.2.1 makes a handshake_failure - and unlike BAD_FUNC_ARG,
+         * GROUP_MISMATCH_E has an entry in TranslateErrorToAlert(), so the peer
+         * is told. Hardening: no test reaches it. */
+        WOLFSSL_MSG("No usable client key share and no HelloRetryRequest");
+        WOLFSSL_ERROR_VERBOSE(GROUP_MISMATCH_E);
+        return GROUP_MISMATCH_E;
     }
 
     /* Generate a new key pair except in the case of PQC KEM because we
@@ -13409,6 +13676,65 @@ int TLSX_KeyShare_DeriveSecret(WOLFSSL *ssl)
     return ret;
 }
 
+#ifdef WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO
+/* Derive the key exchange secret early, keeping the server's own public key.
+ *
+ * Used when the secret is derived before the ServerHello is written, so that a
+ * client key share failing validation is refused with an alert and no
+ * ServerHello. The ordering needs care: TLSX_KeyShare_ProcessDh() releases
+ * keyShareEntry->pubKey on its way out - the server's own public key - and
+ * TLSX_KeyShare_Write() skips any entry whose pubKey is NULL, so deriving
+ * first would put a ServerHello carrying no key_share on the wire.
+ *
+ * The key is copied rather than detached so it stays readable to whichever
+ * Process function runs, and is put back only if that function released it.
+ *
+ * @param [in, out] ssl  SSL/TLS object.
+ *
+ * @return  0 on success.
+ * @return  Other values on failure.
+ */
+int TLSX_KeyShare_DeriveSecretEarly(WOLFSSL* ssl)
+{
+    TLSX*          extension;
+    KeyShareEntry* kse;
+    byte*          savedPub = NULL;
+    word32         savedPubLen = 0;
+    int            ret;
+
+    extension = TLSX_Find(ssl->extensions, TLSX_KEY_SHARE);
+    if (extension == NULL)
+        return KEY_SHARE_ERROR;
+    kse = (KeyShareEntry*)extension->data;
+    if (kse == NULL)
+        return KEY_SHARE_ERROR;
+
+    if ((kse->pubKey != NULL) && (kse->pubKeyLen > 0)) {
+        savedPub = (byte*)XMALLOC(kse->pubKeyLen, ssl->heap,
+                                  DYNAMIC_TYPE_PUBLIC_KEY);
+        if (savedPub == NULL)
+            return MEMORY_E;
+        XMEMCPY(savedPub, kse->pubKey, kse->pubKeyLen);
+        savedPubLen = kse->pubKeyLen;
+    }
+
+    ret = TLSX_KeyShare_DeriveSecret(ssl);
+
+    if (savedPub != NULL) {
+        if (kse->pubKey == NULL) {
+            /* Released by the Process function - hand the copy over. */
+            kse->pubKey = savedPub;
+            kse->pubKeyLen = savedPubLen;
+        }
+        else {
+            XFREE(savedPub, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+        }
+    }
+
+    return ret;
+}
+#endif /* WOLFSSL_TLS13_KEY_SHARE_BEFORE_SERVER_HELLO */
+
 #define KS_FREE_ALL  TLSX_KeyShare_FreeAll
 #define KS_GET_SIZE  TLSX_KeyShare_GetSize
 #define KS_WRITE     TLSX_KeyShare_Write
@@ -13419,7 +13745,7 @@ int TLSX_KeyShare_DeriveSecret(WOLFSSL *ssl)
 #define KS_FREE_ALL(a, b) WC_DO_NOTHING
 #define KS_GET_SIZE(a, b)    0
 #define KS_WRITE(a, b, c)    0
-#define KS_PARSE(a, b, c, d) 0
+#define KS_PARSE(a, b, c, d, e, f) 0
 
 #endif /* WOLFSSL_TLS13 */
 
@@ -17416,8 +17742,78 @@ static int TLSX_EchSplitSupportedGroups(WOLFSSL* ssl)
     return (ret == WOLFSSL_SUCCESS) ? 0 : ret;
 }
 #endif
+#if defined(HAVE_ECC) || defined(HAVE_CURVE25519) || defined(HAVE_CURVE448)
+/* Was the named group offered in our own supported_groups extension?
+ *
+ * RFC 4492 5.4 / RFC 8422 5.4: the curve the server selects for its
+ * ServerKeyExchange must be one the client advertised.
+ *
+ * Deliberately outside the NO_WOLFSSL_SERVER and WOLFSSL_TLS13 blocks in this
+ * file: the only caller is GetEcDiffieHellmanKea(), which is client-side
+ * ServerKeyExchange parsing at TLS 1.2. Putting it in either block builds fine
+ * by default and fails to link with --disable-server or --disable-tls13.
+ *
+ * @param [in] ssl    SSL/TLS object.
+ * @param [in] name   The named group the server selected.
+ *
+ * @return  1 when the group was advertised, or no supported_groups extension
+ *          was sent at all, leaving nothing to validate against.
+ * @return  0 otherwise.
+ */
+int TLSX_SupportedCurve_WasAdvertised(const WOLFSSL* ssl, word16 name)
+{
+    TLSX*            extension;
+    SupportedCurves* curves;
+    word16           i;
+
+    extension = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
+    if ((extension == NULL) && (ssl->ctx != NULL))
+        extension = TLSX_Find(ssl->ctx->extensions, TLSX_SUPPORTED_GROUPS);
+    if (extension == NULL)
+        return 1; /* nothing advertised, nothing to check against */
+
+    curves = (SupportedCurves*)extension->data;
+    for (i = 0; curves != NULL && i < curves->count; i++) {
+        if (curves->name[i] == name)
+            return 1;
+    }
+
+    return 0;
+}
+
+#endif /* HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448 */
 
 #endif /* HAVE_SUPPORTED_CURVES */
+
+#if defined(WOLFSSL_TLS13) && !defined(NO_WOLFSSL_CLIENT)
+/* Moves the supported_versions extension to the head of the client's list.
+ *
+ * Called once every ClientHello is otherwise built, so the extension sits in
+ * the same place each time. RFC 9846 4.2.2 lets the ClientHello after a
+ * HelloRetryRequest differ from the first only in a closed list of ways, and
+ * moving an extension is not one of them. The extensions are built again for
+ * that second hello: TLSX_Push() moves a re-added extension to the head while
+ * the find-or-push helpers leave theirs alone, so supported_versions ended up
+ * at the head of the second hello and in the middle of the first, and a server
+ * enforcing 4.2.2 refused a conformant retry.
+ *
+ * The head is the position to settle on rather than the one the extension
+ * happened to have: the second hello's write path wants it there, and leaving
+ * it in place instead fails handshakes that take a HelloRetryRequest.
+ *
+ * @param [in, out] ssl  SSL object.
+ *
+ * @return  0 on success, or when the client has no such extension.
+ * @return  MEMORY_E when the node cannot be allocated.
+ */
+int TLSX_SupportedVersionsToFront(WOLFSSL* ssl)
+{
+    if (TLSX_Find(ssl->extensions, TLSX_SUPPORTED_VERSIONS) == NULL)
+        return 0;
+
+    return TLSX_SetSupportedVersions(&ssl->extensions, ssl, ssl->heap);
+}
+#endif
 
 int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
 {
@@ -17644,9 +18040,14 @@ int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
             TLSX_Remove(&ssl->extensions, TLSX_PRE_SHARED_KEY, ssl->heap);
         #endif
         #if defined(HAVE_SESSION_TICKET)
-            if (ssl->options.resuming && ssl->session->ticketLen > 0
+            /* Only a TLS 1.3 session can be offered as a resumption PSK. A
+             * pre-1.3 session may still be attached here - its ID rides along
+             * in legacy_session_id so a server that answers below TLS 1.3 can
+             * resume it - but it must not be turned into a pre_shared_key. */
+            if (ssl->options.resuming && (ssl->session->ticketLen > 0) &&
+                    IsAtLeastTLSv1_3(ssl->session->version)
         #if defined(WOLFSSL_CERT_WITH_EXTERN_PSK)
-                && !ssl->options.certWithExternPsk
+                && (!ssl->options.certWithExternPsk)
         #endif
             ) {
                 WOLFSSL_SESSION* sess = ssl->session;
@@ -18610,7 +19011,18 @@ int wolfssl_local_TLSX_GetRequestSize(WOLFSSL* ssl, byte msgType,
         EC_VALIDATE_REQUEST(ssl, semaphore);
         PF_VALIDATE_REQUEST(ssl, semaphore);
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-        if (WOLFSSL_SUITES(ssl)->hashSigAlgoSz == 0)
+        /* RFC 5246 7.4.1.4.1 introduced signature_algorithms in TLS 1.2 and
+         * says clients "MUST NOT offer it if they are offering prior
+         * versions", so the version matters as well as the list being
+         * non-empty: wolfSSL_SetSession() can adopt an older session's
+         * version. IsAtLeastTLSv1_2() covers DTLS too, DTLS 1.0 being built
+         * on TLS 1.1.
+         *
+         * NB: this appears in both the size and the write pass, and the two
+         * must stay identical or the announced length will not match the
+         * bytes emitted. */
+        if ((WOLFSSL_SUITES(ssl)->hashSigAlgoSz == 0) ||
+                (!IsAtLeastTLSv1_2(ssl)))
             TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_SIGNATURE_ALGORITHMS));
     #ifdef WOLFSSL_TLS13
         /* RFC 8446 4.2.3: the list may not be empty. */
@@ -18862,7 +19274,18 @@ int wolfssl_local_TLSX_WriteRequest(WOLFSSL* ssl, byte* output, byte msgType,
         EC_VALIDATE_REQUEST(ssl, semaphore);
         PF_VALIDATE_REQUEST(ssl, semaphore);
 #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_SIGALG)
-        if (WOLFSSL_SUITES(ssl)->hashSigAlgoSz == 0)
+        /* RFC 5246 7.4.1.4.1 introduced signature_algorithms in TLS 1.2 and
+         * says clients "MUST NOT offer it if they are offering prior
+         * versions", so the version matters as well as the list being
+         * non-empty: wolfSSL_SetSession() can adopt an older session's
+         * version. IsAtLeastTLSv1_2() covers DTLS too, DTLS 1.0 being built
+         * on TLS 1.1.
+         *
+         * NB: this appears in both the size and the write pass, and the two
+         * must stay identical or the announced length will not match the
+         * bytes emitted. */
+        if ((WOLFSSL_SUITES(ssl)->hashSigAlgoSz == 0) ||
+                (!IsAtLeastTLSv1_2(ssl)))
             TURN_ON(semaphore, TLSX_ToSemaphore(TLSX_SIGNATURE_ALGORITHMS));
     #ifdef WOLFSSL_TLS13
         /* RFC 8446 4.2.3: the list may not be empty. */
@@ -19595,7 +20018,61 @@ static word16 TLSX_GetMinSize_Server(const word16 *type)
 #endif
 
 
+/* Some extensions are written into our ClientHello straight from connection
+ * state rather than from a TLSX node, so TLSX_Find() will not see them even
+ * though we did offer them. Used by the WOLFSSL_OP_STRICT_EXTENSIONS check on
+ * ServerHello extensions. */
+static int TLSX_IsImplicitlyOffered(const WOLFSSL* ssl, word16 type)
+{
+    switch (type) {
+    case TLSX_RENEGOTIATION_INFO:
+        /* Only where this build actually sends one: the extension is compiled
+         * under HAVE_SECURE_RENEGOTIATION / HAVE_SERVER_RENEGOTIATION_INFO and
+         * the SCSV under HAVE_RENEGOTIATION_INDICATION. With none of them a
+         * client never offers it, and returning 1 waived the strict check, so
+         * a server could echo renegotiation_info at a client that had said
+         * nothing about it. Same treatment as session_ticket below. */
+#if defined(HAVE_SECURE_RENEGOTIATION) || \
+    defined(HAVE_SERVER_RENEGOTIATION_INFO) || \
+    defined(HAVE_RENEGOTIATION_INDICATION)
+        return 1;
+#else
+        return 0;
+#endif
+    case TLSX_EXTENDED_MASTER_SECRET:
+        return ssl->options.haveEMS != 0;
+    case TLSX_SESSION_TICKET:
+        /* Only when this connection actually asked for a ticket. Returning 1
+         * unconditionally waived the strict check for session_ticket
+         * altogether, so a server could echo it at a client that never sent
+         * one. HAVE_SESSION_TICKET off means it is never offered. */
+#if defined(HAVE_SESSION_TICKET) && !defined(NO_WOLFSSL_CLIENT)
+        return ssl->options.useTicket != 0;
+#else
+        return 0;
+#endif
+    default:
+        return 0;
+    }
+}
+
 /** Parses a buffer of TLS extensions. */
+/* The real TLSX_CustomExt_IsRegistered() is compiled only for OPENSSL_EXTRA,
+ * and then only inside the block above that also requires TLS 1.3 or a client.
+ * TLSX_Parse() below sits outside all of that and calls it unconditionally, so
+ * supply the "nothing can be registered" answer for every configuration the
+ * real one is missing from. Defined here, at the same level as its caller, so
+ * the two cannot drift apart again. */
+#if !defined(OPENSSL_EXTRA) || \
+    !(defined(WOLFSSL_TLS13) || !defined(NO_WOLFSSL_CLIENT))
+static int TLSX_CustomExt_IsRegistered(const WOLFSSL* ssl, word16 type)
+{
+    (void)ssl;
+    (void)type;
+    return 0;
+}
+#endif
+
 WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                                               word16 length, byte msgType,
                                               Suites *suites)
@@ -19608,6 +20085,10 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
 #ifdef HAVE_EXTENDED_MASTER
     byte pendingEMS = 0;
 #endif
+#if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY) && \
+    !defined(NO_WOLFSSL_SERVER)
+    byte pendingETM = 0;
+#endif
 #if defined(WOLFSSL_TLS13) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
     int pskDone = 0;
 #endif
@@ -19617,9 +20098,36 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
     int prevHasPskWithCert = 0;
 #endif
     byte seenType[SEMAPHORE_SIZE];  /* Seen known extensions. */
+/* Matched to the two reads below - the EMS check, which is server-only, and
+ * the TLS 1.3 key_share check. A build with neither never looks at this. */
+#if !defined(NO_WOLFSSL_SERVER) || \
+    (defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES))
+    int  parsedAll;                 /* seenType covers the whole block? */
+#endif
+/* Guard matched to TLSX_FindExtension()'s definition, which lives in the key
+ * share block opened with the same pair. WOLFSSL_TLS13 alone is not enough:
+ * --disable-supportedcurves with TLS 1.3 is a supported configuration - the
+ * "#define KS_PARSE(a, b, c, d, e, f) 0" stub further down exists for exactly
+ * it - and there the helper does not exist, so the call would not compile and
+ * these two locals would be set but unused. */
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES)
+    /* The peer's raw supported_groups, for the RFC 9846 4.2.8 check in the
+     * key_share parse. Located here, before any extension is dispatched,
+     * because RFC 8446 4.2 fixes no order between the two - only that
+     * pre_shared_key comes last - so key_share may well be parsed first. */
+    const byte* sgData = NULL;
+    word16      sgLen  = 0;
+#endif
 
     if (!ssl || !input || (isRequest && !suites))
         return BAD_FUNC_ARG;
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES)
+    if (msgType == client_hello) {
+        sgData = TLSX_FindExtension(input, length, TLSX_SUPPORTED_GROUPS,
+                                    &sgLen);
+    }
+#endif
 
     /* No known extensions seen yet. */
     XMEMSET(seenType, 0, sizeof(seenType));
@@ -19632,6 +20140,91 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
             TLSX_Find(ssl->extensions, TLSX_CERT_WITH_EXTERN_PSK) != NULL;
     }
 #endif
+
+#ifndef WOLFSSL_STRICT_EXT_MAX
+    /* Distinct extension types tracked by the WOLFSSL_OP_STRICT_EXTENSIONS
+     * duplicate check. 128 word16 is 256 bytes of stack. */
+    #define WOLFSSL_STRICT_EXT_MAX 128
+#endif
+
+    if (ssl->options.mask & WOLFSSL_OP_STRICT_EXTENSIONS) {
+        /* WOLFSSL_OP_STRICT_EXTENSIONS: RFC 5246 7.4.1.4 - "There MUST NOT be
+         * more than one extension of the same type." The semaphore check below
+         * covers only types wolfSSL recognizes and the custom-extension check
+         * only those the application registered, so a repeated unknown type
+         * slips past both.
+         *
+         * A pre-pass, so a malformed extension block is rejected before any
+         * single extension is judged on its merits - otherwise the first copy
+         * of a duplicated-but-unoffered extension would be reported as "not
+         * offered" and hide the structural error. */
+        /* One linear pass, remembering the types already seen, rather than
+         * rescanning the tail for each extension. The peer chooses how many
+         * extensions to send, so a nested scan is quadratic in something it
+         * controls: a 64KB hello of empty extensions is about 16k of them and
+         * ~2.7e8 comparisons, per hello, before anything is authenticated.
+         *
+         * The table is bounded, and a hello carrying more extensions than this
+         * is refused rather than scanned. A real one has well under a hundred;
+         * this is opt-in strictness, so refusing an absurd one suits it. */
+#ifdef WOLFSSL_SMALL_STACK
+        word16* seen;
+#else
+        word16 seen[WOLFSSL_STRICT_EXT_MAX];
+#endif
+        word16 seenSz = 0;
+        word32 i = 0;
+
+#ifdef WOLFSSL_SMALL_STACK
+        seen = (word16*)XMALLOC(sizeof(word16) * WOLFSSL_STRICT_EXT_MAX,
+                                ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        if (seen == NULL)
+            return MEMORY_E;
+#endif
+
+        while (i + HELLO_EXT_TYPE_SZ + OPAQUE16_LEN <= length) {
+            word16 tI, sI, k;
+
+            ato16(input + i, &tI);
+            ato16(input + i + HELLO_EXT_TYPE_SZ, &sI);
+
+            for (k = 0; k < seenSz; k++) {
+                if (seen[k] == tI) {
+                    WOLFSSL_MSG("Duplicate extension type");
+                    /* A hello repeating an extension is malformed. Alert here:
+                     * the generic handshake error path has no mapping for this
+                     * and falls back to handshake_failure. */
+                    /* RFC 8446 4.2 requires illegal_parameter for a repeated
+                     * extension; RFC 5246 7.4.1.4 leaves it to decode_error. */
+                    SendAlert(ssl, alert_fatal,
+                        IsAtLeastTLSv1_3(ssl->version) ? illegal_parameter
+                                                       : decode_error);
+                    WOLFSSL_ERROR_VERBOSE(DUPLICATE_TLS_EXT_E);
+                #ifdef WOLFSSL_SMALL_STACK
+                    XFREE(seen, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+                #endif
+                    return DUPLICATE_TLS_EXT_E;
+                }
+            }
+            if (seenSz >= WOLFSSL_STRICT_EXT_MAX) {
+                WOLFSSL_MSG("Too many extensions to check for duplicates");
+                SendAlert(ssl, alert_fatal,
+                    IsAtLeastTLSv1_3(ssl->version) ? illegal_parameter
+                                                   : decode_error);
+                WOLFSSL_ERROR_VERBOSE(BUFFER_ERROR);
+            #ifdef WOLFSSL_SMALL_STACK
+                XFREE(seen, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+            #endif
+                return BUFFER_ERROR;
+            }
+            seen[seenSz++] = tI;
+
+            i += HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + sI;
+        }
+#ifdef WOLFSSL_SMALL_STACK
+        XFREE(seen, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    }
 
     while (ret == 0 && offset < length) {
         word16 type;
@@ -19652,6 +20245,29 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
 
         ato16(input + offset, &size);
         offset += OPAQUE16_LEN;
+
+        if ((ssl->options.mask & WOLFSSL_OP_STRICT_EXTENSIONS) &&
+                (msgType == server_hello) &&
+                (ssl->options.side == WOLFSSL_CLIENT_END) &&
+                (TLSX_Find(ssl->extensions, (TLSX_Type)type) == NULL) &&
+                ((ssl->ctx == NULL) ||
+                    (TLSX_Find(ssl->ctx->extensions, (TLSX_Type)type) ==
+                        NULL)) &&
+                (!TLSX_IsImplicitlyOffered(ssl, type)) &&
+                (!TLSX_CustomExt_IsRegistered(ssl, type))) {
+            /* RFC 5246 7.4.1.4: an extension type must not appear in the
+             * ServerHello unless the same type appeared in the ClientHello.
+             * The RFC names unsupported_extension for this.
+             *
+             * "Did we offer it" has to consider more than ssl->extensions:
+             * extensions enabled on the SSL_CTX live in ctx->extensions, and a
+             * few are emitted straight from connection state without a TLSX
+             * node at all - see TLSX_IsImplicitlyOffered(). */
+            WOLFSSL_MSG("ServerHello extension not offered by client");
+            SendAlert(ssl, alert_fatal, unsupported_extension);
+            WOLFSSL_ERROR_VERBOSE(EXT_NOT_ALLOWED);
+            return EXT_NOT_ALLOWED;
+        }
 
         /* Check we have a bit for extension type. */
         if ((type <= SEMAPHORE_MAX_DIRECT_TYPE)
@@ -20079,6 +20695,13 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                     msgType != server_hello)
                     return EXT_NOT_ALLOWED;
 
+            #if !defined(NO_WOLFSSL_SERVER)
+                /* Offered, whatever this side decides to do about it. Read by
+                 * the renegotiation downgrade check below. */
+                if (msgType == client_hello)
+                    pendingETM = 1;
+            #endif
+
                 ret = ETM_PARSE(ssl, input + offset, size, msgType);
                 break;
 #endif /* HAVE_ENCRYPT_THEN_MAC */
@@ -20301,7 +20924,12 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                 }
     #endif
 
-                ret = KS_PARSE(ssl, input + offset, size, msgType);
+                /* RFC 9846 4.2.8 needs the peer's raw supported_groups to
+                 * validate each key share against, and extension order is not
+                 * fixed - key_share may arrive before it - so the block is
+                 * located up front rather than remembered as we go. */
+                ret = KS_PARSE(ssl, input + offset, size, msgType,
+                               sgData, sgLen);
                 break;
 #endif
 #ifdef WOLFSSL_SRTP
@@ -20480,6 +21108,15 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
         offset += size;
     }
 
+    /* Were the seenType bits built from the whole extension block? Only then
+     * does a clear bit mean an extension was absent rather than simply never
+     * examined - the loop above stops on the first extension that fails to
+     * parse. Both checks below depend on that distinction. */
+#if !defined(NO_WOLFSSL_SERVER) || \
+    (defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES))
+    parsedAll = (ret == 0) && (offset == length);
+#endif
+
 #ifdef HAVE_EXTENDED_MASTER
     if (IsAtLeastTLSv1_3(ssl->version) &&
         (msgType == hello_retry_request || msgType == hello_verify_request ||
@@ -20492,6 +21129,61 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
     }
     else if (!isRequest && ssl->options.haveEMS && !pendingEMS)
         ssl->options.haveEMS = 0;
+#ifndef NO_WOLFSSL_SERVER
+    /* On the server haveEMS is only ever set by parsing a ClientHello, so a
+     * renegotiation reaching here with it set means the previous handshake used
+     * the extended master secret. Letting the peer drop the extension now would
+     * silently downgrade to the derivation RFC 7627 exists to replace. 7627 5.2
+     * lets the server abort a full handshake that omits it and 5.3 requires it
+     * for resumption, so do the same here. (RFC 9846 renames the extension but
+     * does not restate these rules.)
+     *
+     * The parsedAll guard matters: the loop above stops at the first failed
+     * extension, so a hello whose EMS follows a failed extension is not yet
+     * known to have dropped it, and acting early would mask the real error. */
+    else if (parsedAll && isRequest && (msgType == client_hello) &&
+            (!pendingEMS) && ssl->options.haveEMS &&
+            ssl->options.handShakeDone &&
+            (ssl->options.side == WOLFSSL_SERVER_END)) {
+        WOLFSSL_MSG("Renegotiation dropped extended master secret");
+        SendAlert((WOLFSSL*)ssl, alert_fatal, handshake_failure);
+        WOLFSSL_ERROR_VERBOSE(EXT_MASTER_SECRET_NEEDED_E);
+        return EXT_MASTER_SECRET_NEEDED_E;
+    }
+#endif
+#endif
+
+#if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY) && \
+    !defined(NO_WOLFSSL_SERVER)
+    /* RFC 7366 3.1 Table 1 makes encrypt-then-MAC to MAC-then-encrypt an
+     * error, and says so again in the text: "implementations MUST NOT
+     * renegotiate a downgrade from encrypt-then-MAC to MAC-then-encrypt."
+     *
+     * startedETMRead is the live read epoch's answer, set from encThenMac as
+     * each side is keyed, so it still describes the session being renegotiated
+     * after ResetHandshakeStateForReneg() has cleared encThenMac for the new
+     * hello to decide.
+     *
+     * Refused whatever suite the renegotiation goes on to pick. 3.1 asks
+     * implementations to "retain the current session state across all
+     * rehandshakes", because the downgrade is an error even when reached by
+     * way of an AEAD suite in between - and the suite is not chosen until
+     * after this. A client that wants an AEAD suite can keep offering the
+     * extension; it is ignored for AEAD.
+     *
+     * Same parsedAll guard as the extended master secret check: a hello whose
+     * encrypt_then_mac follows an extension that failed to parse is not yet
+     * known to have dropped it. Stands on its own rather than extending that
+     * if/else chain, which is compiled out without HAVE_EXTENDED_MASTER. */
+    if (parsedAll && isRequest && (msgType == client_hello) &&
+            (!pendingETM) && ssl->options.startedETMRead &&
+            ssl->options.handShakeDone &&
+            (ssl->options.side == WOLFSSL_SERVER_END)) {
+        WOLFSSL_MSG("Renegotiation dropped encrypt-then-MAC");
+        SendAlert((WOLFSSL*)ssl, alert_fatal, handshake_failure);
+        WOLFSSL_ERROR_VERBOSE(ENCRYPT_THEN_MAC_NEEDED_E);
+        return ENCRYPT_THEN_MAC_NEEDED_E;
+    }
 #endif
 #if defined(WOLFSSL_TLS13) && !defined(NO_PSK)
     if (IsAtLeastTLSv1_3(ssl->version) && msgType == server_hello &&
@@ -20565,9 +21257,18 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
     }
 #endif
 #if defined(WOLFSSL_TLS13) && defined(HAVE_SUPPORTED_CURVES)
-    /* RFC 8446 Section 9.2: ClientHello with KeyShare must
-     * contain SupportedGroups and vice-versa. */
-    if (IsAtLeastTLSv1_3(ssl->version) && msgType == client_hello && isRequest) {
+    /* RFC 9846 9.2: a ClientHello with KeyShare must contain SupportedGroups
+     * and vice versa.
+     *
+     * parsedAll is the difference between "this extension was absent" and "we
+     * never got far enough to see it": the loop above stops on the first
+     * extension that fails to parse, so the seenType bits are only
+     * authoritative when every byte was consumed. Acting on them regardless
+     * means answering missing_extension for a hello that did carry the
+     * extension, masking the real parse error - and an unexamined tail needs
+     * only 4 bytes to hold one, so absence cannot be inferred. */
+    if (parsedAll && IsAtLeastTLSv1_3(ssl->version) &&
+            (msgType == client_hello) && isRequest) {
         int hasKeyShare = !IS_OFF(seenType, TLSX_ToSemaphore(TLSX_KEY_SHARE));
         int hasSupportedGroups = !IS_OFF(seenType,
             TLSX_ToSemaphore(TLSX_SUPPORTED_GROUPS));

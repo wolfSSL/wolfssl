@@ -29,6 +29,9 @@
 #endif
 
 #include <wolfssl/ssl.h>
+/* wolfSSL_PEM_read_bio_PrivateKey() is declared here, not in ssl.h, and
+ * ssl.h only reaches this header in some builds. */
+#include <wolfssl/openssl/pem.h>
 #include <wolfssl/internal.h>
 #ifdef WOLF_CRYPTO_CB
     #include <wolfssl/wolfcrypt/cryptocb.h>
@@ -1905,10 +1908,10 @@ int test_wolfSSL_cert_setup_cb_ret(void)
      * reports: 0 means the handshake is expected to complete, and -1 means
      * only that it must fail.
      *
-     * A negative callback return makes the wrapper report
-     * WOLFSSL_ERROR_WANT_X509_LOOKUP, which is a positive value and so does
-     * not reach wolfSSL_get_error(). Only the failure is checked for that
-     * case rather than the code that happens to surface. */
+     * A negative callback return makes the wrapper report the deferral, which
+     * is not a failure the handshake ends on. Only the failure is checked for
+     * that case rather than the code that happens to surface;
+     * test_wolfSSL_cert_setup_cb_shutdown() pins the code itself. */
     static const struct {
         int cbRet;
         int err;
@@ -1962,6 +1965,207 @@ int test_wolfSSL_cert_setup_cb_ret(void)
         wolfSSL_CTX_free(ctx_s);
     }
     test_ssl_cert_setup_ret = 1;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* wolfSSL_shutdown() must not abort a handshake that is only waiting for a
+ * certificate callback to be called again.
+ *
+ * CertSetupCbWrapper() and CompleteCertificateRequest() report a deferral as
+ * the negative WOLFSSL_ERROR_WANT_X509_LOOKUP_E, because every caller tests
+ * the return for < 0 to spot an error. wolfssl_handshake_failed() exempted
+ * only the positive wolfSSL_get_error() value, which nothing stores in
+ * ssl->error, so a shutdown while a callback was deferring was classed as a
+ * failed handshake: the "still in init" guard was skipped, close_notify went
+ * out, and a handshake that could still have completed was over.
+ *
+ * Algorithm:
+ *  1. Defer the callback and drive the server until it asks to be called
+ *     again.
+ *  2. Shut down. It must refuse without sending close_notify.
+ *  3. Let the callback succeed and finish the handshake, which is only
+ *     possible if step 2 left the connection alone.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_cert_setup_cb_shutdown(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_SETUP_CB) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_TLS)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    /* 1. Defer the callback and drive the server until it asks again. */
+    test_ssl_cert_setup_ret = -1;
+    test_ssl_cert_setup_calls = 0;
+    ExpectNotNull(ctx_s);
+    if (EXPECT_SUCCESS()) {
+        wolfSSL_CTX_set_cert_cb(ctx_s, test_ssl_cert_setup_cb, NULL);
+    }
+
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, 0), WOLFSSL_ERROR_WANT_X509_LOOKUP);
+    ExpectIntGT(test_ssl_cert_setup_calls, 0);
+
+    /* 2. The shutdown is refused, and nothing goes on the wire. */
+    ExpectIntEQ(wolfSSL_shutdown(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(ssl_s->options.sentNotify, 0);
+        ExpectIntEQ(ssl_s->options.shutdownDone, 0);
+    }
+
+    /* 3. The handshake still completes. */
+    test_ssl_cert_setup_ret = 1;
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    test_ssl_cert_setup_ret = 1;
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Guarded to match its only caller, test_wolfSSL_client_cert_cb_retry(). */
+#if defined(WOLFSSL_CERT_SETUP_CB) && defined(OPENSSL_EXTRA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_CERTS) && !defined(NO_BIO) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH)
+static int test_ssl_cert_client_retry_calls = 0;
+
+/* Client certificate callback that defers once and then supplies a
+ * certificate, the way OpenSSL's SSL_CTX_set_client_cert_cb(3) describes: a
+ * negative return suspends the handshake and the next call to the handshake
+ * function calls the callback again.
+ *
+ * @param [in]  ssl   SSL/TLS object. Unused.
+ * @param [out] x509  Certificate to use.
+ * @param [out] pkey  Private key to use.
+ * @return  -1 on the first call, to ask to be called again.
+ * @return  1 once the certificate and key have been handed over.
+ * @return  0 when they could not be loaded.
+ */
+static int test_ssl_cert_client_cert_retry_cb(WOLFSSL* ssl,
+    WOLFSSL_X509** x509, WOLFSSL_EVP_PKEY** pkey)
+{
+    WOLFSSL_X509* cert = NULL;
+    WOLFSSL_EVP_PKEY* key = NULL;
+    WOLFSSL_BIO* bio = NULL;
+
+    (void)ssl;
+
+    test_ssl_cert_client_retry_calls++;
+    if (test_ssl_cert_client_retry_calls == 1) {
+        /* Nothing to offer yet - come back. */
+        return -1;
+    }
+
+    cert = wolfSSL_X509_load_certificate_file(cliCertFile,
+        TEST_CERT_FILETYPE);
+    if (cert == NULL)
+        return 0;
+
+    bio = wolfSSL_BIO_new_file(cliKeyFile, "rb");
+    if (bio != NULL) {
+        key = wolfSSL_PEM_read_bio_PrivateKey(bio, NULL, NULL, NULL);
+        wolfSSL_BIO_free(bio);
+    }
+    if (key == NULL) {
+        wolfSSL_X509_free(cert);
+        return 0;
+    }
+
+    /* The library takes it from here and frees both. */
+    *x509 = cert;
+    *pkey = key;
+    return 1;
+}
+#endif
+
+/* Test that a client certificate callback which defers is asked again.
+ *
+ * The callback is consulted while the CertificateRequest is handled. That
+ * message is marked received as it is parsed and is never replayed, so the
+ * second call has to come from the retry block in wolfSSL_connect(). When the
+ * callback was only reached from DoCertificateRequest() the retry ran the tail
+ * of that function without it: no certificate had been loaded, so the client
+ * sent a blank Certificate message after the application had been told to try
+ * again. The server here insists on a certificate, so that outcome fails the
+ * handshake rather than passing quietly.
+ *
+ * @return  TEST_SUCCESS on success.
+ */
+int test_wolfSSL_client_cert_cb_retry(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_SETUP_CB) && defined(OPENSSL_EXTRA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_RSA) && !defined(NO_TLS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_CERTS) && !defined(NO_BIO) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH)
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_X509* peer = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+
+    /* The server asks for a client certificate and will not settle for a blank
+     * Certificate message. */
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER |
+        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+
+    /* The client holds no certificate of its own: the callback is the only
+     * source, and it defers the first time it is asked. */
+    test_ssl_cert_client_retry_calls = 0;
+    wolfSSL_CTX_set_client_cert_cb(ctx_c, test_ssl_cert_client_cert_retry_cb);
+
+    /* ClientHello. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_WANT_READ);
+    /* ServerHello .. CertificateRequest .. ServerHelloDone. */
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, 0), WOLFSSL_ERROR_WANT_READ);
+
+    /* The client reads the CertificateRequest, the callback defers, and the
+     * handshake stops with the OpenSSL-style code for it. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_WANT_X509_LOOKUP);
+    ExpectIntEQ(test_ssl_cert_client_retry_calls, 1);
+
+    /* Retrying asks the callback a second time; it now has a certificate. */
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(test_ssl_cert_client_retry_calls, 2);
+
+    /* What the callback supplied is what the server received, not a blank
+     * Certificate message. */
+    ExpectNotNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+    wolfSSL_X509_free(peer);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }
