@@ -173,6 +173,21 @@ WOLFSSL_LOCAL int sp_ModExp_3072(const mp_int* base, const mp_int* exp,
 WOLFSSL_LOCAL int sp_ModExp_4096(const mp_int* base, const mp_int* exp,
     const mp_int* mod, mp_int* res);
 
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(6,0,0) && FIPS_VERSION3_LT(8,0,0)
+/* SP code in FIPS < v8 bundles only has the versions without a length, so
+ * every caller's _ex call maps to the plain form, dropping the fixed-length
+ * hint.  (Same shim as sp_int.c's sp_int-typed declarations.) */
+#define sp_ModExp_1024_ex(base, exp, bits, mod, res) \
+    sp_ModExp_1024(base, exp, mod, res)
+#define sp_ModExp_1536_ex(base, exp, bits, mod, res) \
+    sp_ModExp_1536(base, exp, mod, res)
+#define sp_ModExp_2048_ex(base, exp, bits, mod, res) \
+    sp_ModExp_2048(base, exp, mod, res)
+#define sp_ModExp_3072_ex(base, exp, bits, mod, res) \
+    sp_ModExp_3072(base, exp, mod, res)
+#define sp_ModExp_4096_ex(base, exp, bits, mod, res) \
+    sp_ModExp_4096(base, exp, mod, res)
+#else
 WOLFSSL_LOCAL int sp_ModExp_1024_ex(const mp_int* base, const mp_int* exp,
     int bits, const mp_int* mod, mp_int* res);
 WOLFSSL_LOCAL int sp_ModExp_1536_ex(const mp_int* base, const mp_int* exp,
@@ -183,6 +198,7 @@ WOLFSSL_LOCAL int sp_ModExp_3072_ex(const mp_int* base, const mp_int* exp,
     int bits, const mp_int* mod, mp_int* res);
 WOLFSSL_LOCAL int sp_ModExp_4096_ex(const mp_int* base, const mp_int* exp,
     int bits, const mp_int* mod, mp_int* res);
+#endif /* HAVE_FIPS && FIPS_VERSION3_GE(6,0,0) && FIPS_VERSION3_LT(8,0,0) */
 
 #endif /* HAVE_FIPS_VERSION && HAVE_FIPS_VERSION == 2 && !WOLFSSL_SP_ARM[32|64]_ASM */
 
