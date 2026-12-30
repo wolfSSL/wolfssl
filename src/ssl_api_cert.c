@@ -2659,8 +2659,7 @@ VerifyCallback wolfSSL_CTX_get_verify_callback(WOLFSSL_CTX* ctx)
 /* Get the verification mode set on the object.
  *
  * WOLFSSL_VERIFY_CLIENT_ONCE is never reported: wolfSSL_set_verify() accepts
- * and ignores it rather than storing it. Neither is WOLFSSL_VERIFY_DEFAULT -
- * it clears every option, so a mode of 0 is returned for it.
+ * and ignores it. With no flags set, it reports the effective mode.
  *
  * @param [in] ssl  SSL/TLS object.
  * @return  Bitmask of WOLFSSL_VERIFY_* flags on success.
@@ -2695,6 +2694,14 @@ int wolfSSL_get_verify_mode(const WOLFSSL* ssl)
             mode |= WOLFSSL_VERIFY_POST_HANDSHAKE;
         }
         #endif
+        if (mode == 0) {
+            if (ssl->options.side == WOLFSSL_CLIENT_END)
+                mode = WOLFSSL_VERIFY_PEER;
+            else if (ssl->options.side == WOLFSSL_SERVER_END)
+                mode = WOLFSSL_VERIFY_NONE;
+            else
+                mode = WOLFSSL_VERIFY_DEFAULT;
+        }
     }
 
     WOLFSSL_LEAVE("wolfSSL_get_verify_mode", mode);
@@ -2704,9 +2711,8 @@ int wolfSSL_get_verify_mode(const WOLFSSL* ssl)
 /* Get the verification mode set on the context.
  *
  * WOLFSSL_VERIFY_CLIENT_ONCE is never reported: wolfSSL_CTX_set_verify()
- * accepts and ignores it rather than storing it. Neither is
- * WOLFSSL_VERIFY_DEFAULT - it clears every option, so a mode of 0 is
- * returned for it.
+ * accepts and ignores it. With no flags set, it reports the effective
+ * mode.
  *
  * @param [in] ctx  SSL/TLS context object.
  * @return  Bitmask of WOLFSSL_VERIFY_* flags on success.
@@ -2741,6 +2747,14 @@ int wolfSSL_CTX_get_verify_mode(const WOLFSSL_CTX* ctx)
             mode |= WOLFSSL_VERIFY_POST_HANDSHAKE;
         }
         #endif
+        if (mode == 0) {
+            if (ctx->method->side == WOLFSSL_CLIENT_END)
+                mode = WOLFSSL_VERIFY_PEER;
+            else if (ctx->method->side == WOLFSSL_SERVER_END)
+                mode = WOLFSSL_VERIFY_NONE;
+            else
+                mode = WOLFSSL_VERIFY_DEFAULT;
+        }
     }
 
     WOLFSSL_LEAVE("wolfSSL_CTX_get_verify_mode", mode);
