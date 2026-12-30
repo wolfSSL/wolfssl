@@ -27845,7 +27845,8 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     int    isEarlyData = ssl->options.tls1_3 &&
                          ssl->options.handShakeDone == 0 &&
                          ssl->options.side == WOLFSSL_SERVER_END;
-    int    acceptEarlyData = ssl->earlyData != no_early_data &&
+    /* Offered early data is only decrypted once it has been accepted. */
+    int    acceptEarlyData = ssl->earlyData == process_early_data &&
                          ssl->options.clientState == CLIENT_HELLO_COMPLETE;
 #endif
 
@@ -27877,8 +27878,7 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     }
     else if (isEarlyData && !acceptEarlyData) {
         /* DTLS drops rejected early data without counting it. */
-        if (!ssl->options.dtls && ssl->options.serverState ==
-                                         SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
+        if (!ssl->options.dtls) {
             int ret = CountSkippedEarlyData(ssl, msgSz, IsEncryptionOn(ssl, 0),
                                             sniff);
             if (ret != 0)
