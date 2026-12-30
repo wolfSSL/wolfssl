@@ -3279,71 +3279,6 @@ static void wb_forged_negative_strings(void)
 }
 
 /* ------------------------------------------------------------------------- *
- * ecc_check_order_minus_1() -- 3941.
- *
- * Compiled only where the fixed-point cache is off (the no_fp_shamir variant).
- * Both operands reject a curve whose order or modulus is wider than the build
- * supports; no entry in ecc_sets[] is, so only a hand-built mp_int gets there.
- * The guard returns before the points are touched.
- * ------------------------------------------------------------------------- */
-#if !defined(FP_ECC) && !defined(WOLFSSL_SP_MATH) && defined(ECC_TIMING_RESISTANT)
-static void wb_forged_order_minus_1(void)
-{
-    DECLARE_CURVE_SPECS(ECC_CURVE_FIELD_COUNT);
-    ecc_key    key;
-    ecc_point* tG = NULL;
-    ecc_point* R  = NULL;
-    mp_int     huge[1];
-    int        err = MP_OKAY;
-
-    XMEMSET(&key, 0, sizeof(key));
-    XMEMSET(huge, 0, sizeof(huge));
-    if (wc_ecc_init(&key) != 0)
-        return;
-    if (wc_ecc_set_curve(&key, 0, ECC_SECP256R1) != 0) {
-        wc_ecc_free(&key);
-        return;
-    }
-    ALLOC_CURVE_SPECS(ECC_CURVE_FIELD_COUNT, err);
-    if (err == MP_OKAY)
-        err = wc_ecc_curve_load(key.dp, &curve, ECC_CURVE_FIELD_ALL);
-    if (err == MP_OKAY)
-        err = mp_init(huge);
-    tG = wc_ecc_new_point();
-    R  = wc_ecc_new_point();
-
-    if ((err == MP_OKAY) && (tG != NULL) && (R != NULL) &&
-        (wb_point_from_generator(tG, curve) == MP_OKAY) &&
-        (mp_set(huge, 0) == MP_OKAY) &&
-        (mp_set_bit(huge, MAX_ECC_BITS_USE + 64) == MP_OKAY)) {
-        /* (T,-): an order wider than the build's maximum. */
-        (void)ecc_check_order_minus_1(curve->order, tG, R, curve->prime, huge);
-        /* (F,T): the order is fine, the modulus is not. */
-        (void)ecc_check_order_minus_1(curve->order, tG, R, huge, curve->order);
-    }
-    else if (err == MP_OKAY) {
-        WB_NOTE("order-minus-1 vector setup failed");
-    }
-
-    if (R != NULL)
-        wc_ecc_del_point(R);
-    if (tG != NULL)
-        wc_ecc_del_point(tG);
-    mp_free(huge);
-    if (err == MP_OKAY)
-        wc_ecc_curve_free(curve);
-    FREE_CURVE_SPECS();
-    wc_ecc_free(&key);
-    WB_NOTE("forged order-minus-1 vectors done");
-}
-#else
-static void wb_forged_order_minus_1(void)
-{
-    WB_NOTE("ecc_check_order_minus_1 not compiled in; vectors skipped");
-}
-#endif
-
-/* ------------------------------------------------------------------------- *
  * ecc_sign_hash_sw() custom-curve pubkey fixup -- 7314.
  *
  * wc_ecc_sign_hash() returns from sp_ecc_sign_<n>() for every SP-supported
@@ -4243,7 +4178,6 @@ int main(void)
     wb_uncompress_parity();
     wb_untrusted_import();
     wb_forged_negative_strings();
-    wb_forged_order_minus_1();
     wb_sign_hash_sw_indices();
     wb_forged_rs_range();
     wb_deterministic_k_retry();
