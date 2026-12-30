@@ -18594,6 +18594,13 @@ wolfSSL_accept_TLSv13(WOLFSSL* ssl);
     per-SSL equivalent) with a non-zero value to opt in.
     It is recommended that the number of early data bytes be kept as low as
     practically possible in the application.
+    A TLS server also limits the early data that it rejects and skips, and the
+    handshake fails with TOO_MUCH_EARLY_DATA when a client sends more. When the
+    server resumes from the client's ticket, the limit stored in the ticket
+    applies instead of this one, so lowering the limit does not affect tickets
+    already issued. When it does not resume, this limit applies, and a limit of
+    zero refuses any early data sent. A DTLS server drops rejected early data
+    without counting it.
 
     \param [in,out] ctx a pointer to a WOLFSSL_CTX structure, created
     with wolfSSL_CTX_new().
@@ -18635,6 +18642,13 @@ int  wolfSSL_CTX_set_max_early_data(WOLFSSL_CTX* ctx,
     not send any early data.
     It is recommended that the number of early data bytes be kept as low as
     practically possible in the application.
+    A TLS server also limits the early data that it rejects and skips, and the
+    handshake fails with TOO_MUCH_EARLY_DATA when a client sends more. When the
+    server resumes from the client's ticket, the limit stored in the ticket
+    applies instead of this one, so lowering the limit does not affect tickets
+    already issued. When it does not resume, this limit applies, and a limit of
+    zero refuses any early data sent. A DTLS server drops rejected early data
+    without counting it.
 
     \param [in,out] ssl a pointer to a WOLFSSL structure, created using wolfSSL_new().
     \param [in] sz the amount of early data to accept from client in bytes.

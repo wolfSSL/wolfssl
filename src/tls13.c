@@ -18700,12 +18700,28 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
         case TLS13_ACCEPT_CLIENT_HELLO_DONE :
             if (ssl->options.serverState ==
                                           SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
-            #if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA)
-                /* RFC 9001 Section 4.6.2: HRR always rejects 0-RTT. */
-                if (WOLFSSL_IS_QUIC(ssl)) {
-                    ssl->earlyData = no_early_data;
-                    TLSX_Remove(&ssl->extensions, TLSX_EARLY_DATA, ssl->heap);
+            #ifdef WOLFSSL_EARLY_DATA
+                /* RFC 8446 Section 4.2.10, RFC 9001 Section 4.6.2: HRR always
+                 * rejects 0-RTT. */
+                ssl->earlyData = no_early_data;
+                TLSX_Remove(&ssl->extensions, TLSX_EARLY_DATA, ssl->heap);
+                if (ssl->earlyDataStatus == WOLFSSL_EARLY_DATA_ACCEPTED)
+                    ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_REJECTED;
+                /* Discard early data decrypted but not yet read. */
+                if (ssl->buffers.clearOutputBuffer.length > 0) {
+                    ForceZero(ssl->buffers.clearOutputBuffer.buffer,
+                              ssl->buffers.clearOutputBuffer.length);
+                    ssl->buffers.clearOutputBuffer.buffer = NULL;
+                    ssl->buffers.clearOutputBuffer.length = 0;
                 }
+                /* The second ClientHello is plaintext: stop using the early
+                 * data keys. DTLS goes by the epoch of the record instead. */
+                if (!ssl->options.dtls)
+                    ssl->keys.encryptionOn = 0;
+            #ifdef WOLFSSL_DTLS13
+                else
+                    wolfssl_local_Dtls13DropEarlyDataEpoch(ssl);
+            #endif
             #endif
                 if ((ssl->error = SendTls13ServerHello(ssl,
                                                    hello_retry_request)) != 0) {

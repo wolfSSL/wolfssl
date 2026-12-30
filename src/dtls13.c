@@ -2547,6 +2547,22 @@ struct Dtls13Epoch* Dtls13GetEpoch(WOLFSSL* ssl, w64wrapper epochNumber)
     return NULL;
 }
 
+#ifdef WOLFSSL_EARLY_DATA
+/* Forget the early data keys so that records protected with them are dropped.
+ */
+void wolfssl_local_Dtls13DropEarlyDataEpoch(WOLFSSL* ssl)
+{
+    Dtls13Epoch* e;
+
+    e = Dtls13GetEpoch(ssl, w64From32(0x0, DTLS13_EPOCH_EARLYDATA));
+    if (e != NULL) {
+        if (ssl->dtls13DecryptEpoch == e)
+            ssl->dtls13DecryptEpoch = NULL;
+        ForceZero(e, sizeof(*e));
+    }
+}
+#endif /* WOLFSSL_EARLY_DATA */
+
 void Dtls13SetOlderEpochSide(WOLFSSL* ssl, w64wrapper epochNumber,
                                     int side)
 {
