@@ -61,6 +61,9 @@ int test_wolfSSL_max_send_fragment_write_dup(void);
 int test_wolfSSL_write_dup_max_fragment(void);
 int test_wolfSSL_get_error_bad_record(void);
 int test_wolfSSL_write_retry_flushed(void);
+int test_wolfSSL_bad_record_alert_side(void);
+int test_wolfSSL_bad_record_alert_shutdown_retry(void);
+int test_wolfSSL_bad_record_alert_quiet_retry(void);
 
 #define TEST_SSL_RW_DECLS                                                      \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_send),                          \
@@ -104,6 +107,10 @@ int test_wolfSSL_write_retry_flushed(void);
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_max_send_fragment_write_dup),   \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_write_dup_max_fragment),        \
         TEST_DECL_GROUP("ssl_rw", test_wolfSSL_get_error_bad_record),          \
-        TEST_DECL_GROUP("ssl_rw", test_wolfSSL_write_retry_flushed)
+        TEST_DECL_GROUP("ssl_rw", test_wolfSSL_write_retry_flushed),           \
+        TEST_DECL_GROUP("ssl_rw", test_wolfSSL_bad_record_alert_side),         \
+        TEST_DECL_GROUP("ssl_rw",                                              \
+            test_wolfSSL_bad_record_alert_shutdown_retry),                     \
+        TEST_DECL_GROUP("ssl_rw", test_wolfSSL_bad_record_alert_quiet_retry)
 
 #endif /* TESTS_API_SSL_RW_H */
