@@ -14705,8 +14705,9 @@ int test_tls13_early_data_skip_limit(void)
 /* The server accepts the ticket of the first ClientHello and then sends a
  * HelloRetryRequest. The 0-RTT record arrives in the same datagram as the first
  * ClientHello or, when 'late', after the second one. Either way it is rejected
- * and must not be given to the application. */
-static int test_dtls13_hrr_early_data_rejected_once(int late)
+ * and must not be given to the application, nor count against the limit in the
+ * ticket, 'ticketMax'. */
+static int test_dtls13_hrr_early_data_rejected_once(int late, word32 ticketMax)
 {
     EXPECT_DECLS;
     struct test_memio_ctx test_ctx;
@@ -14728,7 +14729,7 @@ static int test_dtls13_hrr_early_data_rejected_once(int late)
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
-    (void)wolfSSL_set_max_early_data(ssl_s, 4096);
+    (void)wolfSSL_set_max_early_data(ssl_s, ticketMax);
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
     ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
@@ -14742,6 +14743,10 @@ static int test_dtls13_hrr_early_data_rejected_once(int late)
     /* Without a cookie the server keeps state from the first ClientHello. */
     ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    /* Let the client send more than the ticket allows. */
+    if (EXPECT_SUCCESS()) {
+        ssl_c->session->maxEarlyDataSz = 4096;
+    }
     ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
         &written), (int)sizeof(early));
@@ -14800,8 +14805,15 @@ int test_dtls13_hrr_early_data_rejected(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_DTLS13_HRR_EARLY_DATA
-    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(0), TEST_SUCCESS);
-    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(0, 4096),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(1, 4096),
+        TEST_SUCCESS);
+    /* More early data than the ticket allows is dropped too. */
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(0,
+        TEST_HRR_EARLY_DATA_SZ - 1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(1,
+        TEST_HRR_EARLY_DATA_SZ - 1), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
 }

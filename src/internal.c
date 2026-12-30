@@ -27847,9 +27847,14 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
 #endif
 
 #if defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_DTLS13)
-    if (ssl->options.tls1_3 && ssl->options.dtls)
+    if (ssl->options.tls1_3 && ssl->options.dtls) {
         isEarlyData = isEarlyData && w64Equal(ssl->keys.curEpoch64,
                 w64From32(0x0, DTLS13_EPOCH_EARLYDATA));
+        /* A record in the same datagram as the ClientHello gets here before
+         * the HRR rejecting it is sent. */
+        if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE)
+            acceptEarlyData = 0;
+    }
 #endif
 #ifdef WOLFSSL_DTLS13
     /* Application data should never appear in epoch 0 or 2 */
