@@ -7,6 +7,7 @@ Support for the ESP32 on-board cryptographic hardware acceleration for symmetric
 * ESP32S3 - Supported
 * ESP32C2 - Software only (contact support to request hardware acceleration)
 * ESP32C3 - Supported
+* ESP32C5 - Software only (contact support to request hardware acceleration)
 * ESP32C6 - Supported
 * ESP32H2 - Software only (contact support to request hardware acceleration)
 
