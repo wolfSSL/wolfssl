@@ -14796,8 +14796,9 @@ static int test_tls13_early_data_buffered_once(int readAhead, int sameCtx,
     char early[TEST_HRR_EARLY_DATA_SZ];
     char msgs[4096];
     char buf[128];
-    int chSz = (int)sizeof(msgs);
-    int recSz = 0;
+    int len = 0;
+    int sz = 0;
+    int rec = 0;
     int written = 0;
     int earlyRead = 0;
     int total = 0;
@@ -14832,29 +14833,33 @@ static int test_tls13_early_data_buffered_once(int readAhead, int sameCtx,
     ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
         &written), (int)sizeof(early));
 
-    /* Put the ClientHello and the record together. */
-    ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, msgs, &chSz, 0), 0);
-    if (EXPECT_SUCCESS()) {
-        recSz = (int)sizeof(msgs) - chSz;
-        ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, msgs + chSz, &recSz,
-            1), 0);
-        if (plain) {
-            recSz = (int)sizeof(plainRec) - 1;
-            XMEMCPY(msgs + chSz, plainRec, (size_t)recSz);
-        }
+    /* Put everything sent together. The 0-RTT record comes last and may follow
+     * a ChangeCipherSpec or be in the same message as the ClientHello. */
+    while (EXPECT_SUCCESS() && test_ctx.s_msg_count > 0) {
+        sz = (int)sizeof(msgs) - len;
+        ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, msgs + len, &sz, 0),
+            0);
+        ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, 0), 0);
+        len += sz;
     }
-    ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, 1), 0);
-    ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, 0), 0);
+    while (EXPECT_SUCCESS() && rec + RECORD_HEADER_SZ < len &&
+            msgs[rec] != application_data) {
+        rec += RECORD_HEADER_SZ + (((byte)msgs[rec + 3] << 8) |
+                                    (byte)msgs[rec + 4]);
+    }
+    ExpectIntLT(rec + RECORD_HEADER_SZ, len);
+    if (EXPECT_SUCCESS() && plain) {
+        XMEMCPY(msgs + rec, plainRec, sizeof(plainRec) - 1);
+        len = rec + (int)sizeof(plainRec) - 1;
+    }
     if (readAhead) {
 #ifdef WOLFSSL_TLS_READ_AHEAD
         ExpectIntEQ(wolfSSL_set_read_ahead(ssl_s, 1), WOLFSSL_SUCCESS);
 #endif
-        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, msgs,
-            chSz + recSz), 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, msgs, len), 0);
     }
     else {
-        ExpectIntEQ(wolfSSL_inject(ssl_s, msgs, chSz + recSz),
-            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_inject(ssl_s, msgs, len), WOLFSSL_SUCCESS);
     }
 
     for (i = 0; EXPECT_SUCCESS() && !wolfSSL_is_init_finished(ssl_s) &&
