@@ -2021,6 +2021,54 @@ int test_wolfssl_local_MatchUriNameConstraint(void)
     ExpectIntEQ(wolfssl_local_MatchUriNameConstraint("abc://host.com", 5,
                 "host.com", 8), 0);
 
+    /* RFC 3986 3.2.1: userinfo ends at the only unescaped '@'. An authority
+     * with another '@', a '[' or a backslash before it is ambiguous: other
+     * parsers pick a different host, so it must not match. */
+    ExpectIntEQ(uriNC("https://user@good.example.com:443@evil.com/",
+                "good.example.com"), 0);
+    ExpectIntEQ(uriNC("https://user@good.example.com:443@evil.com/",
+                "evil.com"), 0);
+    ExpectIntEQ(uriNC("https://user@good.example.com:443@[::1]/",
+                "good.example.com"), 0);
+    ExpectIntEQ(uriNC("https://a@b@host.com/",        "host.com"), 0);
+    ExpectIntEQ(uriNC("https://good.example.com\\@evil.com/",
+                "evil.com"), 0);
+    ExpectIntEQ(uriNC("https://good.example.com\\@evil.com/",
+                "good.example.com"), 0);
+    ExpectIntEQ(uriNC("https://[::1]@host.com/",      "host.com"), 0);
+    /* Valid userinfo: ':', sub-delims, unreserved and escapes. */
+    ExpectIntEQ(uriNC("https://good.example.com:443@evil.com/",
+                "evil.com"), 1);
+    ExpectIntEQ(uriNC("https://u!$&'()*+,;=:-._~p@host.com/",
+                "host.com"), 1);
+    ExpectIntEQ(uriNC("https://us%40er@host.com/",    "host.com"), 1);
+    ExpectIntEQ(uriNC("https://@host.com/",           "host.com"), 1);
+    ExpectIntEQ(uriNC("https://user@host.com?a@b",    "host.com"), 1);
+    ExpectIntEQ(uriNC("https://host.com/x@evil.com",  "host.com"), 1);
+    ExpectIntEQ(uriNC("https://host.com#x@evil.com",  "host.com"), 1);
+    /* Malformed escapes in userinfo. */
+    ExpectIntEQ(uriNC("https://u%4@host.com/",        "host.com"), 0);
+    ExpectIntEQ(uriNC("https://u%G1@host.com/",       "host.com"), 0);
+    ExpectIntEQ(uriNC("https://u%4G@host.com/",       "host.com"), 0);
+    /* No host after the userinfo. */
+    ExpectIntEQ(uriNC("https://user@/",               "host.com"), 0);
+    ExpectIntEQ(uriNC("https://user@",                "host.com"), 0);
+    ExpectIntEQ(uriNC("https://:80/",                 "host.com"), 0);
+    ExpectIntEQ(uriNC("https://user@:80/",            "host.com"), 0);
+
+    /* RFC 3986 3.2.3: port = *DIGIT. */
+    ExpectIntEQ(uriNC("https://host.com:/",           "host.com"), 1);
+    ExpectIntEQ(uriNC("https://host.com:",            "host.com"), 1);
+    ExpectIntEQ(uriNC("https://host.com:443?q",       "host.com"), 1);
+    ExpectIntEQ(uriNC("https://good.example.com:44a3/",
+                "good.example.com"), 0);
+    ExpectIntEQ(uriNC("https://good.example.com:443x/",
+                "good.example.com"), 0);
+    ExpectIntEQ(uriNC("https://host.com:+80/",        "host.com"), 0);
+    ExpectIntEQ(uriNC("https://host.com:80:80/",      "host.com"), 0);
+    ExpectIntEQ(uriNC("https://good.example.com:[::1]/",
+                "good.example.com"), 0);
+
     /* A single trailing dot is the absolute-FQDN marker: "host.com." and
      * "host.com" denote the same host and must compare equal, matching the
      * DNS name-constraint path. */
