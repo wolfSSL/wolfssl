@@ -232,15 +232,20 @@
         #define WOLFSSL_NO_ML_KEM_768
         #define NO_SESSION_CACHE
     #else
-        /* Only needed for older wolfssl versions, see wc_mlkem.h */
-        #define WOLFSSL_KYBER1024
-        /* optional alternative sizes:    */
-        /* #define WOLFSSL_KYBER768       */
-        /* #define WOLFSSL_KYBER512       */
-        /* -- or disable a specific one:  */
+        /* Optionally leave out specific sizes, here or on the command line: */
         /* #define WOLFSSL_NO_ML_KEM_1024 */
         /* #define WOLFSSL_NO_ML_KEM_768  */
         /* #define WOLFSSL_NO_ML_KEM_512  */
+        /* -- and, with the original Kyber code points: */
+        /* #define WOLFSSL_NO_KYBER1024   */
+
+        /* Only needed for older wolfssl versions, see wc_mlkem.h */
+        #if !defined(WOLFSSL_NO_ML_KEM_1024) && !defined(WOLFSSL_NO_KYBER1024)
+            #define WOLFSSL_KYBER1024
+        #endif
+        /* optional alternative sizes:    */
+        /* #define WOLFSSL_KYBER768       */
+        /* #define WOLFSSL_KYBER512       */
     #endif
 #endif
 
