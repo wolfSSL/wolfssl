@@ -242,7 +242,7 @@ L_poly1305_arm32_16_loop:
 	# Store length.
 	str	r2, [sp, #20]
 	# Loop again if more message to do.
-	bgt	L_poly1305_arm32_16_loop
+	bhi	L_poly1305_arm32_16_loop
 	stm	lr, {r4, r5, r6, r7, r8}
 L_poly1305_arm32_16_done:
 	add	sp, sp, #28
@@ -565,7 +565,7 @@ L_poly1305_arm32_16_loop:
 	# Store length.
 	str	r2, [sp, #20]
 	# Loop again if more message to do.
-	bgt	L_poly1305_arm32_16_loop
+	bhi	L_poly1305_arm32_16_loop
 	stm	lr, {r4, r5, r6, r7, r8}
 L_poly1305_arm32_16_done:
 	add	sp, sp, #28
@@ -581,7 +581,7 @@ poly1305_arm32_blocks:
 	vpush	{d8-d15}
 	cmp	r2, #16
 	add	r12, r0, #16
-	bgt	L_poly1305_arm32_blocks_begin_neon
+	bhi	L_poly1305_arm32_blocks_begin_neon
 	ldm	r12, {r7, r8, r9, r10, r11}
 	b	L_poly1305_arm32_blocks_start_1
 L_poly1305_arm32_blocks_begin_neon:
@@ -601,7 +601,7 @@ L_poly1305_arm32_blocks_begin_neon:
 	add	r3, r0, #0x7c
 	vldm.32	r3, {d20-d24}
 	cmp	r2, #0x40
-	bge	L_poly1305_arm32_blocks_begin_4
+	bcs	L_poly1305_arm32_blocks_begin_4
 	vshl.u32	d6, d21, #2
 	vshl.u32	d7, d22, #2
 	vshl.u32	d8, d23, #2
@@ -732,9 +732,9 @@ L_poly1305_arm32_blocks_start_4:
 	vsra.u64	d1, d0, #26
 	vand.u64	d0, d0, d31
 	cmp	r2, #0x40
-	bge	L_poly1305_arm32_blocks_start_4
+	bcs	L_poly1305_arm32_blocks_start_4
 	cmp	r2, #32
-	blt	L_poly1305_arm32_blocks_done_neon
+	blo	L_poly1305_arm32_blocks_done_neon
 L_poly1305_arm32_blocks_start_2:
 	sub	r2, #32
 	vld4.32	{d10-d13}, [r1]!

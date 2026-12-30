@@ -271,7 +271,7 @@ WC_OMIT_FRAME_POINTER void poly1305_arm32_blocks_16(Poly1305* ctx,
         /* Store length. */
         "str	%[len], [sp, #20]\n\t"
         /* Loop again if more message to do. */
-        "bgt	L_poly1305_arm32_16_loop_%=\n\t"
+        "bhi	L_poly1305_arm32_16_loop_%=\n\t"
         "stm	lr, {r4, r5, r6, r7, r8}\n\t"
         "\n"
     "L_poly1305_arm32_16_done_%=:\n\t"
@@ -642,7 +642,7 @@ WC_OMIT_FRAME_POINTER void poly1305_arm32_blocks_16(Poly1305* ctx,
         /* Store length. */
         "str	%[len], [sp, #20]\n\t"
         /* Loop again if more message to do. */
-        "bgt	L_poly1305_arm32_16_loop_%=\n\t"
+        "bhi	L_poly1305_arm32_16_loop_%=\n\t"
         "stm	lr, {r4, r5, r6, r7, r8}\n\t"
         "\n"
     "L_poly1305_arm32_16_done_%=:\n\t"
@@ -678,7 +678,7 @@ WC_OMIT_FRAME_POINTER void poly1305_arm32_blocks(Poly1305* ctx,
     __asm__ __volatile__ (
         "cmp	%[bytes], #16\n\t"
         "add	r12, %[ctx], #16\n\t"
-        "bgt	L_poly1305_arm32_blocks_begin_neon_%=\n\t"
+        "bhi	L_poly1305_arm32_blocks_begin_neon_%=\n\t"
         "ldm	r12, {r7, r8, r9, r10, r11}\n\t"
         "b	L_poly1305_arm32_blocks_start_1_%=\n\t"
         "\n"
@@ -699,7 +699,7 @@ WC_OMIT_FRAME_POINTER void poly1305_arm32_blocks(Poly1305* ctx,
         "add	r3, %[ctx], #0x7c\n\t"
         "vldm.32	r3, {d20-d24}\n\t"
         "cmp	%[bytes], #0x40\n\t"
-        "bge	L_poly1305_arm32_blocks_begin_4_%=\n\t"
+        "bcs	L_poly1305_arm32_blocks_begin_4_%=\n\t"
         "vshl.u32	d6, d21, #2\n\t"
         "vshl.u32	d7, d22, #2\n\t"
         "vshl.u32	d8, d23, #2\n\t"
@@ -832,9 +832,9 @@ WC_OMIT_FRAME_POINTER void poly1305_arm32_blocks(Poly1305* ctx,
         "vsra.u64	d1, d0, #26\n\t"
         "vand.u64	d0, d0, d31\n\t"
         "cmp	%[bytes], #0x40\n\t"
-        "bge	L_poly1305_arm32_blocks_start_4_%=\n\t"
+        "bcs	L_poly1305_arm32_blocks_start_4_%=\n\t"
         "cmp	%[bytes], #32\n\t"
-        "blt	L_poly1305_arm32_blocks_done_neon_%=\n\t"
+        "blo	L_poly1305_arm32_blocks_done_neon_%=\n\t"
         "\n"
     "L_poly1305_arm32_blocks_start_2_%=:\n\t"
         "sub	%[bytes], #32\n\t"

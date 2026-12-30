@@ -366,7 +366,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "stm	r12, {r8, r9}\n\t"
         "ldr	r12, [sp, #44]\n\t"
         "cmp	r12, #0x40\n\t"
-        "blt	L_chacha_arm32_crypt_lt_block_%=\n\t"
+        "blo	L_chacha_arm32_crypt_lt_block_%=\n\t"
         "ldr	r12, [sp, #40]\n\t"
         "ldr	lr, [sp, #36]\n\t"
         /* XOR state into 64 bytes. */
@@ -457,7 +457,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "\n"
     "L_chacha_arm32_crypt_16byte_loop_%=:\n\t"
         "cmp	%[len], #16\n\t"
-        "blt	L_chacha_arm32_crypt_word_loop_%=\n\t"
+        "blo	L_chacha_arm32_crypt_word_loop_%=\n\t"
         /* 16 bytes of state XORed into message. */
         "ldm	lr!, {r4, r5, r6, r7}\n\t"
         "ldr	r8, [%[m]]\n\t"
@@ -480,7 +480,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "\n"
     "L_chacha_arm32_crypt_word_loop_%=:\n\t"
         "cmp	%[len], #4\n\t"
-        "blt	L_chacha_arm32_crypt_byte_start_%=\n\t"
+        "blo	L_chacha_arm32_crypt_byte_start_%=\n\t"
         /* 4 bytes of state XORed into message. */
         "ldr	r4, [lr]\n\t"
         "ldr	r8, [%[m]]\n\t"
@@ -540,7 +540,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_use_over(byte* over, byte* output,
         "\n"
     "L_chacha_arm32_over_16byte_loop_%=:\n\t"
         "cmp	%[len], #16\n\t"
-        "blt	L_chacha_arm32_over_word_loop_%=\n\t"
+        "blo	L_chacha_arm32_over_word_loop_%=\n\t"
         /* 16 bytes of state XORed into message. */
         "ldr	r12, [%[over]]\n\t"
         "ldr	lr, [%[over], #4]\n\t"
@@ -567,7 +567,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_use_over(byte* over, byte* output,
         "\n"
     "L_chacha_arm32_over_word_loop_%=:\n\t"
         "cmp	%[len], #4\n\t"
-        "blt	L_chacha_arm32_over_byte_loop_%=\n\t"
+        "blo	L_chacha_arm32_over_byte_loop_%=\n\t"
         /* 4 bytes of state XORed into message. */
         "ldr	r12, [%[over]]\n\t"
         "ldr	r6, [%[input]]\n\t"
@@ -629,7 +629,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         /* Load state to encrypt */
         "vldm.32	%[ctx], {q12-q15}\n\t"
         "cmp	%[len], #0x100\n\t"
-        "blt	L_chacha_crypt_bytes_arm32_lt_256_%=\n\t"
+        "blo	L_chacha_crypt_bytes_arm32_lt_256_%=\n\t"
         "str	%[ctx], [sp, #28]\n\t"
         "\n"
     "L_chacha_crypt_bytes_arm32_start_256_%=:\n\t"
@@ -980,11 +980,11 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "sub	%[len], %[len], #0x100\n\t"
         /* Done 256-byte block */
         "cmp	%[len], #0x100\n\t"
-        "bge	L_chacha_crypt_bytes_arm32_start_256_%=\n\t"
+        "bcs	L_chacha_crypt_bytes_arm32_start_256_%=\n\t"
         "\n"
     "L_chacha_crypt_bytes_arm32_lt_256_%=:\n\t"
         "cmp	%[len], #0x80\n\t"
-        "blt	L_chacha_crypt_bytes_arm32_lt_128_%=\n\t"
+        "blo	L_chacha_crypt_bytes_arm32_lt_128_%=\n\t"
         /* Move state into vector registers */
         "veor	q8, q8, q8\n\t"
         "mov	r12, #1\n\t"
@@ -1195,7 +1195,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         /* Check if data is less than 64 bytes - store in over */
         "cmp	%[len], #0x40\n\t"
         "vadd.i32	q15, q15, q9\n\t"
-        "blt	L_chacha_crypt_bytes_arm32_lt_64_%=\n\t"
+        "blo	L_chacha_crypt_bytes_arm32_lt_64_%=\n\t"
         /* Encipher 64 bytes */
         "vld1.8	{q4-q5}, [%[m]]!\n\t"
         "vld1.8	{q6-q7}, [%[m]]!\n\t"
@@ -1219,7 +1219,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "str	r12, [%[ctx], #64]\n\t"
         /* Encipher 32 bytes */
         "cmp	%[len], #32\n\t"
-        "blt	L_chacha_crypt_bytes_arm32_lt_32_%=\n\t"
+        "blo	L_chacha_crypt_bytes_arm32_lt_32_%=\n\t"
         "vld1.8	{q4-q5}, [%[m]]!\n\t"
         "veor	q4, q4, q0\n\t"
         "veor	q5, q5, q1\n\t"
@@ -1231,7 +1231,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "\n"
     "L_chacha_crypt_bytes_arm32_lt_32_%=:\n\t"
         "cmp	%[len], #16\n\t"
-        "blt	L_chacha_crypt_bytes_arm32_lt_16_%=\n\t"
+        "blo	L_chacha_crypt_bytes_arm32_lt_16_%=\n\t"
         /* Encipher 16 bytes */
         "vld1.8	{q4}, [%[m]]!\n\t"
         "veor	q4, q4, q0\n\t"
@@ -1242,7 +1242,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "\n"
     "L_chacha_crypt_bytes_arm32_lt_16_%=:\n\t"
         "cmp	%[len], #8\n\t"
-        "blt	L_chacha_crypt_bytes_arm32_lt_8_%=\n\t"
+        "blo	L_chacha_crypt_bytes_arm32_lt_8_%=\n\t"
         /* Encipher 8 bytes */
         "vld1.8	{d8}, [%[m]]!\n\t"
         "veor	d8, d8, d0\n\t"
@@ -1253,7 +1253,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "\n"
     "L_chacha_crypt_bytes_arm32_lt_8_%=:\n\t"
         "cmp	%[len], #4\n\t"
-        "blt	L_chacha_crypt_bytes_arm32_lt_4_%=\n\t"
+        "blo	L_chacha_crypt_bytes_arm32_lt_4_%=\n\t"
         /* Encipher 8 bytes */
         "ldr	r12, [%[m]], #4\n\t"
         "vmov	r4, d0[0]\n\t"
@@ -1273,7 +1273,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_crypt_bytes(ChaCha* ctx, byte* c,
         "strb	r4, [%[c]], #1\n\t"
         "subs	%[len], %[len], #1\n\t"
         "lsr	r12, r12, #8\n\t"
-        "bgt	L_chacha_crypt_bytes_arm32loop_lt_4_%=\n\t"
+        "bhi	L_chacha_crypt_bytes_arm32loop_lt_4_%=\n\t"
         "\n"
     "L_chacha_crypt_bytes_arm32_done_%=:\n\t"
         "\n"
@@ -1368,7 +1368,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_use_over(byte* over, byte* output,
         "\n"
     "L_chacha_use_over_arm32_16byte_loop_%=:\n\t"
         "cmp	%[len], #16\n\t"
-        "blt	L_chacha_use_over_arm32_word_loop_%=\n\t"
+        "blo	L_chacha_use_over_arm32_word_loop_%=\n\t"
         /* 16 bytes of state XORed into message. */
         "vld1.8	{q0}, [%[over]]!\n\t"
         "vld1.8	{q1}, [%[input]]!\n\t"
@@ -1380,7 +1380,7 @@ WC_OMIT_FRAME_POINTER void wc_chacha_use_over(byte* over, byte* output,
         "\n"
     "L_chacha_use_over_arm32_word_loop_%=:\n\t"
         "cmp	%[len], #4\n\t"
-        "blt	L_chacha_use_over_arm32_byte_loop_%=\n\t"
+        "blo	L_chacha_use_over_arm32_byte_loop_%=\n\t"
         /* 4 bytes of state XORed into message. */
         "ldr	r12, [%[over]], #4\n\t"
         "ldr	lr, [%[input]], #4\n\t"
