@@ -239,6 +239,26 @@ Received: I hear you fa shizzle!
 
 When you want to run test project by TLS 1.3, it enables `#define WOLFSSL_TLS13` and then re-compile wolfssl and test project. It needs to add `-v 4` option to the server command above.
 
+### 7.4 TLS 1.3 PSK with the TLS client
+When `RENESAS_DEMO_PSK` in `test/src/wolfssl_simple_demo.h` together with `SIMPLE_TLS_TSIP_CLIENT` and `WOLFSSL_TLS13` is enabled, the client connects with a pre-shared key instead of certificates. The server needs PSK and X25519 support. It is built and started with the following commands:
+
+```
+$ ./configure --enable-psk --enable-curve25519
+$ make
+$ ./examples/server/server -v 4 -b -i -x -s -l TLS13-AES128-GCM-SHA256
+```
+
+The client connects twice. With X25519 the key schedule is processed by software and the connection succeeds. With P-256 the key exchange is processed by TSIP, which cannot use a PSK in the TLS 1.3 key schedule, so the client stops with `PSK_KEY_ERROR` (-333).
+
+```
+cipher : TLS13-AES128-GCM-SHA256
+PSK with X25519
+Received: I hear you fa shizzle!
+
+PSK with P-256
+ERROR SSL connect: -333
+```
+
 
 ## 8. Running test application as Server
 

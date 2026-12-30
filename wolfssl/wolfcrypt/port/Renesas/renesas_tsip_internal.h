@@ -147,7 +147,6 @@ struct TsipUserCtx_Internal {
     uint8_t EcdsaPrivKey_set:1;
     uint8_t Dhe_key_set:1;
     uint8_t SharedSecret_set:1;
-    uint8_t EarlySecret_set:1;
     uint8_t HandshakeSecret_set:1;
     uint8_t HandshakeClientTrafficKey_set:1;
     uint8_t HandshakeServerTrafficKey_set:1;

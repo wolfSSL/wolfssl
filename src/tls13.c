@@ -1484,11 +1484,6 @@ int DeriveEarlySecret(WOLFSSL* ssl)
     if (ssl == NULL || ssl->arrays == NULL) {
         return BAD_FUNC_ARG;
     }
-#if defined(WOLFSSL_RENESAS_TSIP_TLS)
-    ret = tsip_Tls13DeriveEarlySecret(ssl);
-    if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
-        return ret;
-#endif
     PRIVATE_KEY_UNLOCK();
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
     ret = Tls13_HKDF_Extract(ssl, ssl->arrays->secret, NULL, 0,

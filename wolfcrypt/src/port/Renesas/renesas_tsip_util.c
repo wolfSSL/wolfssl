@@ -398,9 +398,8 @@ int tsip_Tls13GenEccKeyPair(WOLFSSL* ssl, KeyShareEntry* kse)
     if (ret == 0) {
         ecckey = (ecc_key*)kse->key;
         ret = wc_ecc_set_curve(ecckey, kse->keyLen, curveId);
+        kse->pubKey[0] = ECC_POINT_UNCOMP;
     }
-
-    kse->pubKey[0] = ECC_POINT_UNCOMP;
 
     /* generate ecc key pair with TSIP */
     if (ret == 0) {
@@ -527,31 +526,6 @@ int tsip_Tls13GenSharedSecret(struct WOLFSSL* ssl,
     return ret;
 }
 
-int tsip_Tls13DeriveEarlySecret(struct WOLFSSL* ssl)
-{
-    int ret = 0;
-    TsipUserCtx*    tuc = NULL;
-
-    WOLFSSL_ENTER("tsip_Tls13DeriveEarlySecret");
-    if (ssl == NULL)
-        ret = BAD_FUNC_ARG;
-
-    if (ret == 0) {
-        /* get user context for TSIP */
-        tuc = ssl->RenesasUserCtx;
-        if (tuc == NULL) {
-            WOLFSSL_MSG("TsipUserCtx hasn't been set to ssl.");
-            ret = CRYPTOCB_UNAVAILABLE;
-        }
-        else {
-            tuc->internal->EarlySecret_set = 1;
-        }
-    }
-
-    WOLFSSL_LEAVE("tsip_Tls13DeriveEarlySecret", ret);
-    return ret;
-}
-
 /* derive handshake secret.
  * get pre-master secret stored in TsipUserCtx.sharedSecret13Idx.
  * Derived handshake secret is stored into TsipUserCtx.handshakeSecret13Idx
@@ -597,6 +571,13 @@ int tsip_Tls13DeriveHandshakeSecret(struct WOLFSSL* ssl)
             WOLFSSL_MSG("TSIP wasn't involved in the key-exchange.");
             ret = CRYPTOCB_UNAVAILABLE;
         }
+#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
+        /* TSIP full handshake key schedule can't include the PSK. */
+        else if (ssl->options.pskNegotiated) {
+            WOLFSSL_MSG("TSIP can't derive handshake secret with a PSK.");
+            ret = PSK_KEY_ERROR;
+        }
+#endif
     }
 
     if (ret == 0) {

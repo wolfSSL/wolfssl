@@ -262,6 +262,26 @@ Received: I hear you fa shizzle!
 
 TLS1.3で通信を行いたい場合、`#define WOLFSSL_TLS13`を有効化し、wolfSSL及びtestプロジェクトを再コンパイルします。また、サンプルサーバーの実行時に、`-v 4`オプションを追加します。
 
+### 7.4 TLS クライアントの TLS 1.3 PSK 接続
+`#define SIMPLE_TLS_TSIP_CLIENT`と`#define WOLFSSL_TLS13`に加えて、`test/src/wolfssl_simple_demo.h`の`#define RENESAS_DEMO_PSK`を有効にすると、クライアントは証明書の代わりに事前共有鍵(PSK)を使って接続します。サンプルサーバーにはPSKとX25519のサポートが必要です。下記のコマンドでビルド、実行します。
+
+```
+$ ./configure --enable-psk --enable-curve25519
+$ make
+$ ./examples/server/server -v 4 -b -i -x -s -l TLS13-AES128-GCM-SHA256
+```
+
+クライアントは2回接続します。X25519では鍵スケジュールをソフトウェアで処理し、接続は成功します。P-256では鍵交換をTSIPが処理しますが、TSIPはTLS 1.3の鍵スケジュールでPSKを使用できないため、クライアントは`PSK_KEY_ERROR` (-333) で終了します。
+
+```
+cipher : TLS13-AES128-GCM-SHA256
+PSK with X25519
+Received: I hear you fa shizzle!
+
+PSK with P-256
+ERROR SSL connect: -333
+```
+
 ### 8. サーバーとしてのtestアプリケーションの実行
 
 ### 8.1 TCP サーバーとして実行

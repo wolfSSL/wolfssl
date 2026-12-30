@@ -39,6 +39,37 @@ ER    t4_tcp_callback(ID cepid, FN fncd , VP p_parblk);
 
 static WOLFSSL_CTX *client_ctx;
 
+#ifdef RENESAS_DEMO_PSK
+#if !defined(WOLFSSL_TLS13) || defined(NO_PSK)
+    #error RENESAS_DEMO_PSK requires WOLFSSL_TLS13 and PSK
+#endif
+int client_psk_group; /* key share group, set by the caller */
+
+/* same identity and key as examples/server */
+static unsigned int client_psk_cb(WOLFSSL* ssl, const char* hint,
+        char* identity, unsigned int id_max_len, unsigned char* key,
+        unsigned int key_max_len, const char** ciphersuite)
+{
+    static const unsigned char psk[8] = {
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef
+    };
+    unsigned int i;
+
+    (void)ssl;
+    (void)hint;
+
+    if (key_max_len < 32)
+        return 0;
+
+    strncpy(identity, "Client_identity", id_max_len);
+    for (i = 0; i < 32; i++)
+        key[i] = psk[i % sizeof(psk)];
+    *ciphersuite = "TLS13-AES128-GCM-SHA256";
+
+    return 32;
+}
+#endif /* RENESAS_DEMO_PSK */
+
 #if defined(SIMPLE_TLS_TSIP_CLIENT)
 uint32_t g_encrypted_root_public_key[140];
 static   TsipUserCtx userContext;
@@ -97,7 +128,9 @@ static int getPort(char *arg)
 void wolfSSL_TLS_client_init(const char* cipherlist)
 {
 
-    #ifndef NO_FILESYSTEM
+    #if defined(RENESAS_DEMO_PSK)
+        /* no certificates */
+    #elif !defined(NO_FILESYSTEM)
         #ifdef USE_ECC_CERT
             char *cert       = "./certs/ca-ecc-cert.pem";
         #else
@@ -129,7 +162,9 @@ void wolfSSL_TLS_client_init(const char* cipherlist)
     tsip_set_callbacks(client_ctx);
     #endif
 
-    #if !defined(NO_FILESYSTEM)
+    #if defined(RENESAS_DEMO_PSK)
+    wolfSSL_CTX_set_psk_client_tls13_callback(client_ctx, client_psk_cb);
+    #elif !defined(NO_FILESYSTEM)
     if (wolfSSL_CTX_load_verify_locations(client_ctx, cert, 0) != SSL_SUCCESS) {
         printf("ERROR: can't load \"%s\"\n", cert);
         return;
@@ -185,7 +220,14 @@ void wolfSSL_TLS_client_init(const char* cipherlist)
         return;
     }
 
-#if defined(WOLFSSL_TLS13)
+#if defined(RENESAS_DEMO_PSK)
+    if (wolfSSL_CTX_set_groups(client_ctx, &client_psk_group, 1)
+                                                        != WOLFSSL_SUCCESS) {
+        wolfSSL_CTX_free(client_ctx); client_ctx = NULL;
+        printf("client can't set groups\n");
+        return;
+    }
+#elif defined(WOLFSSL_TLS13)
     if (wolfSSL_CTX_UseSupportedCurve(client_ctx, WOLFSSL_ECC_SECP256R1)
                                                         != WOLFSSL_SUCCESS) {
         wolfSSL_CTX_free(client_ctx); client_ctx = NULL;
