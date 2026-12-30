@@ -40,6 +40,8 @@
 /* #define SIMPLE_TLS_CLIENT */
 /* use TSIP Acceleration */
 /*#define SIMPLE_TLS_TSIP_CLIENT*/
+/* TLS client: connect with a TLS 1.3 PSK instead of certificates */
+/*#define RENESAS_DEMO_PSK*/
 
 /* simplest tcp server */
 /*#define SIMPLE_TCP_SERVER*/

@@ -53,6 +53,11 @@ extern "C" {
 }
 #endif
 
+#if defined(RENESAS_DEMO_PSK)
+    #include <wolfssl/ssl.h>
+    extern int client_psk_group;
+#endif
+
 #if defined(SIMPLE_TLS_TSIP_CLIENT)
     #include "key_data.h"
     #include <wolfssl/wolfcrypt/port/Renesas/renesas-tsip-crypt.h>
@@ -273,6 +278,16 @@ void main(void)
         #elif defined(SIMPLE_TLS_CLIENT) || defined(SIMPLE_TLS_TSIP_CLIENT)
             if(cipherlist_sz > 0 ) printf("cipher : %s\n", cipherlist[i]);
 
+           #if defined(RENESAS_DEMO_PSK)
+           /* X25519 is handled by software, P-256 by TSIP */
+           printf("PSK with X25519\n");
+           client_psk_group = WOLFSSL_ECC_X25519;
+           wolfSSL_TLS_client_init(cipherlist[i]);
+           wolfSSL_TLS_client();
+
+           printf("PSK with P-256\n");
+           client_psk_group = WOLFSSL_ECC_SECP256R1;
+           #endif
            wolfSSL_TLS_client_init(cipherlist[i]);
            wolfSSL_TLS_client();
         #endif
