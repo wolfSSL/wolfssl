@@ -47,6 +47,13 @@
   `--disable-recordsizelimit` (CMake `-DWOLFSSL_RECORDSIZELIMIT=no`).
   by @SparkiDev (PR 12258)
 
+* **Behavioral change (TLS 1.3 early data after a HelloRetryRequest)**: a
+  server now counts early data that it skips after sending a HelloRetryRequest
+  against `max_early_data_size`, and fails the handshake with
+  `TOO_MUCH_EARLY_DATA` when a client sends more. With a limit of 0, a client
+  that sends early data with a ticket the server does not accept is refused
+  instead of having the data skipped. by @twcook86 (PR 12808)
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA
