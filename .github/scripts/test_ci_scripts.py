@@ -390,7 +390,10 @@ class FindDuplicates(unittest.TestCase):
             configure.chmod(0o755)
             for name, text in {"configure.ac": "AC_INIT\n",
                                **sources}.items():
+                (root / name).parent.mkdir(exist_ok=True)
                 (root / name).write_text(text)
+            for cmd in (["init", "-q"], ["add", "."]):
+                subprocess.run(["git", "-C", tmp, *cmd], check=True)
             paths = []
             for i, top in enumerate(files):
                 if isinstance(top, list):
@@ -469,14 +472,33 @@ class FindDuplicates(unittest.TestCase):
 
     def test_inputs(self):
         top = {"base": {"runs_on": "x"},
-               "configs": [{"name": "a", "user_settings": "us.h"},
+               "configs": [{"name": "a", "user_settings": "us.h",
+                            "prepare": [["sh", "../set.sh", "X=1"]]},
                            {"name": "b"}]}
-        self.find(top, sources={"us.h": "#define X\n"})
+        sources = {"us.h": "#define X\n", "set.sh": "exit 0\n",
+                   "m4/ax.m4": "AX\n"}
+        # libtoolize's macros are ignored and depend on the host.
+        self.find(top, sources={**sources, "m4/libtool.m4": "LT\n",
+                                ".gitignore": "libtool.m4\n"})
         sha = {name: hashlib.sha256(text.encode()).hexdigest()
-               for name, text in (("configure.ac", "AC_INIT\n"),
-                                  ("list0.json", json.dumps(top)),
-                                  ("us.h", "#define X\n"))}
+               for name, text in {"configure.ac": "AC_INIT\n",
+                                  "list0.json": json.dumps(top),
+                                  **sources}.items()}
         self.assertEqual(self.data["files"][0]["inputs"], sha)
+
+    def test_failed_shard(self):
+        configs = [{"name": n, "shards": 3,
+                    "prepare": [["sh", "-c", "test $SHARD != 2"]]}
+                   for n in "ab"]
+        got = self.find(configs)
+        self.assertEqual({n: row["status"] for n, row in got.items()},
+                         {"a": "failed", "b": "failed"})
+        self.assertEqual(self.logs, ["list0-a-2.log", "list0-b-2.log"])
+
+    def test_runner_error(self):
+        # a's shard names collide with a-1, so the runner starts nothing.
+        self.find([{"name": "a", "shards": 2}, {"name": "a-1"}], rc=1)
+        self.assertIn("exited 2 without results", self.stderr)
 
     def test_runner_groups(self):
         # Same config everywhere; only the two on runner x are grouped.

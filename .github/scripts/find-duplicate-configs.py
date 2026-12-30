@@ -23,10 +23,11 @@
 # incompatibly. DIR/fingerprints/ has the text each fingerprint hashes and
 # DIR/logs/ the log of each failed config.
 #
-# Each file's "inputs" has the sha256 of configure.ac, the file and its
-# user_settings headers. A job may skip a config in "skips" only when the
-# inputs of its file and its covering config's file match its tree, and
-# never on a push to master.
+# Each file's "inputs" has the sha256 of configure.ac, the tracked m4
+# macros, the file, its user_settings headers and the scripts its prepare
+# commands name. A job may skip a config in "skips" only when the inputs of
+# its file and its covering config's file match its tree, and never on a
+# push to master.
 
 from __future__ import annotations
 
@@ -143,7 +144,14 @@ def inputs(path: str, configs: list) -> dict[str, str]:
     """The sha256 of each file that sets what the configs of path build,
     by its path in the source tree."""
     rels = ["configure.ac", os.path.relpath(Path(path).resolve(), pmc.SRCDIR)]
+    # Only tracked macros: autogen.sh adds the host's libtool ones to m4/.
+    rels += subprocess.run(["git", "-C", str(pmc.SRCDIR), "ls-files",
+                            "m4/*.m4"], stdout=subprocess.PIPE, text=True,
+                           check=True).stdout.splitlines()
     rels += sorted({cfg.user_settings for cfg in configs if cfg.user_settings})
+    # Commands run in the build dir, so ../ is the source tree.
+    rels += sorted({arg[3:] for cfg in configs for cmd in cfg.prepare
+                    for arg in cmd if arg.startswith("../")})
     return {rel: hashlib.sha256((pmc.SRCDIR / rel).read_bytes()).hexdigest()
             for rel in rels if (pmc.SRCDIR / rel).is_file()}
 
@@ -168,25 +176,27 @@ def configure_file(path: str, runner: str | None, threads: int,
            if k != "GITHUB_STEP_SUMMARY"}
     with tempfile.TemporaryDirectory() as tmp:
         results = Path(tmp) / "results.json"
-        subprocess.run([sys.executable, str(PMC), "--configure-only",
-                        "--no-fail-fast", "--timeout", "10",
-                        "--results", str(results),
-                        "--threads", str(threads), path] +
-                       [cfg.name for cfg in configs], env=env)
-        failures = json.loads(results.read_text()) \
-            if results.exists() else {}
-    passed = {k for k, failure in failures.items() if not failure}
+        # It exits 1 when a config fails, but still writes the results.
+        rc = subprocess.run([sys.executable, str(PMC), "--configure-only",
+                             "--no-fail-fast", "--timeout", "10",
+                             "--results", str(results),
+                             "--threads", str(threads), path] +
+                            [cfg.name for cfg in configs], env=env).returncode
+        if not results.exists():
+            sys.exit(f"{path}: {PMC.name} exited {rc} without results")
+        failures = json.loads(results.read_text())
     # Settings shown per config are the ones that differ from the file's.
     default = after_configure(pmc.Config("", **base))
     rows = []
     for cfg in configs:
         shards = pmc.shard_instances(cfg)
         bdirs = [pmc.SRCDIR / f"build-{c.name}" for c in shards]
+        failed = [c.name for c in shards if failures[c.name]]
         row = {"file": name, "name": cfg.name,
                "runs_on": runs_on, "configure": cfg.configure,
                "settings": {k: v for k, v in after_configure(cfg).items()
                             if v != default[k]}}
-        if shards[0].name in passed:
+        if not failed:
             conf = configure_output(bdirs[0])
             row["after"] = after_configure(cfg)
             text = conf + json.dumps(row["after"], sort_keys=True) + "\n"
@@ -196,14 +206,16 @@ def configure_file(path: str, runner: str | None, threads: int,
             (out / "fingerprints" /
              f"{row['fingerprint'][:12]}.txt").write_text(text)
         else:
-            log = bdirs[0] / "make-check.log"
-            text = log.read_text() if log.exists() else ""
-            err = CONFIGURE_ERROR.findall(text)
+            err = []
+            for shard in failed:
+                log = pmc.SRCDIR / f"build-{shard}" / "make-check.log"
+                text = log.read_text() if log.exists() else ""
+                err += CONFIGURE_ERROR.findall(text)
+                (out / "logs" /
+                 f"{Path(path).stem}-{shard}.log").write_text(text)
             row["status"] = "failed"
             # The last error line is the message; earlier ones name the dir.
             row["error"] = err[-1] if err else "configure failed"
-            (out / "logs" /
-             f"{Path(path).stem}-{cfg.name}.log").write_text(text)
         for bdir in bdirs:
             shutil.rmtree(bdir, ignore_errors=True)
         rows.append(row)
