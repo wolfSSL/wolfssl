@@ -31,6 +31,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "wolfSSL-TLS-PSK-Client", "w
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "wolfCrypt-Test", "wolfCrypt-Test\wolfCrypt-Test.csproj", "{A4F4A244-1306-47F4-A168-31F78D7362FA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "wolfSSL-Test", "wolfSSL-Test\wolfSSL-Test.csproj", "{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -311,6 +313,30 @@ Global
 		{A4F4A244-1306-47F4-A168-31F78D7362FA}.Release|Win32.Build.0 = Release|Any CPU
 		{A4F4A244-1306-47F4-A168-31F78D7362FA}.Release|x64.ActiveCfg = Release|x64
 		{A4F4A244-1306-47F4-A168-31F78D7362FA}.Release|x64.Build.0 = Release|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Debug|Win32.ActiveCfg = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Debug|Win32.Build.0 = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Debug|x64.ActiveCfg = Debug|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Debug|x64.Build.0 = Debug|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Debug|Win32.ActiveCfg = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Debug|Win32.Build.0 = Debug|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Debug|x64.ActiveCfg = Debug|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Debug|x64.Build.0 = Debug|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Release|Any CPU.Build.0 = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Release|Win32.ActiveCfg = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Release|Win32.Build.0 = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Release|x64.ActiveCfg = Release|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.DLL Release|x64.Build.0 = Release|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Release|Win32.ActiveCfg = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Release|Win32.Build.0 = Release|Any CPU
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Release|x64.ActiveCfg = Release|x64
+		{7F4B3C2A-8E19-4D62-B50E-3A91C7F4D821}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
