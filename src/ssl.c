@@ -5647,20 +5647,28 @@ static int CheckSslMethodVersion(byte major, unsigned long options)
     return WOLFSSL_SUCCESS;
 }
 
-/* Returns WOLFSSL_FAILURE when a TLS range leaves no version at or above
- * the minimum. */
-static int TlsVersionLeft(byte major, int downgrade, unsigned long mask,
-    byte minDowngrade)
+/* Returns WOLFSSL_FAILURE when the CTX leaves no TLS version. */
+static int CtxTlsVersionLeft(const WOLFSSL_CTX* ctx)
 {
-    int minor;
+    int minor = ctx->method->version.minor;
+    int minMinor = ctx->method->downgrade ? ctx->minDowngrade : minor;
 
-    if (major != SSLv3_MAJOR || !downgrade)
+    if (ctx->method->version.major != SSLv3_MAJOR)
         return WOLFSSL_SUCCESS;
-    for (minor = TLSv1_3_MINOR; minor >= (int)minDowngrade; minor--) {
-        if (TlsMinorAllowed(mask, minor))
+    for (; minor >= minMinor; minor--) {
+        if (TlsMinorAllowed(ctx->mask, minor))
             return WOLFSSL_SUCCESS;
     }
     WOLFSSL_MSG("No TLS version left at or above the minimum");
+    return WOLFSSL_FAILURE;
+}
+
+/* Returns WOLFSSL_FAILURE when a full handshake has no version left. */
+static int SslVersionLeft(const WOLFSSL* ssl)
+{
+    if (SslFullHandshakeMinor(ssl, SslMaxMinor(ssl)) >= 0)
+        return WOLFSSL_SUCCESS;
+    WOLFSSL_MSG("No version left at or above the minimum");
     return WOLFSSL_FAILURE;
 }
 
@@ -6018,6 +6026,11 @@ int wolfSSL_CTX_set_min_proto_version(WOLFSSL_CTX* ctx, int version)
         }
     }
     dropMax = (idx < i && ctx->method->version.major != DTLS_MAJOR);
+    /* The method keeps a max whose options the application cleared */
+    if (ctx->method->version.major == SSLv3_MAJOR && ctx->method->downgrade &&
+            (proto & 0xff) > ctx->method->version.minor) {
+        dropMax = 1;
+    }
     if (dropMax) {
         /* A min above the max drops the max */
         ctx->mask &= ~(ctx->maxProtoMask & ~ctx->minProtoMask);
@@ -6038,8 +6051,7 @@ int wolfSSL_CTX_set_min_proto_version(WOLFSSL_CTX* ctx, int version)
                 }
             }
         }
-        ret = TlsVersionLeft(ctx->method->version.major,
-            ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
+        ret = CtxTlsVersionLeft(ctx);
     }
 
     ret = CtxVersionRestore(ctx, &st, ret);
@@ -6240,8 +6252,7 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
         ctx->maxProto = 0; /* turn max proto flag off */
         ret = Set_CTX_max_proto_version(ctx, version);
         if (ret == WOLFSSL_SUCCESS) {
-            ret = TlsVersionLeft(ctx->method->version.major,
-                ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
+            ret = CtxTlsVersionLeft(ctx);
         }
         ret = CtxVersionRestore(ctx, &st, ret);
         return ret;
@@ -6258,8 +6269,7 @@ int wolfSSL_CTX_set_max_proto_version(WOLFSSL_CTX* ctx, int version)
         }
     }
     if (ret == WOLFSSL_SUCCESS) {
-        ret = TlsVersionLeft(ctx->method->version.major,
-            ctx->method->downgrade, ctx->mask, ctx->minDowngrade);
+        ret = CtxTlsVersionLeft(ctx);
     }
 
     ret = CtxVersionRestore(ctx, &st, ret);
@@ -6396,7 +6406,6 @@ int wolfSSL_set_min_proto_version(WOLFSSL* ssl, int version)
 {
     int i;
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
-    int dropMax = 0;
     SslVersionState st;
 
     WOLFSSL_ENTER("wolfSSL_set_min_proto_version");
@@ -6416,7 +6425,6 @@ int wolfSSL_set_min_proto_version(WOLFSSL* ssl, int version)
             ssl->options.maxProtoMask = 0;
             if (ssl->options.downgrade)
                 ssl->options.maxVersionMinor = TLSv1_3_MINOR;
-            dropMax = 1;
             ret = Set_SSL_min_proto_version(ssl, version);
         }
     }
@@ -6435,15 +6443,8 @@ int wolfSSL_set_min_proto_version(WOLFSSL* ssl, int version)
         /* Version 0 picks the lowest, so the user set no minimum */
         ssl->options.minVersionSet = (version != 0);
         RestoreDowngrade(ssl);
-        /* Dropping the SSL max does not lift the CTX max */
-        if (dropMax && SslAllowedMinor(ssl, SslMaxMinor(ssl)) < 0) {
-            WOLFSSL_MSG("Minimum above the maximum of the ctx");
-            ret = WOLFSSL_FAILURE;
-        }
-    }
-    if (ret == WOLFSSL_SUCCESS) {
-        ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
-            ssl->options.mask, ssl->options.minDowngrade);
+        /* The CTX max still caps the SSL */
+        ret = SslVersionLeft(ssl);
     }
 
     return SslVersionRestore(ssl, &st, ret);
@@ -6568,8 +6569,7 @@ int wolfSSL_set_max_proto_version(WOLFSSL* ssl, int version)
     if (version != 0) {
         ret = Set_SSL_max_proto_version(ssl, version);
         if (ret == WOLFSSL_SUCCESS) {
-            ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
-                ssl->options.mask, ssl->options.minDowngrade);
+            ret = SslVersionLeft(ssl);
         }
         return SslVersionRestore(ssl, &st, ret);
     }
@@ -6585,8 +6585,7 @@ int wolfSSL_set_max_proto_version(WOLFSSL* ssl, int version)
             break;
     }
     if (ret == WOLFSSL_SUCCESS) {
-        ret = TlsVersionLeft(ssl->version.major, ssl->options.downgrade,
-            ssl->options.mask, ssl->options.minDowngrade);
+        ret = SslVersionLeft(ssl);
     }
 
     return SslVersionRestore(ssl, &st, ret);

@@ -165,6 +165,7 @@ int test_tls12_client_hello_psk_suites(void);
 int test_tls_cipher_list_not_psk(void);
 int test_tls_ssl_max_keeps_pinned_version(void);
 int test_tls_ssl_min_above_ctx_max(void);
+int test_tls_ssl_range_capped(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -316,6 +317,7 @@ int test_tls_ssl_min_above_ctx_max(void);
         TEST_DECL_GROUP("tls", test_tls12_client_hello_psk_suites),            \
         TEST_DECL_GROUP("tls", test_tls_cipher_list_not_psk),                  \
         TEST_DECL_GROUP("tls", test_tls_ssl_max_keeps_pinned_version),         \
-        TEST_DECL_GROUP("tls", test_tls_ssl_min_above_ctx_max)
+        TEST_DECL_GROUP("tls", test_tls_ssl_min_above_ctx_max),                \
+        TEST_DECL_GROUP("tls", test_tls_ssl_range_capped)
 
 #endif /* TESTS_API_TEST_TLS_H */
