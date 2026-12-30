@@ -29,6 +29,9 @@
 #endif
 
 #include <wolfssl/ssl.h>
+#ifdef OPENSSL_EXTRA
+    #include <wolfssl/openssl/x509_vfy.h>
+#endif
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_x509_lu.h>
 
@@ -671,6 +674,72 @@ int test_X509_LOOKUP_add_dir(void)
     X509_free(cert);
     X509_free(ca);
 #endif
+    return EXPECT_RESULT();
+}
+
+/* A ctx CRL flag uses the lookup dir without enabling CRL in the store */
+int test_X509_LOOKUP_add_dir_ctx_crl(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_ALL) && defined(WOLFSSL_CERT_GEN) && \
+    (defined(WOLFSSL_CERT_REQ) || defined(WOLFSSL_CERT_EXT)) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR) && \
+    !defined(NO_STDIO_FILESYSTEM) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* storeCtx = NULL;
+    X509_LOOKUP* lookup = NULL;
+    X509* ca = NULL;
+    X509* cert = NULL;
+    XFILE fp = XBADFILE;
+    byte crlDer[1024];
+    int crlDerSz = 0;
+    char crlFile[16] = "";
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
+        SSL_FILETYPE_PEM));
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), SSL_SUCCESS);
+
+    /* The CA's CRL, named by the hash of the CA name */
+    ExpectTrue((fp = XFOPEN("./certs/crl/crl.der", "rb")) != XBADFILE);
+    ExpectIntGT(crlDerSz = (int)XFREAD(crlDer, 1, sizeof(crlDer), fp), 0);
+    if (fp != XBADFILE) {
+        XFCLOSE(fp);
+        fp = XBADFILE;
+    }
+    ExpectIntGT(XSNPRINTF(crlFile, sizeof(crlFile), "%08lx.r0",
+        X509_subject_name_hash(ca)), 0);
+    ExpectTrue((fp = XFOPEN(crlFile, "wb")) != XBADFILE);
+    ExpectIntEQ((int)XFWRITE(crlDer, 1, (size_t)crlDerSz, fp), crlDerSz);
+    if (fp != XBADFILE) {
+        XFCLOSE(fp);
+        fp = XBADFILE;
+    }
+    ExpectNotNull(lookup = X509_STORE_add_lookup(store,
+        X509_LOOKUP_hash_dir()));
+    ExpectIntEQ(X509_LOOKUP_add_dir(lookup, ".", X509_FILETYPE_ASN1),
+        SSL_SUCCESS);
+
+    ExpectNotNull(cert = wolfSSL_X509_load_certificate_file(
+        "./certs/server-revoked-cert.pem", SSL_FILETYPE_PEM));
+    ExpectNotNull(storeCtx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, cert, NULL), SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx, X509_V_FLAG_CRL_CHECK);
+    ExpectIntNE(X509_verify_cert(storeCtx), SSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_get_error(storeCtx), X509_V_ERR_CERT_REVOKED);
+
+    /* Without the ctx flag, the store still does not check CRLs */
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, cert, NULL), SSL_SUCCESS);
+    ExpectIntEQ(X509_verify_cert(storeCtx), SSL_SUCCESS);
+
+    (void)remove(crlFile);
+    X509_STORE_CTX_free(storeCtx);
+    X509_STORE_free(store);
+    X509_free(cert);
+    X509_free(ca);
+#endif /* OPENSSL_ALL && WOLFSSL_CERT_GEN && HAVE_CRL && ... */
     return EXPECT_RESULT();
 }
 

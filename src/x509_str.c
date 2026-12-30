@@ -598,6 +598,21 @@ static int X509StoreVerifyCertDate(WOLFSSL_X509_STORE_CTX* ctx, int ret)
 }
 #endif /* NO_ASN_TIME */
 
+/* Convert verify flags to wolfSSL_CertManagerEnableCRL options. */
+static int X509StoreCrlOptions(unsigned long flags)
+{
+    int options = 0;
+
+    if (flags & WOLFSSL_X509_V_FLAG_CRL_CHECK) {
+        options |= WOLFSSL_CRL_CHECK;
+    }
+    if (flags & (WOLFSSL_X509_V_FLAG_CRL_CHECK_ALL | WOLFSSL_CRL_CHECKALL)) {
+        options |= WOLFSSL_CRL_CHECKALL;
+    }
+
+    return options;
+}
+
 #ifdef HAVE_CRL
 /* Check ctx->current_cert against the CRLs set with
  * X509_STORE_CTX_set0_crls.
@@ -659,6 +674,16 @@ static int X509StoreCheckCtxCrls(WOLFSSL_X509_STORE_CTX* ctx)
     return ret;
 }
 #endif /* HAVE_CRL */
+
+/* CRL_CHECK is only for the leaf, checked while the chain is empty. */
+static int X509StoreCtxCheckCrl(const WOLFSSL_X509_STORE_CTX* ctx)
+{
+    const int options = (ctx->param != NULL) ?
+        X509StoreCrlOptions(ctx->param->flags) : 0;
+
+    return (options & WOLFSSL_CRL_CHECKALL) ||
+        (options != 0 && (ctx->chain == NULL || ctx->chain->num == 0));
+}
 
 /* Get the verification callback that applies to this context, or NULL when
  * none is installed. A callback set with wolfSSL_X509_STORE_CTX_set_verify_cb
@@ -752,21 +777,30 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
     int crlRet = 0;
     int datesChecked = 0;
     int accepted = 0; /* callback accepted a cert that verified */
+    int checkCrl = 0;
     WOLFSSL_ENTER("X509StoreVerifyCert");
 
     *cbRejected = 0;
 
     if (ctx->current_cert != NULL && ctx->current_cert->derCert != NULL) {
+        /* A ctx flag does not enable CRL checks in the shared CertManager */
+        checkCrl = ctx->store->cm->crlEnabled || X509StoreCtxCheckCrl(ctx);
+#ifdef HAVE_CRL
+        if (checkCrl &&
+                CertManagerCreateCRL(ctx->store->cm) != WOLFSSL_SUCCESS) {
+            return WOLFSSL_FATAL_ERROR;
+        }
+#endif
         ret = CM_VerifyBuffer_ex(ctx->store->cm,
                     ctx->current_cert->derCert->buffer, ctx->extraCa,
                     ctx->current_cert->derCert->length,
                     WOLFSSL_FILETYPE_ASN1, 0, &crlRet,
                 #ifdef WOLFSSL_SYS_CA_CERTS
-                    ctx->sysCaSide
+                    ctx->sysCaSide,
                 #else
-                    0
+                    0,
                 #endif
-                    );
+                    checkCrl);
         /* Unless the CertManager found no signer, check that the issuer the
          * path continues with signed the cert, not another CA of the store.
          * Done for policy errors too, so that a verify callback waiving one
@@ -789,7 +823,7 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
 #ifdef HAVE_CRL
         /* The CRLs set with X509_STORE_CTX_set0_crls can revoke a cert the
          * CertManager accepted, or supply the CRL its own store lacked. */
-        if (ctx->crls != NULL && ctx->store->cm->crlEnabled && datesChecked &&
+        if (ctx->crls != NULL && checkCrl && datesChecked &&
                 (crlRet == 0 || crlRet == WC_NO_ERR_TRACE(CRL_MISSING))) {
             int ctxCrlRet = X509StoreCheckCtxCrls(ctx);
             if (ctxCrlRet == WOLFSSL_SUCCESS) {
@@ -799,6 +833,12 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                 crlRet = ctxCrlRet;
             }
         }
+#else
+        /* A check that is not compiled in must not pass */
+        if (checkCrl && datesChecked) {
+            crlRet = CRL_MISSING;
+        }
+#endif /* HAVE_CRL */
         /* Revocation is reported before the dates, as OpenSSL does. */
         if (crlRet != 0) {
             SetupStoreCtxError(ctx, crlRet);
@@ -807,7 +847,6 @@ static int X509StoreVerifyCert(WOLFSSL_X509_STORE_CTX* ctx,
                 return crlRet;
             }
         }
-#endif
     #ifndef NO_ASN_TIME
         /* update return value with any date validation overrides */
         ret = X509StoreVerifyCertDate(ctx, ret);
@@ -1195,6 +1234,9 @@ static int X509StoreCertPartialChainEnabled(WOLFSSL_X509_STORE_CTX* ctx)
 {
     /* PARTIAL_CHAIN lets any trusted cert end the path */
     if (ctx->flags & WOLFSSL_PARTIAL_CHAIN) {
+        return 1;
+    }
+    if (ctx->param != NULL && (ctx->param->flags & WOLFSSL_PARTIAL_CHAIN)) {
         return 1;
     }
     if (ctx->store->param != NULL &&
@@ -1902,12 +1944,20 @@ int wolfSSL_X509_STORE_CTX_set_purpose(WOLFSSL_X509_STORE_CTX *ctx,
 
 #ifdef OPENSSL_EXTRA
 
+/* CRL flags are applied in X509StoreVerifyCert, not in the shared store */
 void wolfSSL_X509_STORE_CTX_set_flags(WOLFSSL_X509_STORE_CTX *ctx,
         unsigned long flags)
 {
-    if ((ctx != NULL) && (flags & WOLFSSL_PARTIAL_CHAIN)){
+    WOLFSSL_ENTER("wolfSSL_X509_STORE_CTX_set_flags");
+
+    if (ctx == NULL) {
+        return;
+    }
+
+    if (flags & WOLFSSL_PARTIAL_CHAIN) {
         ctx->flags |= WOLFSSL_PARTIAL_CHAIN;
     }
+    (void)wolfSSL_X509_VERIFY_PARAM_set_flags(ctx->param, flags);
 }
 
 /* set X509_STORE_CTX ex_data, max idx is MAX_EX_DATA. Return WOLFSSL_SUCCESS
@@ -2781,33 +2831,33 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
 int wolfSSL_X509_STORE_set_flags(WOLFSSL_X509_STORE* store, unsigned long flag)
 {
     int ret = WOLFSSL_SUCCESS;
-    int crlOpts = 0;
+    int crlOptions = X509StoreCrlOptions(flag);
+    const unsigned long timeFlags =
+        WOLFSSL_USE_CHECK_TIME | WOLFSSL_NO_CHECK_TIME;
+    /* Only kept in the CertManager, as a ctx inherits the store's flags */
+    const unsigned long crlFlags = WOLFSSL_X509_V_FLAG_CRL_CHECK |
+        WOLFSSL_X509_V_FLAG_CRL_CHECK_ALL | WOLFSSL_CRL_CHECKALL;
 
     WOLFSSL_ENTER("wolfSSL_X509_STORE_set_flags");
 
     if (store == NULL)
         return WOLFSSL_FAILURE;
 
-    /* X509_V_FLAG_CRL_CHECK(_ALL), and the native WOLFSSL_CRL_CHECK(ALL)
-     * options for compatibility. */
-    if (flag & (WOLFSSL_X509_V_FLAG_CRL_CHECK | WOLFSSL_CRL_CHECK)) {
-        crlOpts |= WOLFSSL_CRL_CHECK;
+    /* Native WOLFSSL_CRL_CHECK option, for compatibility */
+    if (flag & WOLFSSL_CRL_CHECK) {
+        crlOptions |= WOLFSSL_CRL_CHECK;
     }
-    if (flag & (WOLFSSL_X509_V_FLAG_CRL_CHECK_ALL | WOLFSSL_CRL_CHECKALL)) {
-        crlOpts |= WOLFSSL_CRL_CHECKALL;
-    }
-
-    if (crlOpts != 0) {
-        ret = wolfSSL_CertManagerEnableCRL(store->cm, crlOpts);
+    if (crlOptions != 0) {
+        ret = wolfSSL_CertManagerEnableCRL(store->cm, crlOptions);
     }
 #if defined(OPENSSL_COMPATIBLE_DEFAULTS)
     else if (flag == 0) {
         ret = wolfSSL_CertManagerDisableCRL(store->cm);
     }
 #endif
-    if (flag & WOLFSSL_PARTIAL_CHAIN) {
-        store->param->flags |= WOLFSSL_PARTIAL_CHAIN;
-    }
+    /* NO_CHECK_TIME would also skip date checks when loading certs. */
+    (void)wolfSSL_X509_VERIFY_PARAM_set_flags(store->param,
+        flag & ~(timeFlags | crlFlags));
     return ret;
 }
 

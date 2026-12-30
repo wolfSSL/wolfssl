@@ -164,6 +164,11 @@ int test_wolfSSL_X509_STORE_check_time(void)
         ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
                             SSL_FILETYPE_PEM));
         ExpectIntEQ(wolfSSL_X509_STORE_add_cert(store, ca), WOLFSSL_SUCCESS);
+#ifdef HAVE_CRL
+        /* The CRL flag is applied, so a CRL is needed to verify */
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile(store->cm,
+            "./certs/crl/crl.pem", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#endif
         ExpectNotNull(cert = wolfSSL_X509_load_certificate_file(srvCertFile,
                         SSL_FILETYPE_PEM));
         ExpectNotNull(ctx = wolfSSL_X509_STORE_CTX_new());
@@ -176,7 +181,13 @@ int test_wolfSSL_X509_STORE_check_time(void)
             ExpectIntEQ(ctx->param->flags & WOLFSSL_USE_CHECK_TIME, 0);
         }
         ret = wolfSSL_X509_verify_cert(ctx);
+#ifdef HAVE_CRL
         ExpectIntEQ(ret, WOLFSSL_SUCCESS);
+#else
+        ExpectIntNE(ret, WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_X509_STORE_CTX_get_error(ctx),
+            WOLFSSL_X509_V_ERR_UNABLE_TO_GET_CRL);
+#endif
         wolfSSL_X509_STORE_CTX_free(ctx);
         ctx = NULL;
     }
@@ -1590,6 +1601,30 @@ static int test_wolfSSL_X509_STORE_CTX_ex11(X509_STORE_test_data *testData)
     return EXPECT_RESULT();
 }
 
+static int test_wolfSSL_X509_STORE_CTX_ex_partial_chain_param(
+    X509_STORE_test_data *testData)
+{
+    EXPECT_DECLS;
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+
+    /* Partial chain flag set through the ctx verify parameters */
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, testData->x509CaInt), 1);
+    ExpectIntEQ(X509_STORE_add_cert(store, testData->x509CaInt2), 1);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, testData->x509Leaf, NULL), 1);
+    /* Fails because chain is incomplete */
+    ExpectIntNE(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_VERIFY_PARAM_set_flags(X509_STORE_CTX_get0_param(ctx),
+        X509_V_FLAG_PARTIAL_CHAIN), 1);
+    /* Partial chain now OK */
+    ExpectIntEQ(X509_verify_cert(ctx), 1);
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    return EXPECT_RESULT();
+}
+
 static int test_wolfSSL_X509_STORE_CTX_ex_partial_chain_neg(
     X509_STORE_test_data *testData)
 {
@@ -2406,6 +2441,8 @@ int test_wolfSSL_X509_STORE_CTX_ex(void)
     ExpectIntEQ(test_wolfSSL_X509_STORE_CTX_ex9(&testData), 1);
     ExpectIntEQ(test_wolfSSL_X509_STORE_CTX_ex10(&testData), 1);
     ExpectIntEQ(test_wolfSSL_X509_STORE_CTX_ex11(&testData), 1);
+    ExpectIntEQ(test_wolfSSL_X509_STORE_CTX_ex_partial_chain_param(&testData),
+        1);
     ExpectIntEQ(test_wolfSSL_X509_STORE_CTX_ex_partial_chain_neg(&testData), 1);
     ExpectIntEQ(test_wolfSSL_X509_STORE_CTX_ex_partial_chain_mixed(&testData),
         1);
@@ -4808,6 +4845,29 @@ int test_wolfSSL_X509_STORE_CTX_get_issuer(void)
     return EXPECT_RESULT();
 }
 
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+/* Store trusting the CA, with the CRL revoking cert loaded but not enabled */
+static int test_X509_STORE_revoked_setup(X509_STORE** store, X509** ca,
+    X509** cert)
+{
+    EXPECT_DECLS;
+
+    ExpectNotNull(*store = X509_STORE_new());
+    ExpectNotNull(*ca = wolfSSL_X509_load_certificate_file(caCertFile,
+        WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(X509_STORE_add_cert(*store, *ca), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerLoadCRLFile((*store)->cm,
+        "./certs/crl/crl.revoked", WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerDisableCRL((*store)->cm), WOLFSSL_SUCCESS);
+    ExpectNotNull(*cert = wolfSSL_X509_load_certificate_file(
+        "./certs/server-revoked-cert.pem", WOLFSSL_FILETYPE_PEM));
+
+    return EXPECT_RESULT();
+}
+#endif /* OPENSSL_EXTRA && HAVE_CRL && !NO_CERTS && ... */
+
 int test_wolfSSL_X509_STORE_set_flags(void)
 {
     EXPECT_DECLS;
@@ -4830,6 +4890,12 @@ int test_wolfSSL_X509_STORE_set_flags(void)
     ExpectNotNull((x509 = wolfSSL_X509_load_certificate_file(svrCertFile,
         WOLFSSL_FILETYPE_PEM)));
     ExpectIntEQ(X509_STORE_add_cert(store, x509), WOLFSSL_SUCCESS);
+
+    /* Flags are kept in the store, also a bit OpenSSL does not define */
+    ExpectIntEQ(X509_STORE_set_flags(store,
+        X509_V_FLAG_PARTIAL_CHAIN | 0x40000UL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_VERIFY_PARAM_get_flags(X509_STORE_get0_param(store)),
+        X509_V_FLAG_PARTIAL_CHAIN | 0x40000UL);
 
 #ifdef HAVE_CRL
     ExpectIntEQ(X509_STORE_set_flags(store, WOLFSSL_CRL_CHECKALL),
@@ -4871,6 +4937,174 @@ int test_wolfSSL_X509_STORE_set_flags(void)
     wolfSSL_X509_free(x509);
 #endif /* defined(OPENSSL_EXTRA) && !defined(NO_CERTS) &&
         * !defined(NO_FILESYSTEM) && !defined(NO_RSA) */
+    return EXPECT_RESULT();
+}
+
+int test_wolfSSL_X509_STORE_set_flags_crl(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* ca = NULL;
+    X509* cert = NULL;
+    static const unsigned long crlFlags[] = {
+        X509_V_FLAG_CRL_CHECK,
+        X509_V_FLAG_CRL_CHECK_ALL,
+        WOLFSSL_CRL_CHECK,
+        WOLFSSL_CRL_CHECKALL
+    };
+    size_t i;
+
+    ExpectIntEQ(test_X509_STORE_revoked_setup(&store, &ca, &cert),
+        TEST_SUCCESS);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+
+    /* Each CRL flag must turn it on */
+    for (i = 0; i < XELEM_CNT(crlFlags); i++) {
+        ExpectIntEQ(X509_STORE_set_flags(store, crlFlags[i]), WOLFSSL_SUCCESS);
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, cert, NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntNE(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+        ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+            WOLFSSL_X509_V_ERR_CERT_REVOKED);
+        /* Turning it off in the CertManager also turns it off for a ctx */
+        ExpectIntEQ(wolfSSL_CertManagerDisableCRL(store->cm), WOLFSSL_SUCCESS);
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, cert, NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+    }
+
+#ifdef OPENSSL_COMPATIBLE_DEFAULTS
+    /* Clearing the flags turns CRL checking off, also for a new ctx */
+    ExpectIntEQ(X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_set_flags(store, 0), WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, cert, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+#endif
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    X509_free(cert);
+    X509_free(ca);
+#endif /* OPENSSL_EXTRA && HAVE_CRL && !NO_CERTS && ... */
+    return EXPECT_RESULT();
+}
+
+/* A CRL flag on the ctx must fail verification when CRL is not compiled in */
+int test_wolfSSL_X509_STORE_CTX_set_flags_no_crl(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(HAVE_CRL) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    X509_STORE* store = NULL;
+    X509_STORE_CTX* ctx = NULL;
+    X509* ca = NULL;
+    X509* cert = NULL;
+    static const unsigned long crlFlags[] = {
+        X509_V_FLAG_CRL_CHECK,
+        X509_V_FLAG_CRL_CHECK_ALL,
+        X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL
+    };
+    size_t i;
+
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
+        WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), WOLFSSL_SUCCESS);
+    ExpectNotNull(cert = wolfSSL_X509_load_certificate_file(svrCertFile,
+        WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+
+    for (i = 0; i < XELEM_CNT(crlFlags); i++) {
+        ExpectIntEQ(X509_STORE_CTX_init(ctx, store, cert, NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+        X509_STORE_CTX_set_flags(ctx, crlFlags[i]);
+        ExpectIntNE(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+        ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+            WOLFSSL_X509_V_ERR_UNABLE_TO_GET_CRL);
+    }
+
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    X509_free(cert);
+    X509_free(ca);
+#endif /* OPENSSL_EXTRA && !HAVE_CRL && !NO_CERTS && ... */
+    return EXPECT_RESULT();
+}
+
+int test_wolfSSL_X509_STORE_CTX_set_flags(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_CERTS)
+    X509_STORE_CTX* ctx = NULL;
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+    X509_STORE* store = NULL;
+    X509* ca = NULL;
+    X509* cert = NULL;
+#endif
+
+    /* Flags are recorded in the ctx verify parameters */
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    X509_STORE_CTX_set_flags(ctx,
+        X509_V_FLAG_NO_CHECK_TIME | X509_V_FLAG_PARTIAL_CHAIN);
+    ExpectIntEQ(X509_VERIFY_PARAM_get_flags(X509_STORE_CTX_get0_param(ctx)),
+        X509_V_FLAG_NO_CHECK_TIME | X509_V_FLAG_PARTIAL_CHAIN);
+    X509_STORE_CTX_free(ctx);
+    ctx = NULL;
+
+#if defined(HAVE_CRL) && !defined(NO_FILESYSTEM) && !defined(NO_RSA)
+#ifndef WOLFSSL_CRL_ALLOW_MISSING_CDP
+    /* CRL checking requested on the ctx must be applied */
+    ExpectIntEQ(test_X509_STORE_revoked_setup(&store, &ca, &cert),
+        TEST_SUCCESS);
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, cert, NULL), WOLFSSL_SUCCESS);
+    /* Revoked, but CRL checking is off */
+    ExpectIntEQ(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+    /* A time flag must not turn on CRL checking */
+    X509_STORE_CTX_set_flags(ctx, X509_V_FLAG_USE_CHECK_TIME);
+    ExpectIntEQ(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_set_flags(ctx, X509_V_FLAG_CRL_CHECK);
+    ExpectIntNE(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        WOLFSSL_X509_V_ERR_CERT_REVOKED);
+    X509_STORE_CTX_free(ctx);
+    ctx = NULL;
+
+    /* The ctx flag must not turn on CRL checking for the store */
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, cert, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+    /* Also applied when set through the ctx verify parameters */
+    ExpectIntEQ(X509_VERIFY_PARAM_set_flags(X509_STORE_CTX_get0_param(ctx),
+        X509_V_FLAG_CRL_CHECK), WOLFSSL_SUCCESS);
+    ExpectIntNE(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        WOLFSSL_X509_V_ERR_CERT_REVOKED);
+#else
+    /* No CRL is needed for a cert without a CRL distribution point */
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
+        WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), WOLFSSL_SUCCESS);
+    ExpectNotNull(cert = wolfSSL_X509_load_certificate_file(svrCertFile,
+        WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(ctx = X509_STORE_CTX_new());
+    ExpectIntEQ(X509_STORE_CTX_init(ctx, store, cert, NULL), WOLFSSL_SUCCESS);
+    X509_STORE_CTX_set_flags(ctx, X509_V_FLAG_CRL_CHECK);
+    ExpectIntEQ(X509_verify_cert(ctx), WOLFSSL_SUCCESS);
+#endif /* !WOLFSSL_CRL_ALLOW_MISSING_CDP */
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    X509_free(cert);
+    X509_free(ca);
+#endif /* HAVE_CRL && !NO_FILESYSTEM && !NO_RSA */
+#endif /* OPENSSL_EXTRA && !NO_CERTS */
     return EXPECT_RESULT();
 }
 
@@ -5673,12 +5907,19 @@ int test_wolfSSL_X509_STORE_CTX_set0_crls(void)
     X509* ca = NULL;
     X509* cert = NULL;
     X509* revoked = NULL;
+    X509* leaf = NULL;
+    STACK_OF(X509)* inter = NULL;
     STACK_OF(X509_CRL)* crls = NULL;
     const char caCert[] = "./certs/ca-cert.pem";
     const char srvCert[] = "./certs/server-cert.pem";
     const char srvRevokedCert[] = "./certs/server-revoked-cert.pem";
     const char crlPem[] = "./certs/crl/crl.pem";
     const char crlRevoked[] = "./certs/crl/crl.revoked";
+    const char leafCert[] = "./certs/intermediate/server-int-cert.pem";
+    const char caIntCert[] = "./certs/intermediate/ca-int-cert.pem";
+    const char caInt2Cert[] = "./certs/intermediate/ca-int2-cert.pem";
+    const char crlInt[] = "./certs/crl/ca-int.pem";
+    const char crlInt2[] = "./certs/crl/ca-int2.pem";
 
     ExpectNotNull(store = X509_STORE_new());
     ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCert,
@@ -5721,11 +5962,70 @@ int test_wolfSSL_X509_STORE_CTX_set0_crls(void)
     ExpectIntEQ(X509_STORE_CTX_get_error(storeCtx),
         WOLFSSL_X509_V_ERR_CERT_REVOKED);
 
+    /* CRL checking requested on the ctx only, with a store that has none */
+    X509_STORE_free(store);
+    store = NULL;
+    ExpectNotNull(store = X509_STORE_new());
+    ExpectIntEQ(X509_STORE_add_cert(store, ca), SSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, cert, NULL), SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx, X509_V_FLAG_CRL_CHECK);
+    ExpectIntNE(X509_verify_cert(storeCtx), SSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_get_error(storeCtx),
+        WOLFSSL_X509_V_ERR_UNABLE_TO_GET_CRL);
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, revoked, NULL),
+        SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx, X509_V_FLAG_CRL_CHECK);
+    X509_STORE_CTX_set0_crls(storeCtx, crls);
+    ExpectIntNE(X509_verify_cert(storeCtx), SSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_get_error(storeCtx),
+        WOLFSSL_X509_V_ERR_CERT_REVOKED);
+    /* crl.revoked also revokes cert, so only keep crl.pem */
+    sk_X509_CRL_pop_free(crls, X509_CRL_free);
+    ExpectNotNull(crls = sk_X509_CRL_new_null());
+    ExpectIntEQ(test_set0_crls_push_crl(crls, crlPem), TEST_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, cert, NULL), SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx, X509_V_FLAG_CRL_CHECK);
+    X509_STORE_CTX_set0_crls(storeCtx, crls);
+    ExpectIntEQ(X509_verify_cert(storeCtx), SSL_SUCCESS);
+
+    /* CRL_CHECK on the ctx is for the leaf, CRL_CHECK_ALL for the chain */
+    ExpectNotNull(leaf = wolfSSL_X509_load_certificate_file(leafCert,
+        SSL_FILETYPE_PEM));
+    ExpectNotNull(inter = sk_X509_new_null());
+    ExpectIntEQ(test_X509_STORE_untrusted_load_cert_to_stack(caIntCert, inter),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_X509_STORE_untrusted_load_cert_to_stack(caInt2Cert,
+        inter), TEST_SUCCESS);
+    sk_X509_CRL_pop_free(crls, X509_CRL_free);
+    ExpectNotNull(crls = sk_X509_CRL_new_null());
+    ExpectIntEQ(test_set0_crls_push_crl(crls, crlInt2), TEST_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, leaf, inter),
+        SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx, X509_V_FLAG_CRL_CHECK);
+    X509_STORE_CTX_set0_crls(storeCtx, crls);
+    ExpectIntEQ(X509_verify_cert(storeCtx), SSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, leaf, inter),
+        SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx,
+        X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
+    X509_STORE_CTX_set0_crls(storeCtx, crls);
+    ExpectIntNE(X509_verify_cert(storeCtx), SSL_SUCCESS);
+    ExpectIntEQ(test_set0_crls_push_crl(crls, crlInt), TEST_SUCCESS);
+    ExpectIntEQ(test_set0_crls_push_crl(crls, crlPem), TEST_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, leaf, inter),
+        SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx,
+        X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
+    X509_STORE_CTX_set0_crls(storeCtx, crls);
+    ExpectIntEQ(X509_verify_cert(storeCtx), SSL_SUCCESS);
+
     /* The ctx does not own the CRL stack. Freeing it here must not lead to a
      * double free when the ctx is freed. */
     sk_X509_CRL_pop_free(crls, X509_CRL_free);
     X509_STORE_CTX_free(storeCtx);
     X509_STORE_free(store);
+    sk_X509_pop_free(inter, X509_free);
+    X509_free(leaf);
     X509_free(revoked);
     X509_free(cert);
     X509_free(ca);

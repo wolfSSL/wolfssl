@@ -1795,13 +1795,14 @@ int wolfSSL_X509_CRL_up_ref(WOLFSSL_X509_CRL* crl)
 }
 #endif
 
-/* returns WOLFSSL_SUCCESS on success. Does not take ownership of newcrl */
-int wolfSSL_X509_STORE_add_crl(WOLFSSL_X509_STORE *store, WOLFSSL_X509_CRL *newcrl)
+/* As wolfSSL_X509_STORE_add_crl. <enable> turns on CRL checks in the store */
+int X509StoreAddCrl(WOLFSSL_X509_STORE *store, WOLFSSL_X509_CRL *newcrl,
+    int enable)
 {
     WOLFSSL_X509_CRL *crl;
     int ret = 0;
 
-    WOLFSSL_ENTER("wolfSSL_X509_STORE_add_crl");
+    WOLFSSL_ENTER("X509StoreAddCrl");
     if (store == NULL || newcrl == NULL || store->cm == NULL)
         return BAD_FUNC_ARG;
 
@@ -1823,8 +1824,8 @@ int wolfSSL_X509_STORE_add_crl(WOLFSSL_X509_STORE *store, WOLFSSL_X509_CRL *newc
             return WOLFSSL_FAILURE;
         }
         store->crl = store->cm->crl = crl;
-        if (wolfSSL_CertManagerEnableCRL(store->cm, WOLFSSL_CRL_CHECKALL)
-                != WOLFSSL_SUCCESS) {
+        if (enable && wolfSSL_CertManagerEnableCRL(store->cm,
+                WOLFSSL_CRL_CHECKALL) != WOLFSSL_SUCCESS) {
             WOLFSSL_MSG("wolfSSL_CertManagerEnableCRL error");
             return WOLFSSL_FAILURE;
         }
@@ -1863,15 +1864,23 @@ int wolfSSL_X509_STORE_add_crl(WOLFSSL_X509_STORE *store, WOLFSSL_X509_CRL *newc
         wc_UnLockRwLock(&crl->crlLock);
     }
 
-    if (wolfSSL_CertManagerEnableCRL(store->cm, WOLFSSL_CRL_CHECKALL)
-            != WOLFSSL_SUCCESS) {
+    if (enable && wolfSSL_CertManagerEnableCRL(store->cm,
+            WOLFSSL_CRL_CHECKALL) != WOLFSSL_SUCCESS) {
         WOLFSSL_MSG("wolfSSL_CertManagerEnableCRL error");
         return WOLFSSL_FAILURE;
     }
 
-    WOLFSSL_LEAVE("wolfSSL_X509_STORE_add_crl", WOLFSSL_SUCCESS);
+    WOLFSSL_LEAVE("X509StoreAddCrl", WOLFSSL_SUCCESS);
 
     return WOLFSSL_SUCCESS;
+}
+
+/* returns WOLFSSL_SUCCESS on success. Does not take ownership of newcrl */
+int wolfSSL_X509_STORE_add_crl(WOLFSSL_X509_STORE *store,
+    WOLFSSL_X509_CRL *newcrl)
+{
+    WOLFSSL_ENTER("wolfSSL_X509_STORE_add_crl");
+    return X509StoreAddCrl(store, newcrl, 1);
 }
 #endif
 
