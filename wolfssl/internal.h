@@ -3767,9 +3767,14 @@ typedef struct WOLFSSL_ECH {
     /* the 'public' extensions (i.e., the public SNI would be stored here) */
     TLSX* extensions;
     byte* confBuf;
+    /* each offered PSK identity with the random identity that stands in for
+     * it in the outer hello's GREASE pre_shared_key: length, identity,
+     * random bytes. Kept so that a second ClientHello repeats them */
+    byte* greasePskIds;
     EchCipherSuite cipherSuite;
     word32 aadLen;
     word32 innerClientHelloLen;
+    word32 greasePskIdsSz;
     word16 paddingLen;
     word16 kemId;
     word16 encLen;

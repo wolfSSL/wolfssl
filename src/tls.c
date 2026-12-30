@@ -13741,12 +13741,14 @@ static int TLSX_PreSharedKey_Write(PreSharedKey* list, byte* output,
         if (ret < 0)
             return ret;
         /* Zero the reserved binder region rather than leaving it
-         * uninitialized.  For the outer ClientHello these bytes are
-         * overwritten by TLSX_PreSharedKey_WriteBinders(), but when ECH is
-         * enabled the inner ClientHello is hashed (expanded form), sealed
-         * (encoded form), and used as seal-time AAD (outer form) before
-         * WritePSKBinders() runs, so unwritten binder bytes would leak
-         * heap contents into the HPKE payload and taint the transcript. */
+         * uninitialized.  Without ECH these bytes are overwritten by
+         * WritePSKBinders().  With ECH the extension is written three times:
+         * EchWriteInnerPSKBinders() fills the binders of the expanded inner
+         * ClientHello before it is hashed, the same binders are copied into
+         * the encoded form before it is sealed, and EchGreaseOuterPSK() fills
+         * the outer ClientHello with random ones before it is used as the
+         * seal-time AAD.  Zeroing keeps heap contents out of any of them
+         * should a write be skipped. */
         XMEMSET(output + idx, 0, len);
         *pSz += idx + len;
     }
@@ -16492,6 +16494,9 @@ static int TLSX_ECH_Parse(WOLFSSL* ssl, const byte* readBuf, word16 size,
 static void TLSX_ECH_Free(WOLFSSL_ECH* ech, void* heap)
 {
     XFREE(ech->innerClientHello, heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (ech->greasePskIds != NULL)
+        ForceZero(ech->greasePskIds, ech->greasePskIdsSz);
+    XFREE(ech->greasePskIds, heap, DYNAMIC_TYPE_TMP_BUFFER);
     if (ech->hpke != NULL) {
         wc_HpkeFreeKey(ech->hpke, ech->hpke->kem, ech->ephemeralKey,
             ech->hpke->heap);
