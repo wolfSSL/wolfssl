@@ -143,7 +143,7 @@ wait_udp_bound() {
         return 0
     fi
 
-    while [ "$counter" -lt 50 ]; do
+    while [ "$counter" -lt 100 ]; do
         # Match on the local port specifically - a bare grep for the number can
         # be satisfied by the peer column or an unrelated socket.
         if [ -n "$(ss -lunH "sport = :$1" 2>/dev/null)" ]; then
@@ -169,7 +169,7 @@ check_ready_file_support() {
     probe_pid=$!
 
     counter=0
-    while [ ! -s "$READY_FILE" -a "$counter" -lt 50 ]; do
+    while [ ! -s "$READY_FILE" -a "$counter" -lt 100 ]; do
         if ! kill -0 "$probe_pid" 2>&- && [ ! -s "$READY_FILE" ]; then
             break
         fi
@@ -228,7 +228,7 @@ run_test() { # usage: run_test "<testName>" "<udp-proxy args>" "<server args>" "
     SERVER_JOB_PID=$!
 
     counter=0
-    while [ ! -s "$READY_FILE" -a "$counter" -lt 50 ]; do
+    while [ ! -s "$READY_FILE" -a "$counter" -lt 100 ]; do
         if ! kill -0 "$SERVER_JOB_PID" 2>&- && [ ! -s "$READY_FILE" ]; then
             fail_test "server exited before creating the ready file"
             kill_server

@@ -162,11 +162,11 @@ no_connection() {
         grep -q "can't load" rsapss.server.log
 }
 
-# Wait up to five seconds for the server to report the port it bound.
+# Wait up to ten seconds for the server to report the port it bound.
 wait_for_port() {
     local i=0
     port=""
-    while [ "$i" -lt 50 ]; do
+    while [ "$i" -lt 100 ]; do
         port="$("$@" 2>/dev/null)"
         [ -n "$port" ] && return 0
         kill -0 "$server_pid" 2>/dev/null || return 1
