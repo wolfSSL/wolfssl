@@ -1235,7 +1235,7 @@ static WC_INLINE sp_int_digit sp_div_word(sp_int_digit hi, sp_int_digit lo,
         "lsl	%[hi], %[hi], x3\n\t"
         "lsr	x5, %[lo], x4\n\t"
         "lsl	%[lo], %[lo], x3\n\t"
-        "orr	%[hi], %[hi], x5, lsr 1\n\t"
+        "orr	%[hi], %[hi], x5, lsr #1\n\t"
 
         "lsr	x5, %[d], 32\n\t"
         "add	x5, x5, 1\n\t"
@@ -1256,7 +1256,7 @@ static WC_INLINE sp_int_digit sp_div_word(sp_int_digit hi, sp_int_digit lo,
         "sbc	%[hi], %[hi], x3\n\t"
 
         "lsr	x3, %[lo], 32\n\t"
-        "orr	x3, x3, %[hi], lsl 32\n\t"
+        "orr	x3, x3, %[hi], lsl #32\n\t"
 
         "udiv	x3, x3, x5\n\t"
         "add	x6, x6, x3\n\t"
@@ -1266,7 +1266,7 @@ static WC_INLINE sp_int_digit sp_div_word(sp_int_digit hi, sp_int_digit lo,
         "sbc	%[hi], %[hi], x3\n\t"
 
         "lsr	x3, %[lo], 32\n\t"
-        "orr	x3, x3, %[hi], lsl 32\n\t"
+        "orr	x3, x3, %[hi], lsl #32\n\t"
 
         "udiv	x3, x3, x5\n\t"
         "add	x6, x6, x3\n\t"
