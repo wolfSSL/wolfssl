@@ -48,7 +48,6 @@
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #if defined(WOLFSSL_MTC) && defined(WOLFSSL_ASN_TEMPLATE) && \
@@ -261,7 +260,7 @@ static int read_file(const char* path, byte** data, word32* dataSz)
         fprintf(stderr, "Cannot open %s\n", path);
         return -1;
     }
-    buf = (byte*)malloc(MAX_FILE_SZ);
+    buf = (byte*)XMALLOC(MAX_FILE_SZ, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     if (buf == NULL) {
         fclose(f);
         return -1;
@@ -269,7 +268,7 @@ static int read_file(const char* path, byte** data, word32* dataSz)
     n = fread(buf, 1, MAX_FILE_SZ, f);
     if ((n == 0) || (n == MAX_FILE_SZ) || ferror(f)) {
         fprintf(stderr, "Cannot read %s\n", path);
-        free(buf);
+        XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         fclose(f);
         return -1;
     }
@@ -306,7 +305,7 @@ static int read_der(const char* path, int type, byte** der, word32* derSz)
     }
     else {
         fprintf(stderr, "Cannot decode PEM in %s: %s\n", path, err_str(ret));
-        free(data);
+        XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         ret = -1;
     }
     wc_FreeDer(&pemDer);
@@ -373,13 +372,13 @@ static int load_ca(WOLFSSL_CTX* ctx, Config* cfg)
     if (ret != 0) {
         fprintf(stderr, "%s: subject is not a CA ID, not a Merkle Tree CA "
             "certificate\n", cfg->caFile);
-        free(der);
+        XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
         return -1;
     }
 
     ret = wolfSSL_CTX_load_verify_buffer(ctx, der, (long)derSz,
         WOLFSSL_FILETYPE_ASN1);
-    free(der);
+    XFREE(der, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     if (ret == WOLFSSL_SUCCESS) {
         /* Without the Merkle Tree CA extension the certificate loads as an
          * ordinary CA, and setting the default policy (the CA's cosignature
@@ -439,7 +438,7 @@ static int add_cosigner(WOLFSSL_CERT_MANAGER* cm, Config* cfg, int i)
 
     ret = wolfSSL_CertManagerMtcAddCosigner(cm, cfg->caId, cfg->caIdSz,
         cfg->cosignerIds[i], cfg->cosignerIdSzs[i], spki, spkiSz, oid);
-    free(spki);
+    XFREE(spki, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     if (ret != WOLFSSL_SUCCESS) {
         fprintf(stderr, "-W %s: cannot add cosigner, check the key is for "
             "the algorithm: %s\n", arg, err_str(ret));
@@ -520,7 +519,7 @@ static int add_trusted_subtrees(WOLFSSL_CERT_MANAGER* cm, Config* cfg)
         ret = 0;
         cfg->subtreesCnt++;
     }
-    free(data);
+    XFREE(data, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
     if (ret == 0) {
         printf("Loaded %d trusted subtree(s) from %s\n", cfg->subtreesCnt,
@@ -713,7 +712,8 @@ static void print_mtc_cert(WOLFSSL* ssl, const Config* cfg)
     if ((chain == NULL) || (wolfSSL_get_chain_count(chain) < 1)) {
         return;
     }
-    dc = (DecodedCert*)malloc(sizeof(DecodedCert));
+    dc = (DecodedCert*)XMALLOC(sizeof(DecodedCert), NULL,
+        DYNAMIC_TYPE_DCERT);
     if (dc == NULL) {
         return;
     }
@@ -726,7 +726,7 @@ static void print_mtc_cert(WOLFSSL* ssl, const Config* cfg)
                 WC_SHA256_DIGEST_SIZE, &proof) != 0)) {
         printf("Server certificate is not a Merkle Tree certificate\n");
         wc_FreeDecodedCert(dc);
-        free(dc);
+        XFREE(dc, NULL, DYNAMIC_TYPE_DCERT);
         return;
     }
     for (i = 0; i < (int)serialSz; i++) {
@@ -779,7 +779,7 @@ static void print_mtc_cert(WOLFSSL* ssl, const Config* cfg)
     }
 
     wc_FreeDecodedCert(dc);
-    free(dc);
+    XFREE(dc, NULL, DYNAMIC_TYPE_DCERT);
 }
 #endif /* SESSION_CERTS */
 
