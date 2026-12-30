@@ -27793,11 +27793,12 @@ int TimingPadVerify(WOLFSSL* ssl, const byte* input, int padLen, int macSz,
 /* Count a rejected 0-RTT record that is being skipped against
  * max_early_data_size (RFC 8446 Section 4.2.10).
  *
- * The record can't be decrypted, so the overhead is taken off to not refuse a
+ * The overhead is taken off a record that was not decrypted to not refuse a
  * client that sent exactly the limit. Every record counts for at least one
  * byte so that the number of records is bounded too.
  */
-static int CountSkippedEarlyData(WOLFSSL* ssl, word32 recordSz, int sniff)
+static int CountSkippedEarlyData(WOLFSSL* ssl, word32 recordSz, int decrypted,
+    int sniff)
 {
     word32 dataSz = 1;
     word32 remaining = 0;
@@ -27808,6 +27809,8 @@ static int CountSkippedEarlyData(WOLFSSL* ssl, word32 recordSz, int sniff)
         overhead = ssl->specs.aead_mac_size;
     /* Content type byte. */
     overhead++;
+    if (decrypted)
+        overhead = 0;
 
     if (recordSz > overhead)
         dataSz = recordSz - overhead;
@@ -27847,14 +27850,15 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
 #endif
 
 #if defined(WOLFSSL_EARLY_DATA) && defined(WOLFSSL_DTLS13)
-    if (ssl->options.tls1_3 && ssl->options.dtls) {
+    if (ssl->options.tls1_3 && ssl->options.dtls)
         isEarlyData = isEarlyData && w64Equal(ssl->keys.curEpoch64,
                 w64From32(0x0, DTLS13_EPOCH_EARLYDATA));
-        /* A record in the same datagram as the ClientHello gets here before
-         * the HRR rejecting it is sent. */
-        if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE)
-            acceptEarlyData = 0;
-    }
+#endif
+#ifdef WOLFSSL_EARLY_DATA
+    /* HRR rejects early data. A record buffered with the ClientHello gets here
+     * before the HRR is sent. */
+    if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE)
+        acceptEarlyData = 0;
 #endif
 #ifdef WOLFSSL_DTLS13
     /* Application data should never appear in epoch 0 or 2 */
@@ -27872,9 +27876,11 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
         WOLFSSL_MSG("Processing EarlyData");
     }
     else if (isEarlyData && !acceptEarlyData) {
-        /* Waiting for the second ClientHello: record is still encrypted. */
-        if (ssl->options.clientState == CLIENT_HELLO_RETRY) {
-            int ret = CountSkippedEarlyData(ssl, msgSz, sniff);
+        /* DTLS drops rejected early data without counting it. */
+        if (!ssl->options.dtls && ssl->options.serverState ==
+                                         SERVER_HELLO_RETRY_REQUEST_COMPLETE) {
+            int ret = CountSkippedEarlyData(ssl, msgSz, IsEncryptionOn(ssl, 0),
+                                            sniff);
             if (ret != 0)
                 return ret;
         }
@@ -29916,7 +29922,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                   ssl->earlyData == expecting_early_data) &&
                                  ssl->options.clientState <
                                                      CLIENT_FINISHED_COMPLETE) {
-                            ret = CountSkippedEarlyData(ssl, ssl->curSize,
+                            ret = CountSkippedEarlyData(ssl, ssl->curSize, 0,
                                                         NO_SNIFF);
                             if (ret == 0) {
                                 WOLFSSL_MSG("Ignoring EarlyData!");

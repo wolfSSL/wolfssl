@@ -14392,6 +14392,39 @@ int test_tls13_hrr_reject_early_data(void)
 #define TEST_HRR_EARLY_DATA_LIMIT
 #define TEST_HRR_EARLY_DATA_SZ  64
 #define TEST_HRR_READ_EARLY_LOOP 2
+/* How the server gets the first ClientHello and the early data. */
+#define TEST_HRR_SEPARATE   0   /* A read for each record. */
+#define TEST_HRR_INJECT     1   /* Together with wolfSSL_inject(). */
+#define TEST_HRR_READ_AHEAD 2   /* Together in one read. */
+
+/* Give the server everything the client has sent so far at the same time. */
+static int test_tls13_hrr_buffer_records(struct test_memio_ctx* test_ctx,
+    WOLFSSL* ssl_s, int delivery)
+{
+    EXPECT_DECLS;
+    char msgs[4096];
+    int len = 0;
+    int sz = 0;
+
+    while (EXPECT_SUCCESS() && test_ctx->s_msg_count > 0) {
+        sz = (int)sizeof(msgs) - len;
+        ExpectIntEQ(test_memio_copy_message(test_ctx, 0, msgs + len, &sz, 0),
+            0);
+        ExpectIntEQ(test_memio_drop_message(test_ctx, 0, 0), 0);
+        len += sz;
+    }
+    if (delivery == TEST_HRR_INJECT) {
+        ExpectIntEQ(wolfSSL_inject(ssl_s, msgs, len), WOLFSSL_SUCCESS);
+    }
+    else {
+#ifdef WOLFSSL_TLS_READ_AHEAD
+        ExpectIntEQ(wolfSSL_set_read_ahead(ssl_s, 1), WOLFSSL_SUCCESS);
+#endif
+        ExpectIntEQ(test_memio_inject_message(test_ctx, 0, msgs, len), 0);
+    }
+
+    return EXPECT_RESULT();
+}
 
 /* Resume with 0-RTT data against a server that sends a HelloRetryRequest.
  * The client sends 'records' writes of TEST_HRR_EARLY_DATA_SZ bytes and then
@@ -14402,10 +14435,12 @@ int test_tls13_hrr_reject_early_data(void)
  * With 'readEarly' the server asks for the early data, and so accepts it before
  * finding that it has to send a HelloRetryRequest. When it is
  * TEST_HRR_READ_EARLY_LOOP the server keeps asking until the handshake is
- * done. */
+ * done.
+ * 'delivery' is one of TEST_HRR_SEPARATE, _INJECT and _READ_AHEAD. */
 static int test_tls13_hrr_early_data_limit_run(method_provider client,
     method_provider server, const char* suite, int sameCtx, int readEarly,
-    word32 ticketMax, word32 serverMax, int records, int tiny, int expectOk)
+    word32 ticketMax, word32 serverMax, int records, int tiny, int delivery,
+    int expectOk)
 {
     EXPECT_DECLS;
     /* Application data record with a body of just a tag and content type. */
@@ -14463,6 +14498,10 @@ static int test_tls13_hrr_early_data_limit_run(method_provider client,
         ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
     }
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    /* Let the client send more than the ticket allows. */
+    if (ssl_c != NULL) {
+        ssl_c->session->maxEarlyDataSz = 4096;
+    }
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
     /* Without a cookie the server keeps state from the first ClientHello. */
     if (ssl_s != NULL && ssl_s->options.dtls) {
@@ -14477,6 +14516,10 @@ static int test_tls13_hrr_early_data_limit_run(method_provider client,
     for (i = 0; i < tiny; i++) {
         ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
             (const char*)tinyRec, (int)sizeof(tinyRec)), 0);
+    }
+    if (delivery != TEST_HRR_SEPARATE) {
+        ExpectIntEQ(test_tls13_hrr_buffer_records(&test_ctx, ssl_s, delivery),
+            TEST_SUCCESS);
     }
 
     if (readEarly) {
@@ -14540,7 +14583,27 @@ static int test_tls13_hrr_early_data_limit_once(const char* suite, int sameCtx,
 {
     return test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
         wolfTLSv1_3_server_method, suite, sameCtx, readEarly,
-        sameCtx ? serverMax : 4096, serverMax, records, tiny, expectOk);
+        sameCtx ? serverMax : 4096, serverMax, records, tiny, TEST_HRR_SEPARATE,
+        expectOk);
+}
+
+/* Records buffered with the ClientHello, sending 'records' times
+ * TEST_HRR_EARLY_DATA_SZ bytes at a limit of 'max'. */
+static int test_tls13_hrr_early_data_limit_buffered(int sameCtx, int readEarly,
+    word32 max, int records, int expectOk)
+{
+    EXPECT_DECLS;
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, sameCtx, readEarly,
+        sameCtx ? max : 4096, max, records, 0, TEST_HRR_INJECT, expectOk),
+        TEST_SUCCESS);
+#ifdef WOLFSSL_TLS_READ_AHEAD
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, sameCtx, readEarly,
+        sameCtx ? max : 4096, max, records, 0, TEST_HRR_READ_AHEAD, expectOk),
+        TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
 }
 #endif
 
@@ -14551,6 +14614,7 @@ int test_tls13_hrr_early_data_limit(void)
     EXPECT_DECLS;
 #ifdef TEST_HRR_EARLY_DATA_LIMIT
     const word32 sz = TEST_HRR_EARLY_DATA_SZ;
+    int i;
 
     /* Exactly the limit, in one record and accumulated over several. */
     ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, sz, 1, 0, 1),
@@ -14584,9 +14648,23 @@ int test_tls13_hrr_early_data_limit(void)
         TEST_HRR_READ_EARLY_LOOP, sz * 3, 3, 0, 1), TEST_SUCCESS);
     /* The limit in an accepted ticket applies when the server's is lower. */
     ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
-        wolfTLSv1_3_server_method, NULL, 1, 0, sz, 0, 1, 0, 1), TEST_SUCCESS);
+        wolfTLSv1_3_server_method, NULL, 1, 0, sz, 0, 1, 0, 0, 1),
+        TEST_SUCCESS);
     ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
-        wolfTLSv1_3_server_method, NULL, 1, 0, sz, 0, 1, 1, 0), TEST_SUCCESS);
+        wolfTLSv1_3_server_method, NULL, 1, 0, sz, 0, 1, 1, 0, 0),
+        TEST_SUCCESS);
+    /* Records buffered with the ClientHello, when the ticket is rejected, when
+     * it is accepted, and when the early data was accepted too. */
+    for (i = 0; i < 4; i++) {
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2, sz,
+            1, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2,
+            sz - 1, 1, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2,
+            sz * 3, 3, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2,
+            sz * 3 - 1, 3, 0), TEST_SUCCESS);
+    }
 #ifdef BUILD_TLS_SHA256_SHA256
     /* Longer tag than the other cipher suites. */
     ExpectIntEQ(test_tls13_hrr_early_data_limit_once("TLS13-SHA256-SHA256", 1,
@@ -14604,7 +14682,7 @@ int test_tls13_hrr_early_data_limit(void)
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
     /* DTLS drops the early data but the handshake must still complete. */
     ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfDTLSv1_3_client_method,
-        wolfDTLSv1_3_server_method, NULL, 1, 1, sz * 3, sz * 3, 1, 0, 1),
+        wolfDTLSv1_3_server_method, NULL, 1, 1, sz * 3, sz * 3, 1, 0, 0, 1),
         TEST_SUCCESS);
 #endif
 #endif

@@ -18707,13 +18707,6 @@ int wolfSSL_accept_TLSv13(WOLFSSL* ssl)
                 TLSX_Remove(&ssl->extensions, TLSX_EARLY_DATA, ssl->heap);
                 if (ssl->earlyDataStatus == WOLFSSL_EARLY_DATA_ACCEPTED)
                     ssl->earlyDataStatus = WOLFSSL_EARLY_DATA_REJECTED;
-                /* Discard early data decrypted but not yet read. */
-                if (ssl->buffers.clearOutputBuffer.length > 0) {
-                    ForceZero(ssl->buffers.clearOutputBuffer.buffer,
-                              ssl->buffers.clearOutputBuffer.length);
-                    ssl->buffers.clearOutputBuffer.buffer = NULL;
-                    ssl->buffers.clearOutputBuffer.length = 0;
-                }
                 /* The second ClientHello is plaintext: stop using the early
                  * data keys. DTLS goes by the epoch of the record instead. */
                 if (!ssl->options.dtls)
