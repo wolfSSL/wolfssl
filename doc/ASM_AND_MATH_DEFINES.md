@@ -422,8 +422,10 @@ None of this applies to the post-quantum algorithms. ML-KEM
 (`WOLFSSL_HAVE_MLKEM`) and ML-DSA (`WOLFSSL_HAVE_MLDSA`) use polynomial
 arithmetic rather than big-number math, so no SP define affects them. They are
 accelerated through the per-algorithm assembly in section 6 instead:
-`wc_mlkem_asm.S` and `wc_mldsa_asm.S` under `USE_INTEL_SPEEDUP`, and
-`armv8-mlkem-asm.S` and `armv8-32-mlkem-asm.S` under `WOLFSSL_ARMASM`.
+`wc_mlkem_asm.S` and `wc_mldsa_asm.S` under `USE_INTEL_SPEEDUP`, and under
+`WOLFSSL_ARMASM` the `armv8-`, `armv8-32-` and, with `WOLFSSL_ARMASM_THUMB2`,
+`thumb2-` versions of `mlkem-asm.S` and `mldsa-asm.S` (or `*-asm_c.c` with
+`WOLFSSL_ARMASM_INLINE`).
 
 ---
 
@@ -455,13 +457,18 @@ kernel-module builds, `WC_C_DYNAMIC_FALLBACK` keeps a C path available.
 
 | Define | Effect |
 | --- | --- |
-| `WOLFSSL_ARMASM` | Master switch: AES, SHA-256, SHA-512, SHA-3, ChaCha20, Poly1305, Curve25519, ML-KEM, FrodoKEM assembly from `port/arm/` |
+| `WOLFSSL_ARMASM` | Master switch: AES, SHA-256, SHA-512, SHA-3, ChaCha20, Poly1305, Curve25519, ML-KEM, ML-DSA, FrodoKEM assembly from `port/arm/` |
 | `WOLFSSL_ARMASM_INLINE` | Use the `*_asm_c.c` inline-assembly variants instead of the `.S` files. Needed when the toolchain will not assemble `.S`, and used for FIPS on ARMv7. |
 | `WOLFSSL_ARMASM_NO_HW_CRYPTO` | No ARMv8 Crypto Extensions (no AES/SHA instructions) |
 | `WOLFSSL_ARMASM_NO_NEON` | No NEON |
 | `WOLFSSL_ARMASM_SHA512_NO_NEON` | 32-bit Arm: SHA-512 uses its scalar body; implied by `WOLFSSL_ARMASM_NO_NEON` |
 | `WOLFSSL_ARMASM_SHA3_NO_NEON` | 32-bit Arm: SHA-3 uses its scalar body; implied by `WOLFSSL_ARMASM_NO_NEON` |
 | `WOLFSSL_ARMASM_THUMB2` | Thumb-2 encoding (Cortex-M, ARMv7-M) |
+| `WC_SHA3_THUMB2_IL` | Thumb-2: SHA-3 holds its state bit-interleaved and uses the lazy-rotation Keccak. Faster on single-issue cores such as the Cortex-M4 and M33, slower on the dual-issue Cortex-M7, and about 6 KB more code. The standard-layout `BlockSha3` is still built, for fault hardened builds and callers that keep their own state. Ignored with `WOLFSSL_SHA3_SMALL` |
+| `WC_SHA3_NO_IL` | 32-bit Arm without NEON, and Thumb-2 with `WC_SHA3_THUMB2_IL`: SHA-3 uses the standard-layout Keccak rather than the bit-interleaved one |
+| `WOLFSSL_SHA3_SMALL` | With the Thumb-2 assembly: the standard-layout Keccak with one round, not two, unrolled. About 1.7 KB less code than the default and slower. Independent of `WOLFSSL_MLDSA_SMALL` |
+| `WOLFSSL_MLDSA_SMALL` | With the Thumb-2 assembly: transforms that do a layer at a time and share one table, one multiply function for all sizes, and signing without the second set of transforms. ML-DSA assembly is about 2 KB rather than 10-12 KB, and slower. Independent of `WOLFSSL_SHA3_SMALL`, which shrinks the Keccak |
+| `WOLFSSL_ARM_ARCH_7M` | Thumb-2 core without the DSP extension (Cortex-M3). Defined automatically when the compiler targets one. Uses no DSP instructions and, for ML-KEM and ML-DSA, no long multiplies of secret values as their timing depends on the operands on a Cortex-M3. On an ARMv8-M core without the DSP extension, whose long multiplies take a fixed time, ML-DSA uses the C code instead, which is faster there. |
 | `WOLFSSL_ARM_ARCH=<n>` | Architecture level: `4`, `6`, `7`… Gates instruction availability. |
 | `WOLFSSL_AARCH64_BUILD` | Aarch64 target |
 | `WOLFSSL_ARMASM_CRYPTO_SHA512` and `WOLFSSL_ARMASM_CRYPTO_SHA3` | Use the Aarch64 SHA-512 / SHA-3 instructions (ARMv8.2+). `./configure` sets the pair together from `--enable-armasm=sha512-crypto` or `sha3-crypto`. |

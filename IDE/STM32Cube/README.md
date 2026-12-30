@@ -41,6 +41,7 @@ If you need to manually install a Cube Pack you can do the following:
 9. To enable printf make the `main.c` changes below in the [STM32 Printf](#stm32-printf) section.
 
 **Notes:**
+* With the Thumb-2 assembly speedups (`WOLF_CONF_ARMASM`) and ML-DSA, the build must include `wolfcrypt/src/port/arm/thumb2-mldsa-asm_c.c`, which has the assembly `wc_mldsa.c` uses. A source list made for an earlier version, which built ML-DSA in C only, will fail to link without it.
 * The STM32MP13 will likely require you to use DDR RAM, as well as enabling MMU and caches for optimum performance. Please see the `STM32MP13.md` file in `wolfcrypt/src/port/st` for more information on how to do this.
 * The STM32H7S only has 64KB of onboard flash. Customers typically use an external SPI NOR flash with XIP. The `Template_XIP_Boot` project is flashed to onboard and it starts up the SPI Flash with XIP and loads the application. To use this you need to make sure the option byte `XSPI2_HSLB` is set to enable XSPIM_P2 high speed support, otherwise the MX_EXTMEM_MANAGER_Init() will timeout and fail.
 

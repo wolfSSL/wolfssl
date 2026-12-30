@@ -1334,6 +1334,14 @@ function(generate_lib_src_list LIB_SOURCES)
                         wolfcrypt/src/port/arm/armv8-mldsa-asm.S
                         wolfcrypt/src/port/arm/armv8-32-mldsa-asm.S)
                 endif()
+
+                if(BUILD_ARMASM_INLINE AND BUILD_ARM_THUMB)
+                    list(APPEND LIB_SOURCES
+                        wolfcrypt/src/port/arm/thumb2-mldsa-asm_c.c)
+                elseif(BUILD_ARM_THUMB)
+                    list(APPEND LIB_SOURCES
+                        wolfcrypt/src/port/arm/thumb2-mldsa-asm.S)
+                endif()
             endif()
 
             if(BUILD_INTELASM)

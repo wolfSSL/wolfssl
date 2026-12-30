@@ -1421,7 +1421,13 @@ src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/wc_mldsa_asm.S
 endif BUILD_INTELASM
 endif !BUILD_X86_ASM
 if BUILD_ARMASM
-if !BUILD_ARM_THUMB
+if BUILD_ARM_THUMB
+if BUILD_ARMASM_INLINE
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/thumb2-mldsa-asm_c.c
+else
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/thumb2-mldsa-asm.S
+endif !BUILD_ARMASM_INLINE
+else
 if BUILD_ARMASM_INLINE
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/armv8-32-mldsa-asm_c.c
 else
@@ -2291,7 +2297,13 @@ src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/wc_mldsa_asm.S
 endif BUILD_INTELASM
 endif !BUILD_X86_ASM
 if BUILD_ARMASM
-if !BUILD_ARM_THUMB
+if BUILD_ARM_THUMB
+if BUILD_ARMASM_INLINE
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/thumb2-mldsa-asm_c.c
+else
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/thumb2-mldsa-asm.S
+endif !BUILD_ARMASM_INLINE
+else
 if BUILD_ARMASM_INLINE
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/port/arm/armv8-32-mldsa-asm_c.c
 else
