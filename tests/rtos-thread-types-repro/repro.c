@@ -19,10 +19,10 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1335, USA
  */
 
-/* Reproduces the GCC build failure for CMSIS-RTOS v1/v2 without
- * WOLFSSL_MDK_ARM: types.h fell through to its generic threading branch,
- * which defines WOLFSSL_THREAD as the MSVC-only __stdcall. The bug is
- * preprocessor/type-level so it triggers with GCC on any host. */
+/* Reproduces the GCC build failure for RTOS ports that reach the generic
+ * threading branch of types.h (CMSIS-RTOS without WOLFSSL_MDK_ARM, uITRON4,
+ * uT-Kernel, ...), which defined WOLFSSL_THREAD as the MSVC-only __stdcall.
+ * The bug is preprocessor/type-level so it triggers with GCC on any host. */
 #include "user_settings.h"
 #include "wolfssl/wolfcrypt/settings.h"
 #include "wolfssl/wolfcrypt/types.h"
