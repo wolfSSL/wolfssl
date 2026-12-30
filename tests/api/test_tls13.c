@@ -14594,6 +14594,13 @@ int test_tls13_hrr_early_data_limit(void)
     ExpectIntEQ(test_tls13_hrr_early_data_limit_once("TLS13-SHA256-SHA256", 1,
         0, sz * 3, 3, 1, 0), TEST_SUCCESS);
 #endif
+#ifdef BUILD_TLS_AES_128_CCM_8_SHA256
+    /* Shorter tag than the other cipher suites. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(
+        "TLS13-AES128-CCM-8-SHA256", 0, 0, sz, 1, 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(
+        "TLS13-AES128-CCM-8-SHA256", 0, 0, sz - 1, 1, 0, 0), TEST_SUCCESS);
+#endif
 #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
     /* DTLS drops the early data but the handshake must still complete. */
     ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfDTLSv1_3_client_method,
@@ -14607,7 +14614,8 @@ int test_tls13_hrr_early_data_limit(void)
 #ifdef TEST_HRR_EARLY_DATA_LIMIT
 /* Send exactly TEST_HRR_EARLY_DATA_SZ bytes of 0-RTT data to a server that
  * can't decrypt the ticket and doesn't need a HelloRetryRequest. */
-static int test_tls13_early_data_skip_limit_once(word32 serverMax, int expectOk)
+static int test_tls13_early_data_skip_limit_once(const char* suite,
+    word32 serverMax, int expectOk)
 {
     EXPECT_DECLS;
     struct test_memio_ctx test_ctx;
@@ -14624,6 +14632,10 @@ static int test_tls13_early_data_skip_limit_once(word32 serverMax, int expectOk)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
     (void)wolfSSL_set_max_early_data(ssl_s, 4096);
+    if (suite != NULL) {
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
     ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
     ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
@@ -14636,6 +14648,10 @@ static int test_tls13_early_data_skip_limit_once(word32 serverMax, int expectOk)
     ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
         wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
     (void)wolfSSL_set_max_early_data(ssl_s, serverMax);
+    if (suite != NULL) {
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+    }
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
         &written), (int)sizeof(early));
@@ -14666,10 +14682,19 @@ int test_tls13_early_data_skip_limit(void)
 {
     EXPECT_DECLS;
 #ifdef TEST_HRR_EARLY_DATA_LIMIT
-    ExpectIntEQ(test_tls13_early_data_skip_limit_once(TEST_HRR_EARLY_DATA_SZ,
-        1), TEST_SUCCESS);
+    const word32 sz = TEST_HRR_EARLY_DATA_SZ;
+
+    ExpectIntEQ(test_tls13_early_data_skip_limit_once(NULL, sz, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_skip_limit_once(NULL, sz - 1, 0),
+        TEST_SUCCESS);
+#ifdef BUILD_TLS_AES_128_CCM_8_SHA256
+    /* Shorter tag than the other cipher suites. */
     ExpectIntEQ(test_tls13_early_data_skip_limit_once(
-        TEST_HRR_EARLY_DATA_SZ - 1, 0), TEST_SUCCESS);
+        "TLS13-AES128-CCM-8-SHA256", sz, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_skip_limit_once(
+        "TLS13-AES128-CCM-8-SHA256", sz - 1, 0), TEST_SUCCESS);
+#endif
 #endif
     return EXPECT_RESULT();
 }

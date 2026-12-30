@@ -27803,8 +27803,8 @@ static int CountSkippedEarlyData(WOLFSSL* ssl, word32 recordSz, int sniff)
     word32 remaining = 0;
     word32 overhead = AES_GCM_AUTH_SZ;
 
-    /* Integrity-only cipher suites have tags longer than 16 bytes. */
-    if (ssl->specs.aead_mac_size > overhead)
+    /* Tags are 8 bytes with CCM-8 and longer than 16 with integrity-only. */
+    if (ssl->specs.aead_mac_size > 0)
         overhead = ssl->specs.aead_mac_size;
     /* Content type byte. */
     overhead++;
