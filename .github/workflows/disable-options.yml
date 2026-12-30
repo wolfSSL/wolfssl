@@ -1,0 +1,67 @@
+name: Disable Options Tests
+
+# START OF COMMON SECTION
+on:
+  push:
+    branches: [ 'release/**' ]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [ '*' ]
+    paths-ignore:
+      - '**/*.md'
+      - 'doc/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+# END OF COMMON SECTION
+
+jobs:
+  # Builds with one or a few default options turned off. See os-check.yml for
+  # the parallel-make-check.py pattern.
+  make_check:
+    name: make check
+    if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Run google.test, external.test and the OpenSSL interop tests too.
+      WOLFSSL_EXTERNAL_TEST: 1
+      WOLFSSL_OPENSSL_TEST: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-apt-deps
+        with:
+          packages: autoconf automake libtool build-essential bubblewrap
+          ghcr-debs-tag: ubuntu-24.04-minimal
+
+      - name: Allow unprivileged user namespaces (for bwrap)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      # Add configs in .github/configs/disable-options.json.
+      # --private-dir=certs stops crl-gen-openssl.test racing on certs/crl/.
+      - name: Build and make check all configs (parallel, out-of-tree)
+        run: |
+          .github/scripts/parallel-make-check.py \
+            --timeout=15 \
+            --deadline=25 \
+            --private-dir=certs \
+            .github/configs/disable-options.json
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          retention-days: 7
+          name: disable-options-logs
+          path: |
+            build-*/make-check.log
+            build-*/test-suite.log
+            build-*/config.log
+          if-no-files-found: ignore
