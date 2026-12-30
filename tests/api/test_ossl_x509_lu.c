@@ -34,6 +34,7 @@
 #endif
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_x509_lu.h>
+#include <testsuite/utils.h>
 
 int test_wolfSSL_X509_LOOKUP_load_file(void)
 {
@@ -692,10 +693,8 @@ int test_X509_LOOKUP_add_dir_ctx_crl(void)
     X509_LOOKUP* lookup = NULL;
     X509* ca = NULL;
     X509* cert = NULL;
-    XFILE fp = XBADFILE;
-    byte crlDer[1024];
-    int crlDerSz = 0;
-    char crlFile[16] = "";
+    char crlDir[16] = { 0 };
+    char crlFile[64] = { 0 };
 
     ExpectNotNull(store = X509_STORE_new());
     ExpectNotNull(ca = wolfSSL_X509_load_certificate_file(caCertFile,
@@ -703,23 +702,13 @@ int test_X509_LOOKUP_add_dir_ctx_crl(void)
     ExpectIntEQ(X509_STORE_add_cert(store, ca), SSL_SUCCESS);
 
     /* The CA's CRL, named by the hash of the CA name */
-    ExpectTrue((fp = XFOPEN("./certs/crl/crl.der", "rb")) != XBADFILE);
-    ExpectIntGT(crlDerSz = (int)XFREAD(crlDer, 1, sizeof(crlDer), fp), 0);
-    if (fp != XBADFILE) {
-        XFCLOSE(fp);
-        fp = XBADFILE;
-    }
-    ExpectIntGT(XSNPRINTF(crlFile, sizeof(crlFile), "%08lx.r0",
+    ExpectNotNull(create_tmp_dir(crlDir, sizeof(crlDir) - 1));
+    ExpectIntGT(XSNPRINTF(crlFile, sizeof(crlFile), "%s/%08lx.r0", crlDir,
         X509_subject_name_hash(ca)), 0);
-    ExpectTrue((fp = XFOPEN(crlFile, "wb")) != XBADFILE);
-    ExpectIntEQ((int)XFWRITE(crlDer, 1, (size_t)crlDerSz, fp), crlDerSz);
-    if (fp != XBADFILE) {
-        XFCLOSE(fp);
-        fp = XBADFILE;
-    }
+    ExpectIntEQ(copy_file("./certs/crl/crl.der", crlFile), 0);
     ExpectNotNull(lookup = X509_STORE_add_lookup(store,
         X509_LOOKUP_hash_dir()));
-    ExpectIntEQ(X509_LOOKUP_add_dir(lookup, ".", X509_FILETYPE_ASN1),
+    ExpectIntEQ(X509_LOOKUP_add_dir(lookup, crlDir, X509_FILETYPE_ASN1),
         SSL_SUCCESS);
 
     ExpectNotNull(cert = wolfSSL_X509_load_certificate_file(
@@ -734,7 +723,10 @@ int test_X509_LOOKUP_add_dir_ctx_crl(void)
     ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, cert, NULL), SSL_SUCCESS);
     ExpectIntEQ(X509_verify_cert(storeCtx), SSL_SUCCESS);
 
-    (void)remove(crlFile);
+    if (crlFile[0] != '\0')
+        (void)rem_file(crlFile);
+    if (crlDir[0] != '\0')
+        (void)rem_dir(crlDir);
     X509_STORE_CTX_free(storeCtx);
     X509_STORE_free(store);
     X509_free(cert);

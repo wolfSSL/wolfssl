@@ -675,14 +675,15 @@ static int X509StoreCheckCtxCrls(WOLFSSL_X509_STORE_CTX* ctx)
 }
 #endif /* HAVE_CRL */
 
-/* CRL_CHECK is only for the leaf, checked while the chain is empty. */
+/* CRL_CHECK is only for the leaf, at depth 0 of the peer and local chain. */
 static int X509StoreCtxCheckCrl(const WOLFSSL_X509_STORE_CTX* ctx)
 {
     const int options = (ctx->param != NULL) ?
         X509StoreCrlOptions(ctx->param->flags) : 0;
 
     return (options & WOLFSSL_CRL_CHECKALL) ||
-        (options != 0 && (ctx->chain == NULL || ctx->chain->num == 0));
+        (options != 0 && ctx->peerCertDepth == 0 &&
+         (ctx->chain == NULL || ctx->chain->num == 0));
 }
 
 /* Get the verification callback that applies to this context, or NULL when

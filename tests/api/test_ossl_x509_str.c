@@ -1616,6 +1616,8 @@ static int test_wolfSSL_X509_STORE_CTX_ex_partial_chain_param(
     ExpectIntEQ(X509_STORE_CTX_init(ctx, store, testData->x509Leaf, NULL), 1);
     /* Fails because chain is incomplete */
     ExpectIntNE(X509_verify_cert(ctx), 1);
+    ExpectIntEQ(X509_STORE_CTX_get_error(ctx),
+        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
     ExpectIntEQ(X509_VERIFY_PARAM_set_flags(X509_STORE_CTX_get0_param(ctx),
         X509_V_FLAG_PARTIAL_CHAIN), 1);
     /* Partial chain now OK */
@@ -5981,6 +5983,7 @@ int test_wolfSSL_X509_STORE_CTX_set0_crls(void)
         WOLFSSL_X509_V_ERR_CERT_REVOKED);
     /* crl.revoked also revokes cert, so only keep crl.pem */
     sk_X509_CRL_pop_free(crls, X509_CRL_free);
+    crls = NULL;
     ExpectNotNull(crls = sk_X509_CRL_new_null());
     ExpectIntEQ(test_set0_crls_push_crl(crls, crlPem), TEST_SUCCESS);
     ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, cert, NULL), SSL_SUCCESS);
@@ -5997,6 +6000,7 @@ int test_wolfSSL_X509_STORE_CTX_set0_crls(void)
     ExpectIntEQ(test_X509_STORE_untrusted_load_cert_to_stack(caInt2Cert,
         inter), TEST_SUCCESS);
     sk_X509_CRL_pop_free(crls, X509_CRL_free);
+    crls = NULL;
     ExpectNotNull(crls = sk_X509_CRL_new_null());
     ExpectIntEQ(test_set0_crls_push_crl(crls, crlInt2), TEST_SUCCESS);
     ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, leaf, inter),
@@ -6010,6 +6014,18 @@ int test_wolfSSL_X509_STORE_CTX_set0_crls(void)
         X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
     X509_STORE_CTX_set0_crls(storeCtx, crls);
     ExpectIntNE(X509_verify_cert(storeCtx), SSL_SUCCESS);
+
+    /* CRL_CHECK does not apply to an intermediate of the peer's chain */
+    ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, cert, NULL), SSL_SUCCESS);
+    if (storeCtx != NULL)
+        storeCtx->peerCertDepth = 1;
+    X509_STORE_CTX_set_flags(storeCtx, X509_V_FLAG_CRL_CHECK);
+    ExpectIntEQ(X509_verify_cert(storeCtx), SSL_SUCCESS);
+    X509_STORE_CTX_set_flags(storeCtx, X509_V_FLAG_CRL_CHECK_ALL);
+    ExpectIntNE(X509_verify_cert(storeCtx), SSL_SUCCESS);
+    ExpectIntEQ(X509_STORE_CTX_get_error(storeCtx),
+        WOLFSSL_X509_V_ERR_UNABLE_TO_GET_CRL);
+
     ExpectIntEQ(test_set0_crls_push_crl(crls, crlInt), TEST_SUCCESS);
     ExpectIntEQ(test_set0_crls_push_crl(crls, crlPem), TEST_SUCCESS);
     ExpectIntEQ(X509_STORE_CTX_init(storeCtx, store, leaf, inter),
