@@ -14581,3 +14581,88 @@ int test_tls_ssl_range_capped(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_PSK) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(NO_SESSION_CACHE) && \
+    !defined(NO_RESUME_SUITE_CHECK) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && defined(BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+#define TEST_TLS12_RESUME_PSK_SUITE
+/* The first connection makes a session on a PSK suite. The second sets that
+ * session and has PSK only when psk is set. */
+static int test_tls12_resume_psk_suite_ex(int useTicket, int psk)
+{
+    EXPECT_DECLS;
+    const char* list = "DHE-PSK-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256";
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    struct test_memio_ctx test_ctx;
+    const int idLenOff = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ + VERSION_SZ +
+                         RAN_LEN;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = test_ctx.s_ciphers = list;
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_set_psk_client_callback(ssl_c, my_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, my_psk_server_cb);
+#ifdef HAVE_SESSION_TICKET
+    if (useTicket)
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+#endif
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    ExpectIntEQ(sess != NULL ? sess->cipherSuite : 0,
+        TLS_DHE_PSK_WITH_AES_128_GCM_SHA256);
+#ifdef HAVE_SESSION_TICKET
+    if (useTicket)
+        ExpectIntGT(sess != NULL ? sess->ticketLen : 0, 0);
+#endif
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    if (psk)
+        wolfSSL_set_psk_client_callback(ssl_c, my_psk_client_cb);
+    wolfSSL_set_psk_server_callback(ssl_s, my_psk_server_cb);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntGT(test_ctx.s_len, idLenOff);
+    ExpectIntEQ(test_ctx.s_buff[idLenOff], (psk && !useTicket) ? ID_LEN : 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c), psk);
+    ExpectIntEQ(ssl_c != NULL ? ssl_c->options.cipherSuite : 0,
+        psk ? TLS_DHE_PSK_WITH_AES_128_GCM_SHA256 :
+              TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* RFC 5246 7.4.1.2: a client without PSK does not offer the session of a PSK
+ * suite, as it leaves the suite out of the ClientHello. */
+int test_tls12_resume_psk_suite(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS12_RESUME_PSK_SUITE
+    ExpectIntEQ(test_tls12_resume_psk_suite_ex(0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls12_resume_psk_suite_ex(0, 0), TEST_SUCCESS);
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    ExpectIntEQ(test_tls12_resume_psk_suite_ex(1, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls12_resume_psk_suite_ex(1, 0), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}

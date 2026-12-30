@@ -39336,6 +39336,9 @@ static int IsTls13CipherSuite(byte first, byte second)
         if (IsTls13CipherSuite(sess->cipherSuite0, sess->cipherSuite))
             return 0;
     #endif
+        /* So are PSK suites when the SSL has no PSK. */
+        if (SuiteNeedsMissingPsk(ssl, sess->cipherSuite0, sess->cipherSuite))
+            return 0;
         return FindSuite(suites, sess->cipherSuite0, sess->cipherSuite) >= 0;
 #else
         (void)ssl;
