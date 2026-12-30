@@ -1515,6 +1515,14 @@ static int server_srtp_test(WOLFSSL *ssl, func_args *args)
 #endif
 
 
+/* For UDP, clientfd and sockfd are the same descriptor. */
+static void CloseServerSockets(SOCKET_T clientfd, SOCKET_T sockfd)
+{
+    if (clientfd != sockfd)
+        CloseSocket(clientfd);
+    CloseSocket(sockfd);
+}
+
 THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
 {
     SOCKET_T sockfd   = WOLFSSL_SOCKET_INVALID;
@@ -3734,8 +3742,7 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
                 /* cleanup before exit */
                 wolfSSL_free(ssl); ssl = NULL;
                 wolfSSL_CTX_free(ctx); ctx = NULL;
-                CloseSocket(clientfd);
-                CloseSocket(sockfd);
+                CloseServerSockets(clientfd, sockfd);
             }
             if (!exitWithRet) {
                 err_sys_ex(runWithErrors, "SSL_accept failed");
@@ -3840,6 +3847,7 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
                 ((func_args*)args)->return_code = err;
                 wolfSSL_free(ssl); ssl = NULL;
                 wolfSSL_CTX_free(ctx); ctx = NULL;
+                CloseServerSockets(clientfd, sockfd);
                 goto exit;
             }
             /* else */
@@ -4040,8 +4048,7 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
             if (err != 0) {
                 wolfSSL_free(ssl); ssl = NULL;
                 wolfSSL_CTX_free(ctx); ctx = NULL;
-                CloseSocket(clientfd);
-                CloseSocket(sockfd);
+                CloseServerSockets(clientfd, sockfd);
                 ((func_args*)args)->return_code = err;
                 goto exit;
             }
@@ -4127,7 +4134,9 @@ THREAD_RETURN WOLFSSL_THREAD server_test(void* args)
     wolfSSL_CTX_DisableOCSPStapling(ctx);
 #endif
 
-    CloseSocket(sockfd);
+    /* UDP shares one descriptor, already closed in the loop */
+    if (clientfd != sockfd)
+        CloseSocket(sockfd);
     wolfSSL_CTX_free(ctx); ctx = NULL;
 
     ((func_args*)args)->return_code = 0;

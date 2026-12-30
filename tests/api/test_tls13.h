@@ -95,6 +95,7 @@ int test_tls13_unknown_ext_rejected(void);
 int test_tls13_hrr_recognized_ext_downgrade(void);
 int test_tls13_cert_req_sigalgs(void);
 int test_tls13_sha1_cert_chain(void);
+int test_tls13_sha1_unknown_key_root(void);
 int test_tls13_derive_keys_no_key(void);
 int test_tls13_resumption_psk_long_nonce(void);
 int test_tls13_pqc_hybrid_truncated_keyshare(void);
@@ -234,6 +235,8 @@ int test_tls13_psk_cb_no_cipher_name(void);
 int test_tls13_mldsa_peer_min_key_size(void);
 int test_tls13_falcon_peer_min_key_size(void);
 int test_tls13_mldsa_peer_verify_pending(void);
+int test_tls13_key_share_pend(void);
+int test_tls13_ffdhe_keygen_pend(void);
 int test_tls13_send_session_ticket_psk_modes(void);
 int test_tls13_new_session_ticket_ext_framing(void);
 int test_tls13_new_session_ticket_keeps_ems(void);
@@ -381,6 +384,7 @@ int test_tls13_record_size_limit(void);
     TEST_DECL_GROUP("tls13", test_tls13_warning_alert_is_fatal), \
     TEST_DECL_GROUP("tls13", test_tls13_cert_req_sigalgs),       \
     TEST_DECL_GROUP("tls13", test_tls13_sha1_cert_chain),        \
+    TEST_DECL_GROUP("tls13", test_tls13_sha1_unknown_key_root),  \
     TEST_DECL_GROUP("tls13", test_tls13_derive_keys_no_key),    \
     TEST_DECL_GROUP("tls13", test_tls13_resumption_psk_long_nonce), \
     TEST_DECL_GROUP("tls13", test_tls13_pqc_hybrid_truncated_keyshare), \
@@ -560,6 +564,8 @@ int test_tls13_record_size_limit(void);
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_min_key_size), \
     TEST_DECL_GROUP("tls13", test_tls13_falcon_peer_min_key_size), \
     TEST_DECL_GROUP("tls13", test_tls13_mldsa_peer_verify_pending), \
+    TEST_DECL_GROUP("tls13", test_tls13_key_share_pend), \
+    TEST_DECL_GROUP("tls13", test_tls13_ffdhe_keygen_pend), \
     TEST_DECL_GROUP("tls13", test_tls12_sct_clear_keeps_own_list), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_sni_ctx_switch), \
     TEST_DECL_GROUP("tls13", test_tls13_sct_set_in_sni_cb), \

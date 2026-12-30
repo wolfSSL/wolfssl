@@ -12347,6 +12347,102 @@ int test_tls13_cert_req_sigalgs(void)
     return EXPECT_RESULT();
 }
 
+/* A server sends a self-issued SHA-1 root with an unknown key type to a client
+ * without SHA-1. It refuses one that is not self-issued or fails to parse. */
+int test_tls13_sha1_unknown_key_root(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_TLS13) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(TEST_HAVE_SECP256R1) && !defined(NO_SHA) && \
+    !defined(NO_SHA256) && !defined(NO_FILESYSTEM) && \
+    defined(WOLFSSL_PEM_TO_DER) && !defined(WOLFSSL_ALLOW_TLS_SHA1) && \
+    !defined(WOLFSSL_NO_SIGALG)
+    static const byte name[] = "DigiCert Global Root CA";
+#ifndef NO_RSA
+    static const byte keyOid[] = {
+        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x7f
+    };
+    static const byte bcOid[] = { 0x55, 0x1d, 0x13 };
+    byte* field = NULL;
+#endif
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL     *ssl_c = NULL, *ssl_s = NULL;
+    struct test_memio_ctx test_ctx;
+    byte  chain[4096];
+    int   chainSz = 0;
+    int   leafSz = 0;
+    byte* issuer = NULL;
+    byte* subject = NULL;
+    int   i;
+
+    ExpectIntGT(chainSz = test_chain_unknown_key_root(chain,
+        (int)sizeof(chain), &leafSz), 0);
+    for (i = 0; i < 4 && EXPECT_SUCCESS(); i++) {
+        if (i == 1) {
+            /* The issuer's name comes first, then the subject's. */
+            ExpectNotNull(issuer = (byte*)mymemmem(chain + leafSz,
+                (size_t)(chainSz - leafSz), name, sizeof(name) - 1));
+            if (issuer != NULL) {
+                ExpectNotNull(subject = (byte*)mymemmem(issuer + 1,
+                    (size_t)(chain + chainSz - issuer - 1), name,
+                    sizeof(name) - 1));
+            }
+            if (subject != NULL)
+                subject[0] ^= 0x01;
+        }
+        else if (i == 2) {
+            if (subject != NULL)
+                subject[0] ^= 0x01;
+            /* Version value, after the headers of the two outer SEQUENCEs. */
+            chain[leafSz + 12] = 0x7f;
+        }
+        else if (i == 3) {
+        #ifndef NO_RSA
+            /* Restore version and key type, and break basicConstraints. */
+            chain[leafSz + 12] = 0x02;
+            ExpectNotNull(field = (byte*)mymemmem(chain + leafSz,
+                (size_t)(chainSz - leafSz), keyOid, sizeof(keyOid)));
+            if (field != NULL)
+                field[8] = 0x01;
+            ExpectNotNull(field = (byte*)mymemmem(chain + leafSz,
+                (size_t)(chainSz - leafSz), bcOid, sizeof(bcOid)));
+            if (field != NULL)
+                field[8] = 0x31;
+        #else
+            break;
+        #endif
+        }
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+            &ssl_s, wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        if (EXPECT_SUCCESS())
+            wolfSSL_set_verify(ssl_c, WOLFSSL_VERIFY_NONE, NULL);
+        ExpectIntEQ(wolfSSL_use_certificate_chain_buffer_format(ssl_s, chain,
+            chainSz, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_use_PrivateKey_file(ssl_s, eccKeyFile,
+            CERT_FILETYPE), WOLFSSL_SUCCESS);
+        if (i == 0) {
+    #ifdef WOLFSSL_ALT_CERT_CHAINS
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    #else
+            /* Sent, and the client cannot parse it. */
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(ssl_c->error, WC_NO_ERR_TRACE(ASN_UNKNOWN_OID_E));
+    #endif
+        }
+        else {
+            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(ssl_s->error, WC_NO_ERR_TRACE(MATCH_SUITE_ERROR));
+        }
+        wolfSSL_free(ssl_c);    ssl_c = NULL;
+        wolfSSL_free(ssl_s);    ssl_s = NULL;
+        wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 /* RFC 8446 Section 4.4.2.2: the chain a server sends MUST NOT be SHA-1 signed
  * unless the client's advertisement permits SHA-1. */
 int test_tls13_sha1_cert_chain(void)
@@ -21571,7 +21667,9 @@ enum TestTls13PendTarget {
     TEST_TLS13_PEND_ECDSA_VERIFY,
     TEST_TLS13_PEND_KDF,
     TEST_TLS13_PEND_HMAC,
-    TEST_TLS13_PEND_RSA
+    TEST_TLS13_PEND_RSA,
+    TEST_TLS13_PEND_X25519,
+    TEST_TLS13_PEND_DH
 };
 
 typedef struct TestTls13PendCtx {
@@ -21620,6 +21718,14 @@ static int TestTls13PendMatches(int target, wc_CryptoInfo* info)
         case TEST_TLS13_PEND_RSA:
             match = (info->algo_type == WC_ALGO_TYPE_PK) &&
                     (info->pk.type == WC_PK_TYPE_RSA);
+            break;
+        case TEST_TLS13_PEND_X25519:
+            match = (info->algo_type == WC_ALGO_TYPE_PK) &&
+                    (info->pk.type == WC_PK_TYPE_CURVE25519);
+            break;
+        case TEST_TLS13_PEND_DH:
+            match = (info->algo_type == WC_ALGO_TYPE_PK) &&
+                    (info->pk.type == WC_PK_TYPE_DH);
             break;
         default:
             break;
@@ -27741,6 +27847,150 @@ int test_tls13_mldsa_peer_verify_pending(void)
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
     wc_CryptoCb_UnRegisterDevice(TEST_TLS13_MLDSA_PEND_DEVID);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_TLS13_CB_PEND_DEVID_C) && !defined(TEST_TLS13_BIND_CB_ONLY)
+    /* Without the per-algorithm async support a poll build can't resume. */
+    #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256 && \
+        (!defined(WOLF_CRYPTO_CB_ASYNC_POLL) || defined(WC_ASYNC_ENABLE_X25519))
+        #define TEST_TLS13_KS_PEND_X25519
+    #endif
+    #if !defined(NO_DH) && defined(HAVE_FFDHE_2048) && !defined(HAVE_FIPS) && \
+        !defined(WOLFSSL_KCAPI_DH) && \
+        WOLFSSL_MIN_DHKEY_BITS <= 2048 && WOLFSSL_MAX_DHKEY_BITS >= 2048 && \
+        (!defined(WOLF_CRYPTO_CB_ASYNC_POLL) || defined(WC_ASYNC_ENABLE_DH))
+        #define TEST_TLS13_KS_PEND_FFDHE
+    #endif
+#endif
+
+#if defined(TEST_TLS13_KS_PEND_X25519) || defined(TEST_TLS13_KS_PEND_FFDHE)
+/* Only one peer uses the device, so a wrong secret fails the handshake. */
+static int test_tls13_key_share_pend_once(int group, int target, int server)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    TestTls13PendCtx pend;
+    WOLFSSL_CTX *ctx_c = NULL;
+    WOLFSSL_CTX *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL;
+    WOLFSSL *ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(&pend, 0, sizeof(pend));
+    pend.target = target;
+    pend.depth = 3;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_TLS13_CB_PEND_DEVID_C,
+        TestTls13PendCb, &pend), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_SetDevId(server ? ssl_s : ssl_c,
+        TEST_TLS13_CB_PEND_DEVID_C), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_UseKeyShare(ssl_c, (word16)group), WOLFSSL_SUCCESS);
+
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+    ExpectIntEQ(pend.pended, 3);
+    ExpectIntEQ(pend.seen, 4);
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    wc_CryptoCb_UnRegisterDevice(TEST_TLS13_CB_PEND_DEVID_C);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A shared secret that pends in a crypto callback is completed by repeating the
+ * same request. */
+int test_tls13_key_share_pend(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_KS_PEND_X25519
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_ECC_X25519,
+        TEST_TLS13_PEND_X25519, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_ECC_X25519,
+        TEST_TLS13_PEND_X25519, 0), TEST_SUCCESS);
+#ifdef TEST_TLS13_BAD_KS_X25519MLKEM768
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_X25519MLKEM768,
+        TEST_TLS13_PEND_X25519, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_X25519MLKEM768,
+        TEST_TLS13_PEND_X25519, 0), TEST_SUCCESS);
+#endif
+#endif
+#ifdef TEST_TLS13_KS_PEND_FFDHE
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_FFDHE_2048,
+        TEST_TLS13_PEND_DH, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_key_share_pend_once(WOLFSSL_FFDHE_2048,
+        TEST_TLS13_PEND_DH, 0), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_PK_CALLBACKS) && defined(WOLFSSL_ASYNC_REINVOKE) && \
+    defined(HAVE_SUPPORTED_CURVES) && !defined(NO_DH) && \
+    defined(HAVE_FFDHE_2048) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && \
+    WOLFSSL_MIN_DHKEY_BITS <= 2048 && WOLFSSL_MAX_DHKEY_BITS >= 2048 && \
+    !defined(TEST_TLS13_BIND_CB_ONLY) && \
+    (!defined(WOLF_CRYPTO_CB_ASYNC_POLL) || defined(WC_ASYNC_ENABLE_DH))
+#define TEST_TLS13_FFDHE_KEYGEN_PEND
+
+static int test_tls13_dh_keygen_calls;
+
+/* Pends three times, then leaves the key generation to software. */
+static int test_tls13_dh_keygen_pend_cb(DhKey* key, WC_RNG* rng, byte* priv,
+    word32* privSz, byte* pub, word32* pubSz)
+{
+    (void)key;
+    (void)rng;
+    (void)priv;
+    (void)privSz;
+    (void)pub;
+    (void)pubSz;
+    if (test_tls13_dh_keygen_calls++ < 3)
+        return WC_PENDING_E;
+    return WC_NO_ERR_TRACE(NOT_COMPILED_IN);
+}
+#endif
+
+/* An FFDHE key generation that pends in a PK callback is completed by calling
+ * the callback again, on the client and on the server. */
+int test_tls13_ffdhe_keygen_pend(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_TLS13_FFDHE_KEYGEN_PEND
+    int group = WOLFSSL_FFDHE_2048;
+    int server;
+
+    for (server = 0; server <= 1; server++) {
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX *ctx_c = NULL;
+        WOLFSSL_CTX *ctx_s = NULL;
+        WOLFSSL *ssl_c = NULL;
+        WOLFSSL *ssl_s = NULL;
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        test_tls13_dh_keygen_calls = 0;
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+            wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+        wolfSSL_CTX_SetDhGenerateKeyPair(server ? ctx_s : ctx_c,
+            test_tls13_dh_keygen_pend_cb);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 20, NULL), 0);
+        ExpectIntEQ(test_tls13_dh_keygen_calls, 4);
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
 #endif
     return EXPECT_RESULT();
 }
