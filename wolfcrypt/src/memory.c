@@ -1696,6 +1696,7 @@ void XFREE(void *p, void* heap, int type)
 #endif /* HAVE_IO_POOL */
 
 #ifdef WOLFSSL_MEMORY_LOG
+/* Header before each block: p32[0] is the size and p32[1] the type. */
 void *xmalloc(size_t n, void* heap, int type, const char* func,
               const char* file, unsigned int line)
 {
@@ -1721,6 +1722,7 @@ void *xmalloc(size_t n, void* heap, int type, const char* func,
 
     if (p32 != NULL) {
         p32[0] = (word32)n;
+        p32[1] = (word32)type;
         p = (void*)(p32 + 4);
 
         fprintf(stderr, "Alloc: %p -> %u (%d) at %s:%s:%u\n", p, (word32)n,
@@ -1775,7 +1777,13 @@ void *xrealloc(void *p, size_t n, void* heap, int type, const char* func,
         if (p != NULL) {
             fprintf(stderr, "Free: %p -> %u (%d) at %s:%s:%u\n", p, oldLen,
                                                         type, func, file, line);
+            /* realloc kept the old header */
+            if (p32[1] != (word32)type) {
+                fprintf(stderr, "MemTypeMismatch: %p (%d) -> (%d) at "
+                    "%s:%s:%u\n", p, (int)p32[1], type, func, file, line);
+            }
         }
+        p32[1] = (word32)type;
         fprintf(stderr, "Alloc: %p -> %u (%d) at %s:%s:%u\n", newp, (word32)n,
                                                         type, func, file, line);
     }
@@ -1810,6 +1818,10 @@ void xfree(void *p, void* heap, int type, const char* func, const char* file,
 
         fprintf(stderr, "Free: %p -> %u (%d) at %s:%s:%u\n", p, p32[0], type,
                                                               func, file, line);
+        if (p32[1] != (word32)type) {
+            fprintf(stderr, "MemTypeMismatch: %p (%d) -> (%d) at %s:%s:%u\n", p,
+                                       (int)p32[1], type, func, file, line);
+        }
 
         if (free_function) {
 #if !defined(WOLFSSL_STATIC_MEMORY) && !defined(WOLFSSL_DEBUG_MEMORY)

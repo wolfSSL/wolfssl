@@ -2844,7 +2844,7 @@ static void wb_get_revoked_cleanup(void)
         RevokedCert* rc = dcrl.certs;
         while (rc != NULL) {
             RevokedCert* next = rc->next;
-            XFREE(rc, dcrl.heap, DYNAMIC_TYPE_CRL);
+            XFREE(rc, dcrl.heap, DYNAMIC_TYPE_REVOKED);
             rc = next;
         }
         dcrl.certs = NULL;

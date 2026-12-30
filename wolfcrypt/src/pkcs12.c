@@ -2897,7 +2897,7 @@ WC_PKCS12* wc_PKCS12_create(char* pass, word32 passSz, char* name,
         /* set mac salt */
         mac->saltSz = WC_PKCS12_MAC_SALT_SZ;
         mac->salt = (byte*)XMALLOC(WC_PKCS12_MAC_SALT_SZ, heap,
-                DYNAMIC_TYPE_PKCS);
+                DYNAMIC_TYPE_SALT);
         if (mac->salt == NULL) {
             wc_PKCS12_free(pkcs12);
             wc_FreeRng(&rng);
@@ -2923,7 +2923,7 @@ WC_PKCS12* wc_PKCS12_create(char* pass, word32 passSz, char* name,
         }
 
         mac->digestSz = (word32)ret;
-        mac->digest = (byte*)XMALLOC((size_t)ret, heap, DYNAMIC_TYPE_PKCS);
+        mac->digest = (byte*)XMALLOC((size_t)ret, heap, DYNAMIC_TYPE_DIGEST);
         if (mac->digest == NULL) {
             WOLFSSL_MSG("Error malloc'ing mac digest buffer");
             wc_PKCS12_free(pkcs12);

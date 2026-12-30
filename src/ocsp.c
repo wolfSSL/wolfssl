@@ -900,7 +900,7 @@ WOLFSSL_OCSP_CERTID* wolfSSL_OCSP_cert_to_id(
         goto out;
 
     certStatus = (CertStatus*)XMALLOC(sizeof(CertStatus), cm->heap,
-                                           DYNAMIC_TYPE_OPENSSL);
+                                           DYNAMIC_TYPE_OCSP_STATUS);
     if (certStatus == NULL)
         goto out;
 
@@ -935,7 +935,7 @@ out:
         if (cm != NULL) {
             XFREE(certId, cm->heap, DYNAMIC_TYPE_OPENSSL);
             certId = NULL;
-            XFREE(certStatus, cm->heap, DYNAMIC_TYPE_OPENSSL);
+            XFREE(certStatus, cm->heap, DYNAMIC_TYPE_OCSP_STATUS);
         }
     }
 

@@ -386,7 +386,8 @@ int tsip_Tls13GenEccKeyPair(WOLFSSL* ssl, KeyShareEntry* kse)
 
     /* Allocate an ECC key to hold private key. */
     if (ret == 0) {
-        kse->key = (byte*)XMALLOC(sizeof(ecc_key), ssl->heap, DYNAMIC_TYPE_ECC);
+        kse->key = (byte*)XMALLOC(sizeof(ecc_key), ssl->heap,
+                                  DYNAMIC_TYPE_PRIVATE_KEY);
         if (kse->key == NULL) {
             WOLFSSL_MSG("EccTempKey Memory error");
             ret = MEMORY_E;

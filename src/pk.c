@@ -215,7 +215,7 @@ static int pem_read_file_key(XFILE fp, wc_pem_password_cb* cb, void* pass,
         if (keyType == PRIVATEKEY_TYPE) {
             ForceZero(mem, (word32)memSz);
         }
-        XFREE(mem, NULL, DYNAMIC_TYPE_OPENSSL);
+        XFREE(mem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     }
 
     return ret;
@@ -6250,7 +6250,7 @@ int wolfSSL_PEM_write_bio_PUBKEY(WOLFSSL_BIO* bio, WOLFSSL_EVP_PKEY* key)
                     ret = der_write_to_bio_as_pem(derBuf, derSz, bio,
                         PUBLICKEY_TYPE);
                 }
-                XFREE(derBuf, NULL, DYNAMIC_TYPE_PUBLIC_KEY);
+                XFREE(derBuf, NULL, DYNAMIC_TYPE_OPENSSL);
                 break;
 #endif /* WOLFSSL_HAVE_MLDSA && WOLFSSL_MLDSA_PUBLIC_KEY &&
         * !WOLFSSL_MLDSA_NO_ASN1 && WC_ENABLE_ASYM_KEY_EXPORT && !NO_ASN */
