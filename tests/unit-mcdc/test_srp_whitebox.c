@@ -47,8 +47,9 @@
  *
  * Note that wc_SrpVerifyPeersProof()'s SHA-256 proof hash is used here in its
  * freshly initialised state (wc_SrpInit() runs SrpHashInit() on both proof
- * contexts). No SRP handshake is needed to reach :1057 -- the decision does
- * not depend on the session key, only on the digest/proof comparison -- and
+ * contexts) and is marked ready by hand. No SRP handshake is needed to reach
+ * :1057 -- the decision does not depend on the session key, only on the
+ * digest/proof comparison -- and
  * keeping the fixture to wc_SrpInit() makes every vector deterministic and
  * cheap (no modexp, well inside TEST_TIMEOUT). tests/api/test_srp.c already
  * carries the full handshake, including the corrupted-proof rejection.
@@ -117,6 +118,7 @@ static void wb_verify_peers_proof_hash_fault(void)
         WB_NOTE("wc_SrpInit failed; skipping srp proof vectors");
         return;
     }
+    srp.server_proof.ready = 1;
     XMEMSET(proof, 0, sizeof(proof));
     proof[0] = (byte)(expect[0] ^ 0x01);
     ret = wc_SrpVerifyPeersProof(&srp, proof, (word32)sizeof(proof));
@@ -132,6 +134,7 @@ static void wb_verify_peers_proof_hash_fault(void)
         WB_NOTE("wc_SrpInit failed; skipping matching-proof vector");
     }
     else {
+        srp.server_proof.ready = 1;
         XMEMCPY(proof, expect, sizeof(proof));
         ret = wc_SrpVerifyPeersProof(&srp, proof, (word32)sizeof(proof));
         if (ret != 0) {
@@ -149,6 +152,7 @@ static void wb_verify_peers_proof_hash_fault(void)
         WB_NOTE("wc_SrpInit failed; skipping hash-fault vector");
         return;
     }
+    srp.server_proof.ready = 1;
     XMEMSET(proof, 0, sizeof(proof));
     mcdc_fh_arm(1);
     ret = wc_SrpVerifyPeersProof(&srp, proof, (word32)sizeof(proof));

@@ -166,7 +166,7 @@ static const byte srpPass[] = "password";
  *   srp.c:958-959  !srp || !proof || !size -> BAD_FUNC_ARG
  *   srp.c:961-963  hashSize < 0 -> ALGO_ID_E
  *   srp.c:965-966  *size < hashSize -> BUFFER_E
- *   srp.c:968-970/975  client-side vs server-side branch
+ *   proof hash not ready -> SRP_CALL_ORDER_E, on both sides
  *
  * wc_SrpVerifyPeersProof() (srp.c:984-1015):
  *   srp.c:990-991  !srp || !proof -> BAD_FUNC_ARG
@@ -179,10 +179,11 @@ static const byte srpPass[] = "password";
  *                  outcome -- this half of the decision is structurally
  *                  masked through the public API, not merely untested.
  *   srp.c:1000-1001/1003  client-side vs server-side branch
+ *   proof hash not ready -> SRP_CALL_ORDER_E
  *   srp.c:1009     ConstantCompare(proof, digest) != 0 -> SRP_VERIFY_E
- *                  (the mismatch direction is covered here; the matching
- *                  direction is exercised, along with the full handshake,
- *                  in test_wc_Srp_FeatureCoverage())
+ *                  (both directions need a computed key, so they are covered
+ *                  in test_wc_Srp_FeatureCoverage() and
+ *                  test_wc_Srp_ProofCallOrder())
  */
 int test_wc_Srp_DecisionCoverage(void)
 {
@@ -724,16 +725,17 @@ int test_wc_Srp_DecisionCoverage(void)
         ExpectIntEQ(wc_SrpGetProof(&cli, proof, &proofSz),
             WC_NO_ERR_TRACE(BUFFER_E));
 
-        /* baseline + client-side branch (srp.c:968-970, 975). */
+        /* client side: no key computed -> SRP_CALL_ORDER_E */
         proofSz = SRP_MAX_DIGEST_SIZE;
-        ExpectIntEQ(wc_SrpGetProof(&cli, proof, &proofSz), 0);
+        ExpectIntEQ(wc_SrpGetProof(&cli, proof, &proofSz),
+            WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
         wc_SrpTerm(&cli);
 
-        /* server-side branch: the "update server_proof" step under
-         * "if (srp->side == SRP_CLIENT_SIDE)" (srp.c:975) is skipped. */
+        /* server side: client not verified -> SRP_CALL_ORDER_E */
         ExpectIntEQ(wc_SrpInit(&srv, SRP_TYPE_SHA256, SRP_SERVER_SIDE), 0);
         proofSz = SRP_MAX_DIGEST_SIZE;
-        ExpectIntEQ(wc_SrpGetProof(&srv, proof, &proofSz), 0);
+        ExpectIntEQ(wc_SrpGetProof(&srv, proof, &proofSz),
+            WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
         wc_SrpTerm(&srv);
     }
 
@@ -768,14 +770,9 @@ int test_wc_Srp_DecisionCoverage(void)
             (word32)(WC_SHA256_DIGEST_SIZE - 1)),
             WC_NO_ERR_TRACE(BUFFER_E));
 
-        /* baseline (size == hashSize) + ConstantCompare mismatch ->
-         * SRP_VERIFY_E (srp.c:1009): a freshly Init'd client's
-         * server_proof hash context has not been fed the expected
-         * transcript, so any candidate proof legitimately fails
-         * verification. The matching/verified direction is covered by
-         * the full handshake in test_wc_Srp_FeatureCoverage(). */
+        /* valid arguments, but no key computed -> SRP_CALL_ORDER_E */
         ExpectIntEQ(wc_SrpVerifyPeersProof(&cli, proof,
-            WC_SHA256_DIGEST_SIZE), WC_NO_ERR_TRACE(SRP_VERIFY_E));
+            WC_SHA256_DIGEST_SIZE), WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
 
         wc_SrpTerm(&cli);
     }
@@ -927,5 +924,143 @@ int test_wc_Srp_FeatureCoverage(void)
     wc_SrpTerm(&srv);
 #endif /* !NO_SHA256 */
 #endif /* WOLFCRYPT_HAVE_SRP */
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFCRYPT_HAVE_SRP) && !defined(NO_SHA256) && \
+    !defined(NO_HASH_WRAPPER)
+/* Initialize both sides up to their public values. No key is computed. */
+static int srp_start_exchange(Srp* cli, Srp* srv, byte* cliPub,
+    word32* cliPubSz, byte* srvPub, word32* srvPubSz)
+{
+    int ret;
+    byte verifier[SRP_N_SZ];
+    word32 verifierSz = SRP_N_SZ;
+
+    XMEMSET(cli, 0, sizeof(*cli));
+    XMEMSET(srv, 0, sizeof(*srv));
+    *cliPubSz = SRP_N_SZ;
+    *srvPubSz = SRP_N_SZ;
+
+    ret = wc_SrpInit(cli, SRP_TYPE_SHA256, SRP_CLIENT_SIDE);
+    if (ret == 0)
+        ret = wc_SrpSetUsername(cli, srpUser, SRP_USER_SZ);
+    if (ret == 0)
+        ret = wc_SrpSetParams(cli, srpN, SRP_N_SZ, srpG,
+            (word32)sizeof(srpG), srpSalt, SRP_SALT_SZ);
+    if (ret == 0)
+        ret = wc_SrpSetPassword(cli, srpPass, SRP_PASS_SZ);
+    if (ret == 0)
+        ret = wc_SrpGetVerifier(cli, verifier, &verifierSz);
+    if (ret == 0)
+        ret = wc_SrpGetPublic(cli, cliPub, cliPubSz);
+
+    if (ret == 0)
+        ret = wc_SrpInit(srv, SRP_TYPE_SHA256, SRP_SERVER_SIDE);
+    if (ret == 0)
+        ret = wc_SrpSetUsername(srv, srpUser, SRP_USER_SZ);
+    if (ret == 0)
+        ret = wc_SrpSetParams(srv, srpN, SRP_N_SZ, srpG,
+            (word32)sizeof(srpG), srpSalt, SRP_SALT_SZ);
+    if (ret == 0)
+        ret = wc_SrpSetVerifier(srv, verifier, verifierSz);
+    if (ret == 0)
+        ret = wc_SrpGetPublic(srv, srvPub, srvPubSz);
+
+    return ret;
+}
+#endif /* WOLFCRYPT_HAVE_SRP && !NO_SHA256 && !NO_HASH_WRAPPER */
+
+/*
+ * Each proof hash may be finalized once, and only when its transcript is
+ * complete. Any other call must return SRP_CALL_ORDER_E, because the hash
+ * would otherwise yield a digest that a peer can compute without the password.
+ */
+int test_wc_Srp_ProofCallOrder(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFCRYPT_HAVE_SRP) && !defined(NO_SHA256) && \
+    !defined(NO_HASH_WRAPPER)
+    Srp cli;
+    Srp srv;
+    byte cliPub[SRP_N_SZ];
+    byte srvPub[SRP_N_SZ];
+    word32 cliPubSz = 0;
+    word32 srvPubSz = 0;
+    byte cliProof[SRP_MAX_DIGEST_SIZE];
+    byte srvProof[SRP_MAX_DIGEST_SIZE];
+    byte badProof[SRP_MAX_DIGEST_SIZE];
+    byte emptyHash[WC_SHA256_DIGEST_SIZE];
+    byte pubHash[WC_SHA256_DIGEST_SIZE];
+    word32 cliProofSz = SRP_MAX_DIGEST_SIZE;
+    word32 srvProofSz = SRP_MAX_DIGEST_SIZE;
+
+    XMEMSET(&cli, 0, sizeof(cli));
+    XMEMSET(&srv, 0, sizeof(srv));
+    XMEMSET(cliProof, 0, sizeof(cliProof));
+    XMEMSET(srvProof, 0, sizeof(srvProof));
+    XMEMSET(badProof, 0, sizeof(badProof));
+    ExpectIntEQ(wc_Sha256Hash(badProof, 0, emptyHash), 0);
+
+    /* Server rejects a proof, then must refuse every later proof. */
+    ExpectIntEQ(srp_start_exchange(&cli, &srv, cliPub, &cliPubSz, srvPub,
+        &srvPubSz), 0);
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&srv, emptyHash,
+        WC_SHA256_DIGEST_SIZE), WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    ExpectIntEQ(wc_SrpComputeKey(&cli, cliPub, cliPubSz, srvPub, srvPubSz), 0);
+    ExpectIntEQ(wc_SrpComputeKey(&srv, cliPub, cliPubSz, srvPub, srvPubSz), 0);
+    ExpectIntEQ(wc_SrpGetProof(&srv, srvProof, &srvProofSz),
+        WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    ExpectIntEQ(wc_SrpGetProof(&cli, cliProof, &cliProofSz), 0);
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&srv, badProof, WC_SHA256_DIGEST_SIZE),
+        WC_NO_ERR_TRACE(SRP_VERIFY_E));
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&srv, emptyHash,
+        WC_SHA256_DIGEST_SIZE), WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&srv, cliProof, cliProofSz),
+        WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    ExpectIntEQ(wc_SrpGetProof(&srv, srvProof, &srvProofSz),
+        WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    wc_SrpTerm(&cli);
+    wc_SrpTerm(&srv);
+
+    /* A good exchange consumes each proof once. */
+    cliProofSz = SRP_MAX_DIGEST_SIZE;
+    srvProofSz = SRP_MAX_DIGEST_SIZE;
+    ExpectIntEQ(srp_start_exchange(&cli, &srv, cliPub, &cliPubSz, srvPub,
+        &srvPubSz), 0);
+    ExpectIntEQ(wc_SrpComputeKey(&cli, cliPub, cliPubSz, srvPub, srvPubSz), 0);
+    ExpectIntEQ(wc_SrpComputeKey(&srv, cliPub, cliPubSz, srvPub, srvPubSz), 0);
+
+    /* H(A) is public and must not pass before the client sent its proof. */
+    ExpectIntEQ(wc_Sha256Hash(cliPub, cliPubSz, pubHash), 0);
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&cli, pubHash, WC_SHA256_DIGEST_SIZE),
+        WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+
+    ExpectIntEQ(wc_SrpGetProof(&cli, cliProof, &cliProofSz), 0);
+    ExpectIntEQ(wc_SrpGetProof(&cli, badProof, &cliProofSz),
+        WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+
+    /* An argument error does not consume the proof hash. */
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&srv, cliProof, cliProofSz - 1),
+        WC_NO_ERR_TRACE(BUFFER_E));
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&srv, cliProof, cliProofSz), 0);
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&srv, emptyHash,
+        WC_SHA256_DIGEST_SIZE), WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    ExpectIntEQ(wc_SrpGetProof(&srv, srvProof, &srvProofSz), 0);
+    ExpectIntEQ(wc_SrpGetProof(&srv, badProof, &srvProofSz),
+        WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+
+    /* Client rejects a server proof, then must refuse every later proof. */
+    XMEMCPY(badProof, srvProof, sizeof(badProof));
+    badProof[0] ^= 0x01;
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&cli, badProof, srvProofSz),
+        WC_NO_ERR_TRACE(SRP_VERIFY_E));
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&cli, emptyHash,
+        WC_SHA256_DIGEST_SIZE), WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    ExpectIntEQ(wc_SrpVerifyPeersProof(&cli, srvProof, srvProofSz),
+        WC_NO_ERR_TRACE(SRP_CALL_ORDER_E));
+    wc_SrpTerm(&cli);
+    wc_SrpTerm(&srv);
+#endif /* WOLFCRYPT_HAVE_SRP && !NO_SHA256 && !NO_HASH_WRAPPER */
     return EXPECT_RESULT();
 }

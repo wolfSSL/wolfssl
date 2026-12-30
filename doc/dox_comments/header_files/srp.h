@@ -503,10 +503,14 @@ int wc_SrpComputeKey(Srp* srp,
     \ingroup SRP
 
     \brief Gets the proof. This function MUST be called after wc_SrpComputeKey.
+    On the server side it MUST also be called after wc_SrpVerifyPeersProof
+    succeeds. The proof can be read only once.
 
     \return 0 Success
     \return BAD_FUNC_ARG Returns if srp, proof, or size is null.
     \return BUFFER_E Returns if size is less than the hash size of srp->type.
+    \return SRP_CALL_ORDER_E Returned if wc_SrpGetProof is called out of order
+    or more than once.
     \return <0 Error
 
     \param srp the Srp structure.
@@ -534,10 +538,15 @@ int wc_SrpGetProof(Srp* srp, byte* proof, word32* size);
 /*!
     \ingroup SRP
 
-    \brief Verifies the peers proof. This function MUST be called before
-    wc_SrpGetSessionKey.
+    \brief Verifies the peers proof. This function MUST be called after
+    wc_SrpComputeKey. On the client side it MUST also be called after
+    wc_SrpGetProof. Only one proof can be checked. After a failed check, start
+    over with a newly initialized Srp structure.
 
     \return 0 Success
+    \return SRP_VERIFY_E Returned if the proof does not match.
+    \return SRP_CALL_ORDER_E Returned if wc_SrpVerifyPeersProof is called out
+    of order or more than once.
     \return <0 Error
 
     \param srp the Srp structure.

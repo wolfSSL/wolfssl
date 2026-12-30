@@ -851,6 +851,10 @@ int wc_SrpComputeKey(Srp* srp, byte* clientPubKey, word32 clientPubKeySz,
         return BAD_FUNC_ARG;
     }
 
+    /* proofs of a previous key are no longer valid */
+    srp->client_proof.ready = 0;
+    srp->server_proof.ready = 0;
+
 #ifdef WOLFSSL_SMALL_STACK
     hash = (SrpHash *)XMALLOC(sizeof *hash, srp->heap, DYNAMIC_TYPE_SRP);
     digest = (byte *)XMALLOC(SRP_MAX_DIGEST_SIZE, srp->heap, DYNAMIC_TYPE_SRP);
@@ -1045,6 +1049,7 @@ int wc_SrpComputeKey(Srp* srp, byte* clientPubKey, word32 clientPubKeySz,
     /* updating server proof = H(A) */
 
     r = SrpHashUpdate(&srp->server_proof, clientPubKey, clientPubKeySz);
+    if (!r) srp->client_proof.ready = 1;
 
   out:
 
@@ -1093,6 +1098,7 @@ int wc_SrpComputeKey(Srp* srp, byte* clientPubKey, word32 clientPubKeySz,
 
 int wc_SrpGetProof(Srp* srp, byte* proof, word32* size)
 {
+    SrpHash* hash;
     int r;
     int hashSize;
 
@@ -1106,9 +1112,14 @@ int wc_SrpGetProof(Srp* srp, byte* proof, word32* size)
     if (*size < (word32)hashSize)
         return BUFFER_E;
 
-    if ((r = SrpHashFinal(srp->side == SRP_CLIENT_SIDE
-                          ? &srp->client_proof
-                          : &srp->server_proof, proof)) != 0)
+    hash = srp->side == SRP_CLIENT_SIDE ? &srp->client_proof
+                                        : &srp->server_proof;
+    if (!hash->ready)
+        return SRP_CALL_ORDER_E;
+
+    /* finalizing resets the hash, so it can only be used once */
+    hash->ready = 0;
+    if ((r = SrpHashFinal(hash, proof)) != 0)
         return r;
 
     *size = (word32)hashSize;
@@ -1117,6 +1128,7 @@ int wc_SrpGetProof(Srp* srp, byte* proof, word32* size)
         /* server proof = H( A | client proof | K) */
         if (!r) r = SrpHashUpdate(&srp->server_proof, proof, *size);
         if (!r) r = SrpHashUpdate(&srp->server_proof, srp->key, srp->keySz);
+        if (!r) srp->server_proof.ready = 1;
     }
 
     return r;
@@ -1124,6 +1136,7 @@ int wc_SrpGetProof(Srp* srp, byte* proof, word32* size)
 
 int wc_SrpVerifyPeersProof(Srp* srp, byte* proof, word32 size)
 {
+    SrpHash* hash;
     byte digest[SRP_MAX_DIGEST_SIZE];
     int r;
     int hashSize;
@@ -1138,6 +1151,11 @@ int wc_SrpVerifyPeersProof(Srp* srp, byte* proof, word32 size)
     if (size != (word32)hashSize || size > INT_MAX)
         return BUFFER_E;
 
+    hash = srp->side == SRP_CLIENT_SIDE ? &srp->server_proof
+                                        : &srp->client_proof;
+    if (!hash->ready)
+        return SRP_CALL_ORDER_E;
+
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     /* digest will hold the expected peer proof derived from session key K.
      * Register early so any future path that skips the ForceZero is caught. */
@@ -1145,8 +1163,9 @@ int wc_SrpVerifyPeersProof(Srp* srp, byte* proof, word32 size)
     wc_MemZero_Add("wc_SrpVerifyPeersProof digest", digest, sizeof(digest));
 #endif
 
-    r = SrpHashFinal(srp->side == SRP_CLIENT_SIDE ? &srp->server_proof
-                                                  : &srp->client_proof, digest);
+    /* finalizing resets the hash, so it can only be used once */
+    hash->ready = 0;
+    r = SrpHashFinal(hash, digest);
 
     if (srp->side == SRP_SERVER_SIDE) {
         /* server proof = H( A | client proof | K) */
@@ -1156,6 +1175,10 @@ int wc_SrpVerifyPeersProof(Srp* srp, byte* proof, word32 size)
 
     if (!r && ConstantCompare(proof, digest, (int)size) != 0)
         r = SRP_VERIFY_E;
+
+    /* release the server proof only to a verified client */
+    if (!r && srp->side == SRP_SERVER_SIDE)
+        srp->server_proof.ready = 1;
 
     ForceZero(digest, sizeof(digest));
 #ifdef WOLFSSL_CHECK_MEM_ZERO

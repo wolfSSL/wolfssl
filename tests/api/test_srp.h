@@ -26,9 +26,11 @@
 
 int test_wc_Srp_DecisionCoverage(void);
 int test_wc_Srp_FeatureCoverage(void);
+int test_wc_Srp_ProofCallOrder(void);
 
 #define TEST_SRP_DECLS                                       \
     TEST_DECL_GROUP("srp", test_wc_Srp_DecisionCoverage),    \
-    TEST_DECL_GROUP("srp", test_wc_Srp_FeatureCoverage)
+    TEST_DECL_GROUP("srp", test_wc_Srp_FeatureCoverage),     \
+    TEST_DECL_GROUP("srp", test_wc_Srp_ProofCallOrder)
 
 #endif /* WOLFCRYPT_TEST_SRP_H */
