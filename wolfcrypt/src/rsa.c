@@ -130,6 +130,11 @@ RSA keys can be used to encrypt, decrypt, sign and verify data.
     #include <wolfcrypt/src/misc.c>
 #endif
 
+/* Error of a failed mp function: running out of memory is kept apart from a
+ * bad input, which is e. */
+#define RSA_MP_ERR(err, e) \
+    (((err) == WC_NO_ERR_TRACE(MP_MEM)) ? MEMORY_E : (e))
+
 #if FIPS_VERSION3_GE(6,0,0)
     const unsigned int wolfCrypt_FIPS_rsa_ro_sanity[2] =
                                                      { 0x1a2b3c4d, 0x00000012 };
@@ -3311,14 +3316,18 @@ static int RsaFunctionSync(const byte* in, word32 inLen, byte* out,
     }
 #endif
 
-    if (INIT_MP_INT_SIZE(tmp, mp_bitsused(&key->n)) != MP_OKAY) {
+    ret = INIT_MP_INT_SIZE(tmp, mp_bitsused(&key->n));
+    if (ret != MP_OKAY) {
         WOLFSSL_MSG("INIT_MP_INT_SIZE failed.");
-        ret = MP_INIT_E;
+        ret = RSA_MP_ERR(ret, MP_INIT_E);
     }
 
 #ifndef TEST_UNPAD_CONSTANT_TIME
-    if (ret == 0 && mp_read_unsigned_bin(tmp, in, inLen) != MP_OKAY)
-        ret = MP_READ_E;
+    if (ret == 0) {
+        ret = mp_read_unsigned_bin(tmp, in, inLen);
+        if (ret != MP_OKAY)
+            ret = RSA_MP_ERR(ret, MP_READ_E);
+    }
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     if (ret == 0) {
@@ -3338,9 +3347,10 @@ static int RsaFunctionSync(const byte* in, word32 inLen, byte* out,
     #endif
         case RSA_PUBLIC_ENCRYPT:
         case RSA_PUBLIC_DECRYPT:
-            if (mp_exptmod_nct(tmp, &key->e, &key->n, tmp) != MP_OKAY) {
+            ret = mp_exptmod_nct(tmp, &key->e, &key->n, tmp);
+            if (ret != MP_OKAY) {
                 WOLFSSL_MSG_CERT_LOG("mp_exptmod_nct failed");
-                ret = MP_EXPTMOD_E;
+                ret = RSA_MP_ERR(ret, MP_EXPTMOD_E);
             }
             break;
         default:
@@ -3351,9 +3361,10 @@ static int RsaFunctionSync(const byte* in, word32 inLen, byte* out,
 
     if (ret == 0) {
         WOLFSSL_MSG("mp_to_unsigned_bin_len_ct...");
-        if (mp_to_unsigned_bin_len_ct(tmp, out, (int)*outLen) != MP_OKAY) {
+        ret = mp_to_unsigned_bin_len_ct(tmp, out, (int)*outLen);
+        if (ret != MP_OKAY) {
             WOLFSSL_MSG("mp_to_unsigned_bin_len_ct failed");
-            ret = MP_TO_E;
+            ret = RSA_MP_ERR(ret, MP_TO_E);
         }
     }
 #ifdef WOLFSSL_RSA_CHECK_D_ON_DECRYPT
@@ -3652,12 +3663,15 @@ int RsaFunctionCheckIn(const byte* in, word32 inLen, RsaKey* key,
         ret = MEMORY_E;
 #endif
 
-    if (ret == 0 && INIT_MP_INT_SIZE(c, mp_bitsused(&key->n)) != MP_OKAY) {
-        ret = MP_INIT_E;
+    if (ret == 0) {
+        ret = INIT_MP_INT_SIZE(c, mp_bitsused(&key->n));
+        if (ret != MP_OKAY)
+            ret = RSA_MP_ERR(ret, MP_INIT_E);
     }
     if (ret == 0) {
-        if (mp_read_unsigned_bin(c, in, inLen) != 0)
-            ret = MP_READ_E;
+        ret = mp_read_unsigned_bin(c, in, inLen);
+        if (ret != MP_OKAY)
+            ret = RSA_MP_ERR(ret, MP_READ_E);
     }
     if (ret == 0) {
         /* check c > 1 */
@@ -3666,8 +3680,9 @@ int RsaFunctionCheckIn(const byte* in, word32 inLen, RsaKey* key,
     }
     if (ret == 0) {
         /* add c+1 */
-        if (mp_add_d(c, 1, c) != MP_OKAY)
-            ret = MP_ADD_E;
+        ret = mp_add_d(c, 1, c);
+        if (ret != MP_OKAY)
+            ret = RSA_MP_ERR(ret, MP_ADD_E);
     }
     if (ret == 0) {
         /* check c+1 < n */
