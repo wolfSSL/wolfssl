@@ -32459,7 +32459,7 @@ static int EncodePublicKey(int keyType, byte* output, int outLen,
                 else {
                     ret = wc_SetDsaPublicKey(output, dsaKey, outLen, 1);
                 }
-                if ((ret <= 0) && (ret != MEMORY_E)) {
+                if ((ret <= 0) && (ret != WC_NO_ERR_TRACE(MEMORY_E))) {
                     ret = PUBLIC_KEY_E;
                 }
             }

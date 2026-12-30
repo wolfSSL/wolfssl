@@ -4015,6 +4015,7 @@ static int retry_der_get_len(const byte* in, int inSz, int* idx, int* len)
 
 /* Copy DER and replace the 2048-bit modulus INTEGER with INTEGER 0.
  * The RSA public key sits inside a BIT STRING. */
+/* NOLINTNEXTLINE(misc-no-recursion) */
 static int retry_rewrite_zero_mod(const byte* in, int inSz, int* idx,
     byte* out, int outMax, int* outIdx, int target)
 {
@@ -5693,9 +5694,7 @@ int test_X509_verify_cert_review_comments(void)
         un = NULL;
 
         ExpectNotNull(un = sk_X509_new_null());
-#ifdef HAVE_ECC
         ExpectIntGT(sk_X509_push(un, ecc), 0);
-#endif
         ExpectIntGT(sk_X509_push(un, nonCa), 0);
         ExpectIntGT(sk_X509_push(un, inter), 0);
         ExpectNotNull(ctx = X509_STORE_CTX_new());
@@ -5732,9 +5731,7 @@ int test_X509_verify_cert_review_comments(void)
                 szRootInter));
 
             ExpectNotNull(un = sk_X509_new_null());
-#ifdef HAVE_ECC
             ExpectIntGT(sk_X509_push(un, ecc), 0);
-#endif
             ExpectIntGT(sk_X509_push(un, rootInter), 0);
             ExpectNotNull(ctx = X509_STORE_CTX_new());
             ExpectIntEQ(X509_STORE_CTX_init(ctx, store, leaf, un), 1);
