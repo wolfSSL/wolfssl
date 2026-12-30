@@ -32320,6 +32320,10 @@ int SendCertificate(WOLFSSL* ssl)
             return BUFFER_ERROR;
         }
         certSz = ssl->buffers.certificate->length;
+        if (certSz > WOLFSSL_MAX_24BIT) {
+            WOLFSSL_MSG("Certificate too large for 24-bit length");
+            return BUFFER_E;
+        }
 #ifdef HAVE_RPK
         if (usingRpkTls12) {
             headerSz = 1 * CERT_HEADER_SZ;
@@ -32337,6 +32341,10 @@ int SendCertificate(WOLFSSL* ssl)
         /* may need to send rest of chain, already has leading size(s) */
         if (certSz && ssl->buffers.certChain) {
             certChainSz = ssl->buffers.certChain->length;
+            if (certChainSz > WOLFSSL_MAX_24BIT) {
+                WOLFSSL_MSG("Certificate chain too large for 24-bit length");
+                return BUFFER_E;
+            }
             length += certChainSz;
             listSz += certChainSz;
         }
@@ -32345,6 +32353,11 @@ int SendCertificate(WOLFSSL* ssl)
     }
 
     payloadSz = length;
+    /* Larger than the list length, so this bounds both fields. */
+    if (payloadSz > WOLFSSL_MAX_24BIT) {
+        WOLFSSL_MSG("Certificate message too large for 24-bit length");
+        return BUFFER_E;
+    }
 
     if (ssl->fragOffset != 0)
         length -= (ssl->fragOffset + headerSz);

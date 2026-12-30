@@ -535,6 +535,7 @@ enum {
 
 #define WOLFSSL_MAX_8BIT  0xffU
 #define WOLFSSL_MAX_16BIT 0xffffU
+#define WOLFSSL_MAX_24BIT 0xffffffU
 #define WOLFSSL_MAX_32BIT 0xffffffffU
 
 #ifndef WC_STATIC_STRUCT_INITIALIZER
