@@ -41,6 +41,14 @@
   (`ASN_SIG_CONFIRM_E`) remains overridable. Applications that returned 1
   for those errors now fail verification. by @sameehj (PR 12319)
 
+* **Behavioral change (`--enable-asn=original`)**: certificate
+  verification compares the RSA-PSS parameters in the TBSCertificate
+  and in the outer signatureAlgorithm. A difference returns
+  `ASN_SIGALG_PARAMS_MISMATCH_E`. Earlier original-parser builds kept
+  the inner parameters, then verified the signature with the outer
+  parameters. The template parser already rejected this difference.
+  by @sameehj (PR 12319)
+
 * **Behavioral change (custom extension type 18)**: with
   signed_certificate_timestamp built in, `wolfSSL_CTX_add_client_custom_ext()`
   refuses extension type 18. It is built in by `--enable-sct`, `--enable-all`,
