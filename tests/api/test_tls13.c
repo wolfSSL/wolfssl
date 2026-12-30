@@ -14487,7 +14487,7 @@ static int test_tls13_hrr_early_data_limit_run(method_provider client,
     else {
         ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
     }
-    if (EXPECT_SUCCESS()) {
+    if (ssl_s != NULL) {
         ExpectIntEQ(ssl_s->options.serverState,
             SERVER_HELLO_RETRY_REQUEST_COMPLETE);
     }
@@ -14744,7 +14744,7 @@ static int test_dtls13_hrr_early_data_rejected_once(int late, word32 ticketMax)
     ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
     ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
     /* Let the client send more than the ticket allows. */
-    if (EXPECT_SUCCESS()) {
+    if (ssl_c != NULL) {
         ssl_c->session->maxEarlyDataSz = 4096;
     }
     ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
