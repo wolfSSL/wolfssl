@@ -279,6 +279,36 @@ fn test_sign_tampered_signature() {
     let _ = store;
 }
 
+/// Verify that wc_LmsKey_Verify() rejects a signature of the wrong length.
+#[test]
+#[cfg(all(lms_make_key, random))]
+fn test_verify_wrong_sig_len() {
+    common::setup();
+    let mut rng = RNG::new().expect("Error creating RNG");
+    let mut store = Box::new(KeyStore { buf: [0u8; 16384] });
+    let ctx = store.as_mut() as *mut KeyStore as *mut core::ffi::c_void;
+
+    let mut key = Lms::new().expect("Error with Lms::new()");
+    key.set_parm(Lms::PARM_L1_H5_W8).expect("Error with set_parm()");
+    setup_callbacks(&mut key, ctx);
+    key.make_key(&mut rng).expect("Error with make_key()");
+
+    let message = b"Message under test";
+    let sig_len = key.get_sig_len().expect("Error with get_sig_len()");
+    let mut sig = vec![0u8; sig_len + 1];
+    key.sign(message, &mut sig[..sig_len]).expect("Error with sign()");
+
+    assert_eq!(key.verify(&sig, message),
+        Err(sys::wolfCrypt_ErrorCodes_BUFFER_E),
+        "Trailing byte must be rejected");
+    assert_eq!(key.verify(&sig[..sig_len - 1], message),
+        Err(sys::wolfCrypt_ErrorCodes_BUFFER_E),
+        "Short signature must be rejected");
+    key.verify(&sig[..sig_len], message).expect("Signature must verify");
+
+    let _ = store;
+}
+
 /// Export the raw public key, import it into a fresh key, and verify a
 /// signature produced by the original key.
 #[test]

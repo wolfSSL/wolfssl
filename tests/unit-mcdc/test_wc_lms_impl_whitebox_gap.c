@@ -265,8 +265,7 @@ static void wb_compute_y_kc_ret(void)
         byte fake_sig[4 + WB_HLEN];
         XMEMSET(fake_sig, 0, sizeof(fake_sig));
         c32toa(good.lmOtsType & LMS_H_W_MASK, fake_sig);
-        ret = wc_lmots_calc_kc(&state, fake_sig, msg, sizeof(msg), fake_sig,
-            kc);
+        ret = wc_lmots_calc_kc(&state, msg, sizeof(msg), fake_sig, kc);
         if (ret != 0) {
             WB_NOTE("compute_kc_from_sig valid-width baseline failed");
             wb_fail = 1;
@@ -282,8 +281,7 @@ static void wb_compute_y_kc_ret(void)
         byte fake_sig[4 + WB_HLEN];
         XMEMSET(fake_sig, 0, sizeof(fake_sig));
         c32toa(bad.lmOtsType & LMS_H_W_MASK, fake_sig);
-        ret = wc_lmots_calc_kc(&state, fake_sig, msg, sizeof(msg), fake_sig,
-            kc);
+        ret = wc_lmots_calc_kc(&state, msg, sizeof(msg), fake_sig, kc);
         if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
             WB_NOTE("compute_kc_from_sig invalid-width did not fail early");
             wb_fail = 1;
@@ -515,14 +513,16 @@ static void wb_verify_corrupt(void)
     }
 
     if (ret == 0) {
-        /* Baseline: real signature verifies (XMEMCMP == 0, false side). */
+        /* Baseline: real signature verifies (XMEMCMP == 0, false side).
+         * sig[] is larger than the signature; pass its real length, which
+         * wc_hss_verify() requires exactly. */
         if (wb_state_init(&state, &params) != 0) {
             WB_NOTE("wb_state_init failed for verify_corrupt verify baseline");
             wb_fail = 1;
         }
         else {
             ret = wc_hss_verify(&state, pub, msg, (word32)sizeof(msg), sig,
-                (word32)sizeof(sig));
+                params.sig_len);
             if (ret != 0) {
                 WB_NOTE("wc_hss_verify baseline failed to verify good sig");
                 wb_fail = 1;
@@ -543,7 +543,7 @@ static void wb_verify_corrupt(void)
         }
         else {
             ret = wc_hss_verify(&state, pub, msg, (word32)sizeof(msg), sig,
-                (word32)sizeof(sig));
+                params.sig_len);
             if (ret != WC_NO_ERR_TRACE(SIG_VERIFY_E)) {
                 WB_NOTE("wc_hss_verify did not reject corrupted signature");
                 wb_fail = 1;

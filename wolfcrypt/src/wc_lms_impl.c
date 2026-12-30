@@ -3019,37 +3019,6 @@ static void wc_lmots_public_key_encode(const LmsParams* params,
 }
 #endif /* !WOLFSSL_LMS_VERIFY_ONLY */
 
-/* Check the public key matches the parameters.
- *
- * @param [in] params  LMS parameters.
- * @param [in] pub     Public key.
- * @return  0 on success.
- * @return  PUBLIC_KEY_E when LMS or LM-OTS type doesn't match.
- */
-static int wc_lmots_public_key_check(const LmsParams* params, const byte* pub)
-{
-    int ret = 0;
-    word32 type;
-
-    /* Get message hash and height type. */
-    ato32(pub, &type);
-    pub += 4;
-    /* Compare with parameters. */
-    if (type != (params->lmsType & LMS_H_W_MASK)) {
-        ret = PUBLIC_KEY_E;
-    }
-    if (ret == 0) {
-        /* Get node hash and Winternitz width type. */
-        ato32(pub, &type);
-        /* Compare with parameters. */
-        if (type != (params->lmOtsType & LMS_H_W_MASK)) {
-            ret = PUBLIC_KEY_E;
-        }
-    }
-
-    return ret;
-}
-
 /* Calculate public key candidate K from signature.
  *
  * Algorithm 4b: Computing a Public Key Candidate Kc from a Signature,
@@ -3067,33 +3036,28 @@ static int wc_lmots_public_key_check(const LmsParams* params, const byte* pub)
  *   3. Compute the string Kc as follows:
  *   ...
  *
+ * The signature's typecode was checked against the public key by
+ * wc_hss_verify_check() (step 2.b).
+ *
  * @param [in, out] state  LMS state.
- * @param [in]      pub    LMS public key.
  * @param [in]      msg    Message/next private key to verify.
  * @param [in]      msgSz  Length of message in bytes.
  * @param [in]      sig    Signature including type, C and y[0..p-1].
  * @param [out]     kc     Public key candidate Kc.
+ * @return  0 on success.
+ * @return  BAD_FUNC_ARG when the Winternitz width is not supported.
+ * @return  Other negative value when hashing fails.
  */
-static int wc_lmots_calc_kc(LmsState* state, const byte* pub, const byte* msg,
-    word32 msgSz, const byte* sig, byte* kc)
+static int wc_lmots_calc_kc(LmsState* state, const byte* msg, word32 msgSz,
+    const byte* sig, byte* kc)
 {
-    int ret = 0;
+    /* Get C or randomizer value from signature. */
+    const byte* c = sig + LMS_TYPE_LEN;
+    /* Get array y from signature. */
+    const byte* y = c + state->params->hash_len;
 
-    /* Check signature type. */
-    if (XMEMCMP(pub, sig, LMS_TYPE_LEN) != 0) {
-        ret = SIG_TYPE_E;
-    }
-    if (ret == 0) {
-        /* Get C or randomizer value from signature. */
-        const byte* c = sig + LMS_TYPE_LEN;
-        /* Get array y from signature. */
-        const byte* y = c + state->params->hash_len;
-
-        /* Compute the public key candidate Kc from the signature. */
-        ret = wc_lmots_compute_kc_from_sig(state, msg, msgSz, c, y, kc);
-    }
-
-    return ret;
+    /* Compute the public key candidate Kc from the signature. */
+    return wc_lmots_compute_kc_from_sig(state, msg, msgSz, c, y, kc);
 }
 
 #ifndef WOLFSSL_LMS_VERIFY_ONLY
@@ -4262,14 +4226,20 @@ static int wc_lms_compute_root(LmsState* state, word32 q, const byte* kc,
  *      Algorithm 6a.
  *   4. If Tc is equal to T[1], return VALID; otherwise, return INVALID.
  *
+ * The lengths and typecodes of the public key and signature were checked by
+ * wc_hss_verify_check() before any hashing.
+ *
  * @param [in, out] state  LMS state.
  * @param [in]      pub    LMS public key.
  * @param [in]      msg    Message/public key to verify.
  * @param [in]      msgSz  Length of message in bytes.
  * @param [in]      sig    LMS signature.
+ * @return  0 on success.
+ * @return  SIG_VERIFY_E when the signature does not verify.
+ * @return  Other negative value when hashing fails.
  */
 static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
-    word32 msgSz, const byte* sig, word32 sigSz)
+    word32 msgSz, const byte* sig)
 {
     int ret;
     const LmsParams* params = state->params;
@@ -4277,61 +4247,17 @@ static int wc_lms_verify(LmsState* state, const byte* pub, const byte* msg,
     const byte* pub_i = pub + LMS_TYPE_LEN + LMS_TYPE_LEN;
     const byte* pub_k = pub_i + LMS_I_LEN;
     const byte* sig_q = sig;
+    /* Algorithm 6a. Step 2.e. */
+    const byte* sig_lmots = sig + LMS_Q_LEN;
     byte tc[LMS_MAX_NODE_LEN];
     byte* kc = tc;
-    /* Bytes read from sig: q || lmots_type || C || y[p] || lms_type ||
-     * path[height]. Refuse a shorter sig here. */
-    const word32 lms_sig_required =
-        LMS_SIG_LEN(params->height, params->p, params->hash_len);
 
-    if (sigSz < lms_sig_required) {
-        return BUFFER_E;
-    }
+    /* Setup buffer with I || Q. */
+    XMEMCPY(buffer, pub_i, LMS_I_LEN);
+    XMEMCPY(buffer + LMS_I_LEN, sig_q, LMS_Q_LEN);
 
-    /* Algorithm 6. Step 3. */
-    /* Check the public key LMS type matches parameters. */
-    ret = wc_lmots_public_key_check(params, pub);
-    if (ret == 0) {
-        /* Algorithm 6a. Step 2.e. */
-        const byte* sig_lmots = sig + LMS_Q_LEN;
-
-        /* Setup buffer with I || Q. */
-        XMEMCPY(buffer, pub_i, LMS_I_LEN);
-        XMEMCPY(buffer + LMS_I_LEN, sig_q, LMS_Q_LEN);
-
-        /* Algorithm 6a. Step 3. */
-        ret = wc_lmots_calc_kc(state, pub + LMS_TYPE_LEN, msg, msgSz,
-            sig_lmots, kc);
-    }
-    if (ret == 0) {
-        /* Algorithm 6a. Step 3.d-e: Check LMS type in signature matches
-         * the expected type from the public key.
-         *
-         * Bounds: the upfront sigSz check above guarantees the 4-byte
-         * lms_type field at this offset is within the buffer.
-         *
-         * Mask: params->lmsType holds wolfSSL-internal flags (0xf000)
-         * identifying the hash family alongside the RFC 8554 type code
-         * (low 12 bits, LMS_H_W_MASK). The wire format strips the
-         * private flags (see encoder lines 2483, 2510, 1559), so the
-         * comparison is against the RFC type code only. This is safe so
-         * long as the (lmsType, lmOtsType) pair, masked to the low 12 bits,
-         * is unique across the static map -- i.e., no two  entries from
-         * different hash families happen to have the same RFC code pair.
-         * All current entries have matching hash families, so the pair is
-         * trivially unique. A future entry mixing families would need this
-         * checked explicitly.  Any future parameter set that introduces a
-         * collision in the low 12 bits would require this check to compare
-         * the full lmsType, not the masked form. */
-        const byte* sig_lms_type = sig + LMS_Q_LEN + LMS_TYPE_LEN +
-            params->hash_len + params->p * params->hash_len;
-        word32 sigType;
-
-        ato32(sig_lms_type, &sigType);
-        if (sigType != (params->lmsType & LMS_H_W_MASK)) {
-            ret = SIG_TYPE_E;
-        }
-    }
+    /* Algorithm 6a. Step 3. */
+    ret = wc_lmots_calc_kc(state, msg, msgSz, sig_lmots, kc);
     if (ret == 0) {
         /* Algorithm 6a. Step 2.j. */
         const byte* sig_path = sig + LMS_Q_LEN + LMS_TYPE_LEN +
@@ -5576,6 +5502,172 @@ int wc_hss_sigsleft(const LmsParams* params, const byte* priv_raw)
 }
 #endif /* !WOLFSSL_LMS_VERIFY_ONLY */
 
+/* Get the parameters of a lower HSS level from the typecodes in its key.
+ *
+ * RFC 8554, Algorithm 6, step 2: pubtype and ots_typecode come from the public
+ * key used for this level; n, p, m and h follow from them.
+ *
+ * NIST SP 800-208, Section 4: every level uses the hash function of the root
+ * tree. SHA-256, SHA-256/192, SHAKE256/256 and SHAKE256/192 are different
+ * hash functions, and the hash family flags of the typecodes tell them apart
+ * (they also fix n).
+ *
+ * A level with the root's typecodes uses the root parameters. Other levels
+ * look up the one-level entry for their typecodes in the table of supported
+ * parameter sets.
+ *
+ * @param [in]  rootParams  Parameters of the root tree.
+ * @param [in]  pub         LMS public key: lmsType || lmOtsType || I || T[1].
+ * @param [out] params      Parameters of the tree.
+ * @return  0 on success.
+ * @return  PUBLIC_KEY_E when a typecode is unknown or not compiled in, or when
+ *          the hash function is not the root's.
+ */
+static int wc_hss_level_params(const LmsParams* rootParams, const byte* pub,
+    const LmsParams** params)
+{
+    int ret = 0;
+    word32 lmsType;
+    word32 lmOtsType;
+
+    ato32(pub, &lmsType);
+    ato32(pub + LMS_TYPE_LEN, &lmOtsType);
+    if ((lmsType == (rootParams->lmsType & LMS_H_W_MASK)) &&
+            (lmOtsType == (rootParams->lmOtsType & LMS_H_W_MASK))) {
+        *params = rootParams;
+    }
+    else {
+        *params = wc_lms_params_from_types(1, lmsType, lmOtsType);
+    }
+    if (*params == NULL) {
+        ret = PUBLIC_KEY_E;
+    }
+    else if (((*params)->lmOtsType & LMS_HASH_MASK) !=
+            (rootParams->lmOtsType & LMS_HASH_MASK)) {
+        ret = PUBLIC_KEY_E;
+    }
+
+    return ret;
+}
+
+/* Check the typecodes in an LMS signature against its public key.
+ *
+ * RFC 8554, Algorithm 4b, step 2.b and Algorithm 6a, step 2.d: the LM-OTS and
+ * LMS typecodes in the signature must equal those in the public key.
+ *
+ * @param [in] params  Parameters of the tree, from the public key.
+ * @param [in] pub     LMS public key: lmsType || lmOtsType || I || T[1].
+ * @param [in] sig     LMS signature, at least LMS_SIG_LEN() bytes.
+ * @return  0 on success.
+ * @return  SIG_TYPE_E when a typecode differs.
+ */
+static int wc_hss_check_sig_types(const LmsParams* params, const byte* pub,
+    const byte* sig)
+{
+    int ret = 0;
+    /* q || lmots_type || C || y[0..p-1] || lms_type || path */
+    const byte* sig_lms_type = sig + LMS_Q_LEN + LMS_TYPE_LEN +
+        (word32)params->hash_len * (1U + params->p);
+
+    if (XMEMCMP(sig + LMS_Q_LEN, pub + LMS_TYPE_LEN, LMS_TYPE_LEN) != 0) {
+        ret = SIG_TYPE_E;
+    }
+    else if (XMEMCMP(sig_lms_type, pub, LMS_TYPE_LEN) != 0) {
+        ret = SIG_TYPE_E;
+    }
+
+    return ret;
+}
+
+/* Check the structure of an HSS signature before any hashing.
+ *
+ * Walks all levels: gets each tree's parameters from the typecodes in its
+ * public key, checks each LMS signature's typecodes against that key, and
+ * checks that the LMS signatures and signed public keys consume exactly the
+ * signature's bytes. A malformed signature is rejected without hashing.
+ *
+ * All levels use the root's hash function, so every signed public key is
+ * LMS_PUBKEY_LEN(rootParams->hash_len) bytes long.
+ *
+ * Algorithm:
+ *   1. Level 0 uses the root parameters.
+ *   2. For each signed public key:
+ *     2.1. The LMS signature and the next public key must fit.
+ *     2.2. The LMS signature's typecodes must be the public key's.
+ *     2.3. Get the next level's parameters from the next public key.
+ *     2.4. Move to the next level's public key and LMS signature.
+ *   3. The bottom LMS signature must consume exactly the remaining bytes.
+ *   4. The bottom LMS signature's typecodes must be its public key's.
+ *
+ * @param [in]  rootParams   Parameters of the root tree.
+ * @param [in]  key          Root LMS public key (after L).
+ * @param [in]  nspk         Number of signed public keys.
+ * @param [in]  sig          First LMS signature (after Nspk).
+ * @param [in]  sigRem       Bytes from sig to the end of the signature.
+ * @param [out] levelParams  Parameters of each level, nspk + 1 entries.
+ * @return  0 on success.
+ * @return  BUFFER_E when the lengths do not match sigRem.
+ * @return  PUBLIC_KEY_E when a public key has an unknown typecode or another
+ *          hash function.
+ * @return  SIG_TYPE_E when a signature typecode differs from its key's.
+ */
+static int wc_hss_verify_check(const LmsParams* rootParams, const byte* key,
+    word32 nspk, const byte* sig, word32 sigRem,
+    const LmsParams** levelParams)
+{
+    int ret = 0;
+    const LmsParams* params = rootParams;
+    word32 pubkey_bytes = LMS_PUBKEY_LEN(rootParams->hash_len);
+    word32 lms_sig_bytes;
+    word32 i;
+
+    /* Step 1: Level 0 uses the root parameters. */
+    levelParams[0] = rootParams;
+    /* Step 2: For each signed public key. */
+    for (i = 0; (ret == 0) && (i < nspk); i++) {
+        lms_sig_bytes = LMS_SIG_LEN(params->height, params->p,
+            params->hash_len);
+        /* Step 2.1: The LMS signature and the next public key must fit. */
+        if (sigRem < lms_sig_bytes + pubkey_bytes) {
+            ret = BUFFER_E;
+        }
+        if (ret == 0) {
+            /* Step 2.2: The LMS signature's typecodes must be the public
+             * key's. */
+            ret = wc_hss_check_sig_types(params, key, sig);
+        }
+        if (ret == 0) {
+            /* Step 2.3: Get the next level's parameters from the next
+             * public key. */
+            key = sig + lms_sig_bytes;
+            ret = wc_hss_level_params(rootParams, key, &params);
+        }
+        if (ret == 0) {
+            /* Step 2.4: Move to the next level's public key and LMS
+             * signature. */
+            levelParams[i + 1] = params;
+            sig = key + pubkey_bytes;
+            sigRem -= lms_sig_bytes + pubkey_bytes;
+        }
+    }
+    if (ret == 0) {
+        /* Step 3: The bottom LMS signature must consume exactly the
+         * remaining bytes. */
+        lms_sig_bytes = LMS_SIG_LEN(params->height, params->p,
+            params->hash_len);
+        if (sigRem != lms_sig_bytes) {
+            ret = BUFFER_E;
+        }
+    }
+    if (ret == 0) {
+        /* Step 4: The bottom LMS signature's typecodes must be its public
+         * key's. */
+        ret = wc_hss_check_sig_types(params, key, sig);
+    }
+
+    return ret;
+}
+
 /* Verify message using HSS.
  *
  * Section 6.3. Signature Verification
@@ -5592,28 +5684,37 @@ int wc_hss_sigsleft(const LmsParams* params, const byte* priv_raw)
  * 11. }
  * 12. return lms_verify(message, key, siglist[Nspk])
  *
+ * The lengths and typecodes of all levels are checked by
+ * wc_hss_verify_check() before any hashing.
+ *
  * @param [in, out] state  LMS state.
  * @param [in]      pub    HSS public key.
  * @param [in]      msg    Message to verify.
  * @param [in]      msgSz  Length of message in bytes.
  * @param [in]      sig    Signature of message.
+ * @param [in]      sigSz  Length of signature in bytes.
  * @return  0 on success.
  * @return  SIG_VERIFY_E on failure.
+ * @return  BUFFER_E when sigSz does not match the per-level lengths.
+ * @return  PUBLIC_KEY_E when a level's public key has an unknown typecode or
+ *          another hash function than the root.
+ * @return  SIG_TYPE_E when a signature typecode differs from its key's.
  */
 int wc_hss_verify(LmsState* state, const byte* pub, const byte* msg,
     word32 msgSz, const byte* sig, word32 sigSz)
 {
-    const LmsParams* params = state->params;
+    /* Root parameters: levels and the hash function of every level. */
+    const LmsParams* rootParams = state->params;
+    /* Parameters of each level, from its own public key (RFC 8554,
+     * Section 6). */
+    const LmsParams* levelParams[LMS_MAX_LEVELS];
+    const LmsParams* params;
     int ret = 0;
     word32 nspk;
     const byte* key = pub + LMS_L_LEN;
     word32 levels;
-    word32 sigRem;
-    /* Bytes consumed by one LMS signature in the HSS chain (matches the
-     * lms_sig_required calculation in wc_lms_verify). */
-    const word32 lms_sig_bytes =
-        LMS_SIG_LEN(params->height, params->p, params->hash_len);
-    const word32 next_pubkey_bytes = LMS_PUBKEY_LEN(params->hash_len);
+    word32 lms_sig_bytes;
+    word32 pubkey_bytes = LMS_PUBKEY_LEN(rootParams->hash_len);
 
     /* Need at least the leading L (number of signed public keys). */
     if (sigSz < LMS_L_LEN) {
@@ -5626,10 +5727,9 @@ int wc_hss_verify(LmsState* state, const byte* pub, const byte* msg,
     ato32(sig, &nspk);
     /* Line 6 (First iteration): Move to start of next signature. */
     sig += LMS_L_LEN;
-    sigRem = sigSz - LMS_L_LEN;
 
     /* Validate that the count of levels matches the parameters. */
-    if (levels != state->params->levels) {
+    if (levels != rootParams->levels) {
         ret = SIG_VERIFY_E;
     }
     /* Line 2: Verify that pub and signature match in levels. */
@@ -5638,37 +5738,46 @@ int wc_hss_verify(LmsState* state, const byte* pub, const byte* msg,
         ret = SIG_VERIFY_E;
     }
     if (ret == 0) {
+        /* levelParams holds at most LMS_MAX_LEVELS levels: nspk + 1. */
+        if (nspk >= LMS_MAX_LEVELS) {
+            ret = SIG_VERIFY_E;
+        }
+    }
+    if (ret == 0) {
+        /* Check lengths and typecodes of all levels before hashing. */
+        ret = wc_hss_verify_check(rootParams, key, nspk, sig,
+            sigSz - LMS_L_LEN, levelParams);
+    }
+    if (ret == 0) {
         word32 i;
 
         /* Line 5: For all but last LMS signature. */
         for (i = 0; (ret == 0) && (i < nspk); i++) {
             const byte* pubList;
 
-            /* Defensive bounds: each non-final iteration consumes one
-             * LMS signature plus the next-level public key. */
-            if (sigRem < lms_sig_bytes + next_pubkey_bytes) {
-                ret = BUFFER_E;
-                break;
-            }
-
+            params = levelParams[i];
+            lms_sig_bytes = LMS_SIG_LEN(params->height, params->p,
+                params->hash_len);
             /* Line 7: Get start of public key in signature. */
             pubList = sig + lms_sig_bytes;
+            /* Same hash function as the root, so the hash contexts fit. */
+            state->params = params;
             /* Line 8: Verify the LMS signature with public key as message. */
-            ret = wc_lms_verify(state, key, pubList,
-                next_pubkey_bytes, sig, lms_sig_bytes);
+            ret = wc_lms_verify(state, key, pubList, pubkey_bytes, sig);
             /* Line 10: Next key is from signature. */
             key = pubList;
             /* Line 6: Move to start of next signature. */
-            sig = pubList + next_pubkey_bytes;
-            sigRem -= (lms_sig_bytes + next_pubkey_bytes);
+            sig = pubList + pubkey_bytes;
         }
     }
     if (ret == 0) {
-        /* Line 12: Verify bottom tree with real message. The bottom-tree
-         * LMS signature consumes exactly the remaining sigSz; pass that
-         * as the bound and let wc_lms_verify enforce its own minimum. */
-        ret = wc_lms_verify(state, key, msg, msgSz, sig, sigRem);
+        state->params = levelParams[nspk];
+        /* Line 12: Verify bottom tree with real message. */
+        ret = wc_lms_verify(state, key, msg, msgSz, sig);
     }
+
+    /* Put back the root parameters for the caller. */
+    state->params = rootParams;
 
     return ret;
 }
