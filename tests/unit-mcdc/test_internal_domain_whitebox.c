@@ -135,6 +135,7 @@ static int wb_alt_names(void)
         { ASN_DNS_TYPE, 0, 1, 0 }, { ASN_DNS_TYPE, 1, 0, 0 },
         { ASN_URI_TYPE, 0, 0, 0 }, { ASN_URI_TYPE, 1, 0, 0 },
         { ASN_RID_TYPE, 0, 0, 1 }, { ASN_RID_TYPE, 1, 0, 1 },
+        { ASN_OTHER_TYPE, 0, 0, 0 }, { ASN_OTHER_TYPE, 1, 0, 0 },
 #ifdef WOLFSSL_IP_ALT_NAME
         { ASN_IP_TYPE, 0, 0, 0 }, { ASN_IP_TYPE, 1, 1, 0 },
 #endif
