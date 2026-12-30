@@ -16530,7 +16530,9 @@ static int SanityCheckTls13MsgReceived(WOLFSSL* ssl, byte type)
              * Client and server must have received finished message from other
              * side.
              */
-            if (!ssl->msgsReceived.got_finished) {
+            if (!(ssl->msgsReceived.got_finished ||
+                    (TLS13_AFTER_HANDSHAKE(ssl) &&
+                     !ssl->msgsReceived.got_certificate))) {
                 WOLFSSL_MSG("No KeyUpdate before Finished");
                 WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                 return OUT_OF_ORDER_E;
