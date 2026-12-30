@@ -1162,6 +1162,11 @@ static void wb_degenerate_points(void)
  *
  *   P-256's prime         == 3 (mod 4) -> the mp_exptmod fast path;
  *   17                    == 1 (mod 4) -> full Tonelli-Shanks;
+ *   53881                 == 1 (mod 8), least non-residue 23 -> the Z search
+ *                             passes the perfect-square check;
+ *   841 = 29^2            -> refused by the perfect-square check;
+ *                             (both checks need WOLFSSL_CUSTOM_CURVES without
+ *                             SQRTMOD_MAX_Z)
  *   9 and 21 are NOT prime -> the two "clamp the loop in case 'prime' is not
  *                             really prime" guards, which are the only way to
  *                             drive mp_cmp(Z,prime)==MP_EQ and
@@ -1179,12 +1184,23 @@ static void wb_degenerate_points(void)
 #ifdef MCDC_ECC_SQRTMOD_INTERPOSE
 static void wb_sqrtmod_prime_cases(void)
 {
-    static const struct { unsigned long p; unsigned long n; } cases[] = {
-        { 17UL,  2UL },     /* real prime, 1 mod 4: Tonelli-Shanks */
-        { 13UL,  3UL },     /* real prime, 1 mod 4 */
-        {  9UL,  5UL },     /* composite: Z search exhausts to Z == prime */
-        { 21UL,  5UL },     /* composite: inner reduce-to-one loop clamps */
-        { 23UL,  2UL },     /* real prime, 3 mod 4: mp_exptmod fast path */
+    /* maxk: how many of the first mp_* calls to fail, 0 for all of them. The
+     * Z search of 53881 and 841 makes many calls before Z reaches 23 and
+     * the perfect-square check starts, so those two are swept in full. */
+    static const struct {
+        unsigned long p; unsigned long n; long maxk;
+    } cases[] = {
+        { 17UL,  2UL, 40 },     /* real prime, 1 mod 4: Tonelli-Shanks */
+        { 13UL,  3UL, 40 },     /* real prime, 1 mod 4 */
+        {  9UL,  5UL, 40 },     /* composite: Z search exhausts to Z == prime */
+        { 21UL,  5UL, 40 },     /* composite: inner reduce-to-one loop clamps */
+        /* real prime, least non-residue 23: passes the perfect-square check
+         * (WOLFSSL_CUSTOM_CURVES without SQRTMOD_MAX_Z) */
+        { 53881UL, 2UL, 0 },
+        /* 29^2: refused by the perfect-square check (WOLFSSL_CUSTOM_CURVES
+         * without SQRTMOD_MAX_Z), otherwise by the Z search bound */
+        { 841UL,  2UL, 0 },
+        { 23UL,  2UL, 40 },     /* real prime, 3 mod 4: mp_exptmod fast path */
     };
     mp_int p, n, r;
     size_t ci;
@@ -1205,8 +1221,8 @@ static void wb_sqrtmod_prime_cases(void)
         mcdc_fm_disarm();
         (void)mp_sqrtmod_prime(&n, &p, &r);
         k = mcdc_fm_seen();
-        if (k > 40)
-            k = 40;
+        if ((cases[ci].maxk > 0) && (k > cases[ci].maxk))
+            k = cases[ci].maxk;
 
         for (i = 1; i <= k; i++) {
             if (mp_set_int(&p, cases[ci].p) != MP_OKAY ||
