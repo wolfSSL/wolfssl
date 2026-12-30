@@ -625,25 +625,58 @@ static void wb_match_dns_wildcard(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS; skip
 #endif
 
 /* ------------------------------------------------------------------------- *
- * Section 4: wolfssl_local_MatchIpSubnet() bad-args OR [:19038].
+ * Section 4: wolfssl_local_MatchIpSubnet() [:19038].
+ * The constraint is an address and mask of 8 (IPv4) or 32 (IPv6) octets. An
+ * address of the other family is no match; a malformed address or
+ * constraint is an error.
  * ------------------------------------------------------------------------- */
 #ifndef IGNORE_NAME_CONSTRAINTS
 static void wb_match_ip_subnet(void)
 {
-    static const byte ip4[4]         = { 192, 168, 1, 5 };
-    static const byte constraint4[8] = { 192, 168, 1, 0, 255, 255, 255, 0 };
+    /* 192.168.1.0/24, then one extra octet */
+    static const byte nc4[] = {
+        192, 168, 1, 0, 255, 255, 255, 0, 0
+    };
+    /* 2001:db8::/32 */
+    static const byte nc6[] = {
+        0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
+    static const byte in4[]  = { 192, 168, 1, 10 };
+    static const byte out4[] = { 10, 0, 0, 1 };
+    static const byte in6[]  = { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 1 };
+    static const byte out6[] = { 0x20, 0x01, 0x0d, 0xb9, 0, 0, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 1 };
 
-    WB_NOTE("MatchIpSubnet(): NULL/size bad-args OR [:19038]");
-    WB_CHECK(wolfssl_local_MatchIpSubnet(NULL, 4, constraint4, 8) == 0,
-            "ip==NULL");
-    WB_CHECK(wolfssl_local_MatchIpSubnet(ip4, 4, NULL, 8) == 0,
-            "constraint==NULL");
-    WB_CHECK(wolfssl_local_MatchIpSubnet(ip4, 0, constraint4, 8) == 0,
-            "ipSz<=0");
-    WB_CHECK(wolfssl_local_MatchIpSubnet(ip4, 4, constraint4, 0) == 0,
-            "constraintSz<=0");
-    WB_CHECK(wolfssl_local_MatchIpSubnet(ip4, 4, constraint4, 8) == 1,
-            "all valid (all operands false), matches /24");
+    WB_NOTE("MatchIpSubnet(): same family, other family, malformed [:19038]");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in4, 4, nc4, 8) == 1,
+            "IPv4 inside /24");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(out4, 4, nc4, 8) == 0,
+            "IPv4 outside /24");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in6, 16, nc6, 32) == 1,
+            "IPv6 inside /32");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(out6, 16, nc6, 32) == 0,
+            "IPv6 outside /32");
+
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in4, 4, nc6, 32) == 0,
+            "IPv4 against an IPv6 constraint is no match");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in6, 16, nc4, 8) == 0,
+            "IPv6 against an IPv4 constraint is no match");
+
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in4, 4, NULL, 8) ==
+            WC_NO_ERR_TRACE(ASN_PARSE_E), "constraint==NULL");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in4, 4, nc4, 0) ==
+            WC_NO_ERR_TRACE(ASN_PARSE_E), "constraintSz 0 is neither 8 nor 32");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in4, 4, nc4, 9) ==
+            WC_NO_ERR_TRACE(ASN_PARSE_E), "constraintSz 9 is neither 8 nor 32");
+
+    WB_CHECK(wolfssl_local_MatchIpSubnet(NULL, 4, nc4, 8) ==
+            WC_NO_ERR_TRACE(ASN_PARSE_E), "ip==NULL");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in4, 0, nc4, 8) ==
+            WC_NO_ERR_TRACE(ASN_PARSE_E), "ipSz 0 is neither 4 nor 16");
+    WB_CHECK(wolfssl_local_MatchIpSubnet(in4, 3, nc4, 8) ==
+            WC_NO_ERR_TRACE(ASN_PARSE_E), "ipSz 3 is neither 4 nor 16");
 }
 #else
 static void wb_match_ip_subnet(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS; skipped"); }
@@ -684,12 +717,14 @@ static void wb_match_other_name(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS; skippe
 #ifndef IGNORE_NAME_CONSTRAINTS
 static void wb_permitted_excluded_lists(void)
 {
-    DNS_entry ridName, dirName, dnsName, emailName;
+    DNS_entry ridName, dirName, dnsName, emailName, ipName;
     Base_entry* ridList;
     Base_entry* dirList;
     Base_entry* dirTail;
     Base_entry* dnsList;
     Base_entry* emailList;
+    Base_entry* ipList;
+    Base_entry* ipTail;
 
     WB_NOTE("PermittedListOk()/IsInExcludedList(): RID exact-match [:19142,:19214]");
     XMEMSET(&ridName, 0, sizeof(ridName));
@@ -807,6 +842,64 @@ static void wb_permitted_excluded_lists(void)
     dnsName.len = 10;
     WB_CHECK(IsInExcludedList(&dnsName, dnsList, ASN_DNS_TYPE) == 1,
             "empty excluded dNSName excludes wildcard name");
+
+    WB_NOTE("PermittedListOk()/IsInExcludedList(): iPAddress subtree length");
+    XMEMSET(&ipName, 0, sizeof(ipName));
+    ipName.type = ASN_IP_TYPE;
+    ipName.name = "\xc0\xa8\x01\x0a";
+    ipName.len = 4;
+    ipList = wb_mk_base(NULL, "\xc0\xa8\x01\x00\xff\xff\xff\x00", 8,
+            ASN_IP_TYPE);
+    WB_CHECK(IsInExcludedList(&ipName, ipList, ASN_IP_TYPE) == 1,
+            "IPv4 inside 8-octet excluded subtree");
+    ipList = wb_mk_base(NULL,
+            "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\xc0\xa8\x01\x00"
+            "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00",
+            32, ASN_IP_TYPE);
+    WB_CHECK(IsInExcludedList(&ipName, ipList, ASN_IP_TYPE) == 0,
+            "IPv4 outside 32-octet excluded subtree");
+    /* RFC 5280 4.2.1.10: an iPAddress subtree is 8 or 32 octets. Any other
+     * length cannot be compared, which fails the check on both lists. */
+    ipList = wb_mk_base(NULL, "\xc0\xa8\x01\x00\xff\xff\xff\x00\x00", 9,
+            ASN_IP_TYPE);
+    WB_CHECK(PermittedListOk(&ipName, ipList, ASN_IP_TYPE) < 0,
+            "9-octet iPAddress subtree propagates error (permitted)");
+    WB_CHECK(IsInExcludedList(&ipName, ipList, ASN_IP_TYPE) < 0,
+            "9-octet iPAddress subtree propagates error (excluded)");
+    /* As for directoryName, an unusable subtree does not decide the list,
+     * whichever side of a matching or non-matching one it is on. */
+    ipTail = wb_mk_base(NULL, "\xc0\xa8\x01\x00\xff\xff\xff\x00", 8,
+            ASN_IP_TYPE);
+    ipList = wb_mk_base(ipTail, "\xc0\xa8\x01\x00\xff\xff\xff\x00\x00", 9,
+            ASN_IP_TYPE);
+    WB_CHECK(PermittedListOk(&ipName, ipList, ASN_IP_TYPE) == 1,
+            "IP unusable subtree before a matching one (permitted)");
+    WB_CHECK(IsInExcludedList(&ipName, ipList, ASN_IP_TYPE) == 1,
+            "IP unusable subtree before a matching one (excluded)");
+    ipTail = wb_mk_base(NULL, "\xc0\xa8\x01\x00\xff\xff\xff\x00\x00", 9,
+            ASN_IP_TYPE);
+    ipList = wb_mk_base(ipTail, "\xc0\xa8\x01\x00\xff\xff\xff\x00", 8,
+            ASN_IP_TYPE);
+    WB_CHECK(PermittedListOk(&ipName, ipList, ASN_IP_TYPE) == 1,
+            "IP matching subtree before an unusable one (permitted)");
+    WB_CHECK(IsInExcludedList(&ipName, ipList, ASN_IP_TYPE) == 1,
+            "IP matching subtree before an unusable one (excluded)");
+    ipTail = wb_mk_base(NULL, "\x0a\x00\x00\x00\xff\x00\x00\x00", 8,
+            ASN_IP_TYPE);
+    ipList = wb_mk_base(ipTail, "\xc0\xa8\x01\x00\xff\xff\xff\x00\x00", 9,
+            ASN_IP_TYPE);
+    WB_CHECK(PermittedListOk(&ipName, ipList, ASN_IP_TYPE) < 0,
+            "IP no match, unusable subtree first (permitted)");
+    WB_CHECK(IsInExcludedList(&ipName, ipList, ASN_IP_TYPE) < 0,
+            "IP no match, unusable subtree first (excluded)");
+    ipTail = wb_mk_base(NULL, "\xc0\xa8\x01\x00\xff\xff\xff\x00\x00", 9,
+            ASN_IP_TYPE);
+    ipList = wb_mk_base(ipTail, "\x0a\x00\x00\x00\xff\x00\x00\x00", 8,
+            ASN_IP_TYPE);
+    WB_CHECK(PermittedListOk(&ipName, ipList, ASN_IP_TYPE) < 0,
+            "IP no match, unusable subtree last (permitted)");
+    WB_CHECK(IsInExcludedList(&ipName, ipList, ASN_IP_TYPE) < 0,
+            "IP no match, unusable subtree last (excluded)");
 
     WB_NOTE("PermittedListOk()/IsInExcludedList(): quoted rfc822 local-part");
     XMEMSET(&emailName, 0, sizeof(emailName));

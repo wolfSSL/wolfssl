@@ -2927,6 +2927,83 @@ int test_wolfSSL_NAME_CONSTRAINTS_check_name(void)
             "https://12.31.2.3/", 18), 0);
     }
 
+    if (EXPECT_SUCCESS()) {
+        /* excluded;IP:192.168.1.0/255.255.255.0 */
+        static const byte ipBase[] = {
+            192, 168, 1, 0, 255, 255, 255, 0, 0
+        };
+        /* excluded;IP:2001:db8::/ffff:ffff:: */
+        static const byte ip6Base[] = {
+            0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        };
+        GENERAL_SUBTREE* subtree = NULL;
+
+        ExpectNotNull(subtree =
+            wolfSSL_sk_GENERAL_SUBTREE_value(nc->excludedSubtrees, 0));
+        if (EXPECT_SUCCESS()) {
+            subtree->base->type = GEN_IPADD;
+            ExpectIntEQ(wolfSSL_ASN1_STRING_set(subtree->base->d.iPAddress,
+                ipBase, 8), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "192.168.1.1", 11), 0);
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "10.0.0.1", 8), 1);
+        /* An IPv6 address is outside an IPv4 subtree. */
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "2001:db8::1", 11), 1);
+        /* A name that is not an IP address cannot be compared. */
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "ab:::ab:ab:ab", 13), 0);
+        /* The longest IPv6 text form is compared, one longer is not. */
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255", 45), 1);
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "0ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255", 46), 0);
+
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(wolfSSL_ASN1_STRING_set(subtree->base->d.iPAddress,
+                ip6Base, (int)sizeof(ip6Base)), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "2001:db8::1", 11), 0);
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "2001:db9::1", 11), 1);
+        /* An IPv4 address is outside an IPv6 subtree. */
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "192.168.1.1", 11), 1);
+
+        /* RFC 5280 4.2.1.10: an iPAddress base is 8 or 32 octets. Any other
+         * length cannot be processed, so no address is shown to be outside
+         * it. */
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(wolfSSL_ASN1_STRING_set(subtree->base->d.iPAddress,
+                ipBase, 9), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "192.168.1.1", 11), 0);
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "10.0.0.1", 8), 0);
+        if (EXPECT_SUCCESS()) {
+            ExpectIntEQ(wolfSSL_ASN1_STRING_set(subtree->base->d.iPAddress,
+                ipBase, 3), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "192.168.1.1", 11), 0);
+
+        /* A base that was never set holds no address either. */
+        if (EXPECT_SUCCESS()) {
+            wolfSSL_GENERAL_NAME_free(subtree->base);
+            ExpectNotNull(subtree->base = wolfSSL_GENERAL_NAME_new());
+        }
+        if (EXPECT_SUCCESS()) {
+            subtree->base->type = GEN_IPADD;
+        }
+        ExpectIntEQ(wolfSSL_NAME_CONSTRAINTS_check_name(nc, GEN_IPADD,
+            "10.0.0.1", 8), 0);
+    }
+
     NAME_CONSTRAINTS_free(nc);
     nc = NULL;
 
