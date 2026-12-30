@@ -14134,6 +14134,28 @@ static unsigned int test_tls_refresh_psk_client_cb(WOLFSSL* ssl,
 }
 #endif
 
+#if !defined(NO_PSK) && !defined(NO_WOLFSSL_CLIENT) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    (defined(BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256) || \
+     defined(BUILD_TLS_PSK_WITH_AES_128_GCM_SHA256))
+#ifdef BUILD_TLS_DHE_PSK_WITH_AES_128_GCM_SHA256
+    #define TEST_TLS_REFRESH_PSK_SUITE  TLS_DHE_PSK_WITH_AES_128_GCM_SHA256
+#else
+    #define TEST_TLS_REFRESH_PSK_SUITE  TLS_PSK_WITH_AES_128_GCM_SHA256
+#endif
+static int test_tls_has_refresh_psk_suite(const Suites* suites)
+{
+    word16 i;
+
+    for (i = 0; i + 1 < suites->suiteSz; i += 2) {
+        if (suites->suites[i] == CIPHER_BYTE &&
+                suites->suites[i + 1] == TEST_TLS_REFRESH_PSK_SUITE)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
 /* A PSK callback rebuilds the CTX suites only when they were derived. */
 int test_tls_ctx_psk_refresh_suites(void)
 {
@@ -14154,10 +14176,27 @@ int test_tls_ctx_psk_refresh_suites(void)
     ExpectNotNull(ssl = wolfSSL_new(ctx));
     wolfSSL_free(ssl);
     ssl = NULL;
-    wolfSSL_CTX_set_psk_client_callback(ctx, test_tls_refresh_psk_client_cb);
     ExpectNotNull(ctx->suites);
+#ifdef TEST_TLS_REFRESH_PSK_SUITE
+    if (EXPECT_SUCCESS()) {
+    #ifdef OPENSSL_EXTRA
+        /* listed by default */
+        ExpectIntEQ(test_tls_has_refresh_psk_suite(ctx->suites), 1);
+    #else
+        ExpectIntEQ(test_tls_has_refresh_psk_suite(ctx->suites), 0);
+    #endif
+    }
+#endif
+    /* An empty list shows the rebuild when PSK adds no suite. */
     if (EXPECT_SUCCESS())
+        ctx->suites->suiteSz = 0;
+    wolfSSL_CTX_set_psk_client_callback(ctx, test_tls_refresh_psk_client_cb);
+    if (EXPECT_SUCCESS()) {
         ExpectIntGT(ctx->suites->suiteSz, 0);
+    #ifdef TEST_TLS_REFRESH_PSK_SUITE
+        ExpectIntEQ(test_tls_has_refresh_psk_suite(ctx->suites), 1);
+    #endif
+    }
     wolfSSL_CTX_free(ctx);
     ctx = NULL;
 
