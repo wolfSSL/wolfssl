@@ -67,9 +67,9 @@ if ./examples/client/client -S check | grep -q 'SNI is: ON'; then
 fi
 
 # is our desired server there?
-"${SCRIPT_DIR}"/ping.test $server 2
+"${SCRIPT_DIR}"/ping.test $server 2 443
 RESULT=$?
-[ $RESULT -ne 0 ] && exit 0
+[ $RESULT -ne 0 ] && exit 77
 
 # client test against the server
 $TIMEOUT_KILL_2M ./examples/client/client -X -C -h $server $sni -p 443 -g -A $ca

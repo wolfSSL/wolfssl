@@ -27,7 +27,7 @@ jobs:
     name: make check
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # Run google.test, external.test and the OpenSSL interop tests too.
       WOLFSSL_EXTERNAL_TEST: 1
@@ -50,7 +50,7 @@ jobs:
         run: |
           .github/scripts/parallel-make-check.py \
             --timeout=15 \
-            --deadline=25 \
+            --deadline=40 \
             --private-dir=certs \
             .github/configs/disable-options.json
 

@@ -5,8 +5,12 @@
 # defaults
 server=www.wolfssl.com
 tries=2
+port=
 
 # populate args
+if [ "$#" -gt 2 ]; then
+    port=$3
+fi
 if [ "$#" -gt 1 ]; then
     tries=$2
 fi
@@ -24,6 +28,17 @@ esac
 # is our desired server there?
 ping $PINGSW $tries $server
 RESULT=$?
+
+# ping may be missing or blocked, so try the TCP port if one was given
+if [ $RESULT -ne 0 ] && [ -n "$port" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+        TIMEOUT_10S="timeout 10"
+    else
+        TIMEOUT_10S=""
+    fi
+    $TIMEOUT_10S bash -c "exec 3<>/dev/tcp/$server/$port"
+    RESULT=$?
+fi
 [ $RESULT -ne 0 ] && echo -e "\n\nCouldn't find $server, skipping" && exit 1
 
 exit 0
