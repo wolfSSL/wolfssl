@@ -1260,6 +1260,27 @@ function(generate_lib_src_list LIB_SOURCES)
             endif()
         endif()
 
+        # A user-settings build on riscv64 may define WOLFSSL_RISCV_ASM in
+        # user_settings.h, where CMake cannot see it; fe_operations.c then
+        # leaves the field code to the assembly, so add it there too.
+        if(((WOLFSSL_RISCV_ASM AND WOLFSSL_ASM) OR
+            (WOLFSSL_USER_SETTINGS AND
+             WOLFSSL_TARGET_PROCESSOR MATCHES "^riscv64")) AND
+           (BUILD_FEMATH OR BUILD_GEMATH))
+            # As src/include.am: both files, each compiles to nothing unless
+            # settings.h selects it (CURVED25519_RISCV64, and
+            # WOLFSSL_RISCV_ASM_INLINE for the _c.c).
+            list(APPEND LIB_SOURCES
+                wolfcrypt/src/port/riscv64/riscv-64-curve25519-asm.S
+                wolfcrypt/src/port/riscv64/riscv-64-curve25519-asm_c.c)
+            # X25519 uses the Ed25519 base point multiply
+            # (WOLFSSL_CURVE25519_USE_ED25519), which is in ge_operations.c;
+            # src/include.am adds it to every field-math build.
+            if(NOT BUILD_GEMATH)
+                list(APPEND LIB_SOURCES wolfcrypt/src/ge_operations.c)
+            endif()
+        endif()
+
         if(BUILD_FEMATH)
             if(BUILD_CURVE25519_SMALL)
                 list(APPEND LIB_SOURCES wolfcrypt/src/fe_low_mem.c)

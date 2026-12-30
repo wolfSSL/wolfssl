@@ -64,7 +64,8 @@
 #if defined(WOLFSSL_CURVE25519_BLINDING)
     #if defined(CURVE25519_SMALL)
         #error "Blinding not needed nor available for small implementation"
-    #elif defined(USE_INTEL_SPEEDUP) || defined(WOLFSSL_ARMASM)
+    #elif defined(USE_INTEL_SPEEDUP) || defined(WOLFSSL_ARMASM) || \
+          defined(CURVED25519_RISCV64)
         #error "Blinding not needed nor available for assembly implementation"
     #elif defined(WOLFSSL_CURVE25519_USE_ED25519)
         #error "Ed25519 base scalar mult cannot be used with blinding "
@@ -90,8 +91,9 @@ const curve25519_set_type curve25519_sets[] = {
  * compiled out under WOLF_CRYPTO_CB_ONLY_CURVE25519 */
 #if !defined(WOLF_CRYPTO_CB_ONLY_CURVE25519) && \
     ((!defined(WOLFSSL_CURVE25519_USE_ED25519) && \
-     !(defined(CURVED25519_X64) || (defined(WOLFSSL_ARMASM) && \
-     defined(__aarch64__)))) || defined(WOLFSSL_CURVE25519_BLINDING) || \
+     !(defined(CURVED25519_X64) || defined(CURVED25519_RISCV64) || \
+     (defined(WOLFSSL_ARMASM) && defined(__aarch64__)))) || \
+     defined(WOLFSSL_CURVE25519_BLINDING) || \
      defined(WC_X25519_NONBLOCK))
 static const word32 kCurve25519BasePoint[CURVE25519_KEYSIZE/sizeof(word32)] = {
 #ifdef BIG_ENDIAN_ORDER
@@ -225,8 +227,8 @@ static int curve25519_make_pub_ex(int public_size, byte* pub, int private_size,
     #endif
         ret = 0;
     }
-#elif defined(CURVED25519_X64) || (defined(WOLFSSL_ARMASM) && \
-    defined(__aarch64__))
+#elif defined(CURVED25519_X64) || defined(CURVED25519_RISCV64) || \
+    (defined(WOLFSSL_ARMASM) && defined(__aarch64__))
     ret = curve25519_base(pub, priv);
 #else
     ret = curve25519(pub, priv, (byte*)kCurve25519BasePoint);
