@@ -1408,10 +1408,19 @@ int test_wc_PKCS7_EncodeSignedData_EccSize(void)
     PKCS7* pkcs7 = NULL;
     byte   data[] = "content";
     byte   out[FOURK_BUF];
-    int    i, ret = 0, querySz = 0;
+    byte   foot[FOURK_BUF];
+    byte   hash[WC_SHA256_DIGEST_SIZE];
+    byte   skid[40];
+    word32 headSz, footSz, headQuerySz = 0, footQuerySz = 0;
+    int    i, skidSz, ret = 0, querySz = 0;
+#ifdef PKCS7_ENCODE_CB_TEST
+    encodeSignedDataStream cb;
+#endif
 
     XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(skid, 0x5a, sizeof(skid));
     ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_Sha256Hash(data, (word32)sizeof(data), hash), 0);
     ExpectNotNull(pkcs7 = pkcs7_encode_new(1, &rng, data,
         (word32)sizeof(data)));
 
@@ -1425,8 +1434,87 @@ int test_wc_PKCS7_EncodeSignedData_EccSize(void)
         0);
     ExpectIntEQ(pkcs7_encode_verify(out, (word32)ret, data,
         (word32)sizeof(data), 0), 0);
-
     wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+
+    /* header and footer, first with the certificate and then with key
+     * identifiers that take the outer lengths past 255 */
+    for (i = 0; EXPECT_SUCCESS() && i < 32 + 4 * (int)sizeof(skid); i++) {
+        skidSz = (i < 32) ? 0 : 1 + (i - 32) / 4;
+        headSz = 0;
+        footSz = 0;
+        /* an encode drops the certificates, use a new object each time */
+        ExpectNotNull(pkcs7 = pkcs7_encode_new(1, &rng, data,
+            (word32)sizeof(data)));
+        ExpectIntEQ(wc_PKCS7_SetDetached(pkcs7, 1), 0);
+    #ifdef HAVE_PKCS7_ECC_RAW_SIGN_CALLBACK
+        if (pkcs7 != NULL && i >= 16 && i < 32) {
+            /* a key identifier for the callback as private key */
+            pkcs7->privateKey   = skid;
+            pkcs7->privateKeySz = (word32)sizeof(skid);
+            ExpectIntEQ(wc_PKCS7_SetEccSignRawDigestCb(pkcs7,
+                eccSignRawDigestCb), 0);
+        }
+    #endif
+        if (skidSz > 0) {
+            ExpectIntEQ(wc_PKCS7_SetNoCerts(pkcs7, 1), 0);
+            ExpectIntEQ(wc_PKCS7_SetSignerIdentifierType(pkcs7, CMS_SKID), 0);
+            ExpectIntEQ(wc_PKCS7_SetCustomSKID(pkcs7, skid, (word16)skidSz),
+                0);
+        }
+        ExpectIntEQ(wc_PKCS7_EncodeSignedData_ex(pkcs7, hash,
+            (word32)sizeof(hash), out, &headSz, foot, &footSz), 0);
+        if (i == 0 || (i >= 32 && i % 4 == 0)) {
+            headQuerySz = headSz;
+            footQuerySz = footSz;
+        }
+        ExpectIntEQ(headSz, headQuerySz);
+        ExpectIntEQ(footSz, footQuerySz);
+        ExpectIntEQ(wc_PKCS7_EncodeSignedData_ex(pkcs7, hash,
+            (word32)sizeof(hash), out, &headSz, foot, &footSz), 0);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+        ExpectIntLE(headSz + footSz, (word32)sizeof(out));
+        if (skidSz == 0 && EXPECT_SUCCESS()) {
+            XMEMCPY(out + headSz, foot, footSz);
+            ExpectIntEQ(pkcs7_encode_verify(out, headSz + footSz, data,
+                (word32)sizeof(data), 1), 0);
+        }
+    }
+
+#ifdef PKCS7_ENCODE_CB_TEST
+    /* no header size with a stream out callback is not a size query */
+    for (i = 0; EXPECT_SUCCESS() && i < 16; i++) {
+        XMEMSET(&cb, 0, sizeof(cb));
+        headSz = 0;
+        footSz = (word32)sizeof(foot);
+        ExpectNotNull(pkcs7 = pkcs7_encode_new(1, &rng, data,
+            (word32)sizeof(data)));
+        ExpectIntEQ(wc_PKCS7_SetDetached(pkcs7, 1), 0);
+        ExpectIntEQ(wc_PKCS7_SetStreamMode(pkcs7, 1, NULL, StreamOutputCB,
+            &cb), 0);
+        ExpectIntEQ(wc_PKCS7_EncodeSignedData_ex(pkcs7, hash,
+            (word32)sizeof(hash), out, &headSz, foot, &footSz), 0);
+        wc_PKCS7_Free(pkcs7);
+        pkcs7 = NULL;
+        ExpectIntEQ(pkcs7_encode_verify(cb.out, cb.outSz, data,
+            (word32)sizeof(data), 1), 0);
+    }
+
+    /* a footer without a size is not used, this asks for the whole size */
+    XMEMSET(&cb, 0, sizeof(cb));
+    headSz = 0;
+    ExpectNotNull(pkcs7 = pkcs7_encode_new(1, &rng, data,
+        (word32)sizeof(data)));
+    ExpectIntEQ(wc_PKCS7_SetStreamMode(pkcs7, 1, pkcs7_encode_in_cb, NULL,
+        &cb), 0);
+    ExpectIntGT(ret = wc_PKCS7_EncodeSignedData_ex(pkcs7, hash,
+        (word32)sizeof(hash), out, &headSz, foot, NULL), 0);
+    ExpectIntEQ(headSz, ret);
+    wc_PKCS7_Free(pkcs7);
+    pkcs7 = NULL;
+#endif
+
     wc_FreeRng(&rng);
 #endif
     return EXPECT_RESULT();

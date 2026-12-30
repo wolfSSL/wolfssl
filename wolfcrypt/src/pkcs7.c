@@ -2101,9 +2101,9 @@ typedef struct ESD {
      * algorithm before signing (the size is obtained from
      * wc_PKCS7_GetSignSize). A single allocation serves every algorithm
      * (RSA/ECDSA/RSA-PSS/ML-DSA), so signature storage is not special-cased by
-     * type. encContentDigestSz is the actual signature length and
-     * encContentDigestBufSz is the allocated capacity. Freed in the encode
-     * cleanup path. */
+     * type. encContentDigestSz is the actual signature length, or the largest
+     * one for an ECDSA size query, and encContentDigestBufSz is the allocated
+     * capacity. Freed in the encode cleanup path. */
     byte*  encContentDigest;
     word32 encContentDigestBufSz;
 
@@ -4631,6 +4631,25 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
                 idx = ret;
                 goto out;
             }
+        #ifdef HAVE_ECC
+            if (pkcs7->publicKeyOID == ECDSAk && *outputSz == 0) {
+                int isQuery = 1;
+
+                if (output2 != NULL && output2Sz != NULL) {
+                    isQuery = (*output2Sz == 0);
+                }
+            #ifdef ASN_BER_TO_DER
+                else if (pkcs7->streamOutCb != NULL) {
+                    isQuery = 0;
+                }
+            #endif
+                /* signatures size can vary and the key may only be known to a
+                 * callback, size a query for the largest of any curve */
+                if (isQuery) {
+                    esd->encContentDigestSz = ECC_MAX_SIG_SIZE;
+                }
+            }
+        #endif
         }
 
         signerInfoSz += flatSignedAttribsSz + esd->signedAttribSetSz;
@@ -4743,13 +4762,8 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         if (*outputSz == 0) {
         #ifdef HAVE_ECC
             if (pkcs7->publicKeyOID == ECDSAk) {
-                /* signatures size can vary, leave room for the largest */
-                if (pkcs7->sidType != DEGENERATE_SID) {
-                    ret = wc_PKCS7_GetSignSize(pkcs7);
-                    if (ret > (int)esd->encContentDigestSz) {
-                        totalSz += (word32)ret - esd->encContentDigestSz;
-                    }
-                }
+                /* signatures size can vary, also when only the header size is
+                 * asked for */
                 totalSz += ECC_MAX_PAD_SZ;
             }
         #endif
