@@ -693,7 +693,7 @@ static void wb_authenv_content_alloc(void)
  * anything else. wc_PKCS7_KariNew() zeroes kari->decoded, so the decodedInit
  * == 0 call is well defined.
  * ------------------------------------------------------------------------- */
-#if defined(HAVE_ECC) && defined(USE_CERT_BUFFERS_256)
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE) && defined(USE_CERT_BUFFERS_256)
 static byte wbIas[WB_SID_SZ + 4];
 
 /* wraps the issuer Name TLV + serial INTEGER in the IssuerAndSerialNumber
@@ -804,7 +804,7 @@ static void wb_kari_serial_match(void)
 #else
 static void wb_kari_serial_match(void)
 {
-    WB_NOTE("no ECC or no 256-bit cert buffers; KARI serial-match drive"
+    WB_NOTE("no ECC, ECDH or 256-bit cert buffers; KARI serial-match drive"
             " skipped");
 }
 #endif

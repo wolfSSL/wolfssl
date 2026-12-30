@@ -10128,7 +10128,7 @@ static int wc_PKCS7_KeyWrap(const wc_PKCS7 * pkcs7, const byte * cek,
 }
 
 
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
 
 /* KARI == KeyAgreeRecipientInfo (key agreement) */
 typedef struct WC_PKCS7_KARI {
@@ -10977,7 +10977,7 @@ int wc_PKCS7_AddRecipient_KARI(wc_PKCS7* pkcs7, const byte* cert, word32 certSz,
     return (int)idx;
 }
 
-#endif /* HAVE_ECC */
+#endif /* HAVE_ECC && HAVE_ECC_DHE */
 
 #ifndef NO_RSA
 
@@ -12878,7 +12878,7 @@ int wc_PKCS7_SetPassword(wc_PKCS7* pkcs7, byte* passwd, word32 pLen)
  * other      - other attribute (OPTIONAL)
  * otherSz    - size of other (OPTIONAL)
  *
- * Returns 0 on success, negative upon error */
+ * Returns the encoded RecipientInfo size on success, negative upon error */
 int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
                                 word32 kekSz, byte* keyId, word32 keyIdSz,
                                 void* timePtr, byte* otherOID,
@@ -12904,6 +12904,8 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
     word32 recipSeqSz = 0, verSz = 0;
     word32 kekIdSeqSz = 0, kekIdOctetStrSz = 0;
     word32 otherAttSeqSz = 0, encAlgoIdSz = 0, encKeyOctetStrSz = 0;
+    word32 oidIdx = 0;
+    int oidLen = 0;
     int encryptedKeySz;
 
     int timeSz = 0;
@@ -12911,7 +12913,19 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
     time_t* tm = NULL;
 #endif
 
-    if (pkcs7 == NULL || kek == NULL || keyId == NULL)
+    if (otherOID == NULL)
+        otherOIDSz = 0;
+    if (other == NULL)
+        otherSz = 0;
+
+    if (pkcs7 == NULL || kek == NULL || keyId == NULL ||
+            (otherSz > 0 && otherOIDSz == 0))
+        return BAD_FUNC_ARG;
+    if (keyIdSz > MAX_RECIP_SZ || otherOIDSz > MAX_RECIP_SZ ||
+            otherSz > MAX_RECIP_SZ)
+        return BUFFER_E;
+    if (otherOIDSz > 0 && (GetASNObjectId(otherOID, &oidIdx, &oidLen,
+            otherOIDSz) != 0 || oidIdx + (word32)oidLen != otherOIDSz))
         return BAD_FUNC_ARG;
 
     recip = (Pkcs7EncodedRecip*)XMALLOC(sizeof(Pkcs7EncodedRecip), pkcs7->heap,
@@ -12993,7 +13007,7 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
 #endif
 
     /* KEKIdentifier: OtherKeyAttribute SEQ (OPTIONAL) */
-    if (other != NULL && otherSz > 0) {
+    if (otherOIDSz > 0) {
         otherAttSeqSz = SetSequence(otherOIDSz + otherSz, otherAttSeq);
         totalSz += otherAttSeqSz + otherOIDSz + otherSz;
     }
@@ -13033,13 +13047,15 @@ int wc_PKCS7_AddRecipient_KEKRI(wc_PKCS7* pkcs7, int keyWrapOID, byte* kek,
         XMEMCPY(recip->recip + idx, genTime, (word32)timeSz);
         idx += (word32)timeSz;
     }
-    if (other != NULL && otherSz > 0) {
+    if (otherOIDSz > 0) {
         XMEMCPY(recip->recip + idx, otherAttSeq, otherAttSeqSz);
         idx += otherAttSeqSz;
         XMEMCPY(recip->recip + idx, otherOID, otherOIDSz);
         idx += otherOIDSz;
-        XMEMCPY(recip->recip + idx, other, otherSz);
-        idx += otherSz;
+        if (otherSz > 0) {
+            XMEMCPY(recip->recip + idx, other, otherSz);
+            idx += otherSz;
+        }
     }
     XMEMCPY(recip->recip + idx, encAlgoId, encAlgoIdSz);
     idx += encAlgoIdSz;
@@ -13205,7 +13221,7 @@ int wc_PKCS7_EncodeEnvelopedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
                                                  pkcs7->singleCertSz, 0);
                 break;
         #endif
-        #ifdef HAVE_ECC
+        #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
             case ECDSAk:
                 ret = wc_PKCS7_AddRecipient_KARI(pkcs7, pkcs7->singleCert,
                                                  pkcs7->singleCertSz,
@@ -14107,7 +14123,7 @@ static int wc_PKCS7_DecryptKtri(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 }
 #endif /* !NO_RSA */
 
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
 
 /* remove ASN.1 OriginatorIdentifierOrKey, return 0 on success, <0 on error */
 static int wc_PKCS7_KariGetOriginatorIdentifierOrKey(WC_PKCS7_KARI* kari,
@@ -14527,7 +14543,7 @@ static int wc_PKCS7_KariGetRecipientEncryptedKeys(WC_PKCS7_KARI* kari,
     return 0;
 }
 
-#endif /* HAVE_ECC */
+#endif /* HAVE_ECC && HAVE_ECC_DHE */
 
 
 int wc_PKCS7_SetOriEncryptCtx(wc_PKCS7* pkcs7, void* ctx)
@@ -15176,7 +15192,7 @@ static int wc_PKCS7_DecryptKari(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                                word32* idx, byte* decryptedKey,
                                word32* decryptedKeySz, int* recipFound)
 {
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
     int ret, keySz;
     int encryptedKeySz;
     int direction = 0;
@@ -15431,7 +15447,7 @@ static int wc_PKCS7_DecryptKari(wc_PKCS7* pkcs7, byte* in, word32 inSz,
     (void)recipFound;
 
     return NOT_COMPILED_IN;
-#endif /* HAVE_ECC */
+#endif /* HAVE_ECC && HAVE_ECC_DHE */
 }
 
 
@@ -17138,7 +17154,7 @@ int wc_PKCS7_EncodeAuthEnvelopedData(wc_PKCS7* pkcs7, byte* output,
                                                  pkcs7->singleCertSz, 0);
                 break;
         #endif
-        #ifdef HAVE_ECC
+        #if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
             case ECDSAk:
                 ret = wc_PKCS7_AddRecipient_KARI(pkcs7, pkcs7->singleCert,
                                                  pkcs7->singleCertSz,

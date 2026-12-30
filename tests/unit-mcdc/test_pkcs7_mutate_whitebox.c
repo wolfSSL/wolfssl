@@ -512,7 +512,7 @@ static void wb_env_ktri_call(byte* buf, word32 len)
     wc_PKCS7_Free(p);
 }
 
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
 /* The KARI corpus is decoded with the ECC client credentials so
  * wc_PKCS7_KariGetOriginatorIdentifierOrKey() and the ECDSAk arms of the
  * RecipientInfo version check are entered. */
@@ -533,7 +533,7 @@ static void wb_env_kari_call(byte* buf, word32 len)
     }
     wc_PKCS7_Free(p);
 }
-#endif /* HAVE_ECC */
+#endif /* HAVE_ECC && HAVE_ECC_DHE */
 
 static int wb_decrypt_cb(wc_PKCS7* pkcs7, int encryptOID, byte* iv, int ivSz,
         byte* aad, word32 aadSz, byte* authTag, word32 authTagSz,
@@ -609,7 +609,7 @@ static void wb_enveloped_chains(void)
         wb_mutate(wb_env_cb_call, wbScratch, fullLen, 4);
     }
 
-#ifdef HAVE_ECC
+#if defined(HAVE_ECC) && defined(HAVE_ECC_DHE)
     WB_NOTE("wc_PKCS7_DecodeEnvelopedData(): KARI/ECC decode-walk sweep,"
             " kari-keyid-cms.msg");
     fullLen = wb_load_file("./certs/test/kari-keyid-cms.msg", wbScratch,
