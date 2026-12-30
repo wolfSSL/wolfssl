@@ -5043,111 +5043,120 @@ _sp_2048_mul_avx2_32:
 #endif /* _WIN64 */
         movq	792(%rsp), %r13
         movq	800(%rsp), %r14
-        movq	768(%rsp), %r15
         movq	%r13, %r9
         leaq	512(%rsp), %r10
         leaq	640(%rsp), %r11
         andq	%r14, %r9
         negq	%r13
         negq	%r14
-        addq	$0x100, %r15
         movq	(%r10), %rax
-        movq	(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        addq	%rcx, %rax
+        movq	(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	8(%r10), %rcx
-        movq	8(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, (%r15)
-        adcq	%r8, %rcx
+        movq	8(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	16(%r10), %r8
-        movq	16(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 8(%r15)
-        adcq	%rax, %r8
+        movq	16(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r12, %rax
+        movq	%rax, 256(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 264(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 272(%rdi)
+        sbbq	%r15, %r15
         movq	24(%r10), %rax
-        movq	24(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 16(%r15)
-        adcq	%rcx, %rax
+        movq	24(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	32(%r10), %rcx
-        movq	32(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 24(%r15)
-        adcq	%r8, %rcx
+        movq	32(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	40(%r10), %r8
-        movq	40(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 32(%r15)
-        adcq	%rax, %r8
+        movq	40(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 280(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 288(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 296(%rdi)
+        sbbq	%r15, %r15
         movq	48(%r10), %rax
-        movq	48(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 40(%r15)
-        adcq	%rcx, %rax
+        movq	48(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	56(%r10), %rcx
-        movq	56(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 48(%r15)
-        adcq	%r8, %rcx
+        movq	56(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	64(%r10), %r8
-        movq	64(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 56(%r15)
-        adcq	%rax, %r8
+        movq	64(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 304(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 312(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 320(%rdi)
+        sbbq	%r15, %r15
         movq	72(%r10), %rax
-        movq	72(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 64(%r15)
-        adcq	%rcx, %rax
+        movq	72(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	80(%r10), %rcx
-        movq	80(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 72(%r15)
-        adcq	%r8, %rcx
+        movq	80(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	88(%r10), %r8
-        movq	88(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 80(%r15)
-        adcq	%rax, %r8
+        movq	88(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 328(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 336(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 344(%rdi)
+        sbbq	%r15, %r15
         movq	96(%r10), %rax
-        movq	96(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 88(%r15)
-        adcq	%rcx, %rax
+        movq	96(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	104(%r10), %rcx
-        movq	104(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 96(%r15)
-        adcq	%r8, %rcx
+        movq	104(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	112(%r10), %r8
-        movq	112(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 104(%r15)
-        adcq	%rax, %r8
+        movq	112(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 352(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 360(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 368(%rdi)
+        sbbq	%r15, %r15
         movq	120(%r10), %rax
-        movq	120(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 112(%r15)
-        adcq	%rcx, %rax
-        movq	%rax, 120(%r15)
+        movq	120(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 376(%rdi)
         adcq	$0x00, %r9
+        leaq	256(%rdi), %r15
         leaq	256(%rsp), %r11
         movq	%rsp, %r10
         movq	(%r10), %rax
@@ -9599,87 +9608,95 @@ WC_ASM_ATT_HIDDEN(_sp_2048_cond_sub_avx2_16)
 .p2align	4
 _sp_2048_cond_sub_avx2_16:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	48(%rdx), %r9
+        sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        movq	48(%rdx), %r11
+        movq	56(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
         movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        sbbq	%r9, %r8
-        movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r11, %r8
         movq	%r8, 48(%rdi)
-        sbbq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        sbbq	%r8, %r10
-        movq	72(%rdx), %r9
+        movq	56(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 56(%rdi)
+        sbbq	%rax, %rax
+        movq	64(%rdx), %r9
+        movq	72(%rdx), %r10
+        movq	80(%rdx), %r11
+        movq	88(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	64(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 64(%rdi)
         movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        sbbq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r10, %r8
         movq	%r8, 72(%rdi)
-        sbbq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        sbbq	%r8, %r10
+        movq	80(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 80(%rdi)
+        movq	88(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 88(%rdi)
+        sbbq	%rax, %rax
         movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        sbbq	%r9, %r8
         movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        sbbq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        sbbq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
+        movq	112(%rdx), %r11
+        movq	120(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	96(%rsi), %r8
         sbbq	%r9, %r8
+        movq	%r8, 96(%rdi)
+        movq	104(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 104(%rdi)
+        movq	112(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 112(%rdi)
+        movq	120(%rsi), %r8
+        sbbq	%r12, %r8
         movq	%r8, 120(%rdi)
         sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_2048_cond_sub_avx2_16,.-sp_2048_cond_sub_avx2_16
@@ -10400,86 +10417,88 @@ L_2048_mont_reduce_avx2_16_loop:
         negq	%rbp
         movq	%rdi, %r8
         subq	$0x80, %rdi
-        movq	(%rsi), %rcx
-        movq	%r12, %rdx
-        pextq	%rbp, %rcx, %rcx
-        subq	%rcx, %rdx
-        movq	8(%rsi), %rcx
-        movq	%r13, %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, (%rdi)
-        sbbq	%rcx, %rax
-        movq	16(%rsi), %rdx
-        movq	%r14, %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 8(%rdi)
-        sbbq	%rdx, %rcx
-        movq	24(%rsi), %rax
-        movq	%r15, %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 16(%rdi)
-        sbbq	%rax, %rdx
-        movq	32(%rsi), %rcx
-        movq	32(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 24(%rdi)
-        sbbq	%rcx, %rax
-        movq	40(%rsi), %rdx
-        movq	40(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 32(%rdi)
-        sbbq	%rdx, %rcx
-        movq	48(%rsi), %rax
-        movq	48(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 40(%rdi)
-        sbbq	%rax, %rdx
-        movq	56(%rsi), %rcx
-        movq	56(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 48(%rdi)
-        sbbq	%rcx, %rax
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rax
+        movq	16(%rsi), %rcx
+        movq	24(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        subq	%rdx, %r12
+        movq	%r12, (%rdi)
+        sbbq	%rax, %r13
+        movq	%r13, 8(%rdi)
+        sbbq	%rcx, %r14
+        movq	%r14, 16(%rdi)
+        sbbq	%r9, %r15
+        movq	%r15, 24(%rdi)
+        sbbq	%rbx, %rbx
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rax
+        movq	48(%rsi), %rcx
+        movq	56(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	32(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 32(%rdi)
+        movq	40(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 40(%rdi)
+        movq	48(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 48(%rdi)
+        movq	56(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 56(%rdi)
+        sbbq	%rbx, %rbx
         movq	64(%rsi), %rdx
-        movq	64(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 56(%rdi)
-        sbbq	%rdx, %rcx
         movq	72(%rsi), %rax
-        movq	72(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 64(%rdi)
-        sbbq	%rax, %rdx
         movq	80(%rsi), %rcx
-        movq	80(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 72(%rdi)
-        sbbq	%rcx, %rax
-        movq	88(%rsi), %rdx
-        movq	88(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 80(%rdi)
-        sbbq	%rdx, %rcx
-        movq	96(%rsi), %rax
-        movq	96(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 88(%rdi)
-        sbbq	%rax, %rdx
-        movq	104(%rsi), %rcx
-        movq	104(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 96(%rdi)
-        sbbq	%rcx, %rax
-        movq	112(%rsi), %rdx
-        movq	112(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 104(%rdi)
-        sbbq	%rdx, %rcx
-        movq	120(%rsi), %rax
-        movq	120(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 112(%rdi)
-        sbbq	%rax, %rdx
-        movq	%rdx, 120(%rdi)
+        movq	88(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	64(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 64(%rdi)
+        movq	72(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 72(%rdi)
+        movq	80(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 80(%rdi)
+        movq	88(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 88(%rdi)
+        sbbq	%rbx, %rbx
+        movq	96(%rsi), %rdx
+        movq	104(%rsi), %rax
+        movq	112(%rsi), %rcx
+        movq	120(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	96(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 96(%rdi)
+        movq	104(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 104(%rdi)
+        movq	112(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 112(%rdi)
+        movq	120(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 120(%rdi)
         popq	%rbp
         popq	%rbx
         popq	%r15
@@ -12080,167 +12099,183 @@ WC_ASM_ATT_HIDDEN(_sp_2048_cond_sub_avx2_32)
 .p2align	4
 _sp_2048_cond_sub_avx2_32:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	48(%rdx), %r9
-        movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        sbbq	%r9, %r8
-        movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 48(%rdi)
-        sbbq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        sbbq	%r8, %r10
-        movq	72(%rdx), %r9
-        movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        sbbq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 72(%rdi)
-        sbbq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        sbbq	%r8, %r10
-        movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        sbbq	%r9, %r8
-        movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        sbbq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        sbbq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
-        sbbq	%r9, %r8
-        movq	128(%rdx), %r10
-        movq	128(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 120(%rdi)
-        sbbq	%r10, %r9
-        movq	136(%rdx), %r8
-        movq	136(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 128(%rdi)
-        sbbq	%r8, %r10
-        movq	144(%rdx), %r9
-        movq	144(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 136(%rdi)
-        sbbq	%r9, %r8
-        movq	152(%rdx), %r10
-        movq	152(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 144(%rdi)
-        sbbq	%r10, %r9
-        movq	160(%rdx), %r8
-        movq	160(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 152(%rdi)
-        sbbq	%r8, %r10
-        movq	168(%rdx), %r9
-        movq	168(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 160(%rdi)
-        sbbq	%r9, %r8
-        movq	176(%rdx), %r10
-        movq	176(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 168(%rdi)
-        sbbq	%r10, %r9
-        movq	184(%rdx), %r8
-        movq	184(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 176(%rdi)
-        sbbq	%r8, %r10
-        movq	192(%rdx), %r9
-        movq	192(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 184(%rdi)
-        sbbq	%r9, %r8
-        movq	200(%rdx), %r10
-        movq	200(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 192(%rdi)
-        sbbq	%r10, %r9
-        movq	208(%rdx), %r8
-        movq	208(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 200(%rdi)
-        sbbq	%r8, %r10
-        movq	216(%rdx), %r9
-        movq	216(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 208(%rdi)
-        sbbq	%r9, %r8
-        movq	224(%rdx), %r10
-        movq	224(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 216(%rdi)
-        sbbq	%r10, %r9
-        movq	232(%rdx), %r8
-        movq	232(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 224(%rdi)
-        sbbq	%r8, %r10
-        movq	240(%rdx), %r9
-        movq	240(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 232(%rdi)
-        sbbq	%r9, %r8
-        movq	248(%rdx), %r10
-        movq	248(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 240(%rdi)
-        sbbq	%r10, %r9
-        movq	%r9, 248(%rdi)
         sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        movq	48(%rdx), %r11
+        movq	56(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
+        movq	48(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 48(%rdi)
+        movq	56(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 56(%rdi)
+        sbbq	%rax, %rax
+        movq	64(%rdx), %r9
+        movq	72(%rdx), %r10
+        movq	80(%rdx), %r11
+        movq	88(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	64(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 64(%rdi)
+        movq	72(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 72(%rdi)
+        movq	80(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 80(%rdi)
+        movq	88(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 88(%rdi)
+        sbbq	%rax, %rax
+        movq	96(%rdx), %r9
+        movq	104(%rdx), %r10
+        movq	112(%rdx), %r11
+        movq	120(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	96(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 96(%rdi)
+        movq	104(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 104(%rdi)
+        movq	112(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 112(%rdi)
+        movq	120(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 120(%rdi)
+        sbbq	%rax, %rax
+        movq	128(%rdx), %r9
+        movq	136(%rdx), %r10
+        movq	144(%rdx), %r11
+        movq	152(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	128(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 128(%rdi)
+        movq	136(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 136(%rdi)
+        movq	144(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 144(%rdi)
+        movq	152(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 152(%rdi)
+        sbbq	%rax, %rax
+        movq	160(%rdx), %r9
+        movq	168(%rdx), %r10
+        movq	176(%rdx), %r11
+        movq	184(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	160(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 160(%rdi)
+        movq	168(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 168(%rdi)
+        movq	176(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 176(%rdi)
+        movq	184(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 184(%rdi)
+        sbbq	%rax, %rax
+        movq	192(%rdx), %r9
+        movq	200(%rdx), %r10
+        movq	208(%rdx), %r11
+        movq	216(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	192(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 192(%rdi)
+        movq	200(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 200(%rdi)
+        movq	208(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 208(%rdi)
+        movq	216(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 216(%rdi)
+        sbbq	%rax, %rax
+        movq	224(%rdx), %r9
+        movq	232(%rdx), %r10
+        movq	240(%rdx), %r11
+        movq	248(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	224(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 224(%rdi)
+        movq	232(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 232(%rdi)
+        movq	240(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 240(%rdi)
+        movq	248(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 248(%rdi)
+        sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_2048_cond_sub_avx2_32,.-sp_2048_cond_sub_avx2_32
@@ -12777,166 +12812,176 @@ L_2048_mont_reduce_avx2_32_loop:
         negq	%rbp
         movq	%rdi, %r8
         subq	$0x100, %rdi
-        movq	(%rsi), %rcx
-        movq	%r12, %rdx
-        pextq	%rbp, %rcx, %rcx
-        subq	%rcx, %rdx
-        movq	8(%rsi), %rcx
-        movq	%r13, %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, (%rdi)
-        sbbq	%rcx, %rax
-        movq	16(%rsi), %rdx
-        movq	%r14, %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 8(%rdi)
-        sbbq	%rdx, %rcx
-        movq	24(%rsi), %rax
-        movq	%r15, %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 16(%rdi)
-        sbbq	%rax, %rdx
-        movq	32(%rsi), %rcx
-        movq	32(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 24(%rdi)
-        sbbq	%rcx, %rax
-        movq	40(%rsi), %rdx
-        movq	40(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 32(%rdi)
-        sbbq	%rdx, %rcx
-        movq	48(%rsi), %rax
-        movq	48(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 40(%rdi)
-        sbbq	%rax, %rdx
-        movq	56(%rsi), %rcx
-        movq	56(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 48(%rdi)
-        sbbq	%rcx, %rax
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rax
+        movq	16(%rsi), %rcx
+        movq	24(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        subq	%rdx, %r12
+        movq	%r12, (%rdi)
+        sbbq	%rax, %r13
+        movq	%r13, 8(%rdi)
+        sbbq	%rcx, %r14
+        movq	%r14, 16(%rdi)
+        sbbq	%r9, %r15
+        movq	%r15, 24(%rdi)
+        sbbq	%rbx, %rbx
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rax
+        movq	48(%rsi), %rcx
+        movq	56(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	32(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 32(%rdi)
+        movq	40(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 40(%rdi)
+        movq	48(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 48(%rdi)
+        movq	56(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 56(%rdi)
+        sbbq	%rbx, %rbx
         movq	64(%rsi), %rdx
-        movq	64(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 56(%rdi)
-        sbbq	%rdx, %rcx
         movq	72(%rsi), %rax
-        movq	72(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 64(%rdi)
-        sbbq	%rax, %rdx
         movq	80(%rsi), %rcx
-        movq	80(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 72(%rdi)
-        sbbq	%rcx, %rax
-        movq	88(%rsi), %rdx
-        movq	88(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 80(%rdi)
-        sbbq	%rdx, %rcx
-        movq	96(%rsi), %rax
-        movq	96(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 88(%rdi)
-        sbbq	%rax, %rdx
-        movq	104(%rsi), %rcx
-        movq	104(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 96(%rdi)
-        sbbq	%rcx, %rax
-        movq	112(%rsi), %rdx
-        movq	112(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 104(%rdi)
-        sbbq	%rdx, %rcx
-        movq	120(%rsi), %rax
-        movq	120(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 112(%rdi)
-        sbbq	%rax, %rdx
-        movq	128(%rsi), %rcx
-        movq	128(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 120(%rdi)
-        sbbq	%rcx, %rax
-        movq	136(%rsi), %rdx
-        movq	136(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 128(%rdi)
-        sbbq	%rdx, %rcx
-        movq	144(%rsi), %rax
-        movq	144(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 136(%rdi)
-        sbbq	%rax, %rdx
-        movq	152(%rsi), %rcx
-        movq	152(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 144(%rdi)
-        sbbq	%rcx, %rax
+        movq	88(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	64(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 64(%rdi)
+        movq	72(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 72(%rdi)
+        movq	80(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 80(%rdi)
+        movq	88(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 88(%rdi)
+        sbbq	%rbx, %rbx
+        movq	96(%rsi), %rdx
+        movq	104(%rsi), %rax
+        movq	112(%rsi), %rcx
+        movq	120(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	96(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 96(%rdi)
+        movq	104(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 104(%rdi)
+        movq	112(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 112(%rdi)
+        movq	120(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 120(%rdi)
+        sbbq	%rbx, %rbx
+        movq	128(%rsi), %rdx
+        movq	136(%rsi), %rax
+        movq	144(%rsi), %rcx
+        movq	152(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	128(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 128(%rdi)
+        movq	136(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 136(%rdi)
+        movq	144(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 144(%rdi)
+        movq	152(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 152(%rdi)
+        sbbq	%rbx, %rbx
         movq	160(%rsi), %rdx
-        movq	160(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 152(%rdi)
-        sbbq	%rdx, %rcx
         movq	168(%rsi), %rax
-        movq	168(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 160(%rdi)
-        sbbq	%rax, %rdx
         movq	176(%rsi), %rcx
-        movq	176(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 168(%rdi)
-        sbbq	%rcx, %rax
-        movq	184(%rsi), %rdx
-        movq	184(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 176(%rdi)
-        sbbq	%rdx, %rcx
-        movq	192(%rsi), %rax
-        movq	192(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 184(%rdi)
-        sbbq	%rax, %rdx
-        movq	200(%rsi), %rcx
-        movq	200(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 192(%rdi)
-        sbbq	%rcx, %rax
-        movq	208(%rsi), %rdx
-        movq	208(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 200(%rdi)
-        sbbq	%rdx, %rcx
-        movq	216(%rsi), %rax
-        movq	216(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 208(%rdi)
-        sbbq	%rax, %rdx
-        movq	224(%rsi), %rcx
-        movq	224(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 216(%rdi)
-        sbbq	%rcx, %rax
-        movq	232(%rsi), %rdx
-        movq	232(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 224(%rdi)
-        sbbq	%rdx, %rcx
-        movq	240(%rsi), %rax
-        movq	240(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 232(%rdi)
-        sbbq	%rax, %rdx
-        movq	248(%rsi), %rcx
-        movq	248(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 240(%rdi)
-        sbbq	%rcx, %rax
-        movq	%rax, 248(%rdi)
+        movq	184(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	160(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 160(%rdi)
+        movq	168(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 168(%rdi)
+        movq	176(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 176(%rdi)
+        movq	184(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 184(%rdi)
+        sbbq	%rbx, %rbx
+        movq	192(%rsi), %rdx
+        movq	200(%rsi), %rax
+        movq	208(%rsi), %rcx
+        movq	216(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	192(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 192(%rdi)
+        movq	200(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 200(%rdi)
+        movq	208(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 208(%rdi)
+        movq	216(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 216(%rdi)
+        sbbq	%rbx, %rbx
+        movq	224(%rsi), %rdx
+        movq	232(%rsi), %rax
+        movq	240(%rsi), %rcx
+        movq	248(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	224(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 224(%rdi)
+        movq	232(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 232(%rdi)
+        movq	240(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 240(%rdi)
+        movq	248(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 248(%rdi)
         popq	%rbp
         popq	%rbx
         popq	%r15
@@ -15283,88 +15328,81 @@ WC_ASM_ATT_HIDDEN(_sp_2048_cond_add_avx2_16)
 .p2align	4
 _sp_2048_cond_add_avx2_16:
 #endif /* __APPLE__ */
+        pushq	%r12
         movq	$0x00, %rax
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        addq	%r10, %r8
-        movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	(%rdx), %r8
+        movq	8(%rdx), %r9
+        movq	16(%rdx), %r10
+        movq	24(%rdx), %r11
+        movq	32(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	(%rsi), %r8
         movq	%r8, (%rdi)
-        adcq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
+        adcq	8(%rsi), %r9
         movq	%r9, 8(%rdi)
-        adcq	%r8, %r10
-        movq	24(%rdx), %r9
-        movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
+        adcq	16(%rsi), %r10
         movq	%r10, 16(%rdi)
-        adcq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 24(%rdi)
-        adcq	%r10, %r9
+        adcq	24(%rsi), %r11
+        movq	%r11, 24(%rdi)
+        adcq	32(%rsi), %r12
+        movq	%r12, 32(%rdi)
+        sbbq	%rax, %rax
         movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        adcq	%r8, %r10
         movq	48(%rdx), %r9
-        movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        adcq	%r9, %r8
         movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 48(%rdi)
-        adcq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        adcq	%r8, %r10
-        movq	72(%rdx), %r9
-        movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        adcq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 72(%rdi)
-        adcq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        adcq	%r8, %r10
-        movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        adcq	%r9, %r8
-        movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        adcq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        adcq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
-        adcq	%r9, %r8
+        movq	64(%rdx), %r11
+        movq	72(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	40(%rsi), %r8
+        movq	%r8, 40(%rdi)
+        adcq	48(%rsi), %r9
+        movq	%r9, 48(%rdi)
+        adcq	56(%rsi), %r10
+        movq	%r10, 56(%rdi)
+        adcq	64(%rsi), %r11
+        movq	%r11, 64(%rdi)
+        adcq	72(%rsi), %r12
+        movq	%r12, 72(%rdi)
+        sbbq	%rax, %rax
+        movq	80(%rdx), %r8
+        movq	88(%rdx), %r9
+        movq	96(%rdx), %r10
+        movq	104(%rdx), %r11
+        movq	112(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	80(%rsi), %r8
+        movq	%r8, 80(%rdi)
+        adcq	88(%rsi), %r9
+        movq	%r9, 88(%rdi)
+        adcq	96(%rsi), %r10
+        movq	%r10, 96(%rdi)
+        adcq	104(%rsi), %r11
+        movq	%r11, 104(%rdi)
+        adcq	112(%rsi), %r12
+        movq	%r12, 112(%rdi)
+        sbbq	%rax, %rax
+        movq	120(%rdx), %r8
+        andq	%rcx, %r8
+        addq	%rax, %rax
+        adcq	120(%rsi), %r8
         movq	%r8, 120(%rdi)
+        movq	$0x00, %rax
         adcq	$0x00, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_2048_cond_add_avx2_16,.-sp_2048_cond_add_avx2_16
@@ -18932,87 +18970,92 @@ _sp_3072_mul_avx2_24:
 #endif /* _WIN64 */
         movq	600(%rsp), %r13
         movq	608(%rsp), %r14
-        movq	576(%rsp), %r15
         movq	%r13, %r9
         leaq	384(%rsp), %r10
         leaq	480(%rsp), %r11
         andq	%r14, %r9
         negq	%r13
         negq	%r14
-        addq	$0xc0, %r15
         movq	(%r10), %rax
-        movq	(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        addq	%rcx, %rax
+        movq	(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	8(%r10), %rcx
-        movq	8(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, (%r15)
-        adcq	%r8, %rcx
+        movq	8(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	16(%r10), %r8
-        movq	16(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 8(%r15)
-        adcq	%rax, %r8
+        movq	16(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r12, %rax
+        movq	%rax, 192(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 200(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 208(%rdi)
+        sbbq	%r15, %r15
         movq	24(%r10), %rax
-        movq	24(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 16(%r15)
-        adcq	%rcx, %rax
+        movq	24(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	32(%r10), %rcx
-        movq	32(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 24(%r15)
-        adcq	%r8, %rcx
+        movq	32(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	40(%r10), %r8
-        movq	40(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 32(%r15)
-        adcq	%rax, %r8
+        movq	40(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 216(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 224(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 232(%rdi)
+        sbbq	%r15, %r15
         movq	48(%r10), %rax
-        movq	48(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 40(%r15)
-        adcq	%rcx, %rax
+        movq	48(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	56(%r10), %rcx
-        movq	56(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 48(%r15)
-        adcq	%r8, %rcx
+        movq	56(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	64(%r10), %r8
-        movq	64(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 56(%r15)
-        adcq	%rax, %r8
+        movq	64(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 240(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 248(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 256(%rdi)
+        sbbq	%r15, %r15
         movq	72(%r10), %rax
-        movq	72(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 64(%r15)
-        adcq	%rcx, %rax
+        movq	72(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	80(%r10), %rcx
-        movq	80(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 72(%r15)
-        adcq	%r8, %rcx
+        movq	80(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	88(%r10), %r8
-        movq	88(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 80(%r15)
-        adcq	%rax, %r8
-        movq	%r8, 88(%r15)
+        movq	88(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 264(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 272(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 280(%rdi)
         adcq	$0x00, %r9
+        leaq	192(%rdi), %r15
         leaq	192(%rsp), %r11
         movq	%rsp, %r10
         movq	(%r10), %rax
@@ -20929,159 +20972,172 @@ _sp_3072_mul_avx2_48:
 #endif /* _WIN64 */
         movq	1176(%rsp), %r13
         movq	1184(%rsp), %r14
-        movq	1152(%rsp), %r15
         movq	%r13, %r9
         leaq	768(%rsp), %r10
         leaq	960(%rsp), %r11
         andq	%r14, %r9
         negq	%r13
         negq	%r14
-        addq	$0x180, %r15
         movq	(%r10), %rax
-        movq	(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        addq	%rcx, %rax
+        movq	(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	8(%r10), %rcx
-        movq	8(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, (%r15)
-        adcq	%r8, %rcx
+        movq	8(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	16(%r10), %r8
-        movq	16(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 8(%r15)
-        adcq	%rax, %r8
+        movq	16(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r12, %rax
+        movq	%rax, 384(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 392(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 400(%rdi)
+        sbbq	%r15, %r15
         movq	24(%r10), %rax
-        movq	24(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 16(%r15)
-        adcq	%rcx, %rax
+        movq	24(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	32(%r10), %rcx
-        movq	32(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 24(%r15)
-        adcq	%r8, %rcx
+        movq	32(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	40(%r10), %r8
-        movq	40(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 32(%r15)
-        adcq	%rax, %r8
+        movq	40(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 408(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 416(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 424(%rdi)
+        sbbq	%r15, %r15
         movq	48(%r10), %rax
-        movq	48(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 40(%r15)
-        adcq	%rcx, %rax
+        movq	48(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	56(%r10), %rcx
-        movq	56(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 48(%r15)
-        adcq	%r8, %rcx
+        movq	56(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	64(%r10), %r8
-        movq	64(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 56(%r15)
-        adcq	%rax, %r8
+        movq	64(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 432(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 440(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 448(%rdi)
+        sbbq	%r15, %r15
         movq	72(%r10), %rax
-        movq	72(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 64(%r15)
-        adcq	%rcx, %rax
+        movq	72(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	80(%r10), %rcx
-        movq	80(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 72(%r15)
-        adcq	%r8, %rcx
+        movq	80(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	88(%r10), %r8
-        movq	88(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 80(%r15)
-        adcq	%rax, %r8
+        movq	88(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 456(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 464(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 472(%rdi)
+        sbbq	%r15, %r15
         movq	96(%r10), %rax
-        movq	96(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 88(%r15)
-        adcq	%rcx, %rax
+        movq	96(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	104(%r10), %rcx
-        movq	104(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 96(%r15)
-        adcq	%r8, %rcx
+        movq	104(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	112(%r10), %r8
-        movq	112(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 104(%r15)
-        adcq	%rax, %r8
+        movq	112(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 480(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 488(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 496(%rdi)
+        sbbq	%r15, %r15
         movq	120(%r10), %rax
-        movq	120(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 112(%r15)
-        adcq	%rcx, %rax
+        movq	120(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	128(%r10), %rcx
-        movq	128(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 120(%r15)
-        adcq	%r8, %rcx
+        movq	128(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	136(%r10), %r8
-        movq	136(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 128(%r15)
-        adcq	%rax, %r8
+        movq	136(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 504(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 512(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 520(%rdi)
+        sbbq	%r15, %r15
         movq	144(%r10), %rax
-        movq	144(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 136(%r15)
-        adcq	%rcx, %rax
+        movq	144(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	152(%r10), %rcx
-        movq	152(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 144(%r15)
-        adcq	%r8, %rcx
+        movq	152(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	160(%r10), %r8
-        movq	160(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 152(%r15)
-        adcq	%rax, %r8
+        movq	160(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 528(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 536(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 544(%rdi)
+        sbbq	%r15, %r15
         movq	168(%r10), %rax
-        movq	168(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 160(%r15)
-        adcq	%rcx, %rax
+        movq	168(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	176(%r10), %rcx
-        movq	176(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 168(%r15)
-        adcq	%r8, %rcx
+        movq	176(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	184(%r10), %r8
-        movq	184(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 176(%r15)
-        adcq	%rax, %r8
-        movq	%r8, 184(%r15)
+        movq	184(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 552(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 560(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 568(%rdi)
         adcq	$0x00, %r9
+        leaq	384(%rdi), %r15
         leaq	384(%rsp), %r11
         movq	%rsp, %r10
         movq	(%r10), %rax
@@ -26401,127 +26457,139 @@ WC_ASM_ATT_HIDDEN(_sp_3072_cond_sub_avx2_24)
 .p2align	4
 _sp_3072_cond_sub_avx2_24:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	48(%rdx), %r9
-        movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        sbbq	%r9, %r8
-        movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 48(%rdi)
-        sbbq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        sbbq	%r8, %r10
-        movq	72(%rdx), %r9
-        movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        sbbq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 72(%rdi)
-        sbbq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        sbbq	%r8, %r10
-        movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        sbbq	%r9, %r8
-        movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        sbbq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        sbbq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
-        sbbq	%r9, %r8
-        movq	128(%rdx), %r10
-        movq	128(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 120(%rdi)
-        sbbq	%r10, %r9
-        movq	136(%rdx), %r8
-        movq	136(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 128(%rdi)
-        sbbq	%r8, %r10
-        movq	144(%rdx), %r9
-        movq	144(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 136(%rdi)
-        sbbq	%r9, %r8
-        movq	152(%rdx), %r10
-        movq	152(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 144(%rdi)
-        sbbq	%r10, %r9
-        movq	160(%rdx), %r8
-        movq	160(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 152(%rdi)
-        sbbq	%r8, %r10
-        movq	168(%rdx), %r9
-        movq	168(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 160(%rdi)
-        sbbq	%r9, %r8
-        movq	176(%rdx), %r10
-        movq	176(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 168(%rdi)
-        sbbq	%r10, %r9
-        movq	184(%rdx), %r8
-        movq	184(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 176(%rdi)
-        sbbq	%r8, %r10
-        movq	%r10, 184(%rdi)
         sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        movq	48(%rdx), %r11
+        movq	56(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
+        movq	48(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 48(%rdi)
+        movq	56(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 56(%rdi)
+        sbbq	%rax, %rax
+        movq	64(%rdx), %r9
+        movq	72(%rdx), %r10
+        movq	80(%rdx), %r11
+        movq	88(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	64(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 64(%rdi)
+        movq	72(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 72(%rdi)
+        movq	80(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 80(%rdi)
+        movq	88(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 88(%rdi)
+        sbbq	%rax, %rax
+        movq	96(%rdx), %r9
+        movq	104(%rdx), %r10
+        movq	112(%rdx), %r11
+        movq	120(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	96(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 96(%rdi)
+        movq	104(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 104(%rdi)
+        movq	112(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 112(%rdi)
+        movq	120(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 120(%rdi)
+        sbbq	%rax, %rax
+        movq	128(%rdx), %r9
+        movq	136(%rdx), %r10
+        movq	144(%rdx), %r11
+        movq	152(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	128(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 128(%rdi)
+        movq	136(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 136(%rdi)
+        movq	144(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 144(%rdi)
+        movq	152(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 152(%rdi)
+        sbbq	%rax, %rax
+        movq	160(%rdx), %r9
+        movq	168(%rdx), %r10
+        movq	176(%rdx), %r11
+        movq	184(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	160(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 160(%rdi)
+        movq	168(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 168(%rdi)
+        movq	176(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 176(%rdi)
+        movq	184(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 184(%rdi)
+        sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_3072_cond_sub_avx2_24,.-sp_3072_cond_sub_avx2_24
@@ -27365,126 +27433,132 @@ L_3072_mont_reduce_avx2_24_loop:
         negq	%rbp
         movq	%rdi, %r8
         subq	$0xc0, %rdi
-        movq	(%rsi), %rcx
-        movq	%r12, %rdx
-        pextq	%rbp, %rcx, %rcx
-        subq	%rcx, %rdx
-        movq	8(%rsi), %rcx
-        movq	%r13, %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, (%rdi)
-        sbbq	%rcx, %rax
-        movq	16(%rsi), %rdx
-        movq	%r14, %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 8(%rdi)
-        sbbq	%rdx, %rcx
-        movq	24(%rsi), %rax
-        movq	%r15, %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 16(%rdi)
-        sbbq	%rax, %rdx
-        movq	32(%rsi), %rcx
-        movq	32(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 24(%rdi)
-        sbbq	%rcx, %rax
-        movq	40(%rsi), %rdx
-        movq	40(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 32(%rdi)
-        sbbq	%rdx, %rcx
-        movq	48(%rsi), %rax
-        movq	48(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 40(%rdi)
-        sbbq	%rax, %rdx
-        movq	56(%rsi), %rcx
-        movq	56(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 48(%rdi)
-        sbbq	%rcx, %rax
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rax
+        movq	16(%rsi), %rcx
+        movq	24(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        subq	%rdx, %r12
+        movq	%r12, (%rdi)
+        sbbq	%rax, %r13
+        movq	%r13, 8(%rdi)
+        sbbq	%rcx, %r14
+        movq	%r14, 16(%rdi)
+        sbbq	%r9, %r15
+        movq	%r15, 24(%rdi)
+        sbbq	%rbx, %rbx
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rax
+        movq	48(%rsi), %rcx
+        movq	56(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	32(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 32(%rdi)
+        movq	40(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 40(%rdi)
+        movq	48(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 48(%rdi)
+        movq	56(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 56(%rdi)
+        sbbq	%rbx, %rbx
         movq	64(%rsi), %rdx
-        movq	64(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 56(%rdi)
-        sbbq	%rdx, %rcx
         movq	72(%rsi), %rax
-        movq	72(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 64(%rdi)
-        sbbq	%rax, %rdx
         movq	80(%rsi), %rcx
-        movq	80(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 72(%rdi)
-        sbbq	%rcx, %rax
-        movq	88(%rsi), %rdx
-        movq	88(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 80(%rdi)
-        sbbq	%rdx, %rcx
-        movq	96(%rsi), %rax
-        movq	96(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 88(%rdi)
-        sbbq	%rax, %rdx
-        movq	104(%rsi), %rcx
-        movq	104(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 96(%rdi)
-        sbbq	%rcx, %rax
-        movq	112(%rsi), %rdx
-        movq	112(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 104(%rdi)
-        sbbq	%rdx, %rcx
-        movq	120(%rsi), %rax
-        movq	120(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 112(%rdi)
-        sbbq	%rax, %rdx
-        movq	128(%rsi), %rcx
-        movq	128(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 120(%rdi)
-        sbbq	%rcx, %rax
-        movq	136(%rsi), %rdx
-        movq	136(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 128(%rdi)
-        sbbq	%rdx, %rcx
-        movq	144(%rsi), %rax
-        movq	144(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 136(%rdi)
-        sbbq	%rax, %rdx
-        movq	152(%rsi), %rcx
-        movq	152(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 144(%rdi)
-        sbbq	%rcx, %rax
+        movq	88(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	64(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 64(%rdi)
+        movq	72(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 72(%rdi)
+        movq	80(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 80(%rdi)
+        movq	88(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 88(%rdi)
+        sbbq	%rbx, %rbx
+        movq	96(%rsi), %rdx
+        movq	104(%rsi), %rax
+        movq	112(%rsi), %rcx
+        movq	120(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	96(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 96(%rdi)
+        movq	104(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 104(%rdi)
+        movq	112(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 112(%rdi)
+        movq	120(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 120(%rdi)
+        sbbq	%rbx, %rbx
+        movq	128(%rsi), %rdx
+        movq	136(%rsi), %rax
+        movq	144(%rsi), %rcx
+        movq	152(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	128(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 128(%rdi)
+        movq	136(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 136(%rdi)
+        movq	144(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 144(%rdi)
+        movq	152(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 152(%rdi)
+        sbbq	%rbx, %rbx
         movq	160(%rsi), %rdx
-        movq	160(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 152(%rdi)
-        sbbq	%rdx, %rcx
         movq	168(%rsi), %rax
-        movq	168(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 160(%rdi)
-        sbbq	%rax, %rdx
         movq	176(%rsi), %rcx
-        movq	176(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 168(%rdi)
-        sbbq	%rcx, %rax
-        movq	184(%rsi), %rdx
-        movq	184(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 176(%rdi)
-        sbbq	%rdx, %rcx
-        movq	%rcx, 184(%rdi)
+        movq	184(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	160(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 160(%rdi)
+        movq	168(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 168(%rdi)
+        movq	176(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 176(%rdi)
+        movq	184(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 184(%rdi)
         popq	%rbp
         popq	%rbx
         popq	%r15
@@ -29861,247 +29935,271 @@ WC_ASM_ATT_HIDDEN(_sp_3072_cond_sub_avx2_48)
 .p2align	4
 _sp_3072_cond_sub_avx2_48:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	48(%rdx), %r9
-        movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        sbbq	%r9, %r8
-        movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 48(%rdi)
-        sbbq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        sbbq	%r8, %r10
-        movq	72(%rdx), %r9
-        movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        sbbq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 72(%rdi)
-        sbbq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        sbbq	%r8, %r10
-        movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        sbbq	%r9, %r8
-        movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        sbbq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        sbbq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
-        sbbq	%r9, %r8
-        movq	128(%rdx), %r10
-        movq	128(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 120(%rdi)
-        sbbq	%r10, %r9
-        movq	136(%rdx), %r8
-        movq	136(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 128(%rdi)
-        sbbq	%r8, %r10
-        movq	144(%rdx), %r9
-        movq	144(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 136(%rdi)
-        sbbq	%r9, %r8
-        movq	152(%rdx), %r10
-        movq	152(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 144(%rdi)
-        sbbq	%r10, %r9
-        movq	160(%rdx), %r8
-        movq	160(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 152(%rdi)
-        sbbq	%r8, %r10
-        movq	168(%rdx), %r9
-        movq	168(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 160(%rdi)
-        sbbq	%r9, %r8
-        movq	176(%rdx), %r10
-        movq	176(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 168(%rdi)
-        sbbq	%r10, %r9
-        movq	184(%rdx), %r8
-        movq	184(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 176(%rdi)
-        sbbq	%r8, %r10
-        movq	192(%rdx), %r9
-        movq	192(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 184(%rdi)
-        sbbq	%r9, %r8
-        movq	200(%rdx), %r10
-        movq	200(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 192(%rdi)
-        sbbq	%r10, %r9
-        movq	208(%rdx), %r8
-        movq	208(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 200(%rdi)
-        sbbq	%r8, %r10
-        movq	216(%rdx), %r9
-        movq	216(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 208(%rdi)
-        sbbq	%r9, %r8
-        movq	224(%rdx), %r10
-        movq	224(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 216(%rdi)
-        sbbq	%r10, %r9
-        movq	232(%rdx), %r8
-        movq	232(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 224(%rdi)
-        sbbq	%r8, %r10
-        movq	240(%rdx), %r9
-        movq	240(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 232(%rdi)
-        sbbq	%r9, %r8
-        movq	248(%rdx), %r10
-        movq	248(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 240(%rdi)
-        sbbq	%r10, %r9
-        movq	256(%rdx), %r8
-        movq	256(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 248(%rdi)
-        sbbq	%r8, %r10
-        movq	264(%rdx), %r9
-        movq	264(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 256(%rdi)
-        sbbq	%r9, %r8
-        movq	272(%rdx), %r10
-        movq	272(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 264(%rdi)
-        sbbq	%r10, %r9
-        movq	280(%rdx), %r8
-        movq	280(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 272(%rdi)
-        sbbq	%r8, %r10
-        movq	288(%rdx), %r9
-        movq	288(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 280(%rdi)
-        sbbq	%r9, %r8
-        movq	296(%rdx), %r10
-        movq	296(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 288(%rdi)
-        sbbq	%r10, %r9
-        movq	304(%rdx), %r8
-        movq	304(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 296(%rdi)
-        sbbq	%r8, %r10
-        movq	312(%rdx), %r9
-        movq	312(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 304(%rdi)
-        sbbq	%r9, %r8
-        movq	320(%rdx), %r10
-        movq	320(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 312(%rdi)
-        sbbq	%r10, %r9
-        movq	328(%rdx), %r8
-        movq	328(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 320(%rdi)
-        sbbq	%r8, %r10
-        movq	336(%rdx), %r9
-        movq	336(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 328(%rdi)
-        sbbq	%r9, %r8
-        movq	344(%rdx), %r10
-        movq	344(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 336(%rdi)
-        sbbq	%r10, %r9
-        movq	352(%rdx), %r8
-        movq	352(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 344(%rdi)
-        sbbq	%r8, %r10
-        movq	360(%rdx), %r9
-        movq	360(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 352(%rdi)
-        sbbq	%r9, %r8
-        movq	368(%rdx), %r10
-        movq	368(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 360(%rdi)
-        sbbq	%r10, %r9
-        movq	376(%rdx), %r8
-        movq	376(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 368(%rdi)
-        sbbq	%r8, %r10
-        movq	%r10, 376(%rdi)
         sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        movq	48(%rdx), %r11
+        movq	56(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
+        movq	48(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 48(%rdi)
+        movq	56(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 56(%rdi)
+        sbbq	%rax, %rax
+        movq	64(%rdx), %r9
+        movq	72(%rdx), %r10
+        movq	80(%rdx), %r11
+        movq	88(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	64(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 64(%rdi)
+        movq	72(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 72(%rdi)
+        movq	80(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 80(%rdi)
+        movq	88(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 88(%rdi)
+        sbbq	%rax, %rax
+        movq	96(%rdx), %r9
+        movq	104(%rdx), %r10
+        movq	112(%rdx), %r11
+        movq	120(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	96(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 96(%rdi)
+        movq	104(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 104(%rdi)
+        movq	112(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 112(%rdi)
+        movq	120(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 120(%rdi)
+        sbbq	%rax, %rax
+        movq	128(%rdx), %r9
+        movq	136(%rdx), %r10
+        movq	144(%rdx), %r11
+        movq	152(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	128(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 128(%rdi)
+        movq	136(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 136(%rdi)
+        movq	144(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 144(%rdi)
+        movq	152(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 152(%rdi)
+        sbbq	%rax, %rax
+        movq	160(%rdx), %r9
+        movq	168(%rdx), %r10
+        movq	176(%rdx), %r11
+        movq	184(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	160(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 160(%rdi)
+        movq	168(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 168(%rdi)
+        movq	176(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 176(%rdi)
+        movq	184(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 184(%rdi)
+        sbbq	%rax, %rax
+        movq	192(%rdx), %r9
+        movq	200(%rdx), %r10
+        movq	208(%rdx), %r11
+        movq	216(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	192(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 192(%rdi)
+        movq	200(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 200(%rdi)
+        movq	208(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 208(%rdi)
+        movq	216(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 216(%rdi)
+        sbbq	%rax, %rax
+        movq	224(%rdx), %r9
+        movq	232(%rdx), %r10
+        movq	240(%rdx), %r11
+        movq	248(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	224(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 224(%rdi)
+        movq	232(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 232(%rdi)
+        movq	240(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 240(%rdi)
+        movq	248(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 248(%rdi)
+        sbbq	%rax, %rax
+        movq	256(%rdx), %r9
+        movq	264(%rdx), %r10
+        movq	272(%rdx), %r11
+        movq	280(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	256(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 256(%rdi)
+        movq	264(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 264(%rdi)
+        movq	272(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 272(%rdi)
+        movq	280(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 280(%rdi)
+        sbbq	%rax, %rax
+        movq	288(%rdx), %r9
+        movq	296(%rdx), %r10
+        movq	304(%rdx), %r11
+        movq	312(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	288(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 288(%rdi)
+        movq	296(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 296(%rdi)
+        movq	304(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 304(%rdi)
+        movq	312(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 312(%rdi)
+        sbbq	%rax, %rax
+        movq	320(%rdx), %r9
+        movq	328(%rdx), %r10
+        movq	336(%rdx), %r11
+        movq	344(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	320(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 320(%rdi)
+        movq	328(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 328(%rdi)
+        movq	336(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 336(%rdi)
+        movq	344(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 344(%rdi)
+        sbbq	%rax, %rax
+        movq	352(%rdx), %r9
+        movq	360(%rdx), %r10
+        movq	368(%rdx), %r11
+        movq	376(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	352(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 352(%rdi)
+        movq	360(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 360(%rdi)
+        movq	368(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 368(%rdi)
+        movq	376(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 376(%rdi)
+        sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_3072_cond_sub_avx2_48,.-sp_3072_cond_sub_avx2_48
@@ -30862,246 +30960,264 @@ L_3072_mont_reduce_avx2_48_loop:
         negq	%rbp
         movq	%rdi, %r8
         subq	$0x180, %rdi
-        movq	(%rsi), %rcx
-        movq	%r12, %rdx
-        pextq	%rbp, %rcx, %rcx
-        subq	%rcx, %rdx
-        movq	8(%rsi), %rcx
-        movq	%r13, %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, (%rdi)
-        sbbq	%rcx, %rax
-        movq	16(%rsi), %rdx
-        movq	%r14, %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 8(%rdi)
-        sbbq	%rdx, %rcx
-        movq	24(%rsi), %rax
-        movq	%r15, %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 16(%rdi)
-        sbbq	%rax, %rdx
-        movq	32(%rsi), %rcx
-        movq	32(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 24(%rdi)
-        sbbq	%rcx, %rax
-        movq	40(%rsi), %rdx
-        movq	40(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 32(%rdi)
-        sbbq	%rdx, %rcx
-        movq	48(%rsi), %rax
-        movq	48(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 40(%rdi)
-        sbbq	%rax, %rdx
-        movq	56(%rsi), %rcx
-        movq	56(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 48(%rdi)
-        sbbq	%rcx, %rax
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rax
+        movq	16(%rsi), %rcx
+        movq	24(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        subq	%rdx, %r12
+        movq	%r12, (%rdi)
+        sbbq	%rax, %r13
+        movq	%r13, 8(%rdi)
+        sbbq	%rcx, %r14
+        movq	%r14, 16(%rdi)
+        sbbq	%r9, %r15
+        movq	%r15, 24(%rdi)
+        sbbq	%rbx, %rbx
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rax
+        movq	48(%rsi), %rcx
+        movq	56(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	32(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 32(%rdi)
+        movq	40(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 40(%rdi)
+        movq	48(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 48(%rdi)
+        movq	56(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 56(%rdi)
+        sbbq	%rbx, %rbx
         movq	64(%rsi), %rdx
-        movq	64(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 56(%rdi)
-        sbbq	%rdx, %rcx
         movq	72(%rsi), %rax
-        movq	72(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 64(%rdi)
-        sbbq	%rax, %rdx
         movq	80(%rsi), %rcx
-        movq	80(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 72(%rdi)
-        sbbq	%rcx, %rax
-        movq	88(%rsi), %rdx
-        movq	88(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 80(%rdi)
-        sbbq	%rdx, %rcx
-        movq	96(%rsi), %rax
-        movq	96(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 88(%rdi)
-        sbbq	%rax, %rdx
-        movq	104(%rsi), %rcx
-        movq	104(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 96(%rdi)
-        sbbq	%rcx, %rax
-        movq	112(%rsi), %rdx
-        movq	112(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 104(%rdi)
-        sbbq	%rdx, %rcx
-        movq	120(%rsi), %rax
-        movq	120(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 112(%rdi)
-        sbbq	%rax, %rdx
-        movq	128(%rsi), %rcx
-        movq	128(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 120(%rdi)
-        sbbq	%rcx, %rax
-        movq	136(%rsi), %rdx
-        movq	136(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 128(%rdi)
-        sbbq	%rdx, %rcx
-        movq	144(%rsi), %rax
-        movq	144(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 136(%rdi)
-        sbbq	%rax, %rdx
-        movq	152(%rsi), %rcx
-        movq	152(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 144(%rdi)
-        sbbq	%rcx, %rax
+        movq	88(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	64(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 64(%rdi)
+        movq	72(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 72(%rdi)
+        movq	80(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 80(%rdi)
+        movq	88(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 88(%rdi)
+        sbbq	%rbx, %rbx
+        movq	96(%rsi), %rdx
+        movq	104(%rsi), %rax
+        movq	112(%rsi), %rcx
+        movq	120(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	96(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 96(%rdi)
+        movq	104(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 104(%rdi)
+        movq	112(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 112(%rdi)
+        movq	120(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 120(%rdi)
+        sbbq	%rbx, %rbx
+        movq	128(%rsi), %rdx
+        movq	136(%rsi), %rax
+        movq	144(%rsi), %rcx
+        movq	152(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	128(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 128(%rdi)
+        movq	136(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 136(%rdi)
+        movq	144(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 144(%rdi)
+        movq	152(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 152(%rdi)
+        sbbq	%rbx, %rbx
         movq	160(%rsi), %rdx
-        movq	160(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 152(%rdi)
-        sbbq	%rdx, %rcx
         movq	168(%rsi), %rax
-        movq	168(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 160(%rdi)
-        sbbq	%rax, %rdx
         movq	176(%rsi), %rcx
-        movq	176(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 168(%rdi)
-        sbbq	%rcx, %rax
-        movq	184(%rsi), %rdx
-        movq	184(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 176(%rdi)
-        sbbq	%rdx, %rcx
-        movq	192(%rsi), %rax
-        movq	192(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 184(%rdi)
-        sbbq	%rax, %rdx
-        movq	200(%rsi), %rcx
-        movq	200(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 192(%rdi)
-        sbbq	%rcx, %rax
-        movq	208(%rsi), %rdx
-        movq	208(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 200(%rdi)
-        sbbq	%rdx, %rcx
-        movq	216(%rsi), %rax
-        movq	216(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 208(%rdi)
-        sbbq	%rax, %rdx
-        movq	224(%rsi), %rcx
-        movq	224(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 216(%rdi)
-        sbbq	%rcx, %rax
-        movq	232(%rsi), %rdx
-        movq	232(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 224(%rdi)
-        sbbq	%rdx, %rcx
-        movq	240(%rsi), %rax
-        movq	240(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 232(%rdi)
-        sbbq	%rax, %rdx
-        movq	248(%rsi), %rcx
-        movq	248(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 240(%rdi)
-        sbbq	%rcx, %rax
+        movq	184(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	160(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 160(%rdi)
+        movq	168(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 168(%rdi)
+        movq	176(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 176(%rdi)
+        movq	184(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 184(%rdi)
+        sbbq	%rbx, %rbx
+        movq	192(%rsi), %rdx
+        movq	200(%rsi), %rax
+        movq	208(%rsi), %rcx
+        movq	216(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	192(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 192(%rdi)
+        movq	200(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 200(%rdi)
+        movq	208(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 208(%rdi)
+        movq	216(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 216(%rdi)
+        sbbq	%rbx, %rbx
+        movq	224(%rsi), %rdx
+        movq	232(%rsi), %rax
+        movq	240(%rsi), %rcx
+        movq	248(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	224(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 224(%rdi)
+        movq	232(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 232(%rdi)
+        movq	240(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 240(%rdi)
+        movq	248(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 248(%rdi)
+        sbbq	%rbx, %rbx
         movq	256(%rsi), %rdx
-        movq	256(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 248(%rdi)
-        sbbq	%rdx, %rcx
         movq	264(%rsi), %rax
-        movq	264(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 256(%rdi)
-        sbbq	%rax, %rdx
         movq	272(%rsi), %rcx
-        movq	272(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 264(%rdi)
-        sbbq	%rcx, %rax
-        movq	280(%rsi), %rdx
-        movq	280(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 272(%rdi)
-        sbbq	%rdx, %rcx
-        movq	288(%rsi), %rax
-        movq	288(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 280(%rdi)
-        sbbq	%rax, %rdx
-        movq	296(%rsi), %rcx
-        movq	296(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 288(%rdi)
-        sbbq	%rcx, %rax
-        movq	304(%rsi), %rdx
-        movq	304(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 296(%rdi)
-        sbbq	%rdx, %rcx
-        movq	312(%rsi), %rax
-        movq	312(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 304(%rdi)
-        sbbq	%rax, %rdx
-        movq	320(%rsi), %rcx
-        movq	320(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 312(%rdi)
-        sbbq	%rcx, %rax
-        movq	328(%rsi), %rdx
-        movq	328(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 320(%rdi)
-        sbbq	%rdx, %rcx
-        movq	336(%rsi), %rax
-        movq	336(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 328(%rdi)
-        sbbq	%rax, %rdx
-        movq	344(%rsi), %rcx
-        movq	344(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 336(%rdi)
-        sbbq	%rcx, %rax
+        movq	280(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	256(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 256(%rdi)
+        movq	264(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 264(%rdi)
+        movq	272(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 272(%rdi)
+        movq	280(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 280(%rdi)
+        sbbq	%rbx, %rbx
+        movq	288(%rsi), %rdx
+        movq	296(%rsi), %rax
+        movq	304(%rsi), %rcx
+        movq	312(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	288(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 288(%rdi)
+        movq	296(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 296(%rdi)
+        movq	304(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 304(%rdi)
+        movq	312(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 312(%rdi)
+        sbbq	%rbx, %rbx
+        movq	320(%rsi), %rdx
+        movq	328(%rsi), %rax
+        movq	336(%rsi), %rcx
+        movq	344(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	320(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 320(%rdi)
+        movq	328(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 328(%rdi)
+        movq	336(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 336(%rdi)
+        movq	344(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 344(%rdi)
+        sbbq	%rbx, %rbx
         movq	352(%rsi), %rdx
-        movq	352(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 344(%rdi)
-        sbbq	%rdx, %rcx
         movq	360(%rsi), %rax
-        movq	360(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 352(%rdi)
-        sbbq	%rax, %rdx
         movq	368(%rsi), %rcx
-        movq	368(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 360(%rdi)
-        sbbq	%rcx, %rax
-        movq	376(%rsi), %rdx
-        movq	376(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 368(%rdi)
-        sbbq	%rdx, %rcx
-        movq	%rcx, 376(%rdi)
+        movq	376(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	352(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 352(%rdi)
+        movq	360(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 360(%rdi)
+        movq	368(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 368(%rdi)
+        movq	376(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 376(%rdi)
         popq	%rbp
         popq	%rbx
         popq	%r15
@@ -32204,128 +32320,115 @@ WC_ASM_ATT_HIDDEN(_sp_3072_cond_add_avx2_24)
 .p2align	4
 _sp_3072_cond_add_avx2_24:
 #endif /* __APPLE__ */
+        pushq	%r12
         movq	$0x00, %rax
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        addq	%r10, %r8
-        movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	(%rdx), %r8
+        movq	8(%rdx), %r9
+        movq	16(%rdx), %r10
+        movq	24(%rdx), %r11
+        movq	32(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	(%rsi), %r8
         movq	%r8, (%rdi)
-        adcq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
+        adcq	8(%rsi), %r9
         movq	%r9, 8(%rdi)
-        adcq	%r8, %r10
-        movq	24(%rdx), %r9
-        movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
+        adcq	16(%rsi), %r10
         movq	%r10, 16(%rdi)
-        adcq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 24(%rdi)
-        adcq	%r10, %r9
+        adcq	24(%rsi), %r11
+        movq	%r11, 24(%rdi)
+        adcq	32(%rsi), %r12
+        movq	%r12, 32(%rdi)
+        sbbq	%rax, %rax
         movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        adcq	%r8, %r10
         movq	48(%rdx), %r9
-        movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        adcq	%r9, %r8
         movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 48(%rdi)
-        adcq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        adcq	%r8, %r10
-        movq	72(%rdx), %r9
-        movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        adcq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 72(%rdi)
-        adcq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        adcq	%r8, %r10
-        movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        adcq	%r9, %r8
-        movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        adcq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        adcq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
-        adcq	%r9, %r8
-        movq	128(%rdx), %r10
-        movq	128(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	64(%rdx), %r11
+        movq	72(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	40(%rsi), %r8
+        movq	%r8, 40(%rdi)
+        adcq	48(%rsi), %r9
+        movq	%r9, 48(%rdi)
+        adcq	56(%rsi), %r10
+        movq	%r10, 56(%rdi)
+        adcq	64(%rsi), %r11
+        movq	%r11, 64(%rdi)
+        adcq	72(%rsi), %r12
+        movq	%r12, 72(%rdi)
+        sbbq	%rax, %rax
+        movq	80(%rdx), %r8
+        movq	88(%rdx), %r9
+        movq	96(%rdx), %r10
+        movq	104(%rdx), %r11
+        movq	112(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	80(%rsi), %r8
+        movq	%r8, 80(%rdi)
+        adcq	88(%rsi), %r9
+        movq	%r9, 88(%rdi)
+        adcq	96(%rsi), %r10
+        movq	%r10, 96(%rdi)
+        adcq	104(%rsi), %r11
+        movq	%r11, 104(%rdi)
+        adcq	112(%rsi), %r12
+        movq	%r12, 112(%rdi)
+        sbbq	%rax, %rax
+        movq	120(%rdx), %r8
+        movq	128(%rdx), %r9
+        movq	136(%rdx), %r10
+        movq	144(%rdx), %r11
+        movq	152(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	120(%rsi), %r8
         movq	%r8, 120(%rdi)
-        adcq	%r10, %r9
-        movq	136(%rdx), %r8
-        movq	136(%rsi), %r10
-        pextq	%rcx, %r8, %r8
+        adcq	128(%rsi), %r9
         movq	%r9, 128(%rdi)
-        adcq	%r8, %r10
-        movq	144(%rdx), %r9
-        movq	144(%rsi), %r8
-        pextq	%rcx, %r9, %r9
+        adcq	136(%rsi), %r10
         movq	%r10, 136(%rdi)
-        adcq	%r9, %r8
-        movq	152(%rdx), %r10
-        movq	152(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 144(%rdi)
-        adcq	%r10, %r9
+        adcq	144(%rsi), %r11
+        movq	%r11, 144(%rdi)
+        adcq	152(%rsi), %r12
+        movq	%r12, 152(%rdi)
+        sbbq	%rax, %rax
         movq	160(%rdx), %r8
-        movq	160(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 152(%rdi)
-        adcq	%r8, %r10
         movq	168(%rdx), %r9
-        movq	168(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 160(%rdi)
-        adcq	%r9, %r8
         movq	176(%rdx), %r10
-        movq	176(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 168(%rdi)
-        adcq	%r10, %r9
-        movq	184(%rdx), %r8
-        movq	184(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 176(%rdi)
-        adcq	%r8, %r10
-        movq	%r10, 184(%rdi)
+        movq	184(%rdx), %r11
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        addq	%rax, %rax
+        adcq	160(%rsi), %r8
+        movq	%r8, 160(%rdi)
+        adcq	168(%rsi), %r9
+        movq	%r9, 168(%rdi)
+        adcq	176(%rsi), %r10
+        movq	%r10, 176(%rdi)
+        adcq	184(%rsi), %r11
+        movq	%r11, 184(%rdi)
+        movq	$0x00, %rax
         adcq	$0x00, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_3072_cond_add_avx2_24,.-sp_3072_cond_add_avx2_24
@@ -35124,207 +35227,226 @@ _sp_4096_mul_avx2_64:
 #endif /* _WIN64 */
         movq	1560(%rsp), %r13
         movq	1568(%rsp), %r14
-        movq	1536(%rsp), %r15
         movq	%r13, %r9
         leaq	1024(%rsp), %r10
         leaq	1280(%rsp), %r11
         andq	%r14, %r9
         negq	%r13
         negq	%r14
-        addq	$0x200, %r15
         movq	(%r10), %rax
-        movq	(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        addq	%rcx, %rax
+        movq	(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	8(%r10), %rcx
-        movq	8(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, (%r15)
-        adcq	%r8, %rcx
+        movq	8(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	16(%r10), %r8
-        movq	16(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 8(%r15)
-        adcq	%rax, %r8
+        movq	16(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r12, %rax
+        movq	%rax, 512(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 520(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 528(%rdi)
+        sbbq	%r15, %r15
         movq	24(%r10), %rax
-        movq	24(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 16(%r15)
-        adcq	%rcx, %rax
+        movq	24(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	32(%r10), %rcx
-        movq	32(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 24(%r15)
-        adcq	%r8, %rcx
+        movq	32(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	40(%r10), %r8
-        movq	40(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 32(%r15)
-        adcq	%rax, %r8
+        movq	40(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 536(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 544(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 552(%rdi)
+        sbbq	%r15, %r15
         movq	48(%r10), %rax
-        movq	48(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 40(%r15)
-        adcq	%rcx, %rax
+        movq	48(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	56(%r10), %rcx
-        movq	56(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 48(%r15)
-        adcq	%r8, %rcx
+        movq	56(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	64(%r10), %r8
-        movq	64(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 56(%r15)
-        adcq	%rax, %r8
+        movq	64(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 560(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 568(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 576(%rdi)
+        sbbq	%r15, %r15
         movq	72(%r10), %rax
-        movq	72(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 64(%r15)
-        adcq	%rcx, %rax
+        movq	72(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	80(%r10), %rcx
-        movq	80(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 72(%r15)
-        adcq	%r8, %rcx
+        movq	80(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	88(%r10), %r8
-        movq	88(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 80(%r15)
-        adcq	%rax, %r8
+        movq	88(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 584(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 592(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 600(%rdi)
+        sbbq	%r15, %r15
         movq	96(%r10), %rax
-        movq	96(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 88(%r15)
-        adcq	%rcx, %rax
+        movq	96(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	104(%r10), %rcx
-        movq	104(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 96(%r15)
-        adcq	%r8, %rcx
+        movq	104(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	112(%r10), %r8
-        movq	112(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 104(%r15)
-        adcq	%rax, %r8
+        movq	112(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 608(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 616(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 624(%rdi)
+        sbbq	%r15, %r15
         movq	120(%r10), %rax
-        movq	120(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 112(%r15)
-        adcq	%rcx, %rax
+        movq	120(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	128(%r10), %rcx
-        movq	128(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 120(%r15)
-        adcq	%r8, %rcx
+        movq	128(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	136(%r10), %r8
-        movq	136(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 128(%r15)
-        adcq	%rax, %r8
+        movq	136(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 632(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 640(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 648(%rdi)
+        sbbq	%r15, %r15
         movq	144(%r10), %rax
-        movq	144(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 136(%r15)
-        adcq	%rcx, %rax
+        movq	144(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	152(%r10), %rcx
-        movq	152(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 144(%r15)
-        adcq	%r8, %rcx
+        movq	152(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	160(%r10), %r8
-        movq	160(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 152(%r15)
-        adcq	%rax, %r8
+        movq	160(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 656(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 664(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 672(%rdi)
+        sbbq	%r15, %r15
         movq	168(%r10), %rax
-        movq	168(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 160(%r15)
-        adcq	%rcx, %rax
+        movq	168(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	176(%r10), %rcx
-        movq	176(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 168(%r15)
-        adcq	%r8, %rcx
+        movq	176(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	184(%r10), %r8
-        movq	184(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 176(%r15)
-        adcq	%rax, %r8
+        movq	184(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 680(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 688(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 696(%rdi)
+        sbbq	%r15, %r15
         movq	192(%r10), %rax
-        movq	192(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 184(%r15)
-        adcq	%rcx, %rax
+        movq	192(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	200(%r10), %rcx
-        movq	200(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 192(%r15)
-        adcq	%r8, %rcx
+        movq	200(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	208(%r10), %r8
-        movq	208(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 200(%r15)
-        adcq	%rax, %r8
+        movq	208(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 704(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 712(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 720(%rdi)
+        sbbq	%r15, %r15
         movq	216(%r10), %rax
-        movq	216(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 208(%r15)
-        adcq	%rcx, %rax
+        movq	216(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	224(%r10), %rcx
-        movq	224(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 216(%r15)
-        adcq	%r8, %rcx
+        movq	224(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
         movq	232(%r10), %r8
-        movq	232(%r11), %rax
-        pextq	%r14, %r8, %r8
-        pextq	%r13, %rax, %rax
-        movq	%rcx, 224(%r15)
-        adcq	%rax, %r8
+        movq	232(%r11), %rdx
+        andq	%r14, %r8
+        andq	%r13, %rdx
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 728(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 736(%rdi)
+        adcq	%rdx, %r8
+        movq	%r8, 744(%rdi)
+        sbbq	%r15, %r15
         movq	240(%r10), %rax
-        movq	240(%r11), %rcx
-        pextq	%r14, %rax, %rax
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 232(%r15)
-        adcq	%rcx, %rax
+        movq	240(%r11), %r12
+        andq	%r14, %rax
+        andq	%r13, %r12
         movq	248(%r10), %rcx
-        movq	248(%r11), %r8
-        pextq	%r14, %rcx, %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rax, 240(%r15)
-        adcq	%r8, %rcx
-        movq	%rcx, 248(%r15)
+        movq	248(%r11), %rsi
+        andq	%r14, %rcx
+        andq	%r13, %rsi
+        addq	%r15, %r15
+        adcq	%r12, %rax
+        movq	%rax, 752(%rdi)
+        adcq	%rsi, %rcx
+        movq	%rcx, 760(%rdi)
         adcq	$0x00, %r9
+        leaq	512(%rdi), %r15
         leaq	512(%rsp), %r11
         movq	%rsp, %r10
         movq	(%r10), %rax
@@ -40552,327 +40674,359 @@ WC_ASM_ATT_HIDDEN(_sp_4096_cond_sub_avx2_64)
 .p2align	4
 _sp_4096_cond_sub_avx2_64:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	48(%rdx), %r9
+        sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        movq	48(%rdx), %r11
+        movq	56(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
         movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        sbbq	%r9, %r8
-        movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r11, %r8
         movq	%r8, 48(%rdi)
-        sbbq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        sbbq	%r8, %r10
-        movq	72(%rdx), %r9
+        movq	56(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 56(%rdi)
+        sbbq	%rax, %rax
+        movq	64(%rdx), %r9
+        movq	72(%rdx), %r10
+        movq	80(%rdx), %r11
+        movq	88(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	64(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 64(%rdi)
         movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        sbbq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r10, %r8
         movq	%r8, 72(%rdi)
-        sbbq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        sbbq	%r8, %r10
+        movq	80(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 80(%rdi)
+        movq	88(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 88(%rdi)
+        sbbq	%rax, %rax
         movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        sbbq	%r9, %r8
         movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	112(%rdx), %r11
+        movq	120(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	96(%rsi), %r8
+        sbbq	%r9, %r8
         movq	%r8, 96(%rdi)
-        sbbq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        sbbq	%r8, %r10
-        movq	120(%rdx), %r9
+        movq	104(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 104(%rdi)
+        movq	112(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 112(%rdi)
         movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
-        sbbq	%r9, %r8
-        movq	128(%rdx), %r10
-        movq	128(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 120(%rdi)
-        sbbq	%r10, %r9
-        movq	136(%rdx), %r8
-        movq	136(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 128(%rdi)
-        sbbq	%r8, %r10
-        movq	144(%rdx), %r9
+        sbbq	%rax, %rax
+        movq	128(%rdx), %r9
+        movq	136(%rdx), %r10
+        movq	144(%rdx), %r11
+        movq	152(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	128(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 128(%rdi)
+        movq	136(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 136(%rdi)
         movq	144(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 136(%rdi)
-        sbbq	%r9, %r8
-        movq	152(%rdx), %r10
-        movq	152(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r11, %r8
         movq	%r8, 144(%rdi)
-        sbbq	%r10, %r9
-        movq	160(%rdx), %r8
-        movq	160(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 152(%rdi)
-        sbbq	%r8, %r10
-        movq	168(%rdx), %r9
+        movq	152(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 152(%rdi)
+        sbbq	%rax, %rax
+        movq	160(%rdx), %r9
+        movq	168(%rdx), %r10
+        movq	176(%rdx), %r11
+        movq	184(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	160(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 160(%rdi)
         movq	168(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 160(%rdi)
-        sbbq	%r9, %r8
-        movq	176(%rdx), %r10
-        movq	176(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r10, %r8
         movq	%r8, 168(%rdi)
-        sbbq	%r10, %r9
-        movq	184(%rdx), %r8
-        movq	184(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 176(%rdi)
-        sbbq	%r8, %r10
+        movq	176(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 176(%rdi)
+        movq	184(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 184(%rdi)
+        sbbq	%rax, %rax
         movq	192(%rdx), %r9
-        movq	192(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 184(%rdi)
-        sbbq	%r9, %r8
         movq	200(%rdx), %r10
-        movq	200(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	208(%rdx), %r11
+        movq	216(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	192(%rsi), %r8
+        sbbq	%r9, %r8
         movq	%r8, 192(%rdi)
-        sbbq	%r10, %r9
-        movq	208(%rdx), %r8
-        movq	208(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 200(%rdi)
-        sbbq	%r8, %r10
-        movq	216(%rdx), %r9
+        movq	200(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 200(%rdi)
+        movq	208(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 208(%rdi)
         movq	216(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 208(%rdi)
-        sbbq	%r9, %r8
-        movq	224(%rdx), %r10
-        movq	224(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 216(%rdi)
-        sbbq	%r10, %r9
-        movq	232(%rdx), %r8
-        movq	232(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 224(%rdi)
-        sbbq	%r8, %r10
-        movq	240(%rdx), %r9
+        sbbq	%rax, %rax
+        movq	224(%rdx), %r9
+        movq	232(%rdx), %r10
+        movq	240(%rdx), %r11
+        movq	248(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	224(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 224(%rdi)
+        movq	232(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 232(%rdi)
         movq	240(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 232(%rdi)
-        sbbq	%r9, %r8
-        movq	248(%rdx), %r10
-        movq	248(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r11, %r8
         movq	%r8, 240(%rdi)
-        sbbq	%r10, %r9
-        movq	256(%rdx), %r8
-        movq	256(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 248(%rdi)
-        sbbq	%r8, %r10
-        movq	264(%rdx), %r9
+        movq	248(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 248(%rdi)
+        sbbq	%rax, %rax
+        movq	256(%rdx), %r9
+        movq	264(%rdx), %r10
+        movq	272(%rdx), %r11
+        movq	280(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	256(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 256(%rdi)
         movq	264(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 256(%rdi)
-        sbbq	%r9, %r8
-        movq	272(%rdx), %r10
-        movq	272(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r10, %r8
         movq	%r8, 264(%rdi)
-        sbbq	%r10, %r9
-        movq	280(%rdx), %r8
-        movq	280(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 272(%rdi)
-        sbbq	%r8, %r10
+        movq	272(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 272(%rdi)
+        movq	280(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 280(%rdi)
+        sbbq	%rax, %rax
         movq	288(%rdx), %r9
-        movq	288(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 280(%rdi)
-        sbbq	%r9, %r8
         movq	296(%rdx), %r10
-        movq	296(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	304(%rdx), %r11
+        movq	312(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	288(%rsi), %r8
+        sbbq	%r9, %r8
         movq	%r8, 288(%rdi)
-        sbbq	%r10, %r9
-        movq	304(%rdx), %r8
-        movq	304(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 296(%rdi)
-        sbbq	%r8, %r10
-        movq	312(%rdx), %r9
+        movq	296(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 296(%rdi)
+        movq	304(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 304(%rdi)
         movq	312(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 304(%rdi)
-        sbbq	%r9, %r8
-        movq	320(%rdx), %r10
-        movq	320(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 312(%rdi)
-        sbbq	%r10, %r9
-        movq	328(%rdx), %r8
-        movq	328(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 320(%rdi)
-        sbbq	%r8, %r10
-        movq	336(%rdx), %r9
+        sbbq	%rax, %rax
+        movq	320(%rdx), %r9
+        movq	328(%rdx), %r10
+        movq	336(%rdx), %r11
+        movq	344(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	320(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 320(%rdi)
+        movq	328(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 328(%rdi)
         movq	336(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 328(%rdi)
-        sbbq	%r9, %r8
-        movq	344(%rdx), %r10
-        movq	344(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r11, %r8
         movq	%r8, 336(%rdi)
-        sbbq	%r10, %r9
-        movq	352(%rdx), %r8
-        movq	352(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 344(%rdi)
-        sbbq	%r8, %r10
-        movq	360(%rdx), %r9
+        movq	344(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 344(%rdi)
+        sbbq	%rax, %rax
+        movq	352(%rdx), %r9
+        movq	360(%rdx), %r10
+        movq	368(%rdx), %r11
+        movq	376(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	352(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 352(%rdi)
         movq	360(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 352(%rdi)
-        sbbq	%r9, %r8
-        movq	368(%rdx), %r10
-        movq	368(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r10, %r8
         movq	%r8, 360(%rdi)
-        sbbq	%r10, %r9
-        movq	376(%rdx), %r8
-        movq	376(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 368(%rdi)
-        sbbq	%r8, %r10
+        movq	368(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 368(%rdi)
+        movq	376(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 376(%rdi)
+        sbbq	%rax, %rax
         movq	384(%rdx), %r9
-        movq	384(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 376(%rdi)
-        sbbq	%r9, %r8
         movq	392(%rdx), %r10
-        movq	392(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	400(%rdx), %r11
+        movq	408(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	384(%rsi), %r8
+        sbbq	%r9, %r8
         movq	%r8, 384(%rdi)
-        sbbq	%r10, %r9
-        movq	400(%rdx), %r8
-        movq	400(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 392(%rdi)
-        sbbq	%r8, %r10
-        movq	408(%rdx), %r9
+        movq	392(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 392(%rdi)
+        movq	400(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 400(%rdi)
         movq	408(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 400(%rdi)
-        sbbq	%r9, %r8
-        movq	416(%rdx), %r10
-        movq	416(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 408(%rdi)
-        sbbq	%r10, %r9
-        movq	424(%rdx), %r8
-        movq	424(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 416(%rdi)
-        sbbq	%r8, %r10
-        movq	432(%rdx), %r9
+        sbbq	%rax, %rax
+        movq	416(%rdx), %r9
+        movq	424(%rdx), %r10
+        movq	432(%rdx), %r11
+        movq	440(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	416(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 416(%rdi)
+        movq	424(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 424(%rdi)
         movq	432(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 424(%rdi)
-        sbbq	%r9, %r8
-        movq	440(%rdx), %r10
-        movq	440(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r11, %r8
         movq	%r8, 432(%rdi)
-        sbbq	%r10, %r9
-        movq	448(%rdx), %r8
-        movq	448(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 440(%rdi)
-        sbbq	%r8, %r10
-        movq	456(%rdx), %r9
+        movq	440(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 440(%rdi)
+        sbbq	%rax, %rax
+        movq	448(%rdx), %r9
+        movq	456(%rdx), %r10
+        movq	464(%rdx), %r11
+        movq	472(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	448(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 448(%rdi)
         movq	456(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 448(%rdi)
-        sbbq	%r9, %r8
-        movq	464(%rdx), %r10
-        movq	464(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r10, %r8
         movq	%r8, 456(%rdi)
-        sbbq	%r10, %r9
-        movq	472(%rdx), %r8
-        movq	472(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 464(%rdi)
-        sbbq	%r8, %r10
+        movq	464(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 464(%rdi)
+        movq	472(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 472(%rdi)
+        sbbq	%rax, %rax
         movq	480(%rdx), %r9
-        movq	480(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 472(%rdi)
-        sbbq	%r9, %r8
         movq	488(%rdx), %r10
-        movq	488(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 480(%rdi)
-        sbbq	%r10, %r9
-        movq	496(%rdx), %r8
-        movq	496(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 488(%rdi)
-        sbbq	%r8, %r10
-        movq	504(%rdx), %r9
-        movq	504(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 496(%rdi)
+        movq	496(%rdx), %r11
+        movq	504(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	480(%rsi), %r8
         sbbq	%r9, %r8
+        movq	%r8, 480(%rdi)
+        movq	488(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 488(%rdi)
+        movq	496(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 496(%rdi)
+        movq	504(%rsi), %r8
+        sbbq	%r12, %r8
         movq	%r8, 504(%rdi)
         sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_4096_cond_sub_avx2_64,.-sp_4096_cond_sub_avx2_64
@@ -41857,326 +42011,352 @@ L_4096_mont_reduce_avx2_64_loop:
         negq	%rbp
         movq	%rdi, %r8
         subq	$0x200, %rdi
-        movq	(%rsi), %rcx
-        movq	%r12, %rdx
-        pextq	%rbp, %rcx, %rcx
-        subq	%rcx, %rdx
-        movq	8(%rsi), %rcx
-        movq	%r13, %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, (%rdi)
-        sbbq	%rcx, %rax
-        movq	16(%rsi), %rdx
-        movq	%r14, %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 8(%rdi)
-        sbbq	%rdx, %rcx
-        movq	24(%rsi), %rax
-        movq	%r15, %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 16(%rdi)
-        sbbq	%rax, %rdx
-        movq	32(%rsi), %rcx
-        movq	32(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 24(%rdi)
-        sbbq	%rcx, %rax
-        movq	40(%rsi), %rdx
-        movq	40(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 32(%rdi)
-        sbbq	%rdx, %rcx
-        movq	48(%rsi), %rax
-        movq	48(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 40(%rdi)
-        sbbq	%rax, %rdx
-        movq	56(%rsi), %rcx
-        movq	56(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 48(%rdi)
-        sbbq	%rcx, %rax
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rax
+        movq	16(%rsi), %rcx
+        movq	24(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        subq	%rdx, %r12
+        movq	%r12, (%rdi)
+        sbbq	%rax, %r13
+        movq	%r13, 8(%rdi)
+        sbbq	%rcx, %r14
+        movq	%r14, 16(%rdi)
+        sbbq	%r9, %r15
+        movq	%r15, 24(%rdi)
+        sbbq	%rbx, %rbx
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rax
+        movq	48(%rsi), %rcx
+        movq	56(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	32(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 32(%rdi)
+        movq	40(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 40(%rdi)
+        movq	48(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 48(%rdi)
+        movq	56(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 56(%rdi)
+        sbbq	%rbx, %rbx
         movq	64(%rsi), %rdx
-        movq	64(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 56(%rdi)
-        sbbq	%rdx, %rcx
         movq	72(%rsi), %rax
-        movq	72(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 64(%rdi)
-        sbbq	%rax, %rdx
         movq	80(%rsi), %rcx
-        movq	80(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 72(%rdi)
-        sbbq	%rcx, %rax
-        movq	88(%rsi), %rdx
-        movq	88(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 80(%rdi)
-        sbbq	%rdx, %rcx
-        movq	96(%rsi), %rax
-        movq	96(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 88(%rdi)
-        sbbq	%rax, %rdx
-        movq	104(%rsi), %rcx
-        movq	104(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 96(%rdi)
-        sbbq	%rcx, %rax
-        movq	112(%rsi), %rdx
-        movq	112(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 104(%rdi)
-        sbbq	%rdx, %rcx
-        movq	120(%rsi), %rax
-        movq	120(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 112(%rdi)
-        sbbq	%rax, %rdx
-        movq	128(%rsi), %rcx
-        movq	128(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 120(%rdi)
-        sbbq	%rcx, %rax
-        movq	136(%rsi), %rdx
-        movq	136(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 128(%rdi)
-        sbbq	%rdx, %rcx
-        movq	144(%rsi), %rax
-        movq	144(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 136(%rdi)
-        sbbq	%rax, %rdx
-        movq	152(%rsi), %rcx
-        movq	152(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 144(%rdi)
-        sbbq	%rcx, %rax
+        movq	88(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	64(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 64(%rdi)
+        movq	72(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 72(%rdi)
+        movq	80(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 80(%rdi)
+        movq	88(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 88(%rdi)
+        sbbq	%rbx, %rbx
+        movq	96(%rsi), %rdx
+        movq	104(%rsi), %rax
+        movq	112(%rsi), %rcx
+        movq	120(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	96(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 96(%rdi)
+        movq	104(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 104(%rdi)
+        movq	112(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 112(%rdi)
+        movq	120(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 120(%rdi)
+        sbbq	%rbx, %rbx
+        movq	128(%rsi), %rdx
+        movq	136(%rsi), %rax
+        movq	144(%rsi), %rcx
+        movq	152(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	128(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 128(%rdi)
+        movq	136(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 136(%rdi)
+        movq	144(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 144(%rdi)
+        movq	152(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 152(%rdi)
+        sbbq	%rbx, %rbx
         movq	160(%rsi), %rdx
-        movq	160(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 152(%rdi)
-        sbbq	%rdx, %rcx
         movq	168(%rsi), %rax
-        movq	168(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 160(%rdi)
-        sbbq	%rax, %rdx
         movq	176(%rsi), %rcx
-        movq	176(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 168(%rdi)
-        sbbq	%rcx, %rax
-        movq	184(%rsi), %rdx
-        movq	184(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 176(%rdi)
-        sbbq	%rdx, %rcx
-        movq	192(%rsi), %rax
-        movq	192(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 184(%rdi)
-        sbbq	%rax, %rdx
-        movq	200(%rsi), %rcx
-        movq	200(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 192(%rdi)
-        sbbq	%rcx, %rax
-        movq	208(%rsi), %rdx
-        movq	208(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 200(%rdi)
-        sbbq	%rdx, %rcx
-        movq	216(%rsi), %rax
-        movq	216(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 208(%rdi)
-        sbbq	%rax, %rdx
-        movq	224(%rsi), %rcx
-        movq	224(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 216(%rdi)
-        sbbq	%rcx, %rax
-        movq	232(%rsi), %rdx
-        movq	232(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 224(%rdi)
-        sbbq	%rdx, %rcx
-        movq	240(%rsi), %rax
-        movq	240(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 232(%rdi)
-        sbbq	%rax, %rdx
-        movq	248(%rsi), %rcx
-        movq	248(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 240(%rdi)
-        sbbq	%rcx, %rax
+        movq	184(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	160(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 160(%rdi)
+        movq	168(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 168(%rdi)
+        movq	176(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 176(%rdi)
+        movq	184(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 184(%rdi)
+        sbbq	%rbx, %rbx
+        movq	192(%rsi), %rdx
+        movq	200(%rsi), %rax
+        movq	208(%rsi), %rcx
+        movq	216(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	192(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 192(%rdi)
+        movq	200(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 200(%rdi)
+        movq	208(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 208(%rdi)
+        movq	216(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 216(%rdi)
+        sbbq	%rbx, %rbx
+        movq	224(%rsi), %rdx
+        movq	232(%rsi), %rax
+        movq	240(%rsi), %rcx
+        movq	248(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	224(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 224(%rdi)
+        movq	232(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 232(%rdi)
+        movq	240(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 240(%rdi)
+        movq	248(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 248(%rdi)
+        sbbq	%rbx, %rbx
         movq	256(%rsi), %rdx
-        movq	256(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 248(%rdi)
-        sbbq	%rdx, %rcx
         movq	264(%rsi), %rax
-        movq	264(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 256(%rdi)
-        sbbq	%rax, %rdx
         movq	272(%rsi), %rcx
-        movq	272(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 264(%rdi)
-        sbbq	%rcx, %rax
-        movq	280(%rsi), %rdx
-        movq	280(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 272(%rdi)
-        sbbq	%rdx, %rcx
-        movq	288(%rsi), %rax
-        movq	288(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 280(%rdi)
-        sbbq	%rax, %rdx
-        movq	296(%rsi), %rcx
-        movq	296(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 288(%rdi)
-        sbbq	%rcx, %rax
-        movq	304(%rsi), %rdx
-        movq	304(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 296(%rdi)
-        sbbq	%rdx, %rcx
-        movq	312(%rsi), %rax
-        movq	312(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 304(%rdi)
-        sbbq	%rax, %rdx
-        movq	320(%rsi), %rcx
-        movq	320(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 312(%rdi)
-        sbbq	%rcx, %rax
-        movq	328(%rsi), %rdx
-        movq	328(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 320(%rdi)
-        sbbq	%rdx, %rcx
-        movq	336(%rsi), %rax
-        movq	336(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 328(%rdi)
-        sbbq	%rax, %rdx
-        movq	344(%rsi), %rcx
-        movq	344(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 336(%rdi)
-        sbbq	%rcx, %rax
+        movq	280(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	256(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 256(%rdi)
+        movq	264(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 264(%rdi)
+        movq	272(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 272(%rdi)
+        movq	280(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 280(%rdi)
+        sbbq	%rbx, %rbx
+        movq	288(%rsi), %rdx
+        movq	296(%rsi), %rax
+        movq	304(%rsi), %rcx
+        movq	312(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	288(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 288(%rdi)
+        movq	296(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 296(%rdi)
+        movq	304(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 304(%rdi)
+        movq	312(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 312(%rdi)
+        sbbq	%rbx, %rbx
+        movq	320(%rsi), %rdx
+        movq	328(%rsi), %rax
+        movq	336(%rsi), %rcx
+        movq	344(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	320(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 320(%rdi)
+        movq	328(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 328(%rdi)
+        movq	336(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 336(%rdi)
+        movq	344(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 344(%rdi)
+        sbbq	%rbx, %rbx
         movq	352(%rsi), %rdx
-        movq	352(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 344(%rdi)
-        sbbq	%rdx, %rcx
         movq	360(%rsi), %rax
-        movq	360(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 352(%rdi)
-        sbbq	%rax, %rdx
         movq	368(%rsi), %rcx
-        movq	368(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 360(%rdi)
-        sbbq	%rcx, %rax
-        movq	376(%rsi), %rdx
-        movq	376(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 368(%rdi)
-        sbbq	%rdx, %rcx
-        movq	384(%rsi), %rax
-        movq	384(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 376(%rdi)
-        sbbq	%rax, %rdx
-        movq	392(%rsi), %rcx
-        movq	392(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 384(%rdi)
-        sbbq	%rcx, %rax
-        movq	400(%rsi), %rdx
-        movq	400(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 392(%rdi)
-        sbbq	%rdx, %rcx
-        movq	408(%rsi), %rax
-        movq	408(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 400(%rdi)
-        sbbq	%rax, %rdx
-        movq	416(%rsi), %rcx
-        movq	416(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 408(%rdi)
-        sbbq	%rcx, %rax
-        movq	424(%rsi), %rdx
-        movq	424(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 416(%rdi)
-        sbbq	%rdx, %rcx
-        movq	432(%rsi), %rax
-        movq	432(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 424(%rdi)
-        sbbq	%rax, %rdx
-        movq	440(%rsi), %rcx
-        movq	440(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 432(%rdi)
-        sbbq	%rcx, %rax
+        movq	376(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	352(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 352(%rdi)
+        movq	360(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 360(%rdi)
+        movq	368(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 368(%rdi)
+        movq	376(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 376(%rdi)
+        sbbq	%rbx, %rbx
+        movq	384(%rsi), %rdx
+        movq	392(%rsi), %rax
+        movq	400(%rsi), %rcx
+        movq	408(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	384(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 384(%rdi)
+        movq	392(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 392(%rdi)
+        movq	400(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 400(%rdi)
+        movq	408(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 408(%rdi)
+        sbbq	%rbx, %rbx
+        movq	416(%rsi), %rdx
+        movq	424(%rsi), %rax
+        movq	432(%rsi), %rcx
+        movq	440(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	416(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 416(%rdi)
+        movq	424(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 424(%rdi)
+        movq	432(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 432(%rdi)
+        movq	440(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 440(%rdi)
+        sbbq	%rbx, %rbx
         movq	448(%rsi), %rdx
-        movq	448(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 440(%rdi)
-        sbbq	%rdx, %rcx
         movq	456(%rsi), %rax
-        movq	456(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 448(%rdi)
-        sbbq	%rax, %rdx
         movq	464(%rsi), %rcx
-        movq	464(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 456(%rdi)
-        sbbq	%rcx, %rax
-        movq	472(%rsi), %rdx
-        movq	472(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 464(%rdi)
-        sbbq	%rdx, %rcx
-        movq	480(%rsi), %rax
-        movq	480(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 472(%rdi)
-        sbbq	%rax, %rdx
-        movq	488(%rsi), %rcx
-        movq	488(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 480(%rdi)
-        sbbq	%rcx, %rax
-        movq	496(%rsi), %rdx
-        movq	496(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 488(%rdi)
-        sbbq	%rdx, %rcx
-        movq	504(%rsi), %rax
-        movq	504(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 496(%rdi)
-        sbbq	%rax, %rdx
-        movq	%rdx, 504(%rdi)
+        movq	472(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	448(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 448(%rdi)
+        movq	456(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 456(%rdi)
+        movq	464(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 464(%rdi)
+        movq	472(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 472(%rdi)
+        sbbq	%rbx, %rbx
+        movq	480(%rsi), %rdx
+        movq	488(%rsi), %rax
+        movq	496(%rsi), %rcx
+        movq	504(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	480(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 480(%rdi)
+        movq	488(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 488(%rdi)
+        movq	496(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 496(%rdi)
+        movq	504(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 504(%rdi)
         popq	%rbp
         popq	%rbx
         popq	%r15
@@ -43619,168 +43799,151 @@ WC_ASM_ATT_HIDDEN(_sp_4096_cond_add_avx2_32)
 .p2align	4
 _sp_4096_cond_add_avx2_32:
 #endif /* __APPLE__ */
+        pushq	%r12
         movq	$0x00, %rax
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        addq	%r10, %r8
-        movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	(%rdx), %r8
+        movq	8(%rdx), %r9
+        movq	16(%rdx), %r10
+        movq	24(%rdx), %r11
+        movq	32(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	(%rsi), %r8
         movq	%r8, (%rdi)
-        adcq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
+        adcq	8(%rsi), %r9
         movq	%r9, 8(%rdi)
-        adcq	%r8, %r10
-        movq	24(%rdx), %r9
-        movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
+        adcq	16(%rsi), %r10
         movq	%r10, 16(%rdi)
-        adcq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 24(%rdi)
-        adcq	%r10, %r9
+        adcq	24(%rsi), %r11
+        movq	%r11, 24(%rdi)
+        adcq	32(%rsi), %r12
+        movq	%r12, 32(%rdi)
+        sbbq	%rax, %rax
         movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        adcq	%r8, %r10
         movq	48(%rdx), %r9
-        movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        adcq	%r9, %r8
         movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 48(%rdi)
-        adcq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        adcq	%r8, %r10
-        movq	72(%rdx), %r9
-        movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        adcq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 72(%rdi)
-        adcq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        adcq	%r8, %r10
-        movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        adcq	%r9, %r8
-        movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        adcq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        adcq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
-        adcq	%r9, %r8
-        movq	128(%rdx), %r10
-        movq	128(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	64(%rdx), %r11
+        movq	72(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	40(%rsi), %r8
+        movq	%r8, 40(%rdi)
+        adcq	48(%rsi), %r9
+        movq	%r9, 48(%rdi)
+        adcq	56(%rsi), %r10
+        movq	%r10, 56(%rdi)
+        adcq	64(%rsi), %r11
+        movq	%r11, 64(%rdi)
+        adcq	72(%rsi), %r12
+        movq	%r12, 72(%rdi)
+        sbbq	%rax, %rax
+        movq	80(%rdx), %r8
+        movq	88(%rdx), %r9
+        movq	96(%rdx), %r10
+        movq	104(%rdx), %r11
+        movq	112(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	80(%rsi), %r8
+        movq	%r8, 80(%rdi)
+        adcq	88(%rsi), %r9
+        movq	%r9, 88(%rdi)
+        adcq	96(%rsi), %r10
+        movq	%r10, 96(%rdi)
+        adcq	104(%rsi), %r11
+        movq	%r11, 104(%rdi)
+        adcq	112(%rsi), %r12
+        movq	%r12, 112(%rdi)
+        sbbq	%rax, %rax
+        movq	120(%rdx), %r8
+        movq	128(%rdx), %r9
+        movq	136(%rdx), %r10
+        movq	144(%rdx), %r11
+        movq	152(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	120(%rsi), %r8
         movq	%r8, 120(%rdi)
-        adcq	%r10, %r9
-        movq	136(%rdx), %r8
-        movq	136(%rsi), %r10
-        pextq	%rcx, %r8, %r8
+        adcq	128(%rsi), %r9
         movq	%r9, 128(%rdi)
-        adcq	%r8, %r10
-        movq	144(%rdx), %r9
-        movq	144(%rsi), %r8
-        pextq	%rcx, %r9, %r9
+        adcq	136(%rsi), %r10
         movq	%r10, 136(%rdi)
-        adcq	%r9, %r8
-        movq	152(%rdx), %r10
-        movq	152(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 144(%rdi)
-        adcq	%r10, %r9
+        adcq	144(%rsi), %r11
+        movq	%r11, 144(%rdi)
+        adcq	152(%rsi), %r12
+        movq	%r12, 152(%rdi)
+        sbbq	%rax, %rax
         movq	160(%rdx), %r8
-        movq	160(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 152(%rdi)
-        adcq	%r8, %r10
         movq	168(%rdx), %r9
-        movq	168(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 160(%rdi)
-        adcq	%r9, %r8
         movq	176(%rdx), %r10
-        movq	176(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 168(%rdi)
-        adcq	%r10, %r9
-        movq	184(%rdx), %r8
-        movq	184(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 176(%rdi)
-        adcq	%r8, %r10
-        movq	192(%rdx), %r9
-        movq	192(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 184(%rdi)
-        adcq	%r9, %r8
-        movq	200(%rdx), %r10
-        movq	200(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 192(%rdi)
-        adcq	%r10, %r9
-        movq	208(%rdx), %r8
-        movq	208(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 200(%rdi)
-        adcq	%r8, %r10
-        movq	216(%rdx), %r9
-        movq	216(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 208(%rdi)
-        adcq	%r9, %r8
-        movq	224(%rdx), %r10
-        movq	224(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 216(%rdi)
-        adcq	%r10, %r9
-        movq	232(%rdx), %r8
-        movq	232(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 224(%rdi)
-        adcq	%r8, %r10
-        movq	240(%rdx), %r9
-        movq	240(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 232(%rdi)
-        adcq	%r9, %r8
-        movq	248(%rdx), %r10
-        movq	248(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	184(%rdx), %r11
+        movq	192(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	160(%rsi), %r8
+        movq	%r8, 160(%rdi)
+        adcq	168(%rsi), %r9
+        movq	%r9, 168(%rdi)
+        adcq	176(%rsi), %r10
+        movq	%r10, 176(%rdi)
+        adcq	184(%rsi), %r11
+        movq	%r11, 184(%rdi)
+        adcq	192(%rsi), %r12
+        movq	%r12, 192(%rdi)
+        sbbq	%rax, %rax
+        movq	200(%rdx), %r8
+        movq	208(%rdx), %r9
+        movq	216(%rdx), %r10
+        movq	224(%rdx), %r11
+        movq	232(%rdx), %r12
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        adcq	200(%rsi), %r8
+        movq	%r8, 200(%rdi)
+        adcq	208(%rsi), %r9
+        movq	%r9, 208(%rdi)
+        adcq	216(%rsi), %r10
+        movq	%r10, 216(%rdi)
+        adcq	224(%rsi), %r11
+        movq	%r11, 224(%rdi)
+        adcq	232(%rsi), %r12
+        movq	%r12, 232(%rdi)
+        sbbq	%rax, %rax
+        movq	240(%rdx), %r8
+        movq	248(%rdx), %r9
+        andq	%rcx, %r8
+        andq	%rcx, %r9
+        addq	%rax, %rax
+        adcq	240(%rsi), %r8
         movq	%r8, 240(%rdi)
-        adcq	%r10, %r9
+        adcq	248(%rsi), %r9
         movq	%r9, 248(%rdi)
+        movq	$0x00, %rax
         adcq	$0x00, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_4096_cond_add_avx2_32,.-sp_4096_cond_add_avx2_32
@@ -50658,36 +50821,37 @@ L_mont_loop_order_avx2_6:
         negq	%r13
         movq	%rdi, %rax
         addq	$48, %rdi
-        movq	(%rsi), %r8
-        movq	%r12, %rdx
-        pextq	%r13, %r8, %r8
-        subq	%r8, %rdx
-        movq	8(%rsi), %r8
-        movq	8(%rdi), %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rdx, (%rax)
-        sbbq	%r8, %rcx
-        movq	16(%rsi), %rdx
-        movq	16(%rdi), %r8
-        pextq	%r13, %rdx, %rdx
-        movq	%rcx, 8(%rax)
-        sbbq	%rdx, %r8
-        movq	24(%rsi), %rcx
-        movq	24(%rdi), %rdx
-        pextq	%r13, %rcx, %rcx
-        movq	%r8, 16(%rax)
-        sbbq	%rcx, %rdx
-        movq	32(%rsi), %r8
-        movq	32(%rdi), %rcx
-        pextq	%r13, %r8, %r8
-        movq	%rdx, 24(%rax)
-        sbbq	%r8, %rcx
-        movq	40(%rsi), %rdx
-        movq	40(%rdi), %r8
-        pextq	%r13, %rdx, %rdx
-        movq	%rcx, 32(%rax)
-        sbbq	%rdx, %r8
-        movq	%r8, 40(%rax)
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rcx
+        movq	16(%rsi), %r8
+        movq	24(%rsi), %r9
+        andq	%r13, %rdx
+        andq	%r13, %rcx
+        andq	%r13, %r8
+        andq	%r13, %r9
+        subq	%rdx, %r12
+        movq	%r12, (%rax)
+        movq	8(%rdi), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 8(%rax)
+        movq	16(%rdi), %r10
+        sbbq	%r8, %r10
+        movq	%r10, 16(%rax)
+        movq	24(%rdi), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 24(%rax)
+        sbbq	%r11, %r11
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rcx
+        andq	%r13, %rdx
+        andq	%r13, %rcx
+        addq	%r11, %r11
+        movq	32(%rdi), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 32(%rax)
+        movq	40(%rdi), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 40(%rax)
         popq	%r13
         popq	%r12
         repz retq
@@ -50719,37 +50883,41 @@ WC_ASM_ATT_HIDDEN(_sp_384_cond_sub_avx2_6)
 .p2align	4
 _sp_384_cond_sub_avx2_6:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	%r10, 40(%rdi)
         sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
+        sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_384_cond_sub_avx2_6,.-sp_384_cond_sub_avx2_6
@@ -50777,40 +50945,35 @@ WC_ASM_ATT_HIDDEN(_sp_384_mont_div2_avx2_6)
 _sp_384_mont_div2_avx2_6:
 #endif /* __APPLE__ */
         movq	(%rsi), %r11
-        xorq	%r10, %r10
-        movq	%r11, %r8
         andq	$0x01, %r11
         negq	%r11
         movq	(%rdx), %rax
         movq	8(%rdx), %rcx
-        movq	(%rsi), %r8
-        movq	8(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        addq	%rax, %r8
-        adcq	%rcx, %r9
-        movq	%r8, (%rdi)
-        movq	%r9, 8(%rdi)
-        movq	16(%rdx), %rax
-        movq	24(%rdx), %rcx
-        movq	16(%rsi), %r8
-        movq	24(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
+        movq	16(%rdx), %r8
+        movq	24(%rdx), %r9
+        andq	%r11, %rax
+        andq	%r11, %rcx
+        andq	%r11, %r8
+        andq	%r11, %r9
+        addq	(%rsi), %rax
+        movq	%rax, (%rdi)
+        adcq	8(%rsi), %rcx
+        movq	%rcx, 8(%rdi)
+        adcq	16(%rsi), %r8
         movq	%r8, 16(%rdi)
+        adcq	24(%rsi), %r9
         movq	%r9, 24(%rdi)
+        sbbq	%r10, %r10
         movq	32(%rdx), %rax
         movq	40(%rdx), %rcx
-        movq	32(%rsi), %r8
-        movq	40(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
-        movq	%r8, 32(%rdi)
-        movq	%r9, 40(%rdi)
+        andq	%r11, %rax
+        andq	%r11, %rcx
+        addq	%r10, %r10
+        adcq	32(%rsi), %rax
+        movq	%rax, 32(%rdi)
+        adcq	40(%rsi), %rcx
+        movq	%rcx, 40(%rdi)
+        movq	$0x00, %r10
         adcq	$0x00, %r10
         movq	(%rdi), %r8
         movq	8(%rdi), %r9
@@ -57267,52 +57430,58 @@ WC_ASM_ATT_HIDDEN(_sp_521_cond_sub_avx2_9)
 .p2align	4
 _sp_521_cond_sub_avx2_9:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	48(%rdx), %r9
-        movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        sbbq	%r9, %r8
-        movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 48(%rdi)
-        sbbq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        sbbq	%r8, %r10
-        movq	%r10, 64(%rdi)
         sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        movq	48(%rdx), %r11
+        movq	56(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
+        movq	48(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 48(%rdi)
+        movq	56(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 56(%rdi)
+        sbbq	%rax, %rax
+        movq	64(%rdx), %r9
+        andq	%rcx, %r9
+        addq	%rax, %rax
+        movq	64(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 64(%rdi)
+        sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_521_cond_sub_avx2_9,.-sp_521_cond_sub_avx2_9
@@ -57583,51 +57752,55 @@ L_521_mont_reduce_order_avx2_9_loop:
         movq	64(%rdi), %rbp
         shrq	$9, %rbp
         negq	%rbp
-        movq	(%rsi), %rcx
-        movq	(%rdi), %rdx
-        pextq	%rbp, %rcx, %rcx
-        subq	%rcx, %rdx
-        movq	8(%rsi), %rcx
-        movq	8(%rdi), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, (%rdi)
-        sbbq	%rcx, %rax
-        movq	16(%rsi), %rdx
-        movq	16(%rdi), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 8(%rdi)
-        sbbq	%rdx, %rcx
-        movq	24(%rsi), %rax
-        movq	24(%rdi), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 16(%rdi)
-        sbbq	%rax, %rdx
-        movq	32(%rsi), %rcx
-        movq	32(%rdi), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 24(%rdi)
-        sbbq	%rcx, %rax
-        movq	40(%rsi), %rdx
-        movq	40(%rdi), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 32(%rdi)
-        sbbq	%rdx, %rcx
-        movq	48(%rsi), %rax
-        movq	48(%rdi), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 40(%rdi)
-        sbbq	%rax, %rdx
-        movq	56(%rsi), %rcx
-        movq	56(%rdi), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 48(%rdi)
-        sbbq	%rcx, %rax
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rax
+        movq	16(%rsi), %rcx
+        movq	24(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        movq	(%rdi), %r11
+        subq	%rdx, %r11
+        movq	%r11, (%rdi)
+        movq	8(%rdi), %r11
+        sbbq	%rax, %r11
+        movq	%r11, 8(%rdi)
+        movq	16(%rdi), %r11
+        sbbq	%rcx, %r11
+        movq	%r11, 16(%rdi)
+        movq	24(%rdi), %r11
+        sbbq	%r9, %r11
+        movq	%r11, 24(%rdi)
+        sbbq	%rbx, %rbx
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rax
+        movq	48(%rsi), %rcx
+        movq	56(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	32(%rdi), %r11
+        sbbq	%rdx, %r11
+        movq	%r11, 32(%rdi)
+        movq	40(%rdi), %r11
+        sbbq	%rax, %r11
+        movq	%r11, 40(%rdi)
+        movq	48(%rdi), %r11
+        sbbq	%rcx, %r11
+        movq	%r11, 48(%rdi)
+        movq	56(%rdi), %r11
+        sbbq	%r9, %r11
+        movq	%r11, 56(%rdi)
+        sbbq	%rbx, %rbx
         movq	64(%rsi), %rdx
-        movq	64(%rdi), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 56(%rdi)
-        sbbq	%rdx, %rcx
-        movq	%rcx, 64(%rdi)
+        andq	%rbp, %rdx
+        addq	%rbx, %rbx
+        movq	64(%rdi), %r11
+        sbbq	%rdx, %r11
+        movq	%r11, 64(%rdi)
         popq	%rbp
         popq	%rbx
         popq	%r15
@@ -65008,87 +65181,95 @@ WC_ASM_ATT_HIDDEN(_sp_1024_cond_sub_avx2_16)
 .p2align	4
 _sp_1024_cond_sub_avx2_16:
 #endif /* __APPLE__ */
-        movq	(%rdx), %r10
-        movq	(%rsi), %r8
-        pextq	%rcx, %r10, %r10
-        subq	%r10, %r8
+        pushq	%r12
+        movq	(%rdx), %r9
         movq	8(%rdx), %r10
-        movq	8(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        movq	16(%rdx), %r11
+        movq	24(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        movq	(%rsi), %r8
+        subq	%r9, %r8
         movq	%r8, (%rdi)
-        sbbq	%r10, %r9
-        movq	16(%rdx), %r8
-        movq	16(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 8(%rdi)
-        sbbq	%r8, %r10
-        movq	24(%rdx), %r9
+        movq	8(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 8(%rdi)
+        movq	16(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 16(%rdi)
         movq	24(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 16(%rdi)
-        sbbq	%r9, %r8
-        movq	32(%rdx), %r10
-        movq	32(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r12, %r8
         movq	%r8, 24(%rdi)
-        sbbq	%r10, %r9
-        movq	40(%rdx), %r8
-        movq	40(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 32(%rdi)
-        sbbq	%r8, %r10
-        movq	48(%rdx), %r9
+        sbbq	%rax, %rax
+        movq	32(%rdx), %r9
+        movq	40(%rdx), %r10
+        movq	48(%rdx), %r11
+        movq	56(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	32(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 32(%rdi)
+        movq	40(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 40(%rdi)
         movq	48(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 40(%rdi)
-        sbbq	%r9, %r8
-        movq	56(%rdx), %r10
-        movq	56(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r11, %r8
         movq	%r8, 48(%rdi)
-        sbbq	%r10, %r9
-        movq	64(%rdx), %r8
-        movq	64(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 56(%rdi)
-        sbbq	%r8, %r10
-        movq	72(%rdx), %r9
+        movq	56(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 56(%rdi)
+        sbbq	%rax, %rax
+        movq	64(%rdx), %r9
+        movq	72(%rdx), %r10
+        movq	80(%rdx), %r11
+        movq	88(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	64(%rsi), %r8
+        sbbq	%r9, %r8
+        movq	%r8, 64(%rdi)
         movq	72(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 64(%rdi)
-        sbbq	%r9, %r8
-        movq	80(%rdx), %r10
-        movq	80(%rsi), %r9
-        pextq	%rcx, %r10, %r10
+        sbbq	%r10, %r8
         movq	%r8, 72(%rdi)
-        sbbq	%r10, %r9
-        movq	88(%rdx), %r8
-        movq	88(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 80(%rdi)
-        sbbq	%r8, %r10
+        movq	80(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 80(%rdi)
+        movq	88(%rsi), %r8
+        sbbq	%r12, %r8
+        movq	%r8, 88(%rdi)
+        sbbq	%rax, %rax
         movq	96(%rdx), %r9
-        movq	96(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 88(%rdi)
-        sbbq	%r9, %r8
         movq	104(%rdx), %r10
-        movq	104(%rsi), %r9
-        pextq	%rcx, %r10, %r10
-        movq	%r8, 96(%rdi)
-        sbbq	%r10, %r9
-        movq	112(%rdx), %r8
-        movq	112(%rsi), %r10
-        pextq	%rcx, %r8, %r8
-        movq	%r9, 104(%rdi)
-        sbbq	%r8, %r10
-        movq	120(%rdx), %r9
-        movq	120(%rsi), %r8
-        pextq	%rcx, %r9, %r9
-        movq	%r10, 112(%rdi)
+        movq	112(%rdx), %r11
+        movq	120(%rdx), %r12
+        andq	%rcx, %r9
+        andq	%rcx, %r10
+        andq	%rcx, %r11
+        andq	%rcx, %r12
+        addq	%rax, %rax
+        movq	96(%rsi), %r8
         sbbq	%r9, %r8
+        movq	%r8, 96(%rdi)
+        movq	104(%rsi), %r8
+        sbbq	%r10, %r8
+        movq	%r8, 104(%rdi)
+        movq	112(%rsi), %r8
+        sbbq	%r11, %r8
+        movq	%r8, 112(%rdi)
+        movq	120(%rsi), %r8
+        sbbq	%r12, %r8
         movq	%r8, 120(%rdi)
         sbbq	%rax, %rax
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_1024_cond_sub_avx2_16,.-sp_1024_cond_sub_avx2_16
@@ -67279,86 +67460,88 @@ L_1024_mont_reduce_avx2_16_loop:
         negq	%rbp
         orq	%rax, %rbp
         subq	$0x80, %rdi
-        movq	(%rsi), %rcx
-        movq	%r12, %rdx
-        pextq	%rbp, %rcx, %rcx
-        subq	%rcx, %rdx
-        movq	8(%rsi), %rcx
-        movq	%r13, %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, (%rdi)
-        sbbq	%rcx, %rax
-        movq	16(%rsi), %rdx
-        movq	%r14, %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 8(%rdi)
-        sbbq	%rdx, %rcx
-        movq	24(%rsi), %rax
-        movq	%r15, %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 16(%rdi)
-        sbbq	%rax, %rdx
-        movq	32(%rsi), %rcx
-        movq	32(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 24(%rdi)
-        sbbq	%rcx, %rax
-        movq	40(%rsi), %rdx
-        movq	40(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 32(%rdi)
-        sbbq	%rdx, %rcx
-        movq	48(%rsi), %rax
-        movq	48(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 40(%rdi)
-        sbbq	%rax, %rdx
-        movq	56(%rsi), %rcx
-        movq	56(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 48(%rdi)
-        sbbq	%rcx, %rax
+        movq	(%rsi), %rdx
+        movq	8(%rsi), %rax
+        movq	16(%rsi), %rcx
+        movq	24(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        subq	%rdx, %r12
+        movq	%r12, (%rdi)
+        sbbq	%rax, %r13
+        movq	%r13, 8(%rdi)
+        sbbq	%rcx, %r14
+        movq	%r14, 16(%rdi)
+        sbbq	%r9, %r15
+        movq	%r15, 24(%rdi)
+        sbbq	%rbx, %rbx
+        movq	32(%rsi), %rdx
+        movq	40(%rsi), %rax
+        movq	48(%rsi), %rcx
+        movq	56(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	32(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 32(%rdi)
+        movq	40(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 40(%rdi)
+        movq	48(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 48(%rdi)
+        movq	56(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 56(%rdi)
+        sbbq	%rbx, %rbx
         movq	64(%rsi), %rdx
-        movq	64(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 56(%rdi)
-        sbbq	%rdx, %rcx
         movq	72(%rsi), %rax
-        movq	72(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 64(%rdi)
-        sbbq	%rax, %rdx
         movq	80(%rsi), %rcx
-        movq	80(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 72(%rdi)
-        sbbq	%rcx, %rax
-        movq	88(%rsi), %rdx
-        movq	88(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 80(%rdi)
-        sbbq	%rdx, %rcx
-        movq	96(%rsi), %rax
-        movq	96(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 88(%rdi)
-        sbbq	%rax, %rdx
-        movq	104(%rsi), %rcx
-        movq	104(%r8), %rax
-        pextq	%rbp, %rcx, %rcx
-        movq	%rdx, 96(%rdi)
-        sbbq	%rcx, %rax
-        movq	112(%rsi), %rdx
-        movq	112(%r8), %rcx
-        pextq	%rbp, %rdx, %rdx
-        movq	%rax, 104(%rdi)
-        sbbq	%rdx, %rcx
-        movq	120(%rsi), %rax
-        movq	120(%r8), %rdx
-        pextq	%rbp, %rax, %rax
-        movq	%rcx, 112(%rdi)
-        sbbq	%rax, %rdx
-        movq	%rdx, 120(%rdi)
+        movq	88(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	64(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 64(%rdi)
+        movq	72(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 72(%rdi)
+        movq	80(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 80(%rdi)
+        movq	88(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 88(%rdi)
+        sbbq	%rbx, %rbx
+        movq	96(%rsi), %rdx
+        movq	104(%rsi), %rax
+        movq	112(%rsi), %rcx
+        movq	120(%rsi), %r9
+        andq	%rbp, %rdx
+        andq	%rbp, %rax
+        andq	%rbp, %rcx
+        andq	%rbp, %r9
+        addq	%rbx, %rbx
+        movq	96(%r8), %r10
+        sbbq	%rdx, %r10
+        movq	%r10, 96(%rdi)
+        movq	104(%r8), %r10
+        sbbq	%rax, %r10
+        movq	%r10, 104(%rdi)
+        movq	112(%r8), %r10
+        sbbq	%rcx, %r10
+        movq	%r10, 112(%rdi)
+        movq	120(%r8), %r10
+        sbbq	%r9, %r10
+        movq	%r10, 120(%rdi)
         popq	%rbp
         popq	%rbx
         popq	%r15
@@ -67392,6 +67575,7 @@ WC_ASM_ATT_HIDDEN(_sp_1024_mont_add_avx2_16)
 .p2align	4
 _sp_1024_mont_add_avx2_16:
 #endif /* __APPLE__ */
+        pushq	%r12
         movq	(%rsi), %rax
         movq	8(%rsi), %r8
         movq	16(%rsi), %r9
@@ -67446,86 +67630,97 @@ _sp_1024_mont_add_avx2_16:
         subq	%r10, %r9
         sbbq	%r9, %r9
         orq	%r9, %r11
-        movq	(%rcx), %r9
-        movq	8(%rcx), %r10
+        movq	(%rcx), %r8
+        movq	8(%rcx), %r9
+        movq	16(%rcx), %r10
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
         movq	(%rdi), %rax
-        movq	8(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        subq	%r9, %rax
-        sbbq	%r10, %r8
+        subq	%r8, %rax
         movq	%rax, (%rdi)
-        movq	%r8, 8(%rdi)
-        movq	16(%rcx), %r9
-        movq	24(%rcx), %r10
-        movq	16(%rdi), %rax
-        movq	24(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
+        movq	8(%rdi), %rax
         sbbq	%r9, %rax
-        sbbq	%r10, %r8
+        movq	%rax, 8(%rdi)
+        movq	16(%rdi), %rax
+        sbbq	%r10, %rax
         movq	%rax, 16(%rdi)
-        movq	%r8, 24(%rdi)
+        sbbq	%r12, %r12
+        movq	24(%rcx), %r8
         movq	32(%rcx), %r9
         movq	40(%rcx), %r10
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	%r12, %r12
+        movq	24(%rdi), %rax
+        sbbq	%r8, %rax
+        movq	%rax, 24(%rdi)
         movq	32(%rdi), %rax
-        movq	40(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
         sbbq	%r9, %rax
-        sbbq	%r10, %r8
         movq	%rax, 32(%rdi)
-        movq	%r8, 40(%rdi)
-        movq	48(%rcx), %r9
-        movq	56(%rcx), %r10
+        movq	40(%rdi), %rax
+        sbbq	%r10, %rax
+        movq	%rax, 40(%rdi)
+        sbbq	%r12, %r12
+        movq	48(%rcx), %r8
+        movq	56(%rcx), %r9
+        movq	64(%rcx), %r10
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	%r12, %r12
         movq	48(%rdi), %rax
-        movq	56(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        sbbq	%r9, %rax
-        sbbq	%r10, %r8
+        sbbq	%r8, %rax
         movq	%rax, 48(%rdi)
-        movq	%r8, 56(%rdi)
-        movq	64(%rcx), %r9
-        movq	72(%rcx), %r10
-        movq	64(%rdi), %rax
-        movq	72(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
+        movq	56(%rdi), %rax
         sbbq	%r9, %rax
-        sbbq	%r10, %r8
+        movq	%rax, 56(%rdi)
+        movq	64(%rdi), %rax
+        sbbq	%r10, %rax
         movq	%rax, 64(%rdi)
-        movq	%r8, 72(%rdi)
+        sbbq	%r12, %r12
+        movq	72(%rcx), %r8
         movq	80(%rcx), %r9
         movq	88(%rcx), %r10
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	%r12, %r12
+        movq	72(%rdi), %rax
+        sbbq	%r8, %rax
+        movq	%rax, 72(%rdi)
         movq	80(%rdi), %rax
-        movq	88(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
         sbbq	%r9, %rax
-        sbbq	%r10, %r8
         movq	%rax, 80(%rdi)
-        movq	%r8, 88(%rdi)
-        movq	96(%rcx), %r9
-        movq	104(%rcx), %r10
+        movq	88(%rdi), %rax
+        sbbq	%r10, %rax
+        movq	%rax, 88(%rdi)
+        sbbq	%r12, %r12
+        movq	96(%rcx), %r8
+        movq	104(%rcx), %r9
+        movq	112(%rcx), %r10
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	%r12, %r12
         movq	96(%rdi), %rax
-        movq	104(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        sbbq	%r9, %rax
-        sbbq	%r10, %r8
+        sbbq	%r8, %rax
         movq	%rax, 96(%rdi)
-        movq	%r8, 104(%rdi)
-        movq	112(%rcx), %r9
-        movq	120(%rcx), %r10
-        movq	112(%rdi), %rax
-        movq	120(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
+        movq	104(%rdi), %rax
         sbbq	%r9, %rax
-        sbbq	%r10, %r8
+        movq	%rax, 104(%rdi)
+        movq	112(%rdi), %rax
+        sbbq	%r10, %rax
         movq	%rax, 112(%rdi)
-        movq	%r8, 120(%rdi)
+        sbbq	%r12, %r12
+        movq	120(%rcx), %r8
+        andq	%r11, %r8
+        addq	%r12, %r12
+        movq	120(%rdi), %rax
+        sbbq	%r8, %rax
+        movq	%rax, 120(%rdi)
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_1024_mont_add_avx2_16,.-sp_1024_mont_add_avx2_16
@@ -67606,86 +67801,96 @@ _sp_1024_mont_dbl_avx2_16:
         subq	%r9, %r8
         sbbq	%r8, %r8
         orq	%r8, %r10
-        movq	(%rdx), %r8
-        movq	8(%rdx), %r9
+        movq	(%rdx), %rcx
+        movq	8(%rdx), %r8
+        movq	16(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
         movq	(%rdi), %rax
-        movq	8(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        subq	%r8, %rax
-        sbbq	%r9, %rcx
+        subq	%rcx, %rax
         movq	%rax, (%rdi)
-        movq	%rcx, 8(%rdi)
-        movq	16(%rdx), %r8
-        movq	24(%rdx), %r9
-        movq	16(%rdi), %rax
-        movq	24(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	8(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 8(%rdi)
+        movq	16(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 16(%rdi)
-        movq	%rcx, 24(%rdi)
+        sbbq	%r11, %r11
+        movq	24(%rdx), %rcx
         movq	32(%rdx), %r8
         movq	40(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
+        movq	24(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 24(%rdi)
         movq	32(%rdi), %rax
-        movq	40(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
         movq	%rax, 32(%rdi)
-        movq	%rcx, 40(%rdi)
-        movq	48(%rdx), %r8
-        movq	56(%rdx), %r9
+        movq	40(%rdi), %rax
+        sbbq	%r9, %rax
+        movq	%rax, 40(%rdi)
+        sbbq	%r11, %r11
+        movq	48(%rdx), %rcx
+        movq	56(%rdx), %r8
+        movq	64(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
         movq	48(%rdi), %rax
-        movq	56(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        sbbq	%rcx, %rax
         movq	%rax, 48(%rdi)
-        movq	%rcx, 56(%rdi)
-        movq	64(%rdx), %r8
-        movq	72(%rdx), %r9
-        movq	64(%rdi), %rax
-        movq	72(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	56(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 56(%rdi)
+        movq	64(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 64(%rdi)
-        movq	%rcx, 72(%rdi)
+        sbbq	%r11, %r11
+        movq	72(%rdx), %rcx
         movq	80(%rdx), %r8
         movq	88(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
+        movq	72(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 72(%rdi)
         movq	80(%rdi), %rax
-        movq	88(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
         movq	%rax, 80(%rdi)
-        movq	%rcx, 88(%rdi)
-        movq	96(%rdx), %r8
-        movq	104(%rdx), %r9
+        movq	88(%rdi), %rax
+        sbbq	%r9, %rax
+        movq	%rax, 88(%rdi)
+        sbbq	%r11, %r11
+        movq	96(%rdx), %rcx
+        movq	104(%rdx), %r8
+        movq	112(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
         movq	96(%rdi), %rax
-        movq	104(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        sbbq	%rcx, %rax
         movq	%rax, 96(%rdi)
-        movq	%rcx, 104(%rdi)
-        movq	112(%rdx), %r8
-        movq	120(%rdx), %r9
-        movq	112(%rdi), %rax
-        movq	120(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	104(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 104(%rdi)
+        movq	112(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 112(%rdi)
-        movq	%rcx, 120(%rdi)
+        sbbq	%r11, %r11
+        movq	120(%rdx), %rcx
+        andq	%r10, %rcx
+        addq	%r11, %r11
+        movq	120(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 120(%rdi)
         repz retq
 #ifndef __APPLE__
 .size	sp_1024_mont_dbl_avx2_16,.-sp_1024_mont_dbl_avx2_16
@@ -67766,86 +67971,96 @@ _sp_1024_mont_tpl_avx2_16:
         subq	%r9, %r8
         sbbq	%r8, %r8
         orq	%r8, %r10
-        movq	(%rdx), %r8
-        movq	8(%rdx), %r9
+        movq	(%rdx), %rcx
+        movq	8(%rdx), %r8
+        movq	16(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
         movq	(%rdi), %rax
-        movq	8(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        subq	%r8, %rax
-        sbbq	%r9, %rcx
+        subq	%rcx, %rax
         movq	%rax, (%rdi)
-        movq	%rcx, 8(%rdi)
-        movq	16(%rdx), %r8
-        movq	24(%rdx), %r9
-        movq	16(%rdi), %rax
-        movq	24(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	8(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 8(%rdi)
+        movq	16(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 16(%rdi)
-        movq	%rcx, 24(%rdi)
+        sbbq	%r11, %r11
+        movq	24(%rdx), %rcx
         movq	32(%rdx), %r8
         movq	40(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
+        movq	24(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 24(%rdi)
         movq	32(%rdi), %rax
-        movq	40(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
         movq	%rax, 32(%rdi)
-        movq	%rcx, 40(%rdi)
-        movq	48(%rdx), %r8
-        movq	56(%rdx), %r9
+        movq	40(%rdi), %rax
+        sbbq	%r9, %rax
+        movq	%rax, 40(%rdi)
+        sbbq	%r11, %r11
+        movq	48(%rdx), %rcx
+        movq	56(%rdx), %r8
+        movq	64(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
         movq	48(%rdi), %rax
-        movq	56(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        sbbq	%rcx, %rax
         movq	%rax, 48(%rdi)
-        movq	%rcx, 56(%rdi)
-        movq	64(%rdx), %r8
-        movq	72(%rdx), %r9
-        movq	64(%rdi), %rax
-        movq	72(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	56(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 56(%rdi)
+        movq	64(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 64(%rdi)
-        movq	%rcx, 72(%rdi)
+        sbbq	%r11, %r11
+        movq	72(%rdx), %rcx
         movq	80(%rdx), %r8
         movq	88(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
+        movq	72(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 72(%rdi)
         movq	80(%rdi), %rax
-        movq	88(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
         movq	%rax, 80(%rdi)
-        movq	%rcx, 88(%rdi)
-        movq	96(%rdx), %r8
-        movq	104(%rdx), %r9
+        movq	88(%rdi), %rax
+        sbbq	%r9, %rax
+        movq	%rax, 88(%rdi)
+        sbbq	%r11, %r11
+        movq	96(%rdx), %rcx
+        movq	104(%rdx), %r8
+        movq	112(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
         movq	96(%rdi), %rax
-        movq	104(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        sbbq	%rcx, %rax
         movq	%rax, 96(%rdi)
-        movq	%rcx, 104(%rdi)
-        movq	112(%rdx), %r8
-        movq	120(%rdx), %r9
-        movq	112(%rdi), %rax
-        movq	120(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	104(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 104(%rdi)
+        movq	112(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 112(%rdi)
-        movq	%rcx, 120(%rdi)
+        sbbq	%r11, %r11
+        movq	120(%rdx), %rcx
+        andq	%r10, %rcx
+        addq	%r11, %r11
+        movq	120(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 120(%rdi)
         movq	(%rdi), %rax
         movq	8(%rdi), %rcx
         movq	16(%rdi), %r8
@@ -67900,86 +68115,96 @@ _sp_1024_mont_tpl_avx2_16:
         subq	%r9, %r8
         sbbq	%r8, %r8
         orq	%r8, %r10
-        movq	(%rdx), %r8
-        movq	8(%rdx), %r9
+        movq	(%rdx), %rcx
+        movq	8(%rdx), %r8
+        movq	16(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
         movq	(%rdi), %rax
-        movq	8(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        subq	%r8, %rax
-        sbbq	%r9, %rcx
+        subq	%rcx, %rax
         movq	%rax, (%rdi)
-        movq	%rcx, 8(%rdi)
-        movq	16(%rdx), %r8
-        movq	24(%rdx), %r9
-        movq	16(%rdi), %rax
-        movq	24(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	8(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 8(%rdi)
+        movq	16(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 16(%rdi)
-        movq	%rcx, 24(%rdi)
+        sbbq	%r11, %r11
+        movq	24(%rdx), %rcx
         movq	32(%rdx), %r8
         movq	40(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
+        movq	24(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 24(%rdi)
         movq	32(%rdi), %rax
-        movq	40(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
         movq	%rax, 32(%rdi)
-        movq	%rcx, 40(%rdi)
-        movq	48(%rdx), %r8
-        movq	56(%rdx), %r9
+        movq	40(%rdi), %rax
+        sbbq	%r9, %rax
+        movq	%rax, 40(%rdi)
+        sbbq	%r11, %r11
+        movq	48(%rdx), %rcx
+        movq	56(%rdx), %r8
+        movq	64(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
         movq	48(%rdi), %rax
-        movq	56(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        sbbq	%rcx, %rax
         movq	%rax, 48(%rdi)
-        movq	%rcx, 56(%rdi)
-        movq	64(%rdx), %r8
-        movq	72(%rdx), %r9
-        movq	64(%rdi), %rax
-        movq	72(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	56(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 56(%rdi)
+        movq	64(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 64(%rdi)
-        movq	%rcx, 72(%rdi)
+        sbbq	%r11, %r11
+        movq	72(%rdx), %rcx
         movq	80(%rdx), %r8
         movq	88(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
+        movq	72(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 72(%rdi)
         movq	80(%rdi), %rax
-        movq	88(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
         movq	%rax, 80(%rdi)
-        movq	%rcx, 88(%rdi)
-        movq	96(%rdx), %r8
-        movq	104(%rdx), %r9
+        movq	88(%rdi), %rax
+        sbbq	%r9, %rax
+        movq	%rax, 88(%rdi)
+        sbbq	%r11, %r11
+        movq	96(%rdx), %rcx
+        movq	104(%rdx), %r8
+        movq	112(%rdx), %r9
+        andq	%r10, %rcx
+        andq	%r10, %r8
+        andq	%r10, %r9
+        addq	%r11, %r11
         movq	96(%rdi), %rax
-        movq	104(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
-        sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        sbbq	%rcx, %rax
         movq	%rax, 96(%rdi)
-        movq	%rcx, 104(%rdi)
-        movq	112(%rdx), %r8
-        movq	120(%rdx), %r9
-        movq	112(%rdi), %rax
-        movq	120(%rdi), %rcx
-        pextq	%r10, %r8, %r8
-        pextq	%r10, %r9, %r9
+        movq	104(%rdi), %rax
         sbbq	%r8, %rax
-        sbbq	%r9, %rcx
+        movq	%rax, 104(%rdi)
+        movq	112(%rdi), %rax
+        sbbq	%r9, %rax
         movq	%rax, 112(%rdi)
-        movq	%rcx, 120(%rdi)
+        sbbq	%r11, %r11
+        movq	120(%rdx), %rcx
+        andq	%r10, %rcx
+        addq	%r11, %r11
+        movq	120(%rdi), %rax
+        sbbq	%rcx, %rax
+        movq	%rax, 120(%rdi)
         repz retq
 #ifndef __APPLE__
 .size	sp_1024_mont_tpl_avx2_16,.-sp_1024_mont_tpl_avx2_16
@@ -68007,6 +68232,7 @@ WC_ASM_ATT_HIDDEN(_sp_1024_mont_sub_avx2_16)
 .p2align	4
 _sp_1024_mont_sub_avx2_16:
 #endif /* __APPLE__ */
+        pushq	%r12
         movq	(%rsi), %rax
         movq	8(%rsi), %r8
         movq	16(%rsi), %r9
@@ -68057,86 +68283,77 @@ _sp_1024_mont_sub_avx2_16:
         movq	%r9, 112(%rdi)
         movq	%r10, 120(%rdi)
         sbbq	$0x00, %r11
-        movq	(%rcx), %r9
-        movq	8(%rcx), %r10
-        movq	(%rdi), %rax
-        movq	8(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        addq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, (%rdi)
-        movq	%r8, 8(%rdi)
+        movq	(%rcx), %rax
+        movq	8(%rcx), %r8
         movq	16(%rcx), %r9
         movq	24(%rcx), %r10
-        movq	16(%rdi), %rax
-        movq	24(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        adcq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, 16(%rdi)
-        movq	%r8, 24(%rdi)
-        movq	32(%rcx), %r9
-        movq	40(%rcx), %r10
-        movq	32(%rdi), %rax
-        movq	40(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        adcq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, 32(%rdi)
-        movq	%r8, 40(%rdi)
+        andq	%r11, %rax
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	(%rdi), %rax
+        movq	%rax, (%rdi)
+        adcq	8(%rdi), %r8
+        movq	%r8, 8(%rdi)
+        adcq	16(%rdi), %r9
+        movq	%r9, 16(%rdi)
+        adcq	24(%rdi), %r10
+        movq	%r10, 24(%rdi)
+        sbbq	%r12, %r12
+        movq	32(%rcx), %rax
+        movq	40(%rcx), %r8
         movq	48(%rcx), %r9
         movq	56(%rcx), %r10
-        movq	48(%rdi), %rax
-        movq	56(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        adcq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, 48(%rdi)
-        movq	%r8, 56(%rdi)
-        movq	64(%rcx), %r9
-        movq	72(%rcx), %r10
-        movq	64(%rdi), %rax
-        movq	72(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        adcq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, 64(%rdi)
-        movq	%r8, 72(%rdi)
+        andq	%r11, %rax
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	%r12, %r12
+        adcq	32(%rdi), %rax
+        movq	%rax, 32(%rdi)
+        adcq	40(%rdi), %r8
+        movq	%r8, 40(%rdi)
+        adcq	48(%rdi), %r9
+        movq	%r9, 48(%rdi)
+        adcq	56(%rdi), %r10
+        movq	%r10, 56(%rdi)
+        sbbq	%r12, %r12
+        movq	64(%rcx), %rax
+        movq	72(%rcx), %r8
         movq	80(%rcx), %r9
         movq	88(%rcx), %r10
-        movq	80(%rdi), %rax
-        movq	88(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        adcq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, 80(%rdi)
-        movq	%r8, 88(%rdi)
-        movq	96(%rcx), %r9
-        movq	104(%rcx), %r10
-        movq	96(%rdi), %rax
-        movq	104(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        adcq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, 96(%rdi)
-        movq	%r8, 104(%rdi)
+        andq	%r11, %rax
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	%r12, %r12
+        adcq	64(%rdi), %rax
+        movq	%rax, 64(%rdi)
+        adcq	72(%rdi), %r8
+        movq	%r8, 72(%rdi)
+        adcq	80(%rdi), %r9
+        movq	%r9, 80(%rdi)
+        adcq	88(%rdi), %r10
+        movq	%r10, 88(%rdi)
+        sbbq	%r12, %r12
+        movq	96(%rcx), %rax
+        movq	104(%rcx), %r8
         movq	112(%rcx), %r9
         movq	120(%rcx), %r10
-        movq	112(%rdi), %rax
-        movq	120(%rdi), %r8
-        pextq	%r11, %r9, %r9
-        pextq	%r11, %r10, %r10
-        adcq	%r9, %rax
-        adcq	%r10, %r8
-        movq	%rax, 112(%rdi)
-        movq	%r8, 120(%rdi)
+        andq	%r11, %rax
+        andq	%r11, %r8
+        andq	%r11, %r9
+        andq	%r11, %r10
+        addq	%r12, %r12
+        adcq	96(%rdi), %rax
+        movq	%rax, 96(%rdi)
+        adcq	104(%rdi), %r8
+        movq	%r8, 104(%rdi)
+        adcq	112(%rdi), %r9
+        movq	%r9, 112(%rdi)
+        adcq	120(%rdi), %r10
+        movq	%r10, 120(%rdi)
+        popq	%r12
         repz retq
 #ifndef __APPLE__
 .size	sp_1024_mont_sub_avx2_16,.-sp_1024_mont_sub_avx2_16
@@ -68164,90 +68381,79 @@ WC_ASM_ATT_HIDDEN(_sp_1024_mont_div2_avx2_16)
 _sp_1024_mont_div2_avx2_16:
 #endif /* __APPLE__ */
         movq	(%rsi), %r11
-        xorq	%r10, %r10
-        movq	%r11, %r8
         andq	$0x01, %r11
         negq	%r11
         movq	(%rdx), %rax
         movq	8(%rdx), %rcx
-        movq	(%rsi), %r8
-        movq	8(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        addq	%rax, %r8
-        adcq	%rcx, %r9
-        movq	%r8, (%rdi)
-        movq	%r9, 8(%rdi)
-        movq	16(%rdx), %rax
-        movq	24(%rdx), %rcx
-        movq	16(%rsi), %r8
-        movq	24(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
+        movq	16(%rdx), %r8
+        movq	24(%rdx), %r9
+        andq	%r11, %rax
+        andq	%r11, %rcx
+        andq	%r11, %r8
+        andq	%r11, %r9
+        addq	(%rsi), %rax
+        movq	%rax, (%rdi)
+        adcq	8(%rsi), %rcx
+        movq	%rcx, 8(%rdi)
+        adcq	16(%rsi), %r8
         movq	%r8, 16(%rdi)
+        adcq	24(%rsi), %r9
         movq	%r9, 24(%rdi)
+        sbbq	%r10, %r10
         movq	32(%rdx), %rax
         movq	40(%rdx), %rcx
-        movq	32(%rsi), %r8
-        movq	40(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
-        movq	%r8, 32(%rdi)
-        movq	%r9, 40(%rdi)
-        movq	48(%rdx), %rax
-        movq	56(%rdx), %rcx
-        movq	48(%rsi), %r8
-        movq	56(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
+        movq	48(%rdx), %r8
+        movq	56(%rdx), %r9
+        andq	%r11, %rax
+        andq	%r11, %rcx
+        andq	%r11, %r8
+        andq	%r11, %r9
+        addq	%r10, %r10
+        adcq	32(%rsi), %rax
+        movq	%rax, 32(%rdi)
+        adcq	40(%rsi), %rcx
+        movq	%rcx, 40(%rdi)
+        adcq	48(%rsi), %r8
         movq	%r8, 48(%rdi)
+        adcq	56(%rsi), %r9
         movq	%r9, 56(%rdi)
+        sbbq	%r10, %r10
         movq	64(%rdx), %rax
         movq	72(%rdx), %rcx
-        movq	64(%rsi), %r8
-        movq	72(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
-        movq	%r8, 64(%rdi)
-        movq	%r9, 72(%rdi)
-        movq	80(%rdx), %rax
-        movq	88(%rdx), %rcx
-        movq	80(%rsi), %r8
-        movq	88(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
+        movq	80(%rdx), %r8
+        movq	88(%rdx), %r9
+        andq	%r11, %rax
+        andq	%r11, %rcx
+        andq	%r11, %r8
+        andq	%r11, %r9
+        addq	%r10, %r10
+        adcq	64(%rsi), %rax
+        movq	%rax, 64(%rdi)
+        adcq	72(%rsi), %rcx
+        movq	%rcx, 72(%rdi)
+        adcq	80(%rsi), %r8
         movq	%r8, 80(%rdi)
+        adcq	88(%rsi), %r9
         movq	%r9, 88(%rdi)
+        sbbq	%r10, %r10
         movq	96(%rdx), %rax
         movq	104(%rdx), %rcx
-        movq	96(%rsi), %r8
-        movq	104(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
-        movq	%r8, 96(%rdi)
-        movq	%r9, 104(%rdi)
-        movq	112(%rdx), %rax
-        movq	120(%rdx), %rcx
-        movq	112(%rsi), %r8
-        movq	120(%rsi), %r9
-        pextq	%r11, %rax, %rax
-        pextq	%r11, %rcx, %rcx
-        adcq	%rax, %r8
-        adcq	%rcx, %r9
+        movq	112(%rdx), %r8
+        movq	120(%rdx), %r9
+        andq	%r11, %rax
+        andq	%r11, %rcx
+        andq	%r11, %r8
+        andq	%r11, %r9
+        addq	%r10, %r10
+        adcq	96(%rsi), %rax
+        movq	%rax, 96(%rdi)
+        adcq	104(%rsi), %rcx
+        movq	%rcx, 104(%rdi)
+        adcq	112(%rsi), %r8
         movq	%r8, 112(%rdi)
+        adcq	120(%rsi), %r9
         movq	%r9, 120(%rdi)
+        movq	$0x00, %r10
         adcq	$0x00, %r10
         movq	(%rdi), %r8
         movq	8(%rdi), %r9
