@@ -312,6 +312,7 @@ int test_tls13_record_size_limit_nst_pha(void);
 int test_tls13_max_fragment_hs_msg(void);
 int test_tls13_record_size_limit_hrr_order(void);
 int test_tls13_record_size_limit(void);
+int test_tls13_msg_callback_server_hello(void);
 
 #define TEST_TLS13_DECLS                                        \
     TEST_DECL_GROUP("tls13", test_tls13_apis),                  \
@@ -604,6 +605,7 @@ int test_tls13_record_size_limit(void);
     TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_nst_pha), \
     TEST_DECL_GROUP("tls13", test_tls13_max_fragment_hs_msg), \
     TEST_DECL_GROUP("tls13", test_tls13_record_size_limit_hrr_order), \
-    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit)
+    TEST_DECL_GROUP("tls13", test_tls13_record_size_limit), \
+    TEST_DECL_GROUP("tls13", test_tls13_msg_callback_server_hello)
 
 #endif /* WOLFCRYPT_TEST_TLS13_H */
