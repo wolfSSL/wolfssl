@@ -3801,6 +3801,57 @@ int test_wc_PemToDer_trusted_cert_aux(void)
     return EXPECT_RESULT();
 }
 
+int test_wc_GetDateAsCalendarTime(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_ASN) && !defined(NO_ASN_TIME)
+    static const struct {
+        const char* date;
+        byte format;
+        int expected;
+    } cases[] = {
+        { "261130235959Z",   ASN_UTC_TIME,         0 },
+        { "261132000000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "260931000000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "270230000000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "270229000000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "280229000000Z",   ASN_UTC_TIME,         0 },
+        { "000229000000Z",   ASN_UTC_TIME,         0 },
+        { "21000229000000Z", ASN_GENERALIZED_TIME, WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "24000229000000Z", ASN_GENERALIZED_TIME, 0 },
+        { "260001000000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "261301000000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "260100000000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "260101240000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "260101006000Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "260101000061Z",   ASN_UTC_TIME,         WC_NO_ERR_TRACE(ASN_TIME_E) },
+        { "161231235960Z",   ASN_UTC_TIME,         0 }
+    };
+    struct tm t;
+    size_t i;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+#if defined(OPENSSL_EXTRA) && !defined(OPENSSL_EXTRA_NO_ASN1) && \
+    !defined(WOLFCRYPT_ONLY)
+        WOLFSSL_ASN1_TIME asnTime;
+        int valid = cases[i].expected == 0;
+
+        ExpectIntEQ(wolfSSL_ASN1_TIME_set_string(&asnTime, cases[i].date), 1);
+        ExpectIntEQ(wolfSSL_ASN1_TIME_check(&asnTime), valid);
+        ExpectIntEQ(wolfSSL_ASN1_TIME_to_tm(&asnTime, &t), valid);
+#endif
+        ExpectIntEQ(wc_GetDateAsCalendarTime((const byte*)cases[i].date,
+            (int)XSTRLEN(cases[i].date), cases[i].format, &t),
+            cases[i].expected);
+    }
+
+    ExpectIntEQ(wc_GetDateAsCalendarTime((const byte*)"20000229000000Z",
+        ASN_GENERALIZED_TIME_SIZE - 1, ASN_GENERALIZED_TIME, &t), 0);
+    ExpectIntEQ(t.tm_year, 100);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* A constructed ASN.1 item must be exactly consumed by the items parsed out of
  * it. GetASN_Items() used to only enforce that for containers still open when
  * the template ran out, so a container the template walked into and back out of
