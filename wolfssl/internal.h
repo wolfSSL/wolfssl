@@ -3046,6 +3046,7 @@ struct WOLFSSL_CERT_MANAGER {
     WC_BITFIELD     tpLockInit:1;          /* tpLock has been initialized */
 #endif
     WC_BITFIELD     refInit:1;             /* ref has been initialized */
+    WC_BITFIELD     crlNeverEnabled:1;     /* crl made without enabling it */
 
 #ifndef NO_RSA
     short           minRsaKeySz;         /* minimum allowed RSA key size */

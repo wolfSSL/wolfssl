@@ -1823,6 +1823,7 @@ int X509StoreAddCrl(WOLFSSL_X509_STORE *store, WOLFSSL_X509_CRL *newcrl,
             FreeCRL(crl, 1);
             return WOLFSSL_FAILURE;
         }
+        store->cm->crlNeverEnabled = 1;
         store->crl = store->cm->crl = crl;
         if (enable && wolfSSL_CertManagerEnableCRL(store->cm,
                 WOLFSSL_CRL_CHECKALL) != WOLFSSL_SUCCESS) {

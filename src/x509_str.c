@@ -37,8 +37,8 @@ static int X509StoreGetIssuerEx(WOLFSSL_X509 **issuer,
 static int X509StoreGetIssuerSkip(WOLFSSL_X509 **issuer,
                             WOLFSSL_STACK *certs, WOLFSSL_X509 *x,
                             WOLF_STACK_OF(WOLFSSL_X509)* skip, int checkSig);
-static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
-                                          WOLFSSL_X509* x509, int type);
+static int X509StoreAddCa(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509,
+                          int type, const WOLFSSL_X509_VERIFY_PARAM* param);
 #endif
 
 /* Based on OpenSSL default max depth */
@@ -1498,7 +1498,8 @@ int wolfSSL_X509_verify_cert(WOLFSSL_X509_STORE_CTX* ctx)
              * X509_STORE still contend on store->cm.  Concurrent verification
              * on a single shared store therefore remains unsupported; callers
              * needing it must use a store per thread. */
-            ret = X509StoreAddCa(ctx->store, issuer, WOLFSSL_TEMP_CA);
+            ret = X509StoreAddCa(ctx->store, issuer, WOLFSSL_TEMP_CA,
+                ctx->param);
             if (ret != WOLFSSL_SUCCESS) {
                 X509VerifyCertSetupRetry(ctx, certsToUse, failedCerts,
                     &depth, origDepth);
@@ -2676,8 +2677,9 @@ WOLFSSL_X509_LOOKUP* wolfSSL_X509_STORE_add_lookup(WOLFSSL_X509_STORE* store,
     return &store->lookup;
 }
 
-static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
-                                          WOLFSSL_X509* x509, int type)
+/* param has the verify flags to apply. May be NULL. */
+static int X509StoreAddCa(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509,
+                          int type, const WOLFSSL_X509_VERIFY_PARAM* param)
 {
     int result = WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR);
     DerBuffer* derCert = NULL;
@@ -2686,8 +2688,7 @@ static int X509StoreAddCa(WOLFSSL_X509_STORE* store,
     WOLFSSL_ENTER("X509StoreAddCa");
     if (store != NULL && x509 != NULL && x509->derCert != NULL) {
         /* Check if NO_CHECK_TIME flag is set - if so, skip date validation */
-        if (store->param != NULL &&
-            (store->param->flags & WOLFSSL_NO_CHECK_TIME) != 0) {
+        if (param != NULL && (param->flags & WOLFSSL_NO_CHECK_TIME) != 0) {
             verify = VERIFY_SKIP_DATE;
         }
         result = AllocDer(&derCert, x509->derCert->length,
@@ -2731,7 +2732,8 @@ WOLFSSL_LOCAL int X509StorePushCertsToCM(WOLFSSL_X509_STORE* store)
         for (i = 0; i < num; i++) {
             x509 = wolfSSL_sk_X509_value(store->certs, i);
             if (x509 != NULL) {
-                ret = X509StoreAddCa(store, x509, WOLFSSL_USER_CA);
+                ret = X509StoreAddCa(store, x509, WOLFSSL_USER_CA,
+                    store->param);
                 if (ret != WOLFSSL_SUCCESS) {
                     WOLFSSL_MSG("X509StorePushCertsToCM: failed to add cert");
                     anyFail = 1;
@@ -2751,7 +2753,8 @@ WOLFSSL_LOCAL int X509StorePushCertsToCM(WOLFSSL_X509_STORE* store)
         for (i = 0; i < num; i++) {
             x509 = wolfSSL_sk_X509_value(store->trusted, i);
             if (x509 != NULL) {
-                ret = X509StoreAddCa(store, x509, WOLFSSL_USER_CA);
+                ret = X509StoreAddCa(store, x509, WOLFSSL_USER_CA,
+                    store->param);
                 if (ret != WOLFSSL_SUCCESS) {
                     WOLFSSL_MSG("X509StorePushCertsToCM: failed to add "
                                 "trusted cert");
@@ -2780,7 +2783,8 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
          * trusted, addCA() internals will do additional checks for
          * CA=TRUE */
         if (wolfSSL_X509_NAME_cmp(&x509->issuer, &x509->subject) == 0) {
-            result = X509StoreAddCa(store, x509, WOLFSSL_USER_CA);
+            result = X509StoreAddCa(store, x509, WOLFSSL_USER_CA,
+                store->param);
             if (result == WOLFSSL_SUCCESS && store->trusted != NULL) {
                 result = wolfSSL_X509_up_ref(x509);
                 if (result == WOLFSSL_SUCCESS) {
@@ -2814,8 +2818,8 @@ int wolfSSL_X509_STORE_add_cert(WOLFSSL_X509_STORE* store, WOLFSSL_X509* x509)
             else {
                 /* If store->certs is NULL, this is an X509_STORE managed by an
                  * SSL_CTX, preserve behavior and always add as USER_CA */
-                result = X509StoreAddCa(
-                            store, x509, WOLFSSL_USER_CA);
+                result = X509StoreAddCa(store, x509, WOLFSSL_USER_CA,
+                    store->param);
             }
         }
     }

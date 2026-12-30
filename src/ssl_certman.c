@@ -1979,12 +1979,25 @@ static int CertManagerCreateCRL(WOLFSSL_CERT_MANAGER* cm)
                     #endif
                         /* Publish only once fully initialized so that
                          * other threads never see a half-built object. */
+                        cm->crlNeverEnabled = 1;
                         cm->crl = crl;
                     }
                 }
             }
             wc_UnLockMutex(&cm->caLock);
         }
+    }
+
+    return ret;
+}
+
+/* Loading a CRL enables CRL checks, unless they were enabled before. */
+static int CertManagerEnableCRLForLoad(WOLFSSL_CERT_MANAGER* cm)
+{
+    int ret = WOLFSSL_SUCCESS;
+
+    if ((cm->crl == NULL) || cm->crlNeverEnabled) {
+        ret = wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK);
     }
 
     return ret;
@@ -2034,6 +2047,7 @@ int wolfSSL_CertManagerEnableCRL(WOLFSSL_CERT_MANAGER* cm, int options)
         ret = CertManagerCreateCRL(cm);
 
         if (ret == WOLFSSL_SUCCESS) {
+            cm->crlNeverEnabled = 0;
         #if defined(HAVE_CRL_IO) && defined(USE_WOLFSSL_IO)
             /* Redundant for a newly created object, but the CRL object can
              * also have been published by wolfSSL_X509_STORE_add_crl(), which
@@ -2112,9 +2126,8 @@ int wolfSSL_CertManagerLoadCRLBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
 
     /* Create a CRL object if not available and enable CRL checking. */
-    if ((ret == WOLFSSL_SUCCESS) && (cm->crl == NULL) &&
-            (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) !=
-             WOLFSSL_SUCCESS)) {
+    if ((ret == WOLFSSL_SUCCESS) &&
+            (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS)) {
         WOLFSSL_MSG("Enable CRL failed");
         ret = WOLFSSL_FATAL_ERROR;
     }
@@ -2337,9 +2350,8 @@ int wolfSSL_CertManagerLoadCRL(WOLFSSL_CERT_MANAGER* cm, const char* path,
     }
 
     /* Create a CRL object if not available. */
-    if ((ret == WOLFSSL_SUCCESS) && (cm->crl == NULL) &&
-            (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) !=
-             WOLFSSL_SUCCESS)) {
+    if ((ret == WOLFSSL_SUCCESS) &&
+            (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS)) {
         WOLFSSL_MSG("Enable CRL failed");
         ret = WOLFSSL_FATAL_ERROR;
     }
@@ -2375,9 +2387,8 @@ int wolfSSL_CertManagerLoadCRLFile(WOLFSSL_CERT_MANAGER* cm, const char* file,
     }
 
     /* Create a CRL object if not available. */
-    if ((ret == WOLFSSL_SUCCESS) && (cm->crl == NULL) &&
-            (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) !=
-             WOLFSSL_SUCCESS)) {
+    if ((ret == WOLFSSL_SUCCESS) &&
+            (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS)) {
         WOLFSSL_MSG("Enable CRL failed");
         ret = WOLFSSL_FATAL_ERROR;
     }

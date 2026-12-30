@@ -9554,12 +9554,9 @@ int wolfSSL_X509_LOOKUP_load_file(WOLFSSL_X509_LOOKUP* lookup,
 #ifdef HAVE_CRL
             WOLFSSL_CERT_MANAGER* cm = lookup->store->cm;
 
-            if (cm->crl == NULL) {
-                if (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK)
-                    != WOLFSSL_SUCCESS) {
-                    WOLFSSL_MSG("Enable CRL failed");
-                    goto end;
-                }
+            if (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS) {
+                WOLFSSL_MSG("Enable CRL failed");
+                goto end;
             }
 
             ret = BufferLoadCRL(cm->crl, curr, sz, WOLFSSL_FILETYPE_PEM,
