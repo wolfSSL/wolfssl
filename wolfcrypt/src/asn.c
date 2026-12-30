@@ -10838,6 +10838,7 @@ int wc_GetKeyOID(byte* key, word32 keySz, const byte** curveOID, word32* oidSz,
 
         if (wc_falcon_init_ex(falcon, heap, INVALID_DEVID) == 0) {
             int lvlRet;
+            int decRet;
 
             /* A level that was not built gives BAD_FUNC_ARG and means "try the
              * next one", but with WOLFSSL_FALCON_DYNAMIC_KEYS the setter can
@@ -10851,9 +10852,15 @@ int wc_GetKeyOID(byte* key, word32 keySz, const byte** curveOID, word32* oidSz,
             }
             if ((*algoID == 0) && (lvlRet == 0)) {
                 tmpIdx = 0;
-                if (wc_Falcon_PrivateKeyDecode(key, &tmpIdx, falcon, keySz)
-                    == 0) {
+                decRet = wc_Falcon_PrivateKeyDecode(key, &tmpIdx, falcon,
+                                                    keySz);
+                if (decRet == 0) {
                     *algoID = FALCON_LEVEL1k;
+                }
+                else if (decRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+                    wc_falcon_free(falcon);
+                    XFREE(falcon, heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    return MEMORY_E;
                 }
                 else {
                     WOLFSSL_MSG("Not Falcon Level 1 DER key");
@@ -10869,9 +10876,15 @@ int wc_GetKeyOID(byte* key, word32 keySz, const byte** curveOID, word32* oidSz,
             }
             if ((*algoID == 0) && (lvlRet == 0)) {
                 tmpIdx = 0;
-                if (wc_Falcon_PrivateKeyDecode(key, &tmpIdx, falcon, keySz)
-                    == 0) {
+                decRet = wc_Falcon_PrivateKeyDecode(key, &tmpIdx, falcon,
+                                                    keySz);
+                if (decRet == 0) {
                     *algoID = FALCON_LEVEL5k;
+                }
+                else if (decRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+                    wc_falcon_free(falcon);
+                    XFREE(falcon, heap, DYNAMIC_TYPE_TMP_BUFFER);
+                    return MEMORY_E;
                 }
                 else {
                     WOLFSSL_MSG("Not Falcon Level 5 DER key");

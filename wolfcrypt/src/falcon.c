@@ -11019,10 +11019,6 @@ static int falcon_keybuf_alloc(falcon_key* key, byte level)
         key->p = NULL;
         return MEMORY_E;
     }
-    /* Zero both halves. wc_falcon_export_private and wc_Falcon_KeyToDer emit
-     * the public key alongside the private one and rely on an unpopulated half
-     * reading back as zeros rather than on pubKeySet, so a fresh allocation
-     * must not hand the caller whatever the allocator last held. */
     XMEMSET(key->p, 0, pubSz);
     XMEMSET(key->k, 0, keySz);
     key->kSz = keySz;
@@ -11192,6 +11188,16 @@ int wc_falcon_export_public(falcon_key* key,
     return 0;
 }
 
+static int falcon_check_pair(falcon_key* key)
+{
+#ifdef WC_FALCON_HAVE_NATIVE_SIGN
+    return falcon_native_check_key(key);
+#else
+    (void)key;
+    return 0;
+#endif
+}
+
 /* Import a falcon public key from a byte array.
  * Public key encoded in big-endian.
  *
@@ -11199,11 +11205,15 @@ int wc_falcon_export_public(falcon_key* key,
  * inLen   [in]  Number of bytes of data in array.
  * key     [in]  Falcon public key.
  * returns BAD_FUNC_ARG when a parameter is NULL or key format is not supported,
+ *         PUBLIC_KEY_E, MEMORY_E or a decode error from the pair check
+ *         when a private key is set,
  *         0 otherwise.
  */
 int wc_falcon_import_public(const byte* in, word32 inLen,
                                    falcon_key* key)
 {
+    int ret = 0;
+
     /* sanity check on arguments */
     if ((in == NULL) || (key == NULL)) {
         return BAD_FUNC_ARG;
@@ -11223,7 +11233,15 @@ int wc_falcon_import_public(const byte* in, word32 inLen,
     XMEMCPY(key->p, in, inLen);
     key->pubKeySet = 1;
 
-    return 0;
+    if (key->prvKeySet) {
+        ret = falcon_check_pair(key);
+        if (ret != 0) {
+            ForceZero(key->p, inLen);
+            key->pubKeySet = 0;
+        }
+    }
+
+    return ret;
 }
 
 /* Import a raw Falcon private key.
@@ -11237,7 +11255,10 @@ int wc_falcon_import_public(const byte* in, word32 inLen,
  * privSz  [in]  Length of priv in bytes.
  * key     [in]  Falcon key. key->level must already be set.
  * returns BAD_FUNC_ARG when a parameter is NULL or privSz doesn't match
- *         either accepted size, 0 otherwise.
+ *         either accepted size,
+ *         PUBLIC_KEY_E, MEMORY_E or a decode error from the pair check
+ *         when a public key is set or carried in the concat layout,
+ *         0 otherwise.
  *
  * This is the raw-bytes import. To decode a DER/PKCS8 Falcon private key,
  * use wc_Falcon_PrivateKeyDecode instead.
@@ -11245,6 +11266,7 @@ int wc_falcon_import_public(const byte* in, word32 inLen,
 int wc_falcon_import_private_only(const byte* priv, word32 privSz,
                                  falcon_key* key)
 {
+    int ret = 0;
     word32 keySz;
     word32 concatSz;
 
@@ -11281,7 +11303,19 @@ int wc_falcon_import_private_only(const byte* priv, word32 privSz,
         key->pubKeySet = 1;
     }
 
-    return 0;
+    if (key->pubKeySet) {
+        ret = falcon_check_pair(key);
+        if (ret != 0) {
+            ForceZero(key->k, keySz);
+            key->prvKeySet = 0;
+            if (privSz == concatSz) {
+                ForceZero(key->p, concatSz - keySz);
+                key->pubKeySet = 0;
+            }
+        }
+    }
+
+    return ret;
 }
 
 /* Import a raw Falcon private (and optionally public) key.
@@ -11297,7 +11331,9 @@ int wc_falcon_import_private_only(const byte* priv, word32 privSz,
  * pubSz   [in]  Length of pub in bytes (0 if pub is NULL).
  * key     [in]  Falcon key. key->level must already be set.
  * returns BAD_FUNC_ARG when a required parameter is NULL or a length doesn't
- *         match an expected size, 0 otherwise.
+ *         match an expected size,
+ *         PUBLIC_KEY_E, MEMORY_E or a decode error from the pair check,
+ *         0 otherwise.
  *
  * This is the raw-bytes import. To decode a DER/PKCS8 Falcon private key,
  * use wc_Falcon_PrivateKeyDecode instead.
@@ -11307,6 +11343,7 @@ int wc_falcon_import_private_key(const byte* priv, word32 privSz,
                                         falcon_key* key)
 {
     int ret;
+    int hadPub = 0;
 
     if ((priv == NULL) || (key == NULL)) {
         return BAD_FUNC_ARG;
@@ -11314,10 +11351,29 @@ int wc_falcon_import_private_key(const byte* priv, word32 privSz,
     if ((pub == NULL) && (pubSz != 0)) {
         return BAD_FUNC_ARG;
     }
+    if (pub != NULL) {
+        if (pubSz != (word32)wc_falcon_pub_size(key)) {
+            return BAD_FUNC_ARG;
+        }
+        /* pub is the only public key the pair is checked against. */
+        if (privSz == (word32)wc_falcon_priv_size(key)) {
+            privSz = (word32)wc_falcon_size(key);
+        }
+        hadPub = key->pubKeySet;
+        key->pubKeySet = 0;
+    }
 
     ret = wc_falcon_import_private_only(priv, privSz, key);
     if ((ret == 0) && (pub != NULL)) {
         ret = wc_falcon_import_public(pub, pubSz, key);
+        if (ret != 0) {
+            ForceZero(key->k, (word32)wc_falcon_size(key));
+            key->prvKeySet = 0;
+        }
+    }
+    else if (pub != NULL) {
+        /* The private import failed before writing anything. */
+        key->pubKeySet = hadPub;
     }
     return ret;
 }
@@ -11375,7 +11431,8 @@ int wc_falcon_export_private_only(falcon_key* key, byte* out, word32* outLen)
  * out     [in]      Array to hold private and public key.
  * outLen  [in/out]  On in, the number of bytes in array.
  *                   On out, the number bytes put into array.
- * returns BAD_FUNC_ARG when a parameter is NULL,
+ * returns BAD_FUNC_ARG when a parameter is NULL or no private key is set,
+ *         PUBLIC_KEY_E when no public key is set,
  *         BUFFER_E when outLen is less than FALCON_LEVEL1_PRV_KEY_SIZE,
  *         0 otherwise.
  */
@@ -11392,6 +11449,9 @@ int wc_falcon_export_private(falcon_key* key, byte* out, word32* outLen)
 
     if (!key->prvKeySet) {
         return BAD_FUNC_ARG;
+    }
+    if (!key->pubKeySet) {
+        return PUBLIC_KEY_E;
     }
 
     if ((key->level == 1) && (*outLen < FALCON_LEVEL1_PRV_KEY_SIZE)) {
@@ -11428,7 +11488,8 @@ int wc_falcon_export_private(falcon_key* key, byte* out, word32* outLen)
  * pub     [in]      Array to hold  public key.
  * pubSz   [in/out]  On in, the number of bytes in public key array.
  *                   On out, the number bytes put into array.
- * returns BAD_FUNC_ARG when a parameter is NULL,
+ * returns BAD_FUNC_ARG when a parameter is NULL or no private key is set,
+ *         PUBLIC_KEY_E when no public key is set,
  *         BUFFER_E when privSz is less than FALCON_LEVEL1_PRV_KEY_SIZE or pubSz is less
  *         than FALCON_LEVEL1_PUB_KEY_SIZE,
  *         0 otherwise.
@@ -11499,11 +11560,7 @@ int wc_falcon_check_key(falcon_key* key)
         return PUBLIC_KEY_E;
     }
 
-#ifdef WC_FALCON_HAVE_NATIVE_SIGN
-    return falcon_native_check_key(key);
-#else
-    return 0;
-#endif
+    return falcon_check_pair(key);
 }
 
 /* Returns the size of a falcon private key.
@@ -11598,10 +11655,10 @@ int wc_Falcon_PrivateKeyDecode(const byte* input, word32* inOutIdx,
                                      falcon_key* key, word32 inSz)
 {
     int ret = 0;
-    byte* privKey = NULL;
-    byte* pubKey = NULL;
-    word32 privKeyLen = FALCON_MAX_PRV_KEY_SIZE;
-    word32 pubKeyLen = FALCON_MAX_PUB_KEY_SIZE;
+    const byte* privKey = NULL;
+    const byte* pubKey = NULL;
+    word32 privKeyLen = 0;
+    word32 pubKeyLen = 0;
     int keytype = 0;
 
     if (input == NULL || inOutIdx == NULL || key == NULL || inSz == 0) {
@@ -11618,23 +11675,11 @@ int wc_Falcon_PrivateKeyDecode(const byte* input, word32* inOutIdx,
         return BAD_FUNC_ARG;
     }
 
-    privKey = (byte*)XMALLOC(FALCON_MAX_PRV_KEY_SIZE, key->heap,
-                             DYNAMIC_TYPE_TMP_BUFFER);
-    if (privKey == NULL)
-        return MEMORY_E;
-    pubKey = (byte*)XMALLOC(FALCON_MAX_PUB_KEY_SIZE, key->heap,
-                            DYNAMIC_TYPE_TMP_BUFFER);
-    if (pubKey == NULL) {
-        XFREE(privKey, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
-        return MEMORY_E;
-    }
-
-    ret = DecodeAsymKey(input, inOutIdx, inSz, privKey, &privKeyLen,
-                        pubKey, &pubKeyLen, keytype);
+    ret = DecodeAsymKey_Assign(input, inOutIdx, inSz, NULL, NULL, &privKey,
+                               &privKeyLen, &pubKey, &pubKeyLen, &keytype);
     if (ret == 0) {
-        /* PKCS8 may carry only the private key; pass NULL/0 in that case
-         * so import_private_key can recover the public part from the legacy
-         * concat layout (or leave pubKeySet = 0 for a strict raw private). */
+        /* Without a publicKey field, import_private_key recovers the public
+         * key from the legacy concat layout, if present. */
         if (pubKeyLen == 0) {
             ret = wc_falcon_import_private_key(privKey, privKeyLen,
                                                NULL, 0, key);
@@ -11645,10 +11690,6 @@ int wc_Falcon_PrivateKeyDecode(const byte* input, word32* inOutIdx,
         }
     }
 
-    /* privKey holds the decoded secret polynomials. */
-    ForceZero(privKey, FALCON_MAX_PRV_KEY_SIZE);
-    XFREE(privKey, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
-    XFREE(pubKey, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
     return ret;
 }
 
@@ -11670,9 +11711,10 @@ int wc_Falcon_PublicKeyDecode(const byte* input, word32* inOutIdx,
         return BAD_FUNC_ARG;
     }
 
+    /* BAD_FUNC_ARG here means the input is not a raw public key. */
     ret = wc_falcon_import_public(input, inSz, key);
-    if (ret == 0) {
-        return 0;
+    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+        return ret;
     }
 
     if (key->level == 1) {
@@ -11774,6 +11816,13 @@ int wc_Falcon_KeyToDer(falcon_key* key, byte* output, word32 inLen)
         return BAD_FUNC_ARG;
     }
 
+    if (!key->prvKeySet) {
+        return BAD_FUNC_ARG;
+    }
+    if (!key->pubKeySet) {
+        return PUBLIC_KEY_E;
+    }
+
     if (key->level == 1) {
         return SetAsymKeyDer(key->k, FALCON_LEVEL1_KEY_SIZE, key->p,
                              FALCON_LEVEL1_PUB_KEY_SIZE, output, inLen,
@@ -11791,6 +11840,10 @@ int wc_Falcon_KeyToDer(falcon_key* key, byte* output, word32 inLen)
 int wc_Falcon_PrivateKeyToDer(falcon_key* key, byte* output, word32 inLen)
 {
     if ((key == NULL) || !falcon_level_ok(key)) {
+        return BAD_FUNC_ARG;
+    }
+
+    if (!key->prvKeySet) {
         return BAD_FUNC_ARG;
     }
 

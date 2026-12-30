@@ -862,6 +862,7 @@ static int ProcessBufferTryDecodeFalcon(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         }
         else if (*keyFormat == 0) {
             int lvlRet;
+            int decRet = -1;
 
             /* Key format unknown. Try both levels; the expected OID inside
              * wc_Falcon_PrivateKeyDecode rejects non-matching DER. Re-init
@@ -874,9 +875,16 @@ static int ProcessBufferTryDecodeFalcon(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
                 XFREE(key, heap, DYNAMIC_TYPE_FALCON);
                 return MEMORY_E;
             }
-            if ((lvlRet == 0) &&
-                (wc_Falcon_PrivateKeyDecode(der->buffer, &idx, key,
-                                            der->length) == 0)) {
+            if (lvlRet == 0) {
+                decRet = wc_Falcon_PrivateKeyDecode(der->buffer, &idx, key,
+                                                    der->length);
+                if (decRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+                    wc_falcon_free(key);
+                    XFREE(key, heap, DYNAMIC_TYPE_FALCON);
+                    return MEMORY_E;
+                }
+            }
+            if (decRet == 0) {
                 level = 1;
             }
             else {
@@ -896,10 +904,17 @@ static int ProcessBufferTryDecodeFalcon(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
                     XFREE(key, heap, DYNAMIC_TYPE_FALCON);
                     return MEMORY_E;
                 }
-                if ((lvlRet == 0) &&
-                    (wc_Falcon_PrivateKeyDecode(der->buffer, &idx, key,
-                                                der->length) == 0)) {
-                    level = 5;
+                if (lvlRet == 0) {
+                    decRet = wc_Falcon_PrivateKeyDecode(der->buffer, &idx,
+                                                        key, der->length);
+                    if (decRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+                        wc_falcon_free(key);
+                        XFREE(key, heap, DYNAMIC_TYPE_FALCON);
+                        return MEMORY_E;
+                    }
+                    if (decRet == 0) {
+                        level = 5;
+                    }
                 }
             }
             if (level == 0) {
