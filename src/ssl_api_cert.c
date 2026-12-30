@@ -3008,6 +3008,8 @@ int CertSetupCbWrapper(WOLFSSL* ssl)
 #ifdef SESSION_CERTS
 /* Decode the X509 DER encoded certificate into a WOLFSSL_X509 object.
  *
+ * A certificate whose key type is not compiled in is accepted without its key.
+ *
  * @param [in, out] x509  WOLFSSL_X509 object to decode into.
  * @param [in]      in    X509 DER data.
  * @param [in]      len   Length of the X509 DER data.
@@ -3039,6 +3041,9 @@ static int DecodeToX509(WOLFSSL_X509* x509, const byte* in, int len,
          * object. */
         InitDecodedCert(cert, (byte*)in, (word32)len, NULL);
         ret = ParseCertRelative(cert, CERT_TYPE, 0, cm, NULL);
+        if (CertKeyTypeUnknown(cert, ret)) {
+            ret = 0;
+        }
         if (ret == 0) {
         /* Check if x509 was not previously initialized by wolfSSL_X509_new() */
             if (x509->dynamicMemory != TRUE) {
