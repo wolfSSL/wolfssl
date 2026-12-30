@@ -154,6 +154,7 @@ WOLFSSL_LOCAL char ByteToHex(byte in);
 WOLFSSL_LOCAL int  ByteToHexStr(byte in, char* out);
 WOLFSSL_LOCAL int CharIsWhiteSpace(char ch);
 
+WOLFSSL_LOCAL word32 ctMaskNotNeg32(word32 d);
 WOLFSSL_LOCAL byte ctMaskGT(int a, int b);
 WOLFSSL_LOCAL byte ctMaskGTE(int a, int b);
 WOLFSSL_LOCAL int  ctMaskIntGTE(int a, int b);
