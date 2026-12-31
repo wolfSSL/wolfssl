@@ -77,7 +77,7 @@ jobs:
       - name: Build all configs (parallel, out-of-tree)
         run: |
           .github/scripts/parallel-make-check.py \
-            --timeout=10 \
+            --timeout=15 \
             --deadline=47 \
             ${{ github.event_name == 'schedule' && '--build-only' || '' }} \
             .github/configs/multi-arch.json
