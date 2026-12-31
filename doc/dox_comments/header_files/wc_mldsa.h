@@ -973,11 +973,20 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv,
 
     \brief Imports a raw ML-DSA key pair (private and public parts
     together). The parameter set must already be selected.
+    The public key is checked against the private key's tr (H(pk)). The check
+    is not made when pub is NULL or with WOLF_CRYPTO_CB_ONLY_MLDSA. Any
+    failure after the public key is imported, such as a mismatch or a bad
+    private key, leaves neither key set, including keys held before the call.
+    A wrong privSz or pubSz leaves the key as it was. If importing the public
+    key itself fails, an earlier private key may stay set without a public
+    key. Halves imported separately with wc_MlDsaKey_ImportPrivRaw() and
+    wc_MlDsaKey_ImportPubRaw() are not checked: use wc_MlDsaKey_CheckKey().
 
     \return 0 on success.
-    \return BAD_FUNC_ARG if any required pointer is NULL.
-    \return BUFFER_E if privSz or pubSz does not match the expected
-    sizes.
+    \return BAD_FUNC_ARG if any required pointer is NULL, or privSz or pubSz
+    does not match the expected sizes.
+    \return PUBLIC_KEY_E if the public key does not belong to the private
+    key, or the private key has an s1 or s2 coefficient out of range.
 
     \param [in,out] key Pointer to a wc_MlDsaKey with parameters set.
     \param [in] priv Raw private key bytes.
@@ -986,6 +995,7 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv,
     \param [in] pubSz Length of pub.
 
     \sa wc_MlDsaKey_ExportKey
+    \sa wc_MlDsaKey_CheckKey
 */
 int wc_MlDsaKey_ImportKey(wc_MlDsaKey* key, const byte* priv, word32 privSz,
     const byte* pub, word32 pubSz);
@@ -1076,11 +1086,15 @@ int wc_MlDsaKey_ExportKey(wc_MlDsaKey* key, byte* priv, word32 *privSz,
     existing public key is kept and is not checked against the private key
     here. With ASN.1 templates, an encoding with a seed generates both keys
     from the seed, and a failure while deriving them in software leaves
-    neither set.
+    neither set. An encoding without a seed that holds both keys is imported
+    as by wc_MlDsaKey_ImportKey(), which checks that they match.
 
     \return 0 on success.
     \return BAD_FUNC_ARG if any required pointer is NULL.
     \return ASN_PARSE_E on malformed encoding.
+    \return PUBLIC_KEY_E if there is no seed and the public key does not
+    belong to the private key, or the private key has an s1 or s2 coefficient
+    out of range.
     \return NOT_COMPILED_IN if the encoding holds a seed and
     WOLFSSL_MLDSA_NO_MAKE_KEY is defined.
     \return BAD_COND_E if built with WC_MLDSA_FAULT_HARDEN and a fault is

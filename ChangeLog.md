@@ -47,6 +47,14 @@
   `--disable-recordsizelimit` (CMake `-DWOLFSSL_RECORDSIZELIMIT=no`).
   by @SparkiDev (PR 12258)
 
+* **Behavioral change (ML-DSA key pair import)**: `wc_MlDsaKey_ImportKey()`
+  and `wc_MlDsaKey_PrivateKeyDecode()` now return `PUBLIC_KEY_E` when the
+  public key does not belong to the private key, and leave neither key set.
+  Such a pair was previously imported and made signatures that its public key
+  rejects. Any other failure after the public key is imported, such as an s1
+  or s2 coefficient out of range, now also leaves neither key set, including
+  keys the object already held. by @twcook86 (PR 12816)
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA
