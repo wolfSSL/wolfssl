@@ -6364,32 +6364,6 @@ int wc_OBJ_sn2nid(const char *sn)
             if (a->objSz == b->objSz) {
                 return XMEMCMP(a->obj, b->obj, a->objSz);
             }
-            else if (a->type == EXT_KEY_USAGE_OID ||
-                     b->type == EXT_KEY_USAGE_OID) {
-                /* Special case for EXT_KEY_USAGE_OID so that
-                 * cmp will be treated as a substring search */
-                /* Used in libest to check for id-kp-cmcRA in
-                 * EXT_KEY_USAGE extension */
-                unsigned int idx;
-                const byte* s; /* shorter */
-                unsigned int sLen;
-                const byte* l; /* longer */
-                unsigned int lLen;
-                if (a->objSz > b->objSz) {
-                    s = b->obj; sLen = b->objSz;
-                    l = a->obj; lLen = a->objSz;
-                }
-                else {
-                    s = a->obj; sLen = a->objSz;
-                    l = b->obj; lLen = b->objSz;
-                }
-                for (idx = 0; idx <= lLen - sLen; idx++) {
-                    if (XMEMCMP(l + idx, s, sLen) == 0) {
-                        /* Found substring */
-                        return 0;
-                    }
-                }
-            }
         }
 
         return WOLFSSL_FATAL_ERROR;
