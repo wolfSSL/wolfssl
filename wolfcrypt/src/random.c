@@ -8638,8 +8638,7 @@ int wc_RNG_DRBG_NextStirStore(WC_RNG* rng, const byte *addIn, word32 addInSz)
             return 0;
     }
 
-    if (addInSz > (word32)sizeof(rng->nextStir))
-        addInSz = (word32)sizeof(rng->nextStir);
+    addInSz = min(addInSz, (word32)sizeof(rng->nextStir));
     xorbuf(rng->nextStir, addIn, addInSz);
 
     return 0;

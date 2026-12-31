@@ -150,12 +150,15 @@ extern sword16 wc_mlkem_opt_blocker(void);
     defined(WOLFSSL_ARMASM))
 static cpuid_flags_t cpuid_flags = WC_CPUID_INITIALIZER;
 
+#if defined(USE_INTEL_SPEEDUP) || defined(WOLFSSL_ARMASM_CRYPTO_SHA3) || \
+    !defined(WOLFSSL_AARCH64_NO_SQRDMLSH)
 static WC_INLINE cpuid_flags_t mlkem_poly_cpuid_flags(void)
 {
     if (cpuid_flags == WC_CPUID_INITIALIZER)
         cpuid_get_flags_ex(&cpuid_flags);
     return cpuid_flags;
 }
+#endif
 #endif
 
 /* Half of Q plus one. Converted message bit value of 1. */

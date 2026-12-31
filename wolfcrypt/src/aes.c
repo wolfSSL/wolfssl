@@ -9183,11 +9183,11 @@ int wc_AesCbcEncrypt(Aes* aes, byte* out, const byte* in, word32 sz)
 #if (defined(HAVE_AESGCM) && !defined(WC_NO_RNG)) || defined(HAVE_AESCCM)
 static WC_INLINE void IncCtr(byte* ctr, word32 ctrSz)
 {
-    int i;
-    for (i = (int)ctrSz - 1; i >= 0; i--) {
+    while (ctrSz > 0) {
+        ctrSz--;
         /* See IncrementAesCounter() on why this masks to an octet. */
-        ctr[i] = WC_OCTET(ctr[i] + 1);
-        if (ctr[i] != 0)
+        ctr[ctrSz] = WC_OCTET(ctr[ctrSz] + 1);
+        if (ctr[ctrSz] != 0)
             break;
     }
 }
