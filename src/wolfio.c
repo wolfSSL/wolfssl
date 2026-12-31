@@ -103,9 +103,6 @@ int Nucleus_Net_Errno;
 #endif /* defined(USE_WOLFSSL_IO) || defined(HAVE_HTTP_CLIENT) */
 
 
-#if defined(HAVE_HTTP_CLIENT)
-    #include <stdlib.h>   /* strtol() */
-#endif
 
 /*
 Possible IO enable options:
@@ -2074,6 +2071,47 @@ int wolfIO_DecodeUrl(const char* url, int urlSz, char* outName, char* outPath,
 #define WOLFIO_HTTP_MAX_BODY (32 * 1024 * 1024)
 #endif
 
+static int wolfIO_HttpParseSize(const char* str, int base, int isChunk,
+    int* value)
+{
+    word32 val = 0;
+    int digits = 0;
+
+    for (;;) {
+        char c = *str;
+        word32 digit;
+
+        if (c >= '0' && c <= '9')
+            digit = (word32)(c - '0');
+        else if (base == 16 && c >= 'a' && c <= 'f')
+            digit = (word32)(c - 'a') + 10;
+        else if (base == 16 && c >= 'A' && c <= 'F')
+            digit = (word32)(c - 'A') + 10;
+        else
+            break;
+
+        if (val > ((word32)WOLFIO_HTTP_MAX_BODY - digit) / (word32)base)
+            return BUFFER_ERROR;
+        val = val * (word32)base + digit;
+        digits++;
+        str++;
+    }
+
+    if (digits == 0)
+        return HTTP_HEADER_ERR;
+    if (isChunk && *str == ';') {
+        *value = (int)val;
+        return 0;
+    }
+    while (*str == ' ' || *str == '\t')
+        str++;
+    if (*str != '\0')
+        return HTTP_HEADER_ERR;
+
+    *value = (int)val;
+    return 0;
+}
+
 static int wolfIO_HttpProcessResponseBuf(WolfSSLGenericIORecvCb ioCb,
     void* ioCbCtx, byte **recvBuf, int* recvBufSz, int chunkSz, char* start,
     int len, int dynType, void* heap)
@@ -2310,7 +2348,9 @@ int wolfIO_HttpProcessResponseGenericIO(WolfSSLGenericIORecvCb ioCb,
                     else if (XSTRNCASECMP(start, "Content-Length:", 15) == 0) {
                         start += 15;
                         while (*start == ' ') start++;
-                        chunkSz = XATOI(start);
+                        result = wolfIO_HttpParseSize(start, 10, 0, &chunkSz);
+                        if (result != 0)
+                            return result;
                         state = (state == phr_http_start) ? phr_have_length : phr_wait_end;
                     }
                     else if (XSTRNCASECMP(start, "Transfer-Encoding:", 18) == 0) {
@@ -2323,7 +2363,12 @@ int wolfIO_HttpProcessResponseGenericIO(WolfSSLGenericIORecvCb ioCb,
                     }
                     break;
                 case phr_get_chunk_len:
-                    chunkSz = (int)strtol(start, NULL, 16); /* hex format */
+                    result = wolfIO_HttpParseSize(start, 16, 1, &chunkSz);
+                    if (result != 0) {
+                        XFREE(*respBuf, heap, dynType);
+                        *respBuf = NULL;
+                        return result;
+                    }
                     state = (chunkSz == 0) ? phr_http_end : phr_get_chunk_data;
                     break;
                 case phr_get_chunk_data:

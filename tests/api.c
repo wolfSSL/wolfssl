@@ -28251,6 +28251,24 @@ static int test_wolfSSL_NCONF_negative_paths(void)
     ExpectIntEQ(NCONF_get_number(conf, NULL, "port", NULL), WOLFSSL_FAILURE);
 
     ExpectIntEQ(NCONF_load(conf, confFile, &eline), 1);
+    num = -777;
+    ExpectIntEQ(NCONF_get_number(conf, NULL, "overflow", &num),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(num, -777);
+    ExpectIntEQ(NCONF_get_number(conf, NULL, "junk", &num), 1);
+    ExpectIntEQ(num, 1234);
+    ExpectIntEQ(NCONF_get_number(conf, NULL, "negative", &num), 1);
+    ExpectIntEQ(num, -1);
+    ExpectIntEQ(NCONF_get_number(conf, NULL, "nonnumeric", &num), 1);
+    ExpectIntEQ(num, 0);
+    num = -777;
+    ExpectIntEQ(NCONF_get_number(conf, NULL, "negativeOverflow", &num),
+        WOLFSSL_FAILURE);
+    ExpectIntEQ(num, -777);
+    ExpectIntEQ(NCONF_get_number(conf, NULL, "plus", &num), 1);
+    ExpectIntEQ(num, 1234);
+    ExpectIntEQ(NCONF_get_number(conf, NULL, "negativeZero", &num), 1);
+    ExpectIntEQ(num, 0);
     value = NCONF_get_string(conf, "missing", "port");
     ExpectTrue(value == NULL || XSTRCMP(value, "1234") == 0);
     ExpectNull(NCONF_get_string(conf, NULL, "missing-name"));

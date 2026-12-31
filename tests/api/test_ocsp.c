@@ -156,6 +156,7 @@ int test_ocsp_response_parsing(void)
     EXPECT_DECLS;
     struct test_conf conf;
     int  expectedRet;
+    int i;
     char urlName[80];
     char urlPath[80];
     word16 urlPort = 0;
@@ -177,6 +178,65 @@ int test_ocsp_response_parsing(void)
     static const char headerEarlyEndResp[] =
         "HTTP/1.1 200 OK\r\n"
         "\r\n";
+    static const char chunkExtResp[] =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n"
+        "\r\n"
+        "3;name=value\r\nabc\r\n0\r\n\r\n";
+    static const char chunkLowerResp[] =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n"
+        "a\r\nabcdefghij\r\n0\r\n\r\n";
+    static const char chunkUpperResp[] =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n"
+        "A\r\nabcdefghij\r\n0\r\n\r\n";
+    static const char contentWhitespaceResp[] =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/ocsp-response\r\n"
+        "Content-Length: 3 \t\r\n\r\nabc";
+    static const struct {
+        const char* response;
+        int expected;
+        const char* body;
+    } validSizeResp[] = {
+        { chunkExtResp, 3, "abc" },
+        { chunkLowerResp, 10, "abcdefghij" },
+        { chunkUpperResp, 10, "abcdefghij" },
+        { contentWhitespaceResp, 3, "abc" },
+        { NULL, 0, NULL }
+    };
+    static const struct {
+        const char* response;
+        int expected;
+    } invalidSizeResp[] = {
+        { "HTTP/1.1 200 OK\r\n"
+          "Content-Type: application/ocsp-response\r\n"
+          "Content-Length: 3junk\r\n\r\nabc", HTTP_HEADER_ERR },
+        { "HTTP/1.1 200 OK\r\n"
+          "Content-Type: application/ocsp-response\r\n"
+          "Content-Length: 4294967299\r\n\r\nabc", BUFFER_ERROR },
+        { "HTTP/1.1 200 OK\r\n"
+          "Content-Type: application/ocsp-response\r\n"
+          "Transfer-Encoding: chunked\r\n\r\n"
+          "3junk\r\nabc\r\n0\r\n\r\n", HTTP_HEADER_ERR },
+        { "HTTP/1.1 200 OK\r\n"
+          "Content-Type: application/ocsp-response\r\n"
+          "Transfer-Encoding: chunked\r\n\r\n"
+          "100000000\r\n", BUFFER_ERROR },
+        { "HTTP/1.1 200 OK\r\n"
+          "Content-Type: application/ocsp-response\r\n"
+          "Transfer-Encoding: chunked\r\n\r\n"
+          "JUNK\r\n", HTTP_HEADER_ERR },
+        { "HTTP/1.1 200 OK\r\n"
+          "Content-Type: application/ocsp-response\r\n"
+          "Transfer-Encoding: chunked\r\n\r\n"
+          "3\r\nabc\r\nJUNK\r\n", HTTP_HEADER_ERR },
+        { NULL, 0 }
+    };
     static const char chunkedResp[] =
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: application/ocsp-response\r\n"
@@ -328,6 +388,40 @@ int test_ocsp_response_parsing(void)
         ExpectBufEQ(httpResp, "abc", 3);
         XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
         httpResp = NULL;
+    }
+
+    for (i = 0; invalidSizeResp[i].response != NULL; i++) {
+        XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+        ioCtx.data = invalidSizeResp[i].response;
+        ioCtx.dataSz = (int)XSTRLEN(invalidSizeResp[i].response);
+        ioCtx.maxChunk = 7;
+        ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+        ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+            &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+            DYNAMIC_TYPE_OCSP, NULL), invalidSizeResp[i].expected);
+        ExpectNull(httpResp);
+        if (httpResp != NULL) {
+            XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
+            httpResp = NULL;
+        }
+    }
+
+    for (i = 0; validSizeResp[i].response != NULL; i++) {
+        XMEMSET(&ioCtx, 0, sizeof(ioCtx));
+        ioCtx.data = validSizeResp[i].response;
+        ioCtx.dataSz = (int)XSTRLEN(validSizeResp[i].response);
+        ioCtx.maxChunk = 7;
+        ioCtx.finalRet = WOLFSSL_FATAL_ERROR;
+        ExpectIntEQ(wolfIO_HttpProcessResponseGenericIO(wolfio_http_test_io_cb,
+            &ioCtx, ocspAppStrList, &httpResp, httpBuf, (int)sizeof(httpBuf),
+            DYNAMIC_TYPE_OCSP, NULL), validSizeResp[i].expected);
+        ExpectNotNull(httpResp);
+        if (httpResp != NULL) {
+            ExpectBufEQ(httpResp, validSizeResp[i].body,
+                validSizeResp[i].expected);
+            XFREE(httpResp, NULL, DYNAMIC_TYPE_OCSP);
+            httpResp = NULL;
+        }
     }
 
     XMEMSET(&ioCtx, 0, sizeof(ioCtx));

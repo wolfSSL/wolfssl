@@ -5,6 +5,13 @@
 
 dir = ./test-dir
 port = 1234
+overflow = 999999999999999999999999999999999999
+junk = 1234junk
+negative = -1
+nonnumeric = junk
+negativeOverflow = -999999999999999999999999999999999999
+plus = +1234
+negativeZero = -0
 
 [ section1 ]
 file1 = ./test-dir/file1 	# test comment

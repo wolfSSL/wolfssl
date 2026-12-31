@@ -634,6 +634,50 @@ char *wolfSSL_NCONF_get_string(const WOLFSSL_CONF *conf,
         return NULL;
 }
 
+static int wolfSSL_NCONF_parse_number(const char* str, long* result)
+{
+    const char* p = str;
+    unsigned long value = 0;
+    unsigned long limit;
+    int negative = 0;
+    int digits = 0;
+
+    while (XISSPACE((unsigned char)*p))
+        p++;
+    if (*p == '-' || *p == '+') {
+        negative = (*p == '-');
+        p++;
+    }
+
+    limit = (~0UL) >> 1;
+    if (negative)
+        limit++;
+    while (*p >= '0' && *p <= '9') {
+        unsigned long digit = (unsigned long)(*p - '0');
+
+        if (value > (limit - digit) / 10)
+            return WOLFSSL_FAILURE;
+        value = value * 10 + digit;
+        digits++;
+        p++;
+    }
+
+    if (digits == 0) {
+        *result = 0;
+        return WOLFSSL_SUCCESS;
+    }
+    if (negative) {
+        if (value == 0)
+            *result = 0;
+        else
+            *result = -(long)(value - 1) - 1;
+    }
+    else {
+        *result = (long)value;
+    }
+    return WOLFSSL_SUCCESS;
+}
+
 int wolfSSL_NCONF_get_number(const WOLFSSL_CONF *conf, const char *group,
         const char *name, long *result)
 {
@@ -650,8 +694,7 @@ int wolfSSL_NCONF_get_number(const WOLFSSL_CONF *conf, const char *group,
         return WOLFSSL_FAILURE;
     }
 
-    *result = atol(str);
-    return WOLFSSL_SUCCESS;
+    return wolfSSL_NCONF_parse_number(str, result);
 }
 
 /**
