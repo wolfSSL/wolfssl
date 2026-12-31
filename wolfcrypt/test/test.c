@@ -54315,8 +54315,10 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t argon2_test(void)
 /* Test vectors taken from RFC 7914: scrypt PBKDF - Section 12. */
 WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
 {
-#ifdef HAVE_FIPS
-    /* RFC 7914 test vector keys are too short for FIPS. */
+#if defined(HAVE_FIPS) && !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* RFC 7914 test vector keys and salts are too short for the FIPS service
+     * layers; under in-tree taint tracking, scrypt consumes PBKDF2 internally
+     * and the vectors run. */
 #else
     wc_test_ret_t ret;
     byte  derived[64];
@@ -54430,7 +54432,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
         return WC_TEST_RET_ENC_NC;
 #endif
 
-#endif /* !HAVE_FIPS */
+#endif /* !HAVE_FIPS || WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
 
     return 0;
 }

@@ -1159,6 +1159,11 @@ int wc_scrypt(byte* output, const byte* passwd, int passLen,
     /* Step 1. */
     ret = wc_PBKDF2(blocks, passwd, passLen, salt, saltLen, 1, (int)blocksSz,
                     WC_SHA256);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use, not the PBKDF2 service: scrypt's own accounting governs,
+     * and the derivation continues on PBKDF2's completed output. */
+    WC_FIPS_SERVICE_ABSORB(ret);
+#endif
     if (ret != 0)
         goto end;
 
@@ -1170,6 +1175,10 @@ int wc_scrypt(byte* output, const byte* passwd, int passLen,
     /* Step 3. */
     ret = wc_PBKDF2(output, passwd, passLen, blocks, (int)blocksSz, 1, dkLen,
                     WC_SHA256);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use, as in step 1. */
+    WC_FIPS_SERVICE_ABSORB(ret);
+#endif
 end:
     if (blocks != NULL) {
         ForceZero(blocks, blocksSz);
