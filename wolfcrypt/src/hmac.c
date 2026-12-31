@@ -2013,7 +2013,10 @@ int wc_HmacGenerate(int type, byte* out, word32* outSz,
 
     /* No context from the caller here, so a NULL key is a key of zero
      * length. */
-    if (key == NULL && keySz == 0) {
+    if (key == NULL) {
+        if (keySz != 0) {
+            return BAD_FUNC_ARG;
+        }
         key = &emptyKey;
     }
 
@@ -2086,7 +2089,10 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
 
     /* No context from the caller here, so a NULL key is a key of zero
      * length. */
-    if (key == NULL && keySz == 0) {
+    if (key == NULL) {
+        if (keySz != 0) {
+            return BAD_FUNC_ARG;
+        }
         key = &emptyKey;
     }
 

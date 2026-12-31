@@ -1947,6 +1947,8 @@ int test_wc_HmacGenerate(void)
     tagSz = sizeof(tag);
     ExpectIntEQ(wc_HmacGenerate_ex(NULL, WC_SHA256, tag, &tagSz, msg, msgSz,
         key, keySz, NULL, INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_HmacGenerate_ex(&hmac, WC_SHA256, tag, &tagSz, msg, msgSz,
+        NULL, keySz, NULL, INVALID_DEVID), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     ExpectIntEQ(wc_HmacVerify(WC_SHA256, NULL, sizeof(expected), msg, msgSz,
         key, keySz), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
