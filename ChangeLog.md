@@ -53,7 +53,7 @@
   Such a pair was previously imported and made signatures that its public key
   rejects. Any other failure after the public key is imported, such as an s1
   or s2 coefficient out of range, now also leaves neither key set, including
-  keys the object already held.
+  keys the object already held. by @twcook86 (PR 12816)
 
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
