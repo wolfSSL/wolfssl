@@ -2126,7 +2126,12 @@ static WC_INLINE int Transform_Sha256_Len(wc_Sha256* sha256, const byte* data,
         word32 lo = sha256->loLen + len;
         word32 hi = sha256->hiLen + ((lo < sha256->loLen) ? 1 : 0);
 
-        if ((len > WC_MAX_INPUT_SZ) || (hi >= SHA256_MSG_HI_LIMIT)) {
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+        if (len > WC_MAX_INPUT_SZ) {
+            return BAD_FUNC_ARG;
+        }
+#endif
+        if (hi >= SHA256_MSG_HI_LIMIT) {
             return BAD_FUNC_ARG;
         }
         sha256->loLen = lo;

@@ -131,7 +131,8 @@ int test_wc_CmacUpdate(void)
      * of (cmac == NULL) || (in == NULL && inSz != 0) -- a no-op success. */
     ExpectIntEQ(wc_CmacUpdate(&cmac, NULL, 0), 0);
 #if !defined(HAVE_SELFTEST) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_CmacUpdate(&cmac, in, WC_MAX_INPUT_SZ + 1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));

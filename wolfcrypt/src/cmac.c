@@ -320,10 +320,15 @@ int wc_CmacUpdate(Cmac* cmac, const byte* in, word32 inSz)
 {
     int ret = 0;
 
-    if ((cmac == NULL) || (in == NULL && inSz != 0) ||
-            (inSz > WC_MAX_INPUT_SZ)) {
+    if ((cmac == NULL) || (in == NULL && inSz != 0)) {
         return BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (inSz > WC_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND

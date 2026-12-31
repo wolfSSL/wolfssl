@@ -3598,6 +3598,7 @@ int test_wc_AesGcmEncryptDecrypt(void)
     (void)longIV;
 #endif /* Old FIPS */
 #if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT) && \
     (!defined(HAVE_FIPS) || defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED))
     /* Over the per-call maximum. In FIPS builds this test's call goes to the
      * wc_compat.h shim, which wipes sz bytes of out on failure. */
@@ -3646,10 +3647,12 @@ int test_wc_AesGcmEncryptDecrypt(void)
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte), iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), NULL, sizeof(a)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, WC_MAX_INPUT_SZ + 1, iv,
         sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 #endif
 #endif /* HAVE_AES_DECRYPT */
 
@@ -4742,7 +4745,8 @@ int test_wc_AesGcmEncrypt_ex_NonceUnique(void)
     extIv[GCM_NONCE_MID_SZ - 2] = 0xFF;
     extIv[GCM_NONCE_MID_SZ - 1] = 0xFF;
     ExpectIntEQ(wc_AesGcmSetExtIV(aes, extIv, sizeof(extIv)), 0);
-#ifdef TEST_AES_SW_LEN_CHECKS
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
     /* An oversized length is refused before a nonce is used. */
     ExpectIntEQ(wc_AesGcmEncrypt_ex(aes, cipher, plain, WC_MAX_INPUT_SZ + 1,
         carryIv[0], GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0),
@@ -5354,7 +5358,8 @@ int test_wc_AesGcmStream(void)
     ExpectBufEQ(plain, in, sizeof(in));
 #endif
 
-#ifdef TEST_AES_SW_LEN_CHECKS
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_AesGcmInit(aesEnc, NULL, 0, iv, WC_MAX_INPUT_SZ + 1),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
@@ -6384,7 +6389,8 @@ int test_wc_AesCcmEncryptDecrypt(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     #endif
 
-#ifdef TEST_AES_SW_LEN_CHECKS
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
     /* Over the per-call maximum. */
     ExpectIntEQ(wc_AesCcmEncrypt(&aes, cipherOut, plainT, WC_MAX_INPUT_SZ + 1,
         iv, sizeof(iv), authTag, sizeof(authTag), authIn, sizeof(authIn)),
@@ -6674,7 +6680,8 @@ int test_wc_AesCcmEncrypt_ex_NonceUnique(void)
     ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_AesCcmSetKey(&aes, key, sizeof(key)), 0);
     ExpectIntEQ(wc_AesCcmSetNonce(&aes, nonce, sizeof(nonce)), 0);
-#ifdef TEST_AES_SW_LEN_CHECKS
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
     /* An oversized length is refused before a nonce is used. */
     ExpectIntEQ(wc_AesCcmEncrypt_ex(&aes, cipher, plain, WC_MAX_INPUT_SZ + 1,
         ivOut[0], sizeof(nonce), tag, sizeof(tag), NULL, 0),

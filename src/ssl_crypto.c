@@ -48,18 +48,32 @@
 
 /* Pass sz bytes to upd() in pieces of at most WC_MAX_INPUT_SZ, the most
  * wolfCrypt takes in one call. upd() runs at least once; ret is its result. */
+
+#ifdef WORD64_AVAILABLE
+    #define WOLFSSL_WCU_LEN_T word64
+#else
+    /* no type can hold more on this target */
+    #define WOLFSSL_WCU_LEN_T word32
+#endif
+
+wc_static_assert(WC_MAX_INPUT_SZ <= WOLFSSL_MAX_32BIT);
+
 #define WOLFSSL_CRYPTO_UPDATE(upd, ctx, in, sz, ret)                        \
     do {                                                                    \
-        const byte* wcuIn = (const byte*)(in);                              \
-        word32 wcuLeft = (word32)(sz);                                      \
-        do {                                                                \
-            word32 wcuSz = (wcuLeft > WC_MAX_INPUT_SZ) ? WC_MAX_INPUT_SZ :  \
-                wcuLeft;                                                    \
-            (ret) = upd((ctx), wcuIn, wcuSz);                               \
-            wcuLeft -= wcuSz;                                               \
-            if (((ret) == 0) && (wcuLeft > 0))                              \
+        if ((sz) <= WC_MAX_INPUT_SZ) {                                      \
+            (ret) = upd(ctx, (const byte *)(in), (word32)(sz));             \
+        }                                                                   \
+        else {                                                              \
+            const byte* wcuIn = (const byte*)(in);                          \
+            WOLFSSL_WCU_LEN_T wcuLeft = (WOLFSSL_WCU_LEN_T)(sz);            \
+            do {                                                            \
+                word32 wcuSz = (wcuLeft > WC_MAX_INPUT_SZ) ?                \
+                    WC_MAX_INPUT_SZ : (word32)wcuLeft;                      \
+                (ret) = upd(ctx, wcuIn, wcuSz);                             \
+                wcuLeft -= wcuSz;                                           \
                 wcuIn += wcuSz;                                             \
-        } while (((ret) == 0) && (wcuLeft > 0));                            \
+            } while (((ret) == 0) && (wcuLeft > 0));                        \
+        }                                                                   \
     } while (0)
 
 /*******************************************************************************
@@ -150,15 +164,12 @@ int wolfSSL_MD5_Init(WOLFSSL_MD5_CTX* md5)
 int wolfSSL_MD5_Update(WOLFSSL_MD5_CTX* md5, const void* input,
     unsigned long sz)
 {
+    int ret;
     WOLFSSL_ENTER("MD5_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("MD5 Update size is to long, would have been truncated.");
-        return 0;
-    }
     /* Update wolfCrypt MD5 object with data. */
-    return wc_Md5Update((wc_Md5*)md5, (const byte*)input, (word32)sz) == 0;
+    WOLFSSL_CRYPTO_UPDATE(wc_Md5Update, (wc_Md5*)md5, input, sz, ret);
+    return ret == 0;
 }
 
 /* Finalize MD5 hash and return output.
@@ -278,11 +289,6 @@ int wolfSSL_SHA_Update(WOLFSSL_SHA_CTX* sha, const void* input,
 
     WOLFSSL_ENTER("SHA_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA Update size is to long, would have been truncated.");
-        return 0;
-    }
     /* Update wolfCrypt SHA object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_ShaUpdate, (wc_Sha*)sha, input, sz, ret);
     return ret == 0;
@@ -443,11 +449,6 @@ int wolfSSL_SHA224_Update(WOLFSSL_SHA224_CTX* sha224, const void* input,
 
     WOLFSSL_ENTER("SHA224_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA224 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA-224 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha224Update, (wc_Sha224*)sha224, input, sz, ret);
     return ret == 0;
@@ -509,11 +510,6 @@ int wolfSSL_SHA256_Update(WOLFSSL_SHA256_CTX* sha256, const void* input,
 
     WOLFSSL_ENTER("SHA256_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA256 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA-256 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha256Update, (wc_Sha256*)sha256, input, sz, ret);
     return ret == 0;
@@ -611,11 +607,6 @@ int wolfSSL_SHA384_Update(WOLFSSL_SHA384_CTX* sha384, const void* input,
 
     WOLFSSL_ENTER("SHA384_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA384 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA-384 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha384Update, (wc_Sha384*)sha384, input, sz, ret);
     return ret == 0;
@@ -677,11 +668,6 @@ int wolfSSL_SHA512_Update(WOLFSSL_SHA512_CTX* sha512, const void* input,
 
     WOLFSSL_ENTER("SHA512_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA512 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA-512 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha512Update, (wc_Sha512*)sha512, input, sz, ret);
     return ret == 0;
@@ -768,11 +754,6 @@ int wolfSSL_SHA512_224_Update(WOLFSSL_SHA512_224_CTX* sha512, const void* input,
 
     WOLFSSL_ENTER("SHA512_224_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA512-224 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA-512-224 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha512_224Update, (wc_Sha512*)sha512, input, sz,
         ret);
@@ -861,11 +842,6 @@ int wolfSSL_SHA512_256_Update(WOLFSSL_SHA512_256_CTX* sha512, const void* input,
 
     WOLFSSL_ENTER("SHA512_256_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA512-256 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA-512-256 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha512_256Update, (wc_Sha512*)sha512, input, sz,
         ret);
@@ -962,11 +938,6 @@ int wolfSSL_SHA3_224_Update(WOLFSSL_SHA3_224_CTX* sha3, const void* input,
 
     WOLFSSL_ENTER("SHA3_224_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA3-224 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA3-224 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha3_224_Update, (wc_Sha3*)sha3, input, sz, ret);
     return ret == 0;
@@ -1028,11 +999,6 @@ int wolfSSL_SHA3_256_Update(WOLFSSL_SHA3_256_CTX* sha3, const void* input,
 
     WOLFSSL_ENTER("SHA3_256_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA3-256 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA3-256 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha3_256_Update, (wc_Sha3*)sha3, input, sz, ret);
     return ret == 0;
@@ -1094,11 +1060,6 @@ int wolfSSL_SHA3_384_Update(WOLFSSL_SHA3_384_CTX* sha3, const void* input,
 
     WOLFSSL_ENTER("SHA3_384_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA3-384 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA3-384 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha3_384_Update, (wc_Sha3*)sha3, input, sz, ret);
     return ret == 0;
@@ -1160,11 +1121,6 @@ int wolfSSL_SHA3_512_Update(WOLFSSL_SHA3_512_CTX* sha3, const void* input,
 
     WOLFSSL_ENTER("SHA3_512_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(sz)) {
-        WOLFSSL_MSG("SHA3-512 Update size is to long.");
-        return 0;
-    }
     /* Update wolfCrypt SHA3-512 object with data. */
     WOLFSSL_CRYPTO_UPDATE(wc_Sha3_512_Update, (wc_Sha3*)sha3, input, sz, ret);
     return ret == 0;
@@ -1222,12 +1178,6 @@ unsigned char* wolfSSL_SHA1(const unsigned char* data, size_t len,
     int ret = 0;
 
     WOLFSSL_ENTER("wolfSSL_SHA1");
-
-    /* wolfCrypt takes a word32 length - fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("wolfSSL_SHA1: length too large");
-        return NULL;
-    }
 
     /* Use static buffer if none passed in. */
     if (hash == NULL) {
@@ -1296,12 +1246,6 @@ unsigned char* wolfSSL_SHA224(const unsigned char* data, size_t len,
 
     WOLFSSL_ENTER("wolfSSL_SHA224");
 
-    /* wolfCrypt takes a word32 length - fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("wolfSSL_SHA224: length too large");
-        return NULL;
-    }
-
     /* Use static buffer if none passed in. */
     if (hash == NULL) {
         WOLFSSL_MSG("STATIC BUFFER BEING USED. wolfSSL_SHA224 IS NOT "
@@ -1368,12 +1312,6 @@ unsigned char* wolfSSL_SHA256(const unsigned char* data, size_t len,
     int ret = 0;
 
     WOLFSSL_ENTER("wolfSSL_SHA256");
-
-    /* wolfCrypt takes a word32 length - fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("wolfSSL_SHA256: length too large");
-        return NULL;
-    }
 
     /* Use static buffer if none passed in. */
     if (hash == NULL) {
@@ -1442,12 +1380,6 @@ unsigned char* wolfSSL_SHA384(const unsigned char* data, size_t len,
 
     WOLFSSL_ENTER("wolfSSL_SHA384");
 
-    /* wolfCrypt takes a word32 length - fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("wolfSSL_SHA384: length too large");
-        return NULL;
-    }
-
     /* Use static buffer if none passed in. */
     if (hash == NULL) {
         WOLFSSL_MSG("STATIC BUFFER BEING USED. wolfSSL_SHA384 IS NOT "
@@ -1514,12 +1446,6 @@ unsigned char* wolfSSL_SHA512(const unsigned char* data, size_t len,
     int ret = 0;
 
     WOLFSSL_ENTER("wolfSSL_SHA512");
-
-    /* wolfCrypt takes a word32 length - fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("wolfSSL_SHA512: length too large");
-        return NULL;
-    }
 
     /* Use static buffer if none passed in. */
     if (hash == NULL) {
@@ -2241,12 +2167,6 @@ unsigned char* wolfSSL_HMAC(const WOLFSSL_EVP_MD* evp_md, const void* key,
     if ((evp_md == NULL) || (key == NULL) || (md == NULL)) {
         rc = BAD_FUNC_ARG;
     }
-    /* wc_HmacUpdate takes a word32 length, reject data that would be
-     * truncated. */
-    if ((rc == 0) && !WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("HMAC size is to long.");
-        rc = BAD_FUNC_ARG;
-    }
 
     if (rc == 0) {
         /* Get the hash type corresponding to the EVP digest. */
@@ -2495,9 +2415,7 @@ int wolfSSL_CMAC_Update(WOLFSSL_CMAC_CTX* ctx, const void* data, size_t len)
 
     WOLFSSL_ENTER("wolfSSL_CMAC_Update");
 
-    /* wolfCrypt takes a word32 length, fail rather than truncate. */
-    if ((ctx == NULL) || !WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("CMAC size is to long.");
+    if (ctx == NULL) {
         ret = 0;
     }
 

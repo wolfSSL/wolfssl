@@ -499,7 +499,12 @@ static WC_INLINE int AddLength(wc_Sha* sha, word32 len)
     word32 lo = sha->loLen + len;
     word32 hi = sha->hiLen + ((lo < sha->loLen) ? 1 : 0);
 
-    if ((len > WC_MAX_INPUT_SZ) || (hi >= SHA_MSG_HI_LIMIT)) {
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (len > WC_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+#endif
+    if (hi >= SHA_MSG_HI_LIMIT) {
         return BAD_FUNC_ARG;
     }
     sha->loLen = lo;

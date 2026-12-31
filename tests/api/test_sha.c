@@ -61,8 +61,10 @@ int test_wc_ShaUpdate(void)
 
         /* Over the per-call maximum, then past 2^61 - 1 message bytes. */
         ExpectIntEQ(wc_InitSha(&sha), 0);
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
         ExpectIntEQ(wc_ShaUpdate(&sha, data, WC_MAX_INPUT_SZ + 1),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
         sha.hiLen = WOLFSSL_MAX_32BIT >> 3;
         sha.loLen = WOLFSSL_MAX_32BIT;
         ExpectIntEQ(wc_ShaUpdate(&sha, data, 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));

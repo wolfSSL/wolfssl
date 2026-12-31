@@ -13156,11 +13156,18 @@ int wc_AesGcmEncrypt(Aes* aes, byte* out, const byte* in, word32 sz,
     if (aes == NULL || iv == NULL || ivSz == 0 ||
         (sz != 0 && (in == NULL || out == NULL)) ||
         authTag == NULL ||
-        ((authInSz > 0) && (authIn == NULL)) || sz > WC_MAX_INPUT_SZ ||
-        authInSz > WC_MAX_INPUT_SZ || ivSz > WC_MAX_INPUT_SZ)
+        ((authInSz > 0) && (authIn == NULL)))
     {
         return BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (sz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ ||
+        ivSz > WC_MAX_INPUT_SZ)
+    {
+        return BAD_FUNC_ARG;
+    }
+#endif
 
     ret = wc_local_AesGcmCheckTagSz(authTagSz);
     if (ret != 0)
@@ -14105,11 +14112,18 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
      * in and out are don't cares, as this is is the GMAC case. */
     if (aes == NULL || iv == NULL || (sz != 0 && (in == NULL || out == NULL)) ||
         authTag == NULL || ivSz == 0 ||
-        ((authInSz > 0) && (authIn == NULL)) || sz > WC_MAX_INPUT_SZ ||
-        authInSz > WC_MAX_INPUT_SZ || ivSz > WC_MAX_INPUT_SZ)
+        ((authInSz > 0) && (authIn == NULL)))
     {
         return BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (sz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ ||
+        ivSz > WC_MAX_INPUT_SZ)
+    {
+        return BAD_FUNC_ARG;
+    }
+#endif
 
     ret = wc_local_AesGcmCheckTagSz(authTagSz);
     if (ret != 0)
@@ -16388,9 +16402,14 @@ int wc_AesGcmInit(Aes* aes, const byte* key, word32 len, const byte* iv,
     /* Check validity of parameters. */
     if ((aes == NULL) || ((len > 0) && (key == NULL)) ||
             ((ivSz == 0) && (iv != NULL)) ||
-            ((ivSz > 0) && (iv == NULL)) || (ivSz > WC_MAX_INPUT_SZ)) {
+            ((ivSz > 0) && (iv == NULL))) {
         ret = BAD_FUNC_ARG;
     }
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    else if (ivSz > WC_MAX_INPUT_SZ) {
+        ret = BAD_FUNC_ARG;
+    }
+#endif
 #ifdef WC_AESGCM_IV_LOCK
     /* A masked IV is applied by wc_AesGcmEncrypt_ex() only. */
     else if ((iv == NULL) && aes->gcmIvDet && aes->gcmIvMasked) {
@@ -16621,10 +16640,17 @@ int wc_AesGcmEncryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
 
     /* Check validity of parameters. */
     if ((aes == NULL) || ((authInSz > 0) && (authIn == NULL)) || ((sz > 0) &&
-            ((out == NULL) || (in == NULL))) || (sz > WC_MAX_INPUT_SZ) ||
-            (authInSz > WC_MAX_INPUT_SZ)) {
+            ((out == NULL) || (in == NULL)))) {
         ret = BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if ((ret == 0) &&
+        ((sz > WC_MAX_INPUT_SZ) || (authInSz > WC_MAX_INPUT_SZ)))
+    {
+        ret = BAD_FUNC_ARG;
+    }
+#endif
 
     /* Check key has been set. */
     if ((ret == 0) && (!aes->gcmKeySet)) {
@@ -16835,10 +16861,17 @@ int wc_AesGcmDecryptUpdate(Aes* aes, byte* out, const byte* in, word32 sz,
 
     /* Check validity of parameters. */
     if ((aes == NULL) || ((authInSz > 0) && (authIn == NULL)) || ((sz > 0) &&
-            ((out == NULL) || (in == NULL))) || (sz > WC_MAX_INPUT_SZ) ||
-            (authInSz > WC_MAX_INPUT_SZ)) {
+            ((out == NULL) || (in == NULL)))) {
         ret = BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if ((ret == 0) &&
+        ((sz > WC_MAX_INPUT_SZ) || (authInSz > WC_MAX_INPUT_SZ)))
+    {
+        ret = BAD_FUNC_ARG;
+    }
+#endif
 
     /* Check key has been set. */
     if ((ret == 0) && (!aes->gcmKeySet)) {
@@ -17204,11 +17237,18 @@ int wc_AesGcmEncrypt_ex(Aes* aes, byte* out, const byte* in, word32 sz,
 
     if (aes == NULL || (sz != 0 && (in == NULL || out == NULL)) ||
         ivOut == NULL || ivOutSz != aes->nonceSz ||
-        (authIn == NULL && authInSz != 0) || sz > WC_MAX_INPUT_SZ ||
-        authInSz > WC_MAX_INPUT_SZ) {
+        (authIn == NULL && authInSz != 0)) {
 
         ret = BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if ((ret == 0) &&
+        ((sz > WC_MAX_INPUT_SZ) || (authInSz > WC_MAX_INPUT_SZ)))
+    {
+        ret = BAD_FUNC_ARG;
+    }
+#endif
 
 #if defined(HAVE_FIPS) && defined(WC_FIPS_AESGCM_NO_SHORT_NONCES)
     if ((ret == 0) && (ivOutSz < GCM_NONCE_MID_SZ))
@@ -17781,9 +17821,13 @@ int wc_AesCcmEncrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
     /* sanity check on arguments */
     if (aes == NULL || (inSz != 0 && (in == NULL || out == NULL)) ||
         nonce == NULL || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ ||
-        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE ||
-        inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
+        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE)
         return BAD_FUNC_ARG;
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
+        return BAD_FUNC_ARG;
+#endif
 
     /* Sanity check on authIn to prevent segfault in xorbuf() where
      * variable 'in' is dereferenced as the mask 'm' in misc.c */
@@ -17964,9 +18008,13 @@ int  wc_AesCcmDecrypt(Aes* aes, byte* out, const byte* in, word32 inSz,
     /* sanity check on arguments */
     if (aes == NULL || (inSz != 0 && (in == NULL || out == NULL)) ||
         nonce == NULL || authTag == NULL || nonceSz < CCM_NONCE_MIN_SZ ||
-        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE ||
-        inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
+        nonceSz > CCM_NONCE_MAX_SZ || authTagSz > WC_AES_BLOCK_SIZE)
         return BAD_FUNC_ARG;
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (inSz > WC_MAX_INPUT_SZ || authInSz > WC_MAX_INPUT_SZ)
+        return BAD_FUNC_ARG;
+#endif
 
     /* Sanity check on authIn to prevent segfault in xorbuf() where
      * variable 'in' is dereferenced as the mask 'm' in misc.c */
@@ -18177,11 +18225,18 @@ int wc_AesCcmEncrypt_ex(Aes* aes, byte* out, const byte* in, word32 sz,
         (in == NULL && sz != 0) ||
         ivOut == NULL ||
         (authIn == NULL && authInSz != 0) ||
-        (ivOutSz != aes->nonceSz) || sz > WC_MAX_INPUT_SZ ||
-        authInSz > WC_MAX_INPUT_SZ) {
+        (ivOutSz != aes->nonceSz)) {
 
         ret = BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if ((ret == 0) &&
+        ((sz > WC_MAX_INPUT_SZ) || (authInSz > WC_MAX_INPUT_SZ)))
+    {
+        ret = BAD_FUNC_ARG;
+    }
+#endif
 
     if (ret == 0) {
         aes->invokeCtr[0]++;

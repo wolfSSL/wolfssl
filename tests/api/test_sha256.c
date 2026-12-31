@@ -65,8 +65,10 @@ int test_wc_Sha256Update(void)
 
         /* Over the per-call maximum, then past 2^61 - 1 message bytes. */
         ExpectIntEQ(wc_InitSha256(&sha256), 0);
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
         ExpectIntEQ(wc_Sha256Update(&sha256, data, WC_MAX_INPUT_SZ + 1),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
         sha256.hiLen = WOLFSSL_MAX_32BIT >> 3;
         sha256.loLen = WOLFSSL_MAX_32BIT;
         ExpectIntEQ(wc_Sha256Update(&sha256, data, 1),

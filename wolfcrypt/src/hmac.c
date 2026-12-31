@@ -1246,10 +1246,15 @@ int wc_HmacUpdate(Hmac* hmac, const byte* msg, word32 length)
 {
     int ret = 0;
 
-    if (hmac == NULL || (msg == NULL && length > 0) ||
-        length > WC_MAX_INPUT_SZ) {
+    if (hmac == NULL || (msg == NULL && length > 0)) {
         return BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (length > WC_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+#endif
     if (length == 0) {
         return 0; /* nothing to do, return success */
     }
