@@ -85,7 +85,9 @@
     key is initialized via wc_HqcKey_Init() or wc_HqcKey_New(). The API
     mirrors the ML-KEM API. With --enable-intelasm on x86_64, assembly
     using PCLMULQDQ, VPCLMULQDQ, AVX2, AVX-512 and GFNI is chosen at run
-    time from the CPU's features.
+    time from the CPU's features. With --enable-armasm on AArch64, assembly
+    using NEON and PMULL (with sha3-crypto, also EOR3 and the SHA-3
+    instructions) is chosen at run time in the same way.
 
     \defgroup SLH_DSA Algorithms - SLH-DSA (FIPS 205)
     SLH-DSA (Stateless Hash-based Digital Signature Algorithm) is a

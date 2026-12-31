@@ -1405,6 +1405,16 @@ function(generate_lib_src_list LIB_SOURCES)
             if(BUILD_INTELASM)
                 list(APPEND LIB_SOURCES wolfcrypt/src/wc_hqc_asm.S)
             endif()
+            # AArch64 NEON and PMULL.
+            if(BUILD_ARMASM)
+                if(BUILD_ARMASM_INLINE)
+                    list(APPEND LIB_SOURCES
+                        wolfcrypt/src/port/arm/armv8-hqc-asm_c.c)
+                else()
+                    list(APPEND LIB_SOURCES
+                        wolfcrypt/src/port/arm/armv8-hqc-asm.S)
+                endif()
+            endif()
         endif()
 
         if(BUILD_WC_LMS)

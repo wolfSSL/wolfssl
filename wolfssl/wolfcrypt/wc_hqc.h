@@ -360,6 +360,112 @@ WOLFSSL_API int wc_HqcKey_EncodePrivateKey(HqcKey* key, unsigned char* out,
 WOLFSSL_API int wc_HqcKey_EncodePublicKey(HqcKey* key, unsigned char* out,
     word32 len);
 
+#if defined(WOLFSSL_ARMASM) && defined(__aarch64__) && \
+    !defined(WOLFSSL_ARMASM_NO_NEON)
+/* AArch64 assembly, in armv8-hqc-asm.S, armv8-hqc-asm.asm (armasm64) or,
+ * with WOLFSSL_ARMASM_INLINE, armv8-hqc-asm_c.c. Internal: used by
+ * wc_hqc.c. */
+
+/* Add the vector with the given support into a vector (NEON). weight is 1 to
+ * 256, words at most 1023 and t a workspace of 112 + 2N + 12L bytes: N = 128
+ * or 256 (weight above 128), L = max(round8(words), round8(weight) + 128). */
+WOLFSSL_LOCAL void hqc_add_support_neon(word64* v, word32 words,
+    const word32* support, word32 weight, word64* t);
+/* Whether a value is in a list of positions (NEON). */
+WOLFSSL_LOCAL word32 hqc_support_find_neon(const word32* support, word32 cnt,
+    word32 val);
+/* Sampling without rejection, steps 2 and 3 in place (NEON). weight 32 to 192
+ * and n at most 65535. */
+WOLFSSL_LOCAL void hqc_sample_fixed_neon(word32* support, word32 weight,
+    word32 n);
+/* Rejection sampling of a support in batches of 8 candidates (NEON). st is
+ * n, mu, threshold, weight and the number accepted, which is updated. support
+ * has 8 words of room past the weight and is all ones past the number
+ * accepted. Returns the number of bytes of buf used. */
+WOLFSSL_LOCAL word32 hqc_sample_batch_neon(word32* support, const byte* buf,
+    word32 len, word32* st);
+/* Encode with the duplicated Reed-Muller code and add into a vector (NEON). */
+WOLFSSL_LOCAL void hqc_rm_encode_add_neon(word64* v, const byte* cdw,
+    word32 n1, word32 mult);
+/* Reduce a product (2W words) modulo x^n - 1 for the n of the set (NEON). r
+ * may be acc. */
+#ifndef WOLFSSL_NO_HQC_1
+WOLFSSL_LOCAL void hqc_vec_reduce_1_neon(word64* r, const word64* acc);
+#endif
+#ifndef WOLFSSL_NO_HQC_3
+WOLFSSL_LOCAL void hqc_vec_reduce_3_neon(word64* r, const word64* acc);
+#endif
+#ifndef WOLFSSL_NO_HQC_5
+WOLFSSL_LOCAL void hqc_vec_reduce_5_neon(word64* r, const word64* acc);
+#endif
+/* Store a vector as len little endian bytes (NEON). */
+WOLFSSL_LOCAL void hqc_vec_store_neon(byte* r, const word64* a, word32 len);
+/* Load a vector of words from len little endian bytes (NEON). len is more
+ * than 8 * (words - 1): the top word is zero past the bytes. */
+WOLFSSL_LOCAL void hqc_vec_load_neon(word64* r, word32 words, const byte* a,
+    word32 len);
+/* Compare an encoded vector against a vector in constant time (NEON). */
+WOLFSSL_LOCAL word32 hqc_vec_cmp_neon(const byte* r, const word64* a,
+    word32 len);
+/* Decode the duplicated Reed-Muller code (NEON). */
+WOLFSSL_LOCAL void hqc_rm_decode_neon(byte* cdw, const word64* v, word32 n1,
+    word32 mult);
+#ifndef WOLFSSL_ARMASM_NO_HW_CRYPTO
+/* Reed-Solomon syndromes of 64 lanes (PMULL). */
+WOLFSSL_LOCAL void hqc_rs_syndromes_pmull(byte* syn, const byte* cdw,
+    word32 n1, const byte* base);
+/* Evaluate three polynomials at 32 points (PMULL). */
+WOLFSSL_LOCAL void hqc_rs_eval3_pmull(byte* out, const byte* poly,
+    word32 deg, const byte* pts);
+/* Reed-Solomon encoding shift register over 64 bytes (PMULL). */
+WOLFSSL_LOCAL void hqc_rs_encode_pmull(byte* reg, const byte* msg, word32 k,
+    const byte* g);
+/* Berlekamp-Massey error locator polynomial, 32 bytes (PMULL on bytes). */
+WOLFSSL_LOCAL void hqc_rs_bm_pmull(byte* sigma, const byte* syn, word32 t);
+/* z(x) of Forney's algorithm from sigma and the syndromes, 32 bytes (PMULL on
+ * bytes). */
+WOLFSSL_LOCAL void hqc_rs_z_pmull(byte* z, const byte* sigma, const byte* syn,
+    word32 t);
+/* Error values at 32 positions from the evaluations of sigma, z and the odd
+ * part of sigma (PMULL on bytes). */
+WOLFSSL_LOCAL void hqc_rs_forney_pmull(byte* corr, const byte* ev);
+/* r (2W words) = a * b where a and b are W words (PMULL). a and b are only
+ * read. t is a temporary of 2W + 16 words. */
+#ifndef WOLFSSL_NO_HQC_1
+WOLFSSL_LOCAL void hqc_mul_1_pmull(word64* r, word64* a, word64* b,
+    word64* t);
+#endif
+#ifndef WOLFSSL_NO_HQC_3
+WOLFSSL_LOCAL void hqc_mul_3_pmull(word64* r, word64* a, word64* b,
+    word64* t);
+#endif
+#ifndef WOLFSSL_NO_HQC_5
+WOLFSSL_LOCAL void hqc_mul_5_pmull(word64* r, word64* a, word64* b,
+    word64* t);
+#endif
+#ifdef WOLFSSL_ARMASM_CRYPTO_SHA3
+/* As hqc_mul_<set>_pmull with EOR3 (SHA-3 instructions). */
+#ifndef WOLFSSL_NO_HQC_1
+WOLFSSL_LOCAL void hqc_mul_1_pmull_sha3(word64* r, word64* a, word64* b,
+    word64* t);
+#endif
+#ifndef WOLFSSL_NO_HQC_3
+WOLFSSL_LOCAL void hqc_mul_3_pmull_sha3(word64* r, word64* a, word64* b,
+    word64* t);
+#endif
+#ifndef WOLFSSL_NO_HQC_5
+WOLFSSL_LOCAL void hqc_mul_5_pmull_sha3(word64* r, word64* a, word64* b,
+    word64* t);
+#endif
+#endif
+#endif /* !WOLFSSL_ARMASM_NO_HW_CRYPTO */
+#ifdef WOLFSSL_ARMASM_CRYPTO_SHA3
+/* Permute two interleaved Keccak states (word w of state l at 2 * w + l)
+ * with the SHA-3 instructions. */
+WOLFSSL_LOCAL void hqc_sha3_blocksx2_crypto(word64* s);
+#endif
+#endif /* WOLFSSL_ARMASM && __aarch64__ && !WOLFSSL_ARMASM_NO_NEON */
+
 #ifdef __cplusplus
     } /* extern "C" */
 #endif

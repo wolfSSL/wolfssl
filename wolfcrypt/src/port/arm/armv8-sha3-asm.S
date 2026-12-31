@@ -409,6 +409,7 @@ L_SHA3_transform_base_begin:
 	subs	x28, x28, #1
 	eor	x1, x1, x0
 	b.ne	L_SHA3_transform_base_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	stp	x1, x2, [x0]
 	stp	x3, x4, [x0, #16]
@@ -434,7 +435,7 @@ L_SHA3_transform_base_begin:
 #ifndef __APPLE__
 	.size	BlockSha3_base,.-BlockSha3_base
 #endif /* __APPLE__ */
-#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA)
+#if defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) || defined(WOLFSSL_HAVE_HQC)
 #ifndef __APPLE__
 	.text
 	.section	.rodata
@@ -753,6 +754,7 @@ L_SHA3_transform_blocksx3_crypto_begin:
 	eor	x1, x1, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_transform_blocksx3_crypto_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -1107,6 +1109,7 @@ L_SHA3_shake128_blocksx3_seed_crypto_begin:
 	eor	x2, x2, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_shake128_blocksx3_seed_crypto_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -1461,6 +1464,7 @@ L_SHA3_shake256_blocksx3_seed_crypto_begin:
 	eor	x2, x2, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_shake256_blocksx3_seed_crypto_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -1813,6 +1817,7 @@ L_SHA3_shake256_blocksx3_seed_64_crypto_begin:
 	eor	x2, x2, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_shake256_blocksx3_seed_64_crypto_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -2226,6 +2231,7 @@ L_SHA3_transform_blocksx3_neon_begin:
 	eor	x1, x1, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_transform_blocksx3_neon_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -2660,6 +2666,7 @@ L_SHA3_shake128_blocksx3_seed_neon_begin:
 	eor	x2, x2, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_shake128_blocksx3_seed_neon_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -3094,6 +3101,7 @@ L_SHA3_shake256_blocksx3_seed_neon_begin:
 	eor	x2, x2, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_shake256_blocksx3_seed_neon_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -3526,6 +3534,7 @@ L_SHA3_shake256_blocksx3_seed_64_neon_begin:
 	eor	x2, x2, x0
 	eor	v0.16b, v0.16b, v30.16b
 	b.ne	L_SHA3_shake256_blocksx3_seed_64_neon_begin
+	stp	xzr, xzr, [x29, #24]
 	ldr	x0, [x29, #40]
 	st4	{v0.d, v1.d, v2.d, v3.d}[0], [x0], #32
 	st4	{v4.d, v5.d, v6.d, v7.d}[0], [x0], #32
@@ -3571,7 +3580,7 @@ L_SHA3_shake256_blocksx3_seed_64_neon_begin:
 #ifndef __APPLE__
 	.size	sha3_256_blocksx3_seed_64_neon,.-sha3_256_blocksx3_seed_64_neon
 #endif /* __APPLE__ */
-#endif /* defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) */
+#endif /* defined(WOLFSSL_HAVE_MLKEM) || defined(WOLFSSL_HAVE_MLDSA) || defined(WOLFSSL_HAVE_HQC) */
 #endif /* WOLFSSL_SHA3 */
 #endif /* __aarch64__ */
 #endif /* WOLFSSL_ARMASM */
