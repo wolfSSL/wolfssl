@@ -5691,9 +5691,10 @@ static void wb_ech_psk_helpers(void)
     }
     XMEMSET(&ech, 0, sizeof(ech));
     ech.innerClientHello = inner;
-    if (EchWriteInnerPSKBinders(ssl, &ech, 0) != SANITY_MSG_E ||
+    if (EchWriteInnerPSKBinders(ssl, &ech, 0) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E) ||
             EchGreaseOuterPSK(ssl, &ech, output, sizeof(output)) !=
-                SANITY_MSG_E) {
+                WC_NO_ERR_TRACE(SANITY_MSG_E)) {
         WB_NOTE("ECH inner PSK missing-extension guard failed");
         wb_fail = 1;
     }
@@ -5706,15 +5707,17 @@ static void wb_ech_psk_helpers(void)
         return;
     }
     ech.innerClientHello = NULL;
-    if (EchWriteInnerPSKBinders(ssl, NULL, 0) != SANITY_MSG_E ||
-            EchWriteInnerPSKBinders(ssl, &ech, 0) != SANITY_MSG_E) {
+    if (EchWriteInnerPSKBinders(ssl, NULL, 0) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E) ||
+            EchWriteInnerPSKBinders(ssl, &ech, 0) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E)) {
         WB_NOTE("ECH inner PSK null guards failed");
         wb_fail = 1;
     }
     ech.innerClientHello = inner;
-    if (EchWriteInnerPSKBinders(ssl, &ech, 0) != BUFFER_E ||
+    if (EchWriteInnerPSKBinders(ssl, &ech, 0) != WC_NO_ERR_TRACE(BUFFER_E) ||
             EchGreaseOuterPSK(ssl, NULL, output, sizeof(output)) !=
-                SANITY_MSG_E) {
+                WC_NO_ERR_TRACE(SANITY_MSG_E)) {
         WB_NOTE("ECH PSK helper guards returned the wrong error");
         wb_fail = 1;
     }
@@ -5740,7 +5743,8 @@ static void wb_ech_psk_helpers(void)
         pskExt = TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY);
         psk = (PreSharedKey*)pskExt->data;
         XMEMCPY(psk->identity, second, sizeof(second) - 1);
-        if (wb_grease_psk_call(ssl, &ech) != INVALID_PARAMETER) {
+        if (wb_grease_psk_call(ssl, &ech) !=
+                WC_NO_ERR_TRACE(INVALID_PARAMETER)) {
             WB_NOTE("ECH PSK GREASE accepted a changed retry identity");
             wb_fail = 1;
         }
@@ -5754,7 +5758,7 @@ static void wb_ech_psk_helpers(void)
     }
     else {
         ret = wb_grease_psk_call(ssl, &ech);
-        if (ret != INVALID_PARAMETER) {
+        if (ret != WC_NO_ERR_TRACE(INVALID_PARAMETER)) {
             WB_NOTE("ECH PSK GREASE accepted a new retry identity");
             wb_fail = 1;
         }
@@ -5768,14 +5772,14 @@ static void wb_ech_psk_helpers(void)
         wb_ech_psk_rng_calls = 0;
         wb_ech_psk_rng_fail_at = 1;
         ret = wb_grease_psk_call(ssl, &secondEch);
-        if (ret != MEMORY_E) {
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E)) {
             WB_NOTE("ECH PSK GREASE age error was lost");
             wb_fail = 1;
         }
         wb_ech_psk_rng_calls = 0;
         wb_ech_psk_rng_fail_at = 3;
         ret = wb_grease_psk_call(ssl, &secondEch);
-        if (ret != MEMORY_E) {
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E)) {
             WB_NOTE("ECH PSK GREASE binder error was lost");
             wb_fail = 1;
         }
