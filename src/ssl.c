@@ -2577,6 +2577,10 @@ int wolfSSL_SetVersion(WOLFSSL* ssl, int version)
         WOLFSSL_MSG("Bad function argument");
         return BAD_FUNC_ARG;
     }
+    if (ssl->options.failNoPSK && version != WOLFSSL_TLSV1_3) {
+        WOLFSSL_MSG("A required PSK needs TLS 1.3");
+        return BAD_FUNC_ARG;
+    }
 
     switch (version) {
 #if defined(WOLFSSL_ALLOW_SSLV3) && !defined(NO_OLD_TLS)
@@ -2794,6 +2798,30 @@ int wolfSSL_Init(void)
             (wolfSSL_RAND_seed(NULL, 0) != WOLFSSL_SUCCESS)) {
             WOLFSSL_MSG("wolfSSL_RAND_seed failed");
             ret = WC_INIT_E;
+        }
+#endif
+
+#ifdef WC_HASH_OBJECT_SIPHASH
+        if (ret == WOLFSSL_SUCCESS) {
+            int keyRet;
+        #if defined(HAVE_GLOBAL_RNG) && defined(OPENSSL_EXTRA)
+            /* Seeded just above, so no second RNG is needed. Without the
+             * lock, use a temporary RNG. */
+            if (wolfssl_global_rng_lock() == 0) {
+                keyRet = HashObjectKeyInit(
+                    WOLFSSL_ATOMIC_LOAD(initGlobalRNG) ? &globalRNG : NULL);
+                wolfssl_global_rng_unlock();
+            }
+            else {
+                keyRet = HashObjectKeyInit(NULL);
+            }
+        #else
+            keyRet = HashObjectKeyInit(NULL);
+        #endif
+            if (keyRet != 0) {
+                WOLFSSL_MSG("HashObject key failed");
+                ret = WC_INIT_E;
+            }
         }
 #endif
 
@@ -4074,6 +4102,10 @@ int wolfSSL_Cleanup(void)
 
 #ifdef OPENSSL_EXTRA
     wolfSSL_BN_free_one();
+#endif
+
+#ifdef WC_HASH_OBJECT_SIPHASH
+    HashObjectKeyFree();
 #endif
 
 #ifndef NO_SESSION_CACHE

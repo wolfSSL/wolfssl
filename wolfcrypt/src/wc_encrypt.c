@@ -507,7 +507,7 @@ int wc_CryptKey(const char* password, int passwordSz, const byte* salt,
             #endif
                 break;
     #endif
-    #ifndef NO_SHA
+    #if !defined(NO_MD5) || !defined(NO_SHA)
             case PKCS5:
                 ret = wc_PBKDF1(key, (const byte*)password, passwordSz,
                                 salt, saltSz, iterations, (int)derivedLen, typeH);

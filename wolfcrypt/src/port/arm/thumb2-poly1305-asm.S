@@ -248,9 +248,9 @@ L_poly1305_thumb2_16_loop:
 	STR	r2, [sp, #20]
 	/* Loop again if more message to do. */
 #if defined(__GNUC__) || defined(__ICCARM__) || defined(__IAR_SYSTEMS_ICC__)
-	BGT	L_poly1305_thumb2_16_loop
+	BHI	L_poly1305_thumb2_16_loop
 #else
-	BGT.N	L_poly1305_thumb2_16_loop
+	BHI.N	L_poly1305_thumb2_16_loop
 #endif
 	STM	lr, {r4, r5, r6, r7, r8}
 L_poly1305_thumb2_16_done:

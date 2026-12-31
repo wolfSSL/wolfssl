@@ -45,6 +45,21 @@ int test_tls13_feat_ech_config_rotation(void);
 int test_tls13_feat_ech_disabled_server(void);
 int test_tls13_feat_ech_rejected_with_psk(void);
 int test_tls13_feat_ech_psk_disabled_client(void);
+int test_tls13_feat_ech_psk_outer_identity(void);
+int test_tls13_feat_ech_psk_accepted(void);
+int test_tls13_feat_ech_psk_accepted_hrr(void);
+int test_tls13_feat_ech_psk_multi_identity_hrr(void);
+int test_tls13_feat_ech_psk_drop_identity_hrr(void);
+int test_tls13_feat_ech_psk_added_after_hrr(void);
+int test_tls13_feat_ech_cert_with_extern_psk(void);
+int test_tls13_feat_ech_psk_bad_binder(void);
+int test_tls13_feat_ech_psk_rejected_no_outer_psk(void);
+int test_tls13_feat_ech_psk_rejected_hrr_outer_identity(void);
+int test_tls13_feat_ech_psk_required_stale_config(void);
+int test_tls13_feat_ech_ticket_resumption(void);
+int test_tls13_feat_ech_ticket_early_data(void);
+int test_tls13_feat_ech_psk_early_data(void);
+int test_tls13_feat_psk_binder_len_suite_change(void);
 int test_tls13_tlsx_parse_ca_names_msgtype(void);
 int test_tls13_tlsx_parse_unknown_ext_msgtype(void);
 int test_tls13_feat_accept_dtls_ech_guard(void);
@@ -71,6 +86,22 @@ int test_tls13_feat_accept_dtls_ech_guard(void);
     TEST_DECL_GROUP("tls13", test_tls13_feat_ech_disabled_server),             \
     TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_disabled_client),         \
     TEST_DECL_GROUP("tls13", test_tls13_feat_ech_rejected_with_psk),          \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_outer_identity),         \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_accepted),               \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_accepted_hrr),           \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_multi_identity_hrr),    \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_drop_identity_hrr),     \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_added_after_hrr),       \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_cert_with_extern_psk),       \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_bad_binder),             \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_rejected_no_outer_psk),  \
+    TEST_DECL_GROUP("tls13",                                                   \
+        test_tls13_feat_ech_psk_rejected_hrr_outer_identity),                  \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_required_stale_config),  \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_ticket_resumption),          \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_ticket_early_data),          \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_ech_psk_early_data),             \
+    TEST_DECL_GROUP("tls13", test_tls13_feat_psk_binder_len_suite_change),    \
     TEST_DECL_GROUP("tls13", test_tls13_tlsx_parse_ca_names_msgtype),         \
     TEST_DECL_GROUP("tls13", test_tls13_tlsx_parse_unknown_ext_msgtype),      \
     TEST_DECL_GROUP("tls13", test_tls13_feat_accept_dtls_ech_guard)

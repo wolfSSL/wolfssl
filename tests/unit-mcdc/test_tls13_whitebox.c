@@ -122,6 +122,23 @@ static int wb_ech_replace_extensions(WOLFSSL* ssl, byte accepted)
 #define TLSX_EchReplaceExtensions wb_ech_replace_extensions
 #endif
 
+#if defined(HAVE_ECH) && (defined(HAVE_SESSION_TICKET) || \
+    !defined(NO_PSK)) && !defined(NO_SHA256) && \
+    defined(BUILD_TLS_AES_128_GCM_SHA256)
+static WC_RNG* wb_ech_psk_rng;
+static int wb_ech_psk_rng_fail_at;
+static int wb_ech_psk_rng_calls;
+
+static int wb_ech_psk_random(WC_RNG* rng, byte* output, word32 size)
+{
+    if (rng == wb_ech_psk_rng && wb_ech_psk_rng_fail_at != 0 &&
+            ++wb_ech_psk_rng_calls == wb_ech_psk_rng_fail_at)
+        return MEMORY_E;
+    return wc_RNG_GenerateBlock(rng, output, size);
+}
+#define wc_RNG_GenerateBlock wb_ech_psk_random
+#endif
+
 #if defined(WOLFSSL_SEND_HRR_COOKIE) && !defined(NO_WOLFSSL_SERVER) && \
     !defined(NO_SHA256) && !defined(HAVE_FIPS)
 static int wb_hmac_fail_at;
@@ -291,6 +308,7 @@ static int wb_pick_sig_algo(WOLFSSL* ssl, const byte* algorithms,
 #undef ResetSessionForFullHandshake
 #undef SendData
 #undef TLSX_EchReplaceExtensions
+#undef wc_RNG_GenerateBlock
 #undef wolfssl_local_TLSX_GetRequestSize
 #undef TLSX_EarlyData_Use
 #undef wc_HmacInit
@@ -5625,6 +5643,217 @@ static void wb_retry_key_shares(void)
 static void wb_retry_key_shares(void) { }
 #endif
 
+#if defined(WB_HAVE_SSL_FIXTURE) && defined(HAVE_ECH) && \
+    (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)) && \
+    !defined(NO_SHA256) && defined(BUILD_TLS_AES_128_GCM_SHA256)
+static int wb_grease_psk_call(WOLFSSL* ssl, WOLFSSL_ECH* ech)
+{
+    TLSX* ext = TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY);
+    PreSharedKey* psk = (PreSharedKey*)ext->data;
+    byte output[256] = { 0 };
+    word16 binderSz;
+    word32 extSz = HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + OPAQUE16_LEN;
+
+    if (TLSX_PreSharedKey_GetSizeBinders(psk, client_hello, &binderSz) != 0)
+        return -1;
+    while (psk != NULL) {
+        extSz += OPAQUE16_LEN + psk->identityLen + OPAQUE32_LEN;
+        psk = psk->next;
+    }
+    extSz += binderSz;
+    if (extSz > sizeof(output))
+        return -1;
+    c16toa(TLSXT_PRE_SHARED_KEY, output + sizeof(output) - extSz);
+    return EchGreaseOuterPSK(ssl, ech, output, sizeof(output));
+}
+
+/* These helpers have defensive argument paths which the handshake cannot
+ * supply. Cache reuse is checked with the same list. */
+static void wb_ech_psk_helpers(void)
+{
+    static const byte first[] = "one";
+    static const byte second[] = "two";
+    WOLFSSL* ssl;
+    WOLFSSL_ECH ech;
+    WOLFSSL_ECH secondEch;
+    byte inner[1] = { 0 };
+    byte output[1] = { 0 };
+    byte saved[sizeof(first) - 1];
+    int ret;
+
+    if (wb_ctx_c == NULL)
+        return;
+    ssl = wolfSSL_new(wb_ctx_c);
+    if (ssl == NULL) {
+        WB_NOTE("ECH PSK helper allocation failed");
+        wb_fail = 1;
+        return;
+    }
+    XMEMSET(&ech, 0, sizeof(ech));
+    ech.innerClientHello = inner;
+    if (EchWriteInnerPSKBinders(ssl, &ech, 0) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E) ||
+            EchGreaseOuterPSK(ssl, &ech, output, sizeof(output)) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E)) {
+        WB_NOTE("ECH inner PSK missing-extension guard failed");
+        wb_fail = 1;
+    }
+    if (TLSX_PreSharedKey_Use(&ssl->extensions, first,
+            sizeof(first) - 1, 0, sha256_mac, TLS13_BYTE,
+            TLS_AES_128_GCM_SHA256, 0, NULL, ssl->heap) != 0) {
+        WB_NOTE("ECH PSK helper fixture setup failed");
+        wb_fail = 1;
+        wolfSSL_free(ssl);
+        return;
+    }
+    ech.innerClientHello = NULL;
+    if (EchWriteInnerPSKBinders(ssl, NULL, 0) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E) ||
+            EchWriteInnerPSKBinders(ssl, &ech, 0) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E)) {
+        WB_NOTE("ECH inner PSK null guards failed");
+        wb_fail = 1;
+    }
+    ech.innerClientHello = inner;
+    if (EchWriteInnerPSKBinders(ssl, &ech, 0) != WC_NO_ERR_TRACE(BUFFER_E) ||
+            EchGreaseOuterPSK(ssl, NULL, output, sizeof(output)) !=
+                WC_NO_ERR_TRACE(SANITY_MSG_E)) {
+        WB_NOTE("ECH PSK helper guards returned the wrong error");
+        wb_fail = 1;
+    }
+    ret = wb_grease_psk_call(ssl, &ech);
+    if (ret != 0 || ech.greasePskIdsSz !=
+            OPAQUE16_LEN + 2 * (sizeof(first) - 1)) {
+        WB_NOTE("ECH PSK GREASE cache initialization failed");
+        wb_fail = 1;
+    }
+    else {
+        TLSX* pskExt;
+        PreSharedKey* psk;
+
+        XMEMCPY(saved, ech.greasePskIds + OPAQUE16_LEN +
+            sizeof(first) - 1, sizeof(saved));
+        ret = wb_grease_psk_call(ssl, &ech);
+        if (ret != 0 || XMEMCMP(saved, ech.greasePskIds + OPAQUE16_LEN +
+                sizeof(first) - 1,
+                sizeof(saved)) != 0) {
+            WB_NOTE("ECH PSK GREASE identity changed on reuse");
+            wb_fail = 1;
+        }
+        pskExt = TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY);
+        psk = (PreSharedKey*)pskExt->data;
+        XMEMCPY(psk->identity, second, sizeof(second) - 1);
+        if (wb_grease_psk_call(ssl, &ech) !=
+                WC_NO_ERR_TRACE(INVALID_PARAMETER)) {
+            WB_NOTE("ECH PSK GREASE accepted a changed retry identity");
+            wb_fail = 1;
+        }
+        XMEMCPY(psk->identity, first, sizeof(first) - 1);
+    }
+    if (TLSX_PreSharedKey_Use(&ssl->extensions, second,
+            sizeof(second) - 1, 0, sha256_mac, TLS13_BYTE,
+            TLS_AES_128_GCM_SHA256, 0, NULL, ssl->heap) != 0) {
+        WB_NOTE("ECH second PSK fixture setup failed");
+        wb_fail = 1;
+    }
+    else {
+        ret = wb_grease_psk_call(ssl, &ech);
+        if (ret != WC_NO_ERR_TRACE(INVALID_PARAMETER)) {
+            WB_NOTE("ECH PSK GREASE accepted a new retry identity");
+            wb_fail = 1;
+        }
+        XMEMSET(&secondEch, 0, sizeof(secondEch));
+        ret = wb_grease_psk_call(ssl, &secondEch);
+        if (ret != 0) {
+            WB_NOTE("ECH PSK GREASE second fixture failed");
+            wb_fail = 1;
+        }
+        wb_ech_psk_rng = ssl->rng;
+        wb_ech_psk_rng_calls = 0;
+        wb_ech_psk_rng_fail_at = 1;
+        ret = wb_grease_psk_call(ssl, &secondEch);
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E)) {
+            WB_NOTE("ECH PSK GREASE age error was lost");
+            wb_fail = 1;
+        }
+        wb_ech_psk_rng_calls = 0;
+        wb_ech_psk_rng_fail_at = 3;
+        ret = wb_grease_psk_call(ssl, &secondEch);
+        if (ret != WC_NO_ERR_TRACE(MEMORY_E)) {
+            WB_NOTE("ECH PSK GREASE binder error was lost");
+            wb_fail = 1;
+        }
+        wb_ech_psk_rng = NULL;
+        wb_ech_psk_rng_fail_at = 0;
+        if (secondEch.greasePskIds != NULL)
+            ForceZero(secondEch.greasePskIds, secondEch.greasePskIdsSz);
+        XFREE(secondEch.greasePskIds, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    if (ech.greasePskIds != NULL)
+        ForceZero(ech.greasePskIds, ech.greasePskIdsSz);
+    XFREE(ech.greasePskIds, ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    wolfSSL_free(ssl);
+}
+
+static void wb_ech_ticket_session_id(void)
+{
+    WOLFSSL* ssl;
+    WOLFSSL_EchConfig config;
+    byte oldMinor;
+    byte oldIdSz;
+
+    if (wb_ctx_c == NULL)
+        return;
+    ssl = wolfSSL_new(wb_ctx_c);
+    if (ssl == NULL) {
+        WB_NOTE("ECH ticket session ID fixture allocation failed");
+        wb_fail = 1;
+        return;
+    }
+    XMEMSET(&config, 0, sizeof(config));
+    oldMinor = ssl->session->version.minor;
+    oldIdSz = ssl->session->sessionIDSz;
+    ssl->session->sessionIDSz = ID_LEN;
+    ssl->session->version = ssl->version;
+    ssl->options.resuming = 1;
+    ssl->echConfigs = &config;
+    ssl->options.disableECH = 0;
+    if (Tls13ClientSessionIdSz(ssl) != 0) {
+        WB_NOTE("ECH ticket session ID was sent");
+        wb_fail = 1;
+    }
+    ssl->echConfigs = NULL;
+    if (Tls13ClientSessionIdSz(ssl) != ID_LEN) {
+        WB_NOTE("ordinary ticket session ID was suppressed");
+        wb_fail = 1;
+    }
+    ssl->echConfigs = &config;
+    ssl->options.disableECH = 1;
+    if (Tls13ClientSessionIdSz(ssl) != ID_LEN) {
+        WB_NOTE("disabled ECH ticket session ID was suppressed");
+        wb_fail = 1;
+    }
+    ssl->options.disableECH = 0;
+    ssl->session->version.minor = TLSv1_2_MINOR;
+    if (Tls13ClientSessionIdSz(ssl) != ID_LEN) {
+        WB_NOTE("older ticket session ID was suppressed");
+        wb_fail = 1;
+    }
+    ssl->options.resuming = 0;
+    if (Tls13ClientSessionIdSz(ssl) != 0) {
+        WB_NOTE("non-resuming client sent a session ID");
+        wb_fail = 1;
+    }
+    ssl->echConfigs = NULL;
+    ssl->session->version.minor = oldMinor;
+    ssl->session->sessionIDSz = oldIdSz;
+    wolfSSL_free(ssl);
+}
+#else
+static void wb_ech_psk_helpers(void) { }
+static void wb_ech_ticket_session_id(void) { }
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -5686,6 +5915,8 @@ int main(void)
     wb_server_hello_psk_selection();
     wb_server_hello_without_supported_versions();
     wb_ech_hrr_extension_state();
+    wb_ech_psk_helpers();
+    wb_ech_ticket_session_id();
     wb_client_early_data_size();
     wb_early_data_dtls_pending_output();
     wb_build_handshake_hmac_guard();

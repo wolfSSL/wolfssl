@@ -65,7 +65,7 @@
  *      encoding. The third version value has to be one the version switch
  *      above still accepts, otherwise ret != 0 and the cipher switch is never
  *      entered at all: that leaves exactly PKCS5 (wc_PBKDF1, compiled when
- *      !NO_SHA; HAVE_PBKDF1 is implied by HAVE_PKCS8/HAVE_PKCS12 per
+ *      !NO_MD5 || !NO_SHA; HAVE_PBKDF1 is implied by HAVE_PKCS8/HAVE_PKCS12 per
  *      settings.h). So, per site:
  *          version = PKCS5v2  -> idx0 T          (desIv = cbcIv)
  *          version = PKCS12v1 -> idx0 F, idx1 T  (desIv = cbcIv)

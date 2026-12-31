@@ -25,6 +25,11 @@
 
 #include <wolfssl/wolfcrypt/types.h>
 
+/* SipHash works on 64-bit words. */
+#if defined(WOLFSSL_SIPHASH) && !defined(WORD64_AVAILABLE)
+    #undef WOLFSSL_SIPHASH
+#endif
+
 #if defined(WOLFSSL_SIPHASH)
 
 /* DESCRIPTION

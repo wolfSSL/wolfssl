@@ -44,7 +44,7 @@ public class wolfSSL_TLS_ServerThread
     private const int kEchoBufSz = 1024;
     public void start_client()
     {
-        StringBuilder buff = new StringBuilder(kEchoBufSz);
+        byte[] buff = new byte[kEchoBufSz];
         IntPtr ssl = wolfssl.new_ssl(_ctx);
         if (ssl == IntPtr.Zero)
         {
@@ -79,14 +79,19 @@ public class wolfSSL_TLS_ServerThread
         while (true)
         {
             /* read and print out the message then reply */
-            if (wolfssl.read(ssl, buff, kEchoBufSz-1) < 0)
+            int bytesRead = wolfssl.read(ssl, buff, kEchoBufSz-1);
+            if (bytesRead < 0)
             {
                 Console.WriteLine("Error in read");
                 break;
             }
-            Console.WriteLine(buff);
+            if (bytesRead == 0)
+            {
+                break;
+            }
+            Console.WriteLine(Encoding.Default.GetString(buff, 0, bytesRead));
 
-            if (wolfssl.write(ssl, buff, buff.Length) != buff.Length)
+            if (wolfssl.write(ssl, buff, bytesRead) != bytesRead)
             {
                 Console.WriteLine("Error in write");
                 break;

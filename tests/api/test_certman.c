@@ -2688,6 +2688,90 @@ int test_wolfSSL_X509_check_host_URI_SAN_not_DNS_match(void)
     return EXPECT_RESULT();
 }
 
+int test_wolfSSL_X509_check_host_otherName_SAN_not_DNS_match(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_CERT_GEN) && \
+    defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_ALT_NAMES) && \
+    !defined(NO_SHA256)
+    /* RFC 9525 Sec. 6.3: a DNS-ID reference identifier is matched only
+     * against dNSName SANs. An otherName is a different presented
+     * identifier, and a dNSName name constraint on the issuing CA does not
+     * restrict it (RFC 5280 Sec. 4.2.1.10), so matching one as a hostname
+     * would let a constrained CA vouch for any host. Builds that keep the
+     * decoded User Principal Name in altNames (WOLFSSL_FPKI, WOLFSSL_SEP,
+     * the original ASN.1 parser) must not compare it. The Subject CN never
+     * matches here, so the result does not depend on whether the otherName
+     * suppresses CN fallback. */
+    WOLFSSL_EVP_PKEY *priv = NULL;
+    const char* server_cert = "./certs/test/server-goodcn.pem";
+    const char upnHost[] = "upnhost.local";
+    const char wildHost[] = "www.upnwild.local";
+    const char dnsHost[] = "dnshost.local";
+    /* OtherName contents: type-id 1.3.6.1.4.1.311.20.2.3 (UPN), then
+     * [0] EXPLICIT UTF8String "upnhost.local". */
+    static const byte upnSan[] = {
+        0x06, 0x0A, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03,
+        0xA0, 0x0F, 0x0C, 0x0D,
+        'u', 'p', 'n', 'h', 'o', 's', 't', '.', 'l', 'o', 'c', 'a', 'l'
+    };
+    /* The same with UTF8String "*.upnwild.local". */
+    static const byte upnWildSan[] = {
+        0x06, 0x0A, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03,
+        0xA0, 0x11, 0x0C, 0x0F,
+        '*', '.', 'u', 'p', 'n', 'w', 'i', 'l', 'd', '.', 'l', 'o', 'c', 'a',
+        'l'
+    };
+    byte    *pt;
+    WOLFSSL_X509 *leafUpn = NULL;
+    WOLFSSL_X509 *leafUpnWild = NULL;
+    WOLFSSL_X509 *leafUpnDns = NULL;
+
+    pt = (byte*)server_key_der_2048;
+    ExpectNotNull(priv = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL,
+                (const unsigned char**)&pt, sizeof_server_key_der_2048));
+
+    /* The UPN is the only SAN entry. */
+    ExpectNotNull(leafUpn = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_add_altname_ex(leafUpn, (const char*)upnSan,
+                sizeof(upnSan), ASN_OTHER_TYPE), WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_X509_sign(leafUpn, priv, EVP_sha256()), 0);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpn, upnHost, XSTRLEN(upnHost),
+                0, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    /* A wildcard in the UPN matches nothing either. */
+    ExpectNotNull(leafUpnWild = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_add_altname_ex(leafUpnWild,
+                (const char*)upnWildSan, sizeof(upnWildSan), ASN_OTHER_TYPE),
+            WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_X509_sign(leafUpnWild, priv, EVP_sha256()), 0);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpnWild, wildHost,
+                XSTRLEN(wildHost), 0, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    /* Next to a dNSName only the dNSName is matched. */
+    ExpectNotNull(leafUpnDns = wolfSSL_X509_load_certificate_file(server_cert,
+                WOLFSSL_FILETYPE_PEM));
+    ExpectIntEQ(wolfSSL_X509_add_altname_ex(leafUpnDns, (const char*)upnSan,
+                sizeof(upnSan), ASN_OTHER_TYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_add_altname(leafUpnDns, dnsHost, ASN_DNS_TYPE),
+            WOLFSSL_SUCCESS);
+    ExpectIntGT(wolfSSL_X509_sign(leafUpnDns, priv, EVP_sha256()), 0);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpnDns, dnsHost, XSTRLEN(dnsHost),
+                0, NULL), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_X509_check_host(leafUpnDns, upnHost, XSTRLEN(upnHost),
+                0, NULL), WC_NO_ERR_TRACE(WOLFSSL_FAILURE));
+
+    wolfSSL_X509_free(leafUpn);
+    wolfSSL_X509_free(leafUpnWild);
+    wolfSSL_X509_free(leafUpnDns);
+    wolfSSL_EVP_PKEY_free(priv);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_CertManagerCRL(void)
 {
     EXPECT_DECLS;
@@ -9749,7 +9833,7 @@ int test_wolfSSL_StoreVerifyDetail(void)
 }
 
 /* Signing a loaded CRL again keeps its CRL number, authority key id and reason
- * codes. */
+ * codes. A new issuer name drops the authority key id. */
 int test_wolfSSL_X509_CRL_sign_loaded(void)
 {
     EXPECT_DECLS;
@@ -9762,24 +9846,31 @@ int test_wolfSSL_X509_CRL_sign_loaded(void)
     enum {
         ENTRY_AS_LOADED, ENTRY_NO_DATE, ENTRY_NO_CRL_NUM, ENTRY_EMPTY_CRL_NUM,
         ENTRY_BAD_CRL_NUM, ENTRY_V1, ENTRY_NO_AKID, ENTRY_NO_TBS,
-        ENTRY_BAD_AKID_IDX, ENTRY_BAD_AKID_SZ
+        ENTRY_BAD_AKID_IDX, ENTRY_BAD_AKID_SZ, ENTRY_SAME_ISSUER,
+        ENTRY_NEW_ISSUER, ENTRY_NO_ISSUER, ENTRY_REMOVE_FROM_CRL
     };
     static const struct {
         int change;
         int ret;
         int crlNumSet;      /* in the CRL signed again */
         int akidSet;
+        int reason;
     } entries[] = {
-        { ENTRY_AS_LOADED, WOLFSSL_SUCCESS, 1, 1 },
-        { ENTRY_NO_DATE, WC_NO_ERR_TRACE(BAD_FUNC_ARG), 0, 0 },
-        { ENTRY_NO_CRL_NUM, WOLFSSL_SUCCESS, 0, 1 },
-        { ENTRY_EMPTY_CRL_NUM, WC_NO_ERR_TRACE(BAD_STATE_E), 0, 0 },
-        { ENTRY_BAD_CRL_NUM, WC_NO_ERR_TRACE(BAD_STATE_E), 0, 0 },
-        { ENTRY_V1, WOLFSSL_SUCCESS, 0, 0 },
-        { ENTRY_NO_AKID, WOLFSSL_SUCCESS, 1, 0 },
-        { ENTRY_NO_TBS, WOLFSSL_SUCCESS, 1, 0 },
-        { ENTRY_BAD_AKID_IDX, WOLFSSL_SUCCESS, 1, 0 },
-        { ENTRY_BAD_AKID_SZ, WOLFSSL_SUCCESS, 1, 0 }
+        { ENTRY_AS_LOADED, WOLFSSL_SUCCESS, 1, 1, 1 },
+        { ENTRY_NO_DATE, WC_NO_ERR_TRACE(BAD_FUNC_ARG), 0, 0, 0 },
+        { ENTRY_NO_CRL_NUM, WOLFSSL_SUCCESS, 0, 1, 1 },
+        { ENTRY_EMPTY_CRL_NUM, WC_NO_ERR_TRACE(BAD_STATE_E), 0, 0, 0 },
+        { ENTRY_BAD_CRL_NUM, WC_NO_ERR_TRACE(BAD_STATE_E), 0, 0, 0 },
+        { ENTRY_V1, WOLFSSL_SUCCESS, 0, 0, -1 },
+        { ENTRY_NO_AKID, WOLFSSL_SUCCESS, 1, 0, 1 },
+        { ENTRY_NO_TBS, WOLFSSL_SUCCESS, 1, 0, 1 },
+        { ENTRY_BAD_AKID_IDX, WOLFSSL_SUCCESS, 1, 0, 1 },
+        { ENTRY_BAD_AKID_SZ, WOLFSSL_SUCCESS, 1, 0, 1 },
+        { ENTRY_SAME_ISSUER, WOLFSSL_SUCCESS, 1, 1, 1 },
+        { ENTRY_NEW_ISSUER, WOLFSSL_SUCCESS, 1, 0, 1 },
+        { ENTRY_NO_ISSUER, WOLFSSL_SUCCESS, 1, 0, 1 },
+        /* Not accepted when adding an entry, but kept when loaded. */
+        { ENTRY_REMOVE_FROM_CRL, WOLFSSL_SUCCESS, 1, 1, 8 }
     };
     const byte thisUpdate[] = "260101000000Z";  /* Jan 1, 2026 */
     const byte nextUpdate[] = "350101000000Z";  /* Jan 1, 2035 */
@@ -9812,6 +9903,7 @@ int test_wolfSSL_X509_CRL_sign_loaded(void)
     CRL_Entry* entry = NULL;
     WOLFSSL_X509* ca = NULL;
     WOLFSSL_X509_CRL* crl = NULL;
+    WOLFSSL_X509_NAME* name = NULL;
     WOLFSSL_EVP_PKEY* pkey = NULL;
     WOLFSSL_CERT_MANAGER* cm = NULL;
 
@@ -9937,12 +10029,38 @@ int test_wolfSSL_X509_CRL_sign_loaded(void)
                 entry->extAuthKeyIdRawSz =
                     entry->tbsSz - entry->extAuthKeyIdRawIdx + 1;
                 break;
+            case ENTRY_NO_ISSUER:
+                wolfSSL_X509_NAME_free(entry->issuer);
+                entry->issuer = NULL;
+                ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(crl,
+                    wolfSSL_X509_get_subject_name(ca)), WOLFSSL_SUCCESS);
+                break;
+            case ENTRY_SAME_ISSUER:
+                ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(crl,
+                    wolfSSL_X509_get_subject_name(ca)), WOLFSSL_SUCCESS);
+                break;
+            case ENTRY_NEW_ISSUER:
+                ExpectNotNull(name = wolfSSL_X509_NAME_new());
+                ExpectIntEQ(wolfSSL_X509_NAME_add_entry_by_txt(name, "CN",
+                    MBSTRING_UTF8, (const byte*)"Other CA", -1, -1, 0),
+                    WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(crl, name),
+                    WOLFSSL_SUCCESS);
+                wolfSSL_X509_NAME_free(name);
+                name = NULL;
+                break;
+            case ENTRY_REMOVE_FROM_CRL:
+                entry->certs->reasonCode = 8;
+                break;
             default:
                 break;
         }
         ExpectIntEQ(wolfSSL_X509_CRL_sign(crl, pkey, wolfSSL_EVP_sha256()),
             entries[i].ret);
         if (entries[i].ret == WOLFSSL_SUCCESS) {
+            if (crl != NULL && crl->crlList != NULL) {
+                ExpectIntEQ(crl->crlList->extAuthKeyIdSet, entries[i].akidSet);
+            }
             ExpectIntGT(newDerSz = wolfSSL_i2d_X509_CRL(crl, &newDer), 0);
         }
         XFREE(loadedTbs, NULL, DYNAMIC_TYPE_CRL_ENTRY);
@@ -9955,6 +10073,11 @@ int test_wolfSSL_X509_CRL_sign_loaded(void)
             if (crl != NULL && crl->crlList != NULL) {
                 ExpectIntEQ(crl->crlList->crlNumberSet, entries[i].crlNumSet);
                 ExpectIntEQ(crl->crlList->extAuthKeyIdSet, entries[i].akidSet);
+                ExpectIntEQ(crl->crlList->totalCerts, 1);
+                if (crl->crlList->totalCerts == 1) {
+                    ExpectIntEQ(crl->crlList->certs->reasonCode,
+                        entries[i].reason);
+                }
             }
             wolfSSL_X509_CRL_free(crl);
             crl = NULL;
@@ -9973,6 +10096,180 @@ int test_wolfSSL_X509_CRL_sign_loaded(void)
     if (rngInit) {
         wc_FreeRng(&rng);
     }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Reason codes that can't be in a generated CRL are rejected when added. */
+int test_wolfSSL_X509_CRL_add_revoked_reason(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && defined(OPENSSL_EXTRA) \
+    && !defined(NO_ASN_TIME)
+    static const struct {
+        int reason;
+        int ret;
+    } reasons[] = {
+        { -1, WOLFSSL_SUCCESS }, { 0, WOLFSSL_SUCCESS },
+        { 9, WOLFSSL_SUCCESS }, { 10, WOLFSSL_SUCCESS },
+        { -2, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { 7, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { 8, WC_NO_ERR_TRACE(BAD_FUNC_ARG) },
+        { 11, WC_NO_ERR_TRACE(BAD_FUNC_ARG) }
+    };
+    WOLFSSL_X509_CRL* crl = NULL;
+    WOLFSSL_ASN1_INTEGER* serial = NULL;
+    WOLFSSL_X509_REVOKED revoked;
+    int i;
+
+    XMEMSET(&revoked, 0, sizeof(revoked));
+    ExpectNotNull(serial = wolfSSL_ASN1_INTEGER_new());
+    if (serial != NULL) {
+        serial->data[0] = 0x42;
+        serial->length = 1;
+    }
+    revoked.serialNumber = serial;
+    for (i = 0; i < (int)(sizeof(reasons) / sizeof(*reasons)); i++) {
+        revoked.reason = reasons[i].reason;
+        ExpectNotNull(crl = wolfSSL_X509_CRL_new());
+        ExpectIntEQ(wolfSSL_X509_CRL_add_revoked(crl, &revoked),
+            reasons[i].ret);
+        if (crl != NULL && crl->crlList != NULL) {
+            ExpectIntEQ(crl->crlList->totalCerts,
+                (reasons[i].ret == WOLFSSL_SUCCESS) ? 1 : 0);
+        }
+        wolfSSL_X509_CRL_free(crl);
+        crl = NULL;
+    }
+
+    wolfSSL_ASN1_INTEGER_free(serial);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A signed CRL is matched to its issuer and verified the same way whether it is
+ * added to a store directly or after being encoded and loaded. */
+int test_wolfSSL_X509_CRL_sign_store(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM) && \
+    !defined(NO_ASN) && defined(OPENSSL_EXTRA) && !defined(NO_ASN_TIME) && \
+    !defined(NO_SHA256) && !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP)
+    static const char* files[] = {
+        "./certs/ca-cert.der", "./certs/ca-key.der", "./certs/server-cert.der",
+        "./certs/client-key.der"
+    };
+    static const struct {
+        int otherIssuer;
+        int otherKey;
+        int ret;
+    } signs[] = {
+        { 0, 0, WC_NO_ERR_TRACE(CRL_CERT_REVOKED) },
+        { 1, 0, WC_NO_ERR_TRACE(CRL_MISSING) },
+        { 0, 1, WC_NO_ERR_TRACE(CRL_MISSING) }
+    };
+    byte bufs[4][4096];
+    int sizes[4] = { 0, 0, 0, 0 };
+    byte* der = NULL;
+    const unsigned char* p = NULL;
+    int derSz = 0;
+    int i;
+    int j;
+    XFILE f = XBADFILE;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_X509_NAME* name = NULL;
+    WOLFSSL_EVP_PKEY* pkey = NULL;
+    WOLFSSL_EVP_PKEY* otherKey = NULL;
+    WOLFSSL_X509_CRL* crl = NULL;
+    WOLFSSL_X509_CRL* loaded = NULL;
+    WOLFSSL_X509_STORE* store = NULL;
+
+    for (i = 0; i < 4; i++) {
+        ExpectTrue((f = XFOPEN(files[i], "rb")) != XBADFILE);
+        if (f != XBADFILE) {
+            ExpectIntGT(sizes[i] = (int)XFREAD(bufs[i], 1, sizeof(bufs[i]), f),
+                0);
+            XFCLOSE(f);
+            f = XBADFILE;
+        }
+    }
+    p = bufs[0];
+    ExpectNotNull(ca = wolfSSL_d2i_X509(NULL, &p, sizes[0]));
+    p = bufs[1];
+    ExpectNotNull(pkey = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &p,
+        sizes[1]));
+    p = bufs[3];
+    ExpectNotNull(otherKey = wolfSSL_d2i_PrivateKey(EVP_PKEY_RSA, NULL, &p,
+        sizes[3]));
+    ExpectNotNull(name = wolfSSL_X509_NAME_new());
+    ExpectIntEQ(wolfSSL_X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_UTF8,
+        (const byte*)"Other CA", -1, -1, 0), WOLFSSL_SUCCESS);
+
+    /* The same CRL is signed for the CA, for another issuer, and for the CA
+     * with a key that is not the CA's. */
+    ExpectNotNull(crl = wolfSSL_X509_CRL_new());
+    ExpectIntEQ(wolfSSL_X509_CRL_add_revoked_cert(crl, bufs[2], sizes[2]),
+        WOLFSSL_SUCCESS);
+    for (i = 0; i < (int)(sizeof(signs) / sizeof(*signs)); i++) {
+        ExpectIntEQ(wolfSSL_X509_CRL_set_issuer_name(crl,
+            signs[i].otherIssuer ? name : wolfSSL_X509_get_subject_name(ca)),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_X509_CRL_sign(crl,
+            signs[i].otherKey ? otherKey : pkey, wolfSSL_EVP_sha256()),
+            WOLFSSL_SUCCESS);
+        ExpectIntGT(derSz = wolfSSL_i2d_X509_CRL(crl, &der), 0);
+        ExpectNotNull(loaded = wolfSSL_d2i_X509_CRL(NULL, der, derSz));
+
+        for (j = 0; j < 2; j++) {
+            ExpectNotNull(store = wolfSSL_X509_STORE_new());
+            ExpectIntEQ(wolfSSL_X509_STORE_add_cert(store, ca),
+                WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_X509_STORE_add_crl(store,
+                (j == 0) ? crl : loaded), WOLFSSL_SUCCESS);
+            if (store != NULL) {
+                ExpectIntEQ(wolfSSL_CertManagerCheckCRL(store->cm, bufs[2],
+                    sizes[2]), signs[i].ret);
+            }
+            wolfSSL_X509_STORE_free(store);
+            store = NULL;
+        }
+
+        wolfSSL_X509_CRL_free(loaded);
+        loaded = NULL;
+        XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
+        der = NULL;
+    }
+    wolfSSL_X509_CRL_free(crl);
+    crl = NULL;
+
+#ifdef WC_RSA_PSS
+    /* The RSA-PSS parameters of a loaded CRL are dropped when it is signed with
+     * PKCS#1 v1.5, and it can still be copied into a store. */
+    ExpectTrue((f = XFOPEN("./certs/crl/crl_rsapss.pem", "rb")) != XBADFILE);
+    if (f != XBADFILE) {
+        ExpectNotNull(crl = wolfSSL_PEM_read_X509_CRL(f, NULL, NULL, NULL));
+        XFCLOSE(f);
+        f = XBADFILE;
+    }
+    if (crl != NULL && crl->crlList != NULL) {
+        ExpectIntGT(crl->crlList->sigParamsSz, 0);
+    }
+    ExpectIntEQ(wolfSSL_X509_CRL_sign(crl, pkey, wolfSSL_EVP_sha256()),
+        WOLFSSL_SUCCESS);
+    if (crl != NULL && crl->crlList != NULL) {
+        ExpectIntEQ(crl->crlList->sigParamsSz, 0);
+    }
+    ExpectNotNull(store = wolfSSL_X509_STORE_new());
+    ExpectIntEQ(wolfSSL_X509_STORE_add_crl(store, crl), WOLFSSL_SUCCESS);
+    wolfSSL_X509_STORE_free(store);
+#endif
+
+    wolfSSL_X509_CRL_free(crl);
+    wolfSSL_X509_NAME_free(name);
+    wolfSSL_EVP_PKEY_free(pkey);
+    wolfSSL_EVP_PKEY_free(otherKey);
+    wolfSSL_X509_free(ca);
 #endif
     return EXPECT_RESULT();
 }

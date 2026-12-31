@@ -2265,9 +2265,16 @@ if(WOLFSSL_SAKKE)
 endif()
 
 # SipHash
+# HashObject() uses it as a fast hash. Not a FIPS algorithm. Off by default
+# on 16 and 32-bit CPUs, as it works on 64-bit words.
+set(SIPHASH_DEFAULT "yes")
+if(WOLFSSL_FIPS OR WOLFSSL_LEAN_PSK OR WOLFSSL_LEAN_TLS OR WOLFSSL_16BIT OR
+   WOLFSSL_32BIT)
+    set(SIPHASH_DEFAULT "no")
+endif()
 add_option("WOLFSSL_SIPHASH"
-    "Enable SipHash (default: disabled)"
-    "no" "yes;no")
+    "Enable SipHash (default: enabled)"
+    ${SIPHASH_DEFAULT} "yes;no")
 
 if(WOLFSSL_SIPHASH)
     list(APPEND WOLFSSL_DEFINITIONS "-DWOLFSSL_SIPHASH")
@@ -5963,6 +5970,7 @@ if(WOLFSSL_EXAMPLES)
         tests/api/test_evp_pkey.c
         tests/api/test_certman.c
         tests/api/test_idevid.c
+        tests/api/test_sniffer.c
         tests/api/test_tls13.c
         tests/api/test_tls13_bounds.c
         tests/api/test_tls13_features.c

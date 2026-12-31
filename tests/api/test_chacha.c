@@ -105,6 +105,9 @@ int test_wc_Chacha_Process(void)
     const char* input = "Everybody gets Friday off.";
     word32      keySz = sizeof(key)/sizeof(byte);
     unsigned long int inlen = XSTRLEN(input);
+#ifdef WORD64_AVAILABLE
+    volatile word64 len64;
+#endif
 
     /* Initialize stack variables. */
     XMEMSET(cipher, 0, 128);
@@ -119,6 +122,15 @@ int test_wc_Chacha_Process(void)
         0);
     ExpectIntEQ(wc_Chacha_Process(&dec, plain, cipher, (word32)inlen), 0);
     ExpectIntEQ(XMEMCMP(input, plain, inlen), 0);
+
+#ifdef WORD64_AVAILABLE
+    /* Length cast from a wider value: the upper 32 bits must be ignored. */
+    len64 = ((word64)1 << 32) | inlen;
+    XMEMSET(plain, 0, 128);
+    ExpectIntEQ(wc_Chacha_SetIV(&dec, plain, 0), 0);
+    ExpectIntEQ(wc_Chacha_Process(&dec, plain, cipher, (word32)len64), 0);
+    ExpectIntEQ(XMEMCMP(input, plain, inlen), 0);
+#endif
 
 #if !defined(USE_INTEL_CHACHA_SPEEDUP) && !defined(WOLFSSL_ARMASM)
     /* test checking and using leftovers, currently just in C code */

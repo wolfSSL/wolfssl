@@ -166,6 +166,9 @@
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/dh.h>
 #include <wolfssl/wolfcrypt/hash.h>
+#ifdef WC_HASH_OBJECT_SIPHASH
+    #include <wolfssl/wolfcrypt/siphash.h>
+#endif
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
 #else
@@ -628,6 +631,122 @@ void wolfssl_priv_der_unblind_free(DerBuffer* key)
     }
 #endif /* WOLFSSL_TLS13*/
 #endif /* OPENSSL_EXTRA && HAVE_SECRET_CALLBACK*/
+
+#if !defined(NO_HASH_WRAPPER) && \
+    (!defined(NO_SESSION_CACHE) || defined(HAVE_SESSION_TICKET))
+
+#ifndef NO_SESSION_CACHE
+/* Starts as the process key. */
+WC_THREADSHARED byte sessionCacheHashKey[SESSION_CACHE_HASH_KEY_SZ];
+#endif
+
+#ifdef WC_HASH_OBJECT_SIPHASH
+/* One key for the process. Set in wolfSSL_Init(). */
+static WC_THREADSHARED byte hashObjectKey[SIPHASH_KEY_SIZE];
+#ifndef NO_SESSION_CACHE
+wc_static_assert(SESSION_CACHE_HASH_KEY_SZ == SIPHASH_KEY_SIZE);
+#endif
+
+/* Make the HashObject() and session cache key. rng may be NULL. The keys
+ * are only written on success. A session cache key set by a restore before
+ * the first init is kept. */
+int HashObjectKeyInit(WC_RNG* rng)
+{
+    int  ret = 0;
+    int  tmpRngInit = 0;
+    byte tmp[SIPHASH_KEY_SIZE];
+    WC_DECLARE_VAR(tmpRng, WC_RNG, 1, NULL);
+
+    if (rng == NULL) {
+        WC_ALLOC_VAR_EX(tmpRng, WC_RNG, 1, NULL, DYNAMIC_TYPE_RNG,
+            return MEMORY_E);
+        ret = wc_InitRng(tmpRng);
+        if (ret == 0) {
+            tmpRngInit = 1;
+            rng = tmpRng;
+        }
+    }
+    if (ret == 0)
+        ret = wc_RNG_GenerateBlock(rng, tmp, (word32)sizeof(tmp));
+    if (ret == 0) {
+        XMEMCPY(hashObjectKey, tmp, sizeof(tmp));
+    #ifndef NO_SESSION_CACHE
+        {
+            byte acc = 0;
+            int  i;
+
+            for (i = 0; i < SESSION_CACHE_HASH_KEY_SZ; i++)
+                acc |= sessionCacheHashKey[i];
+            if (acc == 0)
+                XMEMCPY(sessionCacheHashKey, tmp, sizeof(tmp));
+        }
+    #endif
+    }
+    ForceZero(tmp, sizeof(tmp));
+    if (tmpRngInit)
+        wc_FreeRng(tmpRng);
+    WC_FREE_VAR_EX(tmpRng, NULL, DYNAMIC_TYPE_RNG);
+
+    return ret;
+}
+
+void HashObjectKeyFree(void)
+{
+#ifndef NO_SESSION_CACHE
+    ForceZero(sessionCacheHashKey, sizeof(sessionCacheHashKey));
+#endif
+    ForceZero(hashObjectKey, sizeof(hashObjectKey));
+}
+#endif /* WC_HASH_OBJECT_SIPHASH */
+
+/* key is only used with SipHash. */
+static word32 HashObjectKeyed(const byte* key, const byte* o, word32 len,
+    int* error)
+{
+#ifdef WC_HASH_OBJECT_SIPHASH
+    byte digest[SIPHASH_MAC_SIZE_8];
+
+    *error = wc_SipHash(key, o, len, digest, SIPHASH_MAC_SIZE_8);
+#else
+    byte digest[WC_MAX_DIGEST_SIZE];
+
+    (void)key;
+#ifndef NO_MD5
+    *error =  wc_Md5Hash(o, len, digest);
+#elif !defined(NO_SHA)
+    *error =  wc_ShaHash(o, len, digest);
+#elif !defined(NO_SHA256)
+    *error =  wc_Sha256Hash(o, len, digest);
+#else
+    #error "We need a digest to hash the session IDs"
+#endif
+#endif /* WC_HASH_OBJECT_SIPHASH */
+
+    return *error == 0 ? MakeWordFromHash(digest) : 0; /* 0 on failure */
+}
+
+/* some session IDs aren't random after all, let's make them random */
+word32 HashObject(const byte* o, word32 len, int* error)
+{
+#ifdef WC_HASH_OBJECT_SIPHASH
+    return HashObjectKeyed(hashObjectKey, o, len, error);
+#else
+    return HashObjectKeyed(NULL, o, len, error);
+#endif
+}
+
+#ifndef NO_SESSION_CACHE
+/* Hash an ID to pick a session cache row. */
+word32 SessionCacheHash(const byte* id, word32 len, int* error)
+{
+#ifdef WC_HASH_OBJECT_SIPHASH
+    return HashObjectKeyed(sessionCacheHashKey, id, len, error);
+#else
+    return HashObjectKeyed(NULL, id, len, error);
+#endif
+}
+#endif /* !NO_SESSION_CACHE */
+#endif /* !NO_HASH_WRAPPER && (!NO_SESSION_CACHE || HAVE_SESSION_TICKET) */
 
 int IsTLS(const WOLFSSL* ssl)
 {
@@ -17086,26 +17205,17 @@ int CheckForAltNames(DecodedCert* dCert, const char* domain, word32 domainLen,
             len = (word32)altName->len;
         }
 
-        if ((isIP && (altName->type != ASN_IP_TYPE)) ||
-                (!isIP && (altName->type == ASN_IP_TYPE))) {
-            WOLFSSL_MSG("\tAltName type mismatch, continue");
-            continue;
+        /* RFC 9525 Sec. 6.3: an IP is matched only against iPAddress
+         * entries and a hostname only against dNSName entries. Other types
+         * (otherName, URI, registeredID) are never hostnames. */
+        if (isIP) {
+            if (altName->type != ASN_IP_TYPE) {
+                WOLFSSL_MSG("\tAltName is not an iPAddress, skipping for IP");
+                continue;
+            }
         }
-
-        /* registeredID entries hold raw OID bytes; they are not eligible
-         * for hostname matching regardless of build flags. */
-        if (altName->type == ASN_RID_TYPE) {
-            WOLFSSL_MSG("\tAltName is registeredID, skipping for hostname");
-            continue;
-        }
-
-        /* RFC 9525 Sec. 6.3: a DNS-ID reference identifier is matched only
-         * against dNSName SAN entries, never uniformResourceIdentifier
-         * (even when the URI value resembles a ostname). URI-ID matching
-         * requires scheme and host parsing (RFC 9525 Sec. 6.5, Sec. 7.2). */
-        if (!isIP && altName->type == ASN_URI_TYPE) {
-            WOLFSSL_MSG("\tAltName is uniformResourceIdentifier, "
-                        "skipping for DNS hostname");
+        else if (altName->type != ASN_DNS_TYPE) {
+            WOLFSSL_MSG("\tAltName is not a dNSName, skipping for hostname");
             continue;
         }
 
@@ -20014,24 +20124,39 @@ static int IsPostSigParseErr(int ret)
 
 #if defined(HAVE_RPK)
 /* Certificate type negotiated for the peer's certificate: the server cert type
- * received (client side) or the client cert type selected (server side). When
- * no type was negotiated the default is X.509 (RFC 7250 Section 4.1).
+ * received (client) or the client cert type selected (server). If none was,
+ * X.509 (RFC 7250 Section 4.1) when the peer allows it.
  *
  * @param [in] ssl  SSL/TLS object.
  * @return  the negotiated WOLFSSL_CERT_TYPE_* value.
+ * @return  WOLFSSL_CERT_TYPE_UNKNOWN when no type was negotiated and the types
+ *          accepted from the peer exclude X.509.
  */
 static int GetPeerCertType(const WOLFSSL* ssl)
 {
+    const byte* types = NULL;
+    byte cnt = 0;
+    int i;
+
     if (ssl->options.side == WOLFSSL_CLIENT_END) {
         if (ssl->options.rpkState.received_ServerCertTypeCnt == 1)
             return ssl->options.rpkState.received_ServerCertTypes[0];
+        types = ssl->options.rpkConfig.preferred_ServerCertTypes;
+        cnt = ssl->options.rpkConfig.preferred_ServerCertTypeCnt;
     }
     else if (ssl->options.side == WOLFSSL_SERVER_END) {
         if (ssl->options.rpkState.sending_ClientCertTypeCnt == 1)
             return ssl->options.rpkState.sending_ClientCertTypes[0];
+        types = ssl->options.rpkConfig.preferred_ClientCertTypes;
+        cnt = ssl->options.rpkConfig.preferred_ClientCertTypeCnt;
     }
 
-    return WOLFSSL_CERT_TYPE_X509;
+    for (i = 0; i < cnt; i++) {
+        if (types[i] == WOLFSSL_CERT_TYPE_X509)
+            return WOLFSSL_CERT_TYPE_X509;
+    }
+
+    return (cnt == 0) ? WOLFSSL_CERT_TYPE_X509 : WOLFSSL_CERT_TYPE_UNKNOWN;
 }
 #endif /* HAVE_RPK */
 
@@ -20125,9 +20250,6 @@ PRAGMA_GCC_DIAG_POP
     cert = &args->certs[args->certIdx];
 
 #if defined(HAVE_RPK)
-    /* The certificate type negotiated with the peer: the received server cert
-     * type (client) or the selected client cert type (server). When no type
-     * was negotiated the default is X.509 (RFC 7250/8446). */
     cType = GetPeerCertType(ssl);
 
     /* A raw public key (RFC 7250) has no chain, so ParseCertRelative() rejects
@@ -20235,13 +20357,15 @@ PRAGMA_GCC_DIAG_POP
     SslWaivedCAsSplit(waivedTail);
 
 #if defined(HAVE_RPK)
-    /* Confirm the received certificate's form (X.509 vs raw public key) matches
-     * the type negotiated with the peer. An un-negotiated bare key is reported
-     * as a type mismatch even though ParseCertRelative() already rejected it
-     * under a verifying mode (no signer), so that a verify callback accepting
-     * X.509 issuer-lookup errors cannot accept it. */
-    if ((cType == WOLFSSL_CERT_TYPE_RPK && ret == 0 && !args->dCert->isRPK) ||
-        (cType != WOLFSSL_CERT_TYPE_RPK && args->dCert->isRPK)) {
+    /* Confirm the certificate's form (X.509 vs raw public key) matches the type
+     * negotiated with the peer, so a verify callback waiving a later error
+     * cannot accept the wrong form. */
+    if (ret != WC_NO_ERR_TRACE(ASN_PARSE_E) &&
+        ret != WC_NO_ERR_TRACE(BUFFER_E) &&
+        ret != WC_NO_ERR_TRACE(MEMORY_E) &&
+        ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG) &&
+        ((cType == WOLFSSL_CERT_TYPE_RPK && !args->dCert->isRPK) ||
+         (cType != WOLFSSL_CERT_TYPE_RPK && args->dCert->isRPK))) {
         /* cert type mismatch - includes an un-negotiated raw public key */
         WOLFSSL_MSG("unsupported certificate type received");
         ret = UNSUPPORTED_CERTIFICATE;
@@ -21996,6 +22120,17 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     SendAlert(ssl, alert_fatal, decode_error);
                 }
             }
+        #if defined(HAVE_RPK)
+            /* No type was negotiated and the types accepted from the peer
+             * exclude X.509. */
+            else if (GetPeerCertType(ssl) == WOLFSSL_CERT_TYPE_UNKNOWN) {
+                WOLFSSL_MSG("X.509 certificate not an accepted type");
+                ret = UNSUPPORTED_CERTIFICATE;
+                WOLFSSL_ERROR_VERBOSE(ret);
+                DoCertFatalAlert(ssl, ret);
+                goto exit_ppc;
+            }
+        #endif /* HAVE_RPK */
         #if defined(WOLFSSL_DUAL_ALG_CERTS) && defined(WOLFSSL_TLS13)
             /* Without an agreed CKS value the peer signs natively. CKS is TLS
              * 1.3 only, so a TLS 1.2 peer always does. */

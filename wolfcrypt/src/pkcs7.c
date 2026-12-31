@@ -2101,9 +2101,9 @@ typedef struct ESD {
      * algorithm before signing (the size is obtained from
      * wc_PKCS7_GetSignSize). A single allocation serves every algorithm
      * (RSA/ECDSA/RSA-PSS/ML-DSA), so signature storage is not special-cased by
-     * type. encContentDigestSz is the actual signature length and
-     * encContentDigestBufSz is the allocated capacity. Freed in the encode
-     * cleanup path. */
+     * type. encContentDigestSz is the actual signature length, or the largest
+     * one for an ECDSA size query, and encContentDigestBufSz is the allocated
+     * capacity. Freed in the encode cleanup path. */
     byte*  encContentDigest;
     word32 encContentDigestBufSz;
 
@@ -4250,15 +4250,7 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
      * digest, so a caller-supplied content hash is not meaningful and would
      * also undersize the signature buffer (it forces the immediate-sign path
      * with the historical MAX_ENCRYPTED_KEY_SZ allocation). Reject it with a
-     * clear error rather than failing later in wc_MlDsaKey_SignCtx.
-     *
-     * Known limitation: wc_PKCS7_EncodeSignedData() pre-computes a content
-     * hash (passing a non-NULL hashBuf) for the detached-over-empty-content
-     * case (pkcs7->detached set with contentSz == 0, e.g. an SCEP CertRep
-     * PENDING/FAILURE). That specific combination is therefore unsupported for
-     * ML-DSA and SLH-DSA and returns BAD_FUNC_ARG here, whereas RSA/ECDSA
-     * support it. Detached-over-non-empty content and embedded ML-DSA or
-     * SLH-DSA SignedData both work. */
+     * clear error rather than failing later in wc_MlDsaKey_SignCtx. */
     if (hashBuf != NULL &&
         (pkcs7->publicKeyOID == ML_DSA_44k ||
          pkcs7->publicKeyOID == ML_DSA_65k ||
@@ -4394,6 +4386,18 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         }
         else {
             esd->contentDigest[1] = (byte)wc_HashGetDigestSize(esd->hashType);
+            if (pkcs7->contentSz == 0) {
+                /* no content to process, e.g. an SCEP CertRep PENDING/FAILURE
+                 * per RFC 8894 */
+                ret = wc_Hash_ex(esd->hashType, (const byte*)"", 0,
+                                 &esd->contentDigest[2], WC_MAX_DIGEST_SIZE,
+                                 pkcs7->heap, pkcs7->devId);
+                if (ret != 0) {
+                    idx = ret;
+                    goto out;
+                }
+                esd->contentDigestSet = 1;
+            }
         }
     }
 
@@ -4627,6 +4631,25 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
                 idx = ret;
                 goto out;
             }
+        #ifdef HAVE_ECC
+            if (pkcs7->publicKeyOID == ECDSAk && *outputSz == 0) {
+                int isQuery = 1;
+
+                if (output2 != NULL && output2Sz != NULL) {
+                    isQuery = (*output2Sz == 0);
+                }
+            #ifdef ASN_BER_TO_DER
+                else if (pkcs7->streamOutCb != NULL) {
+                    isQuery = 0;
+                }
+            #endif
+                /* signatures size can vary and the key may only be known to a
+                 * callback, size a query for the largest of any curve */
+                if (isQuery) {
+                    esd->encContentDigestSz = ECC_MAX_SIG_SIZE;
+                }
+            }
+        #endif
         }
 
         signerInfoSz += flatSignedAttribsSz + esd->signedAttribSetSz;
@@ -4690,27 +4713,24 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         totalSz += pkcs7->contentSz;
     }
     total2Sz = esd->certsSetSz + certSetSz + signerInfoSz;
+#ifdef ASN_BER_TO_DER
+    if (pkcs7->encodeStream) {
+        /* 00's for BER closing the outer layers, written after signerInfos */
+        total2Sz += (3 * ASN_INDEF_END_SZ);
+    }
+#endif
 
     esd->innerSeqSz = SetSequenceEx(totalSz + total2Sz, esd->innerSeq,
         pkcs7->encodeStream);
     totalSz += esd->innerSeqSz;
-    if (pkcs7->encodeStream) {
-        totalSz += ASN_INDEF_END_SZ;
-    }
 
     esd->outerContentSz = SetExplicit(0, totalSz + total2Sz,
         esd->outerContent, pkcs7->encodeStream);
     totalSz += esd->outerContentSz + signedDataOidSz;
-    if (pkcs7->encodeStream) {
-        totalSz += ASN_INDEF_END_SZ;
-    }
 
     esd->outerSeqSz = SetSequenceEx(totalSz + total2Sz, esd->outerSeq,
         pkcs7->encodeStream);
     totalSz += esd->outerSeqSz;
-    if (pkcs7->encodeStream) {
-        totalSz += ASN_INDEF_END_SZ;
-    }
 
     /* if using header/footer, we are not returning the content */
     if (output2 && output2Sz) {
@@ -4742,7 +4762,9 @@ static int PKCS7_EncodeSigned(wc_PKCS7* pkcs7,
         if (*outputSz == 0) {
         #ifdef HAVE_ECC
             if (pkcs7->publicKeyOID == ECDSAk) {
-                totalSz += ECC_MAX_PAD_SZ; /* signatures size can vary */
+                /* signatures size can vary, also when only the header size is
+                 * asked for */
+                totalSz += ECC_MAX_PAD_SZ;
             }
         #endif
             *outputSz = totalSz;
@@ -5207,16 +5229,18 @@ int wc_PKCS7_EncodeSignedData(wc_PKCS7* pkcs7, byte* output, word32 outputSz)
      * signer to hash for, and hashOID is 0 so deriving a hash type would fail
      * even though InitWithCert may have left publicKeyOID set to the cert's
      * OID.
-     * A detached SignedData over empty content has no eContent to drive the
-     * normal content-hashing pass, so its messageDigest signed attribute is
-     * computed here as the hash of the empty content (e.g. an SCEP CertRep
-     * PENDING/FAILURE per RFC 8894). */
+     * Also done for a detached RSA SignedData over empty content with a raw
+     * sign callback, where the private key can be an identifier that only the
+     * callback knows and that can't be used to get the signature size. */
     if (pkcs7->sidType != DEGENERATE_SID &&
         (pkcs7->publicKeyOID == ECDSAk
 #ifdef WC_RSA_PSS
          || pkcs7->publicKeyOID == RSAPSSk
 #endif
-         || (pkcs7->detached && pkcs7->contentSz == 0)
+#if defined(HAVE_PKCS7_RSA_RAW_SIGN_CALLBACK) && !defined(NO_RSA)
+         || (pkcs7->publicKeyOID == RSAk && pkcs7->detached &&
+             pkcs7->contentSz == 0 && pkcs7->rsaSignRawDigestCb != NULL)
+#endif
         )) {
         int hashSz;
         enum wc_HashType hashType;

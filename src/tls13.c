@@ -1769,8 +1769,7 @@ static int BuildTls13HandshakeHmac(WOLFSSL* ssl, byte* key, byte* hash,
         return ret;
 
 #ifdef WOLFSSL_DEBUG_TLS
-    WOLFSSL_MSG("  Key");
-    WOLFSSL_BUFFER(key, ssl->specs.hash_size);
+    WOLFSSL_DEBUG_TLS_SECRET("  Key", key, ssl->specs.hash_size);
     WOLFSSL_MSG("  Msg Hash");
     WOLFSSL_BUFFER(hash, hashSz);
 #endif
@@ -3034,8 +3033,7 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
         case CIPHER_STATE_BEGIN:
         {
         #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Data to encrypt");
-            WOLFSSL_BUFFER(input, dataSz);
+            WOLFSSL_DEBUG_TLS_SECRET("Data to encrypt", input, dataSz);
             WOLFSSL_MSG("Additional Authentication Data");
             WOLFSSL_BUFFER(aad, aadSz);
         #endif
@@ -3227,8 +3225,8 @@ static int EncryptTls13(WOLFSSL* ssl, byte* output, const byte* input,
         {
         #ifdef WOLFSSL_DEBUG_TLS
             #ifdef CIPHER_NONCE
-                WOLFSSL_MSG("Nonce");
-                WOLFSSL_BUFFER(ssl->encrypt.nonce, ssl->specs.iv_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Nonce", ssl->encrypt.nonce,
+                    ssl->specs.iv_size);
             #endif
                 WOLFSSL_MSG("Encrypted data");
                 WOLFSSL_BUFFER(output, dataSz);
@@ -3592,11 +3590,10 @@ int DecryptTls13(WOLFSSL* ssl, byte* output, const byte* input, word16 sz,
         {
         #ifdef WOLFSSL_DEBUG_TLS
             #ifdef CIPHER_NONCE
-                WOLFSSL_MSG("Nonce");
-                WOLFSSL_BUFFER(ssl->decrypt.nonce, ssl->specs.iv_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Nonce", ssl->decrypt.nonce,
+                    ssl->specs.iv_size);
             #endif
-                WOLFSSL_MSG("Decrypted data");
-                WOLFSSL_BUFFER(output, dataSz);
+                WOLFSSL_DEBUG_TLS_SECRET("Decrypted data", output, dataSz);
         #endif
         #ifdef WOLFSSL_CHECK_MEM_ZERO
             if ((ssl->specs.bulk_cipher_algorithm != wolfssl_cipher_null) &&
@@ -4901,6 +4898,110 @@ enum PskBinderStep {
     PSK_BINDER_STEP_WRITTEN
 };
 
+/* Derive the binder of every identity in the list from the handshake
+ * transcript that ssl->hsHashes currently holds: the ClientHello up to the
+ * binders. Shared by the ClientHello and, with ECH, the ClientHelloInner.
+ *
+ * ssl          The SSL/TLS object.
+ * list         The identities of the Pre-Shared Key extension.
+ * bindersDone  Identities with a computed binder. A retry after a pending
+ *              operation resumes at the pended identity.
+ * returns 0 on success and otherwise failure.
+ */
+static int DerivePSKBinders(WOLFSSL* ssl, PreSharedKey* list,
+    word16* bindersDone)
+{
+    int           ret = 0;
+    PreSharedKey* current = list;
+    byte          binderKey[WC_MAX_DIGEST_SIZE];
+    word16        i;
+
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    if (current != NULL) {
+        XMEMSET(binderKey, 0, sizeof(binderKey));
+        wc_MemZero_Add("DerivePSKBinders binderKey", binderKey,
+            sizeof(binderKey));
+    }
+#endif
+    for (i = 0; current != NULL; i++, current = current->next) {
+        word32 expectedBinderLen;
+
+        if (i < *bindersDone)
+            continue;
+
+        if ((ret = SetupPskKey(ssl, current, 1)) != 0)
+            break;
+        expectedBinderLen = current->binderLen;
+
+    #ifdef HAVE_SESSION_TICKET
+        if (current->resumption)
+            ret = DeriveBinderKeyResume(ssl, binderKey);
+    #endif
+    #ifndef NO_PSK
+        if (!current->resumption)
+            ret = DeriveBinderKey(ssl, binderKey);
+    #endif
+        if (ret != 0)
+            break;
+
+        /* Derive the Finished message secret. */
+        ret = DeriveFinishedSecret(ssl, binderKey,
+                                   ssl->keys.client_write_MAC_secret,
+                                   0 /* neither end */);
+        if (ret != 0)
+            break;
+
+        /* Build the HMAC of the handshake message data = binder. */
+        ret = BuildTls13HandshakeHmac(ssl, ssl->keys.client_write_MAC_secret,
+            current->binder, &current->binderLen);
+        if (ret != 0)
+            break;
+        /* The extension reserved the original binder length before this
+         * derivation. Never serialize beyond that space. */
+        if (current->binderLen != expectedBinderLen) {
+            ret = BUFFER_E;
+            break;
+        }
+
+        (*bindersDone)++;
+    }
+
+    ForceZero(binderKey, sizeof(binderKey));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(binderKey, sizeof(binderKey));
+#endif
+
+    return ret;
+}
+
+#ifdef WOLFSSL_EARLY_DATA
+/* Derive and install the early data encryption key of the first identity,
+ * when early data is to be sent. The transcript in ssl->hsHashes holds the
+ * complete ClientHello.
+ *
+ * ssl   The SSL/TLS object.
+ * list  The identities of the Pre-Shared Key extension.
+ * returns 0 on success and otherwise failure.
+ */
+static int SetupPSKEarlyDataKey(WOLFSSL* ssl, PreSharedKey* list)
+{
+    int ret;
+
+    if (ssl->earlyData == no_early_data)
+        return 0;
+
+    if ((ret = SetupPskKey(ssl, list, 1)) != 0)
+        return ret;
+
+    /* Derive early data encryption key. */
+    ret = DeriveTls13Keys(ssl, early_data_key, ENCRYPT_SIDE_ONLY, 1);
+    if (ret != 0)
+        return ret;
+
+    return SetKeysSide(ssl, ENCRYPT_SIDE_ONLY);
+}
+#endif
+
 /* Derive and write the binders into the ClientHello in space left when
  * writing the Pre-Shared Key extension.
  *
@@ -4916,10 +5017,7 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx,
 {
     int           ret;
     TLSX*         ext;
-    PreSharedKey* current;
-    byte          binderKey[WC_MAX_DIGEST_SIZE];
     word16        len;
-    word16        i;
 
     WOLFSSL_ENTER("WritePSKBinders");
 
@@ -4957,54 +5055,10 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx,
         *step = PSK_BINDER_STEP_HASHED;
     }
 
-    current = (PreSharedKey*)ext->data;
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-    if (current != NULL) {
-        wc_MemZero_Add("WritePSKBinders binderKey", binderKey,
-            sizeof(binderKey));
-    }
-#endif
     /* Calculate the binder for each identity based on previous handshake data.
      * A retry after a pending operation resumes at the pended identity.
      */
-    for (i = 0; current != NULL; i++, current = current->next) {
-        if (i < *bindersDone)
-            continue;
-
-        if ((ret = SetupPskKey(ssl, current, 1)) != 0)
-            break;
-
-    #ifdef HAVE_SESSION_TICKET
-        if (current->resumption)
-            ret = DeriveBinderKeyResume(ssl, binderKey);
-    #endif
-    #ifndef NO_PSK
-        if (!current->resumption)
-            ret = DeriveBinderKey(ssl, binderKey);
-    #endif
-        if (ret != 0)
-            break;
-
-        /* Derive the Finished message secret. */
-        ret = DeriveFinishedSecret(ssl, binderKey,
-                                   ssl->keys.client_write_MAC_secret,
-                                   0 /* neither end */);
-        if (ret != 0)
-            break;
-
-        /* Build the HMAC of the handshake message data = binder. */
-        ret = BuildTls13HandshakeHmac(ssl, ssl->keys.client_write_MAC_secret,
-            current->binder, &current->binderLen);
-        if (ret != 0)
-            break;
-
-        (*bindersDone)++;
-    }
-
-    ForceZero(binderKey, sizeof(binderKey));
-#ifdef WOLFSSL_CHECK_MEM_ZERO
-    wc_MemZero_Check(binderKey, sizeof(binderKey));
-#endif
+    ret = DerivePSKBinders(ssl, (PreSharedKey*)ext->data, bindersDone);
     if (ret != 0)
         return ret;
 
@@ -5025,37 +5079,292 @@ static int WritePSKBinders(WOLFSSL* ssl, byte* output, word32 idx,
     }
 
     #ifdef WOLFSSL_EARLY_DATA
-    if (ssl->earlyData != no_early_data) {
-        if ((ret = SetupPskKey(ssl, (PreSharedKey*)ext->data, 1)) != 0)
-            return ret;
-
-        /* Derive early data encryption key. */
-        ret = DeriveTls13Keys(ssl, early_data_key, ENCRYPT_SIDE_ONLY, 1);
-        if (ret != 0)
-            return ret;
-        if ((ret = SetKeysSide(ssl, ENCRYPT_SIDE_ONLY)) != 0)
-            return ret;
-
-    }
+    ret = SetupPSKEarlyDataKey(ssl, (PreSharedKey*)ext->data);
+    if (ret != 0)
+        return ret;
     #endif
 
     WOLFSSL_LEAVE("WritePSKBinders", ret);
 
     return ret;
 }
+
+#if defined(HAVE_ECH)
+/* Derive the binders of a ClientHelloInner that offers a PSK, write them into
+ * the expanded inner hello and hash the whole inner hello into the inner
+ * transcript. Takes the place of EchHashHelloInner() for such a hello.
+ *
+ * RFC 9849 Section 6.1: the real "pre_shared_key" belongs to the
+ * ClientHelloInner, so its binders cover the inner transcript, not the outer
+ * one.
+ *
+ * ssl      The SSL/TLS object.
+ * ech      The ECH extension data holding the expanded inner hello body.
+ * innerSz  Length of the expanded inner hello body.
+ * returns 0 on success and otherwise failure.
+ */
+static int EchWriteInnerPSKBinders(WOLFSSL* ssl, WOLFSSL_ECH* ech,
+    word32 innerSz)
+{
+    int           ret;
+    TLSX*         ext;
+    HS_Hashes*    tmpHashes;
+    byte          falseHeader[HRR_MAX_HS_HEADER_SZ];
+    word16        len;
+    word16        bindersDone = 0;
+    int           headerSz;
+
+    WOLFSSL_ENTER("EchWriteInnerPSKBinders");
+
+#ifdef WOLFSSL_DTLS13
+    headerSz = ssl->options.dtls ? DTLS13_HANDSHAKE_HEADER_SZ :
+                                   HANDSHAKE_HEADER_SZ;
+#else
+    headerSz = HANDSHAKE_HEADER_SZ;
+#endif
+
+    ext = TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY);
+    if (ext == NULL || ech == NULL || ech->innerClientHello == NULL)
+        return SANITY_MSG_E;
+
+    ret = TLSX_PreSharedKey_GetSizeBinders((PreSharedKey*)ext->data,
+                                                            client_hello, &len);
+    if (ret < 0)
+        return ret;
+    if (len > innerSz)
+        return BUFFER_E;
+
+    /* Work on the inner transcript. */
+    tmpHashes = ssl->hsHashes;
+    ssl->hsHashes = ssl->hsHashesEch;
+    ret = 0;
+    if (ssl->hsHashes == NULL) {
+        ret = InitHandshakeHashes(ssl);
+        if (ret == 0)
+            ssl->hsHashesEch = ssl->hsHashes;
+        else
+            FreeHandshakeHashes(ssl);
+    }
+
+    /* Hash the truncated inner hello - up to binders. The buffer holds the
+     * body only. */
+    if (ret == 0) {
+        AddTls13HandShakeHeader(falseHeader, innerSz, 0, 0, client_hello, ssl);
+        ret = HashRaw(ssl, falseHeader, headerSz);
+    }
+    if (ret == 0)
+        ret = HashRaw(ssl, ech->innerClientHello, (int)(innerSz - len));
+
+    /* The binders are derived as for any ClientHello, from the transcript
+     * selected above. */
+    if (ret == 0) {
+        ret = DerivePSKBinders(ssl, (PreSharedKey*)ext->data, &bindersDone);
+    }
+
+    if (ret == 0) {
+        ret = TLSX_PreSharedKey_WriteBinders((PreSharedKey*)ext->data,
+            ech->innerClientHello + innerSz - len, client_hello, &len);
+        if (ret > 0)
+            ret = 0;
+    }
+    /* Hash binders to complete the hash of the inner hello. */
+    if (ret == 0)
+        ret = HashRaw(ssl, ech->innerClientHello + innerSz - len, len);
+
+#ifdef WOLFSSL_EARLY_DATA
+    /* As in WritePSKBinders(), with the inner hello as the transcript. */
+    if (ret == 0)
+        ret = SetupPSKEarlyDataKey(ssl, (PreSharedKey*)ext->data);
+#endif
+
+    ssl->hsHashes = tmpHashes;
+    /* A pending operation cannot be resumed here. */
+    if (ret == WC_NO_ERR_TRACE(WC_PENDING_E))
+        ret = BAD_STATE_E;
+
+    WOLFSSL_LEAVE("EchWriteInnerPSKBinders", ret);
+
+    return ret;
+}
+
+/* Turn the "pre_shared_key" extension of a ClientHelloOuter into a GREASE
+ * one: every identity, obfuscated ticket age and binder is replaced with
+ * random bytes of the same length.
+ *
+ * RFC 9849 Section 6.1 rule 6 and Section 6.1.2: the ClientHelloOuter MUST
+ * NOT advertise a PSK to the client-facing server.
+ *
+ * The random identities are kept for the connection. A second ClientHello,
+ * sent in response to a HelloRetryRequest, repeats them: RFC 8446 Section
+ * 4.1.2 lets a client update the "pre_shared_key" extension of its second
+ * ClientHello by recomputing the ticket ages and binders and by dropping
+ * PSKs, not by offering other identities, and on ECH rejection the outer
+ * handshake is an ordinary one. The ticket ages and binders are random again
+ * in each ClientHello.
+ *
+ * ssl     The SSL/TLS object.
+ * ech     The ECH extension data, which keeps the random identities.
+ * output  The buffer containing the ClientHelloOuter.
+ * idx     The index at the end of the completed ClientHelloOuter. The
+ *         "pre_shared_key" extension is the last one.
+ * returns 0 on success and otherwise failure.
+ */
+static int EchGreaseOuterPSK(WOLFSSL* ssl, WOLFSSL_ECH* ech, byte* output,
+    word32 idx)
+{
+    int           ret;
+    TLSX*         ext;
+    PreSharedKey* current;
+    word32        extSz = HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + OPAQUE16_LEN;
+    word32        cacheSz = 0;
+    word32        idsIdx = 0;
+    const byte*   cached;
+    const byte*   cacheEnd;
+    word16        bindersSz;
+    word16        extType;
+    byte*         p;
+    byte*         end;
+
+    ext = TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY);
+    if (ext == NULL || ech == NULL)
+        return SANITY_MSG_E;
+
+    ret = TLSX_PreSharedKey_GetSizeBinders((PreSharedKey*)ext->data,
+                                                    client_hello, &bindersSz);
+    if (ret < 0)
+        return ret;
+    for (current = (PreSharedKey*)ext->data; current != NULL;
+            current = current->next) {
+        extSz += OPAQUE16_LEN + current->identityLen + OPAQUE32_LEN;
+        cacheSz += OPAQUE16_LEN + 2 * (word32)current->identityLen;
+    }
+    extSz += bindersSz;
+    if (extSz > idx)
+        return BUFFER_E;
+
+    /* Keep each original identity next to its random outer identity. On a
+     * retry, incompatible PSKs may be omitted, but no new ones may appear. */
+    if (ech->greasePskIds == NULL) {
+        /* The first ClientHello offered no PSK at all, so every identity of
+         * a second one is new. */
+        if (ech->innerCount != 0) {
+            WOLFSSL_MSG("ECH: PSK identity was not offered in the first "
+                        "ClientHello");
+            return INVALID_PARAMETER;
+        }
+        ech->greasePskIds = (byte*)XMALLOC(cacheSz == 0 ? 1 : cacheSz,
+            ssl->heap, DYNAMIC_TYPE_TMP_BUFFER);
+        if (ech->greasePskIds == NULL)
+            return MEMORY_E;
+        ech->greasePskIdsSz = cacheSz;
+        for (current = (PreSharedKey*)ext->data; current != NULL;
+                current = current->next) {
+            c16toa(current->identityLen, ech->greasePskIds + idsIdx);
+            idsIdx += OPAQUE16_LEN;
+            XMEMCPY(ech->greasePskIds + idsIdx, current->identity,
+                current->identityLen);
+            idsIdx += current->identityLen;
+            ret = wc_RNG_GenerateBlock(ssl->rng,
+                ech->greasePskIds + idsIdx, current->identityLen);
+            if (ret != 0) {
+                ForceZero(ech->greasePskIds, ech->greasePskIdsSz);
+                XFREE(ech->greasePskIds, ssl->heap,
+                    DYNAMIC_TYPE_TMP_BUFFER);
+                ech->greasePskIds = NULL;
+                ech->greasePskIdsSz = 0;
+                return ret;
+            }
+            idsIdx += current->identityLen;
+        }
+    }
+
+    cached = ech->greasePskIds;
+    cacheEnd = cached + ech->greasePskIdsSz;
+    p = output + idx - extSz;
+    end = output + idx;
+    ato16(p, &extType);
+    if (extType != TLSXT_PRE_SHARED_KEY)
+        return SANITY_MSG_E;
+    /* Extension type, extension length and identities length. */
+    p += HELLO_EXT_TYPE_SZ + OPAQUE16_LEN + OPAQUE16_LEN;
+
+    ret = 0;
+    for (current = (PreSharedKey*)ext->data; ret == 0 && current != NULL;
+            current = current->next) {
+        word16 cachedLen;
+        int found = 0;
+
+        /* A PSK omitted after HRR is skipped. The remaining identities
+         * retain their original order and their original random values. */
+        while ((word32)(cacheEnd - cached) >= OPAQUE16_LEN) {
+            ato16(cached, &cachedLen);
+            cached += OPAQUE16_LEN;
+            if (cachedLen > (word32)(cacheEnd - cached) / 2)
+                return SANITY_MSG_E;
+            if (cachedLen == current->identityLen &&
+                    XMEMCMP(cached, current->identity, cachedLen) == 0) {
+                found = 1;
+                break;
+            }
+            cached += 2 * cachedLen;
+        }
+        if (!found) {
+            WOLFSSL_MSG("ECH: PSK identity was not offered in the first "
+                        "ClientHello");
+            return INVALID_PARAMETER;
+        }
+        /* Identity, then obfuscated ticket age. */
+        p += OPAQUE16_LEN;
+        XMEMCPY(p, cached + cachedLen, current->identityLen);
+        p += current->identityLen;
+        cached += 2 * cachedLen;
+        ret = wc_RNG_GenerateBlock(ssl->rng, p, OPAQUE32_LEN);
+        p += OPAQUE32_LEN;
+    }
+    if (ret == 0) {
+        /* The binder list was left zeroed when the extension was written.
+         * Lay out its lengths, then fill every binder with random bytes. */
+        if (p != end - bindersSz)
+            return SANITY_MSG_E;
+        ret = TLSX_PreSharedKey_WriteBinders((PreSharedKey*)ext->data, p,
+            client_hello, &bindersSz);
+        p += OPAQUE16_LEN;
+    }
+    for (current = (PreSharedKey*)ext->data; ret == 0 && current != NULL;
+            current = current->next) {
+        p += OPAQUE8_LEN;
+        ret = wc_RNG_GenerateBlock(ssl->rng, p, current->binderLen);
+        p += current->binderLen;
+    }
+
+    return ret;
+}
+#endif /* HAVE_ECH */
 #endif
 
 /* Length of the session's ID to send as legacy_session_id. Only the ID of a
  * session being resumed is sent. In DTLS 1.3 only the ID of a pre-DTLS 1.3
  * session: RFC 9147 Section 5.3 allows one "set by a pre-DTLS 1.3 server" and
  * otherwise requires an empty field. A DTLS 1.3 session's ID is the client's
- * own, taken from its ticket by SetTicket(), and no server set it. */
+ * own, taken from its ticket by SetTicket(), and no server set it. Nor is a
+ * TLS 1.3 session's ID sent by a client that offers ECH. */
 static byte Tls13ClientSessionIdSz(const WOLFSSL* ssl)
 {
     if (!ssl->options.resuming)
         return 0;
 #ifdef WOLFSSL_DTLS13
     if (ssl->options.dtls && IsAtLeastTLSv1_3(ssl->session->version))
+        return 0;
+#endif
+#ifdef HAVE_ECH
+    /* A TLS 1.3 session's ID is the client's own, taken from its ticket by
+     * SetTicket(). Offering ECH, the client sends none: the ID would put
+     * ticket bytes into the outer ClientHello, which must not advertise the
+     * PSK (RFC 9849 Section 6.1), and the EncodedClientHelloInner has an
+     * empty legacy_session_id (RFC 9849 Section 5.1), which the outer hello
+     * shares. */
+    if (ssl->echConfigs != NULL && !ssl->options.disableECH &&
+            IsAtLeastTLSv1_3(ssl->session->version))
         return 0;
 #endif
     return ssl->session->sessionIDSz;
@@ -5124,6 +5433,7 @@ typedef struct Sch13Args {
     word32 preXLength;
     word32 expandedInnerLen;
     WOLFSSL_ECH* ech;
+    byte   echOuterPskGrease;
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
     word16 bindersDone;
@@ -5617,13 +5927,24 @@ int SendTls13ClientHello(WOLFSSL* ssl)
 
         /* hash expanded form */
         args->ech->innerClientHelloLen = args->expandedInnerLen;
-        ret = EchHashHelloInner(ssl, args->ech);
-        args->ech->innerClientHelloLen = encodedBodyLen + args->ech->hpke->Nt;
+#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
+        /* A PSK offered with ECH is offered in the inner hello: its binders
+         * cover the inner transcript and are part of what is hashed. */
+        if (TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY) != NULL) {
+            ret = EchWriteInnerPSKBinders(ssl, args->ech,
+                args->expandedInnerLen);
+        }
+        else
+#endif
+        {
+            ret = EchHashHelloInner(ssl, args->ech);
+        }
         if (ret != 0) {
             args->ech->type = ECH_TYPE_OUTER;
             ssl->options.downgrade = downgrade;
             return ret;
         }
+        args->ech->innerClientHelloLen = encodedBodyLen + args->ech->hpke->Nt;
 
         /* zero padding bytes sealed with the inner hello */
         XMEMSET(args->ech->innerClientHello +
@@ -5641,6 +5962,28 @@ int SendTls13ClientHello(WOLFSSL* ssl)
         ssl->options.downgrade = downgrade;
         if (ret != 0)
             return ret;
+#if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
+        /* The encoded form is sealed: it carries the same binders. */
+        {
+            TLSX* pskExt = TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY);
+            word16 bindersSz = 0;
+
+            if (pskExt != NULL) {
+                ret = TLSX_PreSharedKey_GetSizeBinders(
+                    (PreSharedKey*)pskExt->data, client_hello, &bindersSz);
+                if (ret < 0)
+                    return ret;
+                if (bindersSz > args->length)
+                    return BUFFER_E;
+                ret = TLSX_PreSharedKey_WriteBinders(
+                    (PreSharedKey*)pskExt->data,
+                    args->ech->innerClientHello + args->preXLength +
+                    args->length - bindersSz, client_hello, &bindersSz);
+                if (ret < 0)
+                    return ret;
+            }
+        }
+#endif
     }
 #endif
 
@@ -5652,6 +5995,19 @@ int SendTls13ClientHello(WOLFSSL* ssl)
         return ret;
 
     args->idx += args->length;
+
+#if defined(HAVE_ECH) && (defined(HAVE_SESSION_TICKET) || !defined(NO_PSK))
+    /* A connection that offers real ECH never advertises a PSK in the outer
+     * hello, including in a second ClientHello after ECH was rejected. */
+    args->echOuterPskGrease = 0;
+    if (ssl->echConfigs != NULL && !ssl->options.disableECH &&
+            TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY) != NULL) {
+        ret = EchGreaseOuterPSK(ssl, args->ech, args->output, args->idx);
+        if (ret != 0)
+            return ret;
+        args->echOuterPskGrease = 1;
+    }
+#endif
 
 #if defined(HAVE_ECH)
     /* HPKE-seal inner hello and place into outer ECH extension's payload */
@@ -5688,7 +6044,12 @@ int SendTls13ClientHello(WOLFSSL* ssl)
     /* Resumption has a specific set of extensions and binder is calculated
      * for each identity.
      */
-    if (TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY)) {
+    if (TLSX_Find(ssl->extensions, TLSX_PRE_SHARED_KEY)
+    #if defined(HAVE_ECH)
+            /* GREASE binders are already in place and stay as they are. */
+            && !args->echOuterPskGrease
+    #endif
+            ) {
         ret = WritePSKBinders(ssl, args->output, args->idx,
             &args->binderStep, &args->bindersDone);
     }
@@ -6550,8 +6911,11 @@ int DoTls13ServerHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
              * resumption) is accepted. The error only fires when no PSK was
              * chosen at all. havePSK is only set by an external-PSK callback,
              * so a peer relying solely on session-ticket resumption is
-             * unaffected. */
-            if (ssl->options.havePSK && ssl->options.failNoPSK) {
+             * unaffected. A rejected ECH offered no PSK to this server: the
+             * outer handshake goes on to the retry configs and ends on the
+             * rejection itself. */
+            if (ssl->options.havePSK && ssl->options.failNoPSK &&
+                    !EchRejected(ssl)) {
                 WOLFSSL_MSG("Server did not negotiate a mandatory PSK");
                 WOLFSSL_ERROR_VERBOSE(PSK_MISSING_ERROR);
                 return PSK_MISSING_ERROR;
@@ -10575,10 +10939,14 @@ static int WriteCertEntryExts(WOLFSSL* ssl, DerBuffer** certExts,
 #ifdef WOLFSSL_CERT_ENTRY_CSR
         if (csr != NULL) {
             tmpSz = TLSX_CSR_GetSize_ex(csr, 0, (int)extIdx);
-            /* csr extension is not zero */
-            if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
-                if (tmpSz > WOLFSSL_MAX_16BIT)
-                    return BUFFER_E;
+            if (tmpSz + sctSz > WOLFSSL_MAX_16BIT -
+                    (OPAQUE16_LEN + HELLO_EXT_TYPE_SZ + OPAQUE16_LEN)) {
+                /* The block and its 16-bit sizes would wrap, so leave the
+                 * staple out as is done for larger responses. */
+                WOLFSSL_MSG("OCSP response too large to staple in TLS 1.3");
+            }
+            else if (tmpSz > (OPAQUE8_LEN + OPAQUE24_LEN)) {
+                /* csr extension is not zero */
                 csrSz = tmpSz;
             }
         }
