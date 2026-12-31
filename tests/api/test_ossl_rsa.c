@@ -854,6 +854,22 @@ int test_wolfSSL_RSA_verify(void)
     defined(WOLFSSL_NGINX)) && (!defined(HAVE_FIPS) || FIPS_VERSION_GT(2,0))
     #define TEST_RSA_THREADS_PSS
 #endif
+/* ASan before LLVM 18 and GCC 15 does not lock its allocator across fork(): a
+ * child that uses a key can block for good on a lock another thread held. */
+#if defined(__SANITIZE_ADDRESS__)
+    #define TEST_RSA_ASAN
+#elif defined(__has_feature)
+    #if __has_feature(address_sanitizer)
+        #define TEST_RSA_ASAN
+    #endif
+#endif
+#if defined(TEST_RSA_ASAN) && (defined(__clang__) ? (__clang_major__ < 18) : \
+    (!defined(__GNUC__) || (__GNUC__ < 15)))
+    #define TEST_RSA_NO_FORK_ALLOC
+    /* The child did not use the key: only a failure in the parent counts. */
+    #define TEST_RSA_FORK_RESULT() \
+        (EXPECT_SUCCESS() ? TEST_SKIPPED : EXPECT_RESULT())
+#endif
 /* Without the fork handlers a lock held by another thread stays held. */
 #if defined(WC_RNG_LOCK_ATFORK) && !defined(__STRICT_ANSI__)
     #define TEST_RSA_THREADS_FORK
@@ -1191,6 +1207,21 @@ static void* test_RSA_cancel_sign_thread(void* arg)
 #endif
 
 #ifdef TEST_RSA_THREADS_FORK
+#ifdef TEST_RSA_NO_FORK_ALLOC
+/* In a child that may not use a key: report on fd that it runs, then wait to
+ * be killed. */
+static WC_NORETURN void test_RSA_child_report(int fd)
+{
+    byte ok = 1;
+
+    if (write(fd, &ok, 1) == 1) {
+        for (;;)
+            pause();
+    }
+    _exit(1);
+}
+#endif
+
 static THREAD_RETURN WOLFSSL_THREAD test_RSA_fork_thread(void* arg)
 {
     RsaThreadData* data = (RsaThreadData*)arg;
@@ -1212,6 +1243,10 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_fork_thread(void* arg)
  * report the parent's allocations as leaks. */
 static WC_NORETURN void test_RSA_fork_child(const RsaThreadData* data, int fd)
 {
+#ifdef TEST_RSA_NO_FORK_ALLOC
+    (void)data;
+    test_RSA_child_report(fd);
+#else
     unsigned char sig[2048 / 8];
     unsigned int sigLen = sizeof(sig);
     byte ok;
@@ -1227,6 +1262,7 @@ static WC_NORETURN void test_RSA_fork_child(const RsaThreadData* data, int fd)
             pause();
     }
     _exit(1);
+#endif
 }
 
 #ifdef TEST_RSA_THREADS_FORK_SEED
@@ -1270,6 +1306,9 @@ static int test_RSA_seed_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
  * signs. Report on the pipe, then wait to be killed. */
 static WC_NORETURN void test_RSA_seed_child(void)
 {
+#ifdef TEST_RSA_NO_FORK_ALLOC
+    test_RSA_child_report(test_RSA_seedFd);
+#else
     unsigned char hash[SHA256_DIGEST_LENGTH];
     unsigned char sig[2048 / 8];
     unsigned int sigLen = sizeof(sig);
@@ -1287,6 +1326,7 @@ static WC_NORETURN void test_RSA_seed_child(void)
             pause();
     }
     _exit(1);
+#endif
 }
 
 /* Reseeding the shared RNG, so with its lock held: fork once the other thread
@@ -1538,6 +1578,11 @@ static int test_RSA_new_cryptocb(int devId, wc_CryptoInfo* info, void* ctx)
  * on fd, then wait to be killed. */
 static WC_NORETURN void test_RSA_busy_child(RSA* busy, RSA* idle, int fd)
 {
+#ifdef TEST_RSA_NO_FORK_ALLOC
+    (void)busy;
+    (void)idle;
+    test_RSA_child_report(fd);
+#else
     unsigned char hash[SHA256_DIGEST_LENGTH];
     unsigned char sig[2048 / 8];
     unsigned int sigLen = sizeof(sig);
@@ -1555,6 +1600,7 @@ static WC_NORETURN void test_RSA_busy_child(RSA* busy, RSA* idle, int fd)
             pause();
     }
     _exit(1);
+#endif
 }
 
 #ifdef TEST_RSA_THREADS_FORK_CANCEL
@@ -1834,6 +1880,10 @@ int test_wolfSSL_RSA_threads_set0(void)
     return EXPECT_RESULT();
 }
 
+#ifndef TEST_RSA_FORK_RESULT
+    #define TEST_RSA_FORK_RESULT() EXPECT_RESULT()
+#endif
+
 /* A child forked while other threads sign with a shared key can use the key:
  * the fork waits for the key to be free. */
 int test_wolfSSL_RSA_threads_fork(void)
@@ -1910,7 +1960,7 @@ int test_wolfSSL_RSA_threads_fork(void)
     RSA_free(rsa);
     BIO_free(bio);
 #endif
-    return EXPECT_RESULT();
+    return TEST_RSA_FORK_RESULT();
 }
 
 /* A fork() from a seed callback holding an RNG that another thread, holding
@@ -1995,7 +2045,7 @@ int test_wolfSSL_RSA_fork_seed_cb(void)
     }
     DoExpectIntEQ(wc_FreeRng(&test_RSA_seedRng), 0);
 #endif
-    return EXPECT_RESULT();
+    return TEST_RSA_FORK_RESULT();
 }
 
 /* A fork() from a seed callback run while an operation sets up an RSA key's
@@ -2251,7 +2301,7 @@ int test_wolfSSL_RSA_fork_contended(void)
         wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
     }
 #endif
-    return EXPECT_RESULT();
+    return TEST_RSA_FORK_RESULT();
 }
 
 /* A thread cancelled while its fork() waits on a busy key still forks, and
@@ -2429,7 +2479,7 @@ int test_wolfSSL_RSA_fork_busy_key(void)
         wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
     }
 #endif
-    return EXPECT_RESULT();
+    return TEST_RSA_FORK_RESULT();
 }
 
 /* A fork() waiting on a key whose callback makes and frees another key gets
@@ -2513,7 +2563,7 @@ int test_wolfSSL_RSA_fork_new_in_cb(void)
         wc_CryptoCb_UnRegisterDevice(RSA_GATE_DEVID);
     }
 #endif
-    return EXPECT_RESULT();
+    return TEST_RSA_FORK_RESULT();
 }
 
 /* With a shared key's lock refused, signing with it and wrapping it in a pkey

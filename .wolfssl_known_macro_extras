@@ -1645,6 +1645,7 @@ __ghc__
 __ghs__
 __has_attribute
 __has_builtin
+__has_feature
 __has_include
 __has_warning
 __hpux__
