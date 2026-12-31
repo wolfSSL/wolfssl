@@ -3548,12 +3548,13 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
     switch (side) {
         case ENCRYPT_SIDE_ONLY:
 #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Provisioning ENCRYPT key");
             if (ssl->options.side == WOLFSSL_CLIENT_END) {
-                WOLFSSL_BUFFER(keys->client_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning ENCRYPT key",
+                    keys->client_write_key, ssl->specs.key_size);
             }
             else {
-                WOLFSSL_BUFFER(keys->server_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning ENCRYPT key",
+                    keys->server_write_key, ssl->specs.key_size);
             }
 #endif
             wc_encrypt = &ssl->encrypt;
@@ -3561,12 +3562,13 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
 
         case DECRYPT_SIDE_ONLY:
 #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Provisioning DECRYPT key");
             if (ssl->options.side == WOLFSSL_CLIENT_END) {
-                WOLFSSL_BUFFER(keys->server_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning DECRYPT key",
+                    keys->server_write_key, ssl->specs.key_size);
             }
             else {
-                WOLFSSL_BUFFER(keys->client_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning DECRYPT key",
+                    keys->client_write_key, ssl->specs.key_size);
             }
 #endif
             wc_decrypt = &ssl->decrypt;
@@ -3574,19 +3576,21 @@ int SetKeysSide(WOLFSSL* ssl, enum encrypt_side side)
 
         case ENCRYPT_AND_DECRYPT_SIDE:
 #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Provisioning ENCRYPT key");
             if (ssl->options.side == WOLFSSL_CLIENT_END) {
-                WOLFSSL_BUFFER(keys->client_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning ENCRYPT key",
+                    keys->client_write_key, ssl->specs.key_size);
             }
             else {
-                WOLFSSL_BUFFER(keys->server_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning ENCRYPT key",
+                    keys->server_write_key, ssl->specs.key_size);
             }
-            WOLFSSL_MSG("Provisioning DECRYPT key");
             if (ssl->options.side == WOLFSSL_CLIENT_END) {
-                WOLFSSL_BUFFER(keys->server_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning DECRYPT key",
+                    keys->server_write_key, ssl->specs.key_size);
             }
             else {
-                WOLFSSL_BUFFER(keys->client_write_key, ssl->specs.key_size);
+                WOLFSSL_DEBUG_TLS_SECRET("Provisioning DECRYPT key",
+                    keys->client_write_key, ssl->specs.key_size);
             }
 #endif
             wc_encrypt = &ssl->encrypt;

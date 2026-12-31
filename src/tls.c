@@ -110,6 +110,8 @@
  * WOLFSSL_DUAL_ALG_CERTS:   Enable dual algorithm certificates   default: off
  * WOLFSSL_HAVE_PRF:         Enable TLS PRF function access        default: off
  * WOLFSSL_DEBUG_TLS:        Debug TLS protocol messages            default: off
+ *                           Keys, secrets and record plaintext are logged
+ *                           as lengths unless SHOW_SECRETS is defined
  * WOLFSSL_32BIT_MILLI_TIME: 32-bit millisecond time function      default: off
  * WOLFSSL_REQUIRE_TCA:      Client fails the handshake when the   default: off
  *                           server does not acknowledge the
@@ -11877,8 +11879,8 @@ static int TLSX_KeyShare_Process(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
 
 #ifdef WOLFSSL_DEBUG_TLS
     if (ret == 0) {
-        WOLFSSL_MSG("KE Secret");
-        WOLFSSL_BUFFER(ssl->arrays->preMasterSecret, ssl->arrays->preMasterSz);
+        WOLFSSL_DEBUG_TLS_SECRET("KE Secret", ssl->arrays->preMasterSecret,
+            ssl->arrays->preMasterSz);
     }
 #endif
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK) || \

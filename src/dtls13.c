@@ -2885,8 +2885,9 @@ int Dtls13SetRecordNumberKeys(WOLFSSL* ssl, enum encrypt_side side)
             if (ret != 0)
                 return ret;
 #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Provisioning AES Record Number enc key:");
-            WOLFSSL_BUFFER(encKey, ssl->specs.key_size);
+            WOLFSSL_DEBUG_TLS_SECRET(
+                "Provisioning AES Record Number enc key:", encKey,
+                ssl->specs.key_size);
 #endif /* WOLFSSL_DEBUG_TLS */
         }
 
@@ -2895,8 +2896,9 @@ int Dtls13SetRecordNumberKeys(WOLFSSL* ssl, enum encrypt_side side)
             if (ret != 0)
                 return ret;
 #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Provisioning AES Record Number dec key:");
-            WOLFSSL_BUFFER(decKey, ssl->specs.key_size);
+            WOLFSSL_DEBUG_TLS_SECRET(
+                "Provisioning AES Record Number dec key:", decKey,
+                ssl->specs.key_size);
 #endif /* WOLFSSL_DEBUG_TLS */
         }
 
@@ -2912,8 +2914,9 @@ int Dtls13SetRecordNumberKeys(WOLFSSL* ssl, enum encrypt_side side)
             if (ret != 0)
                 return ret;
 #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Provisioning CHACHA Record Number enc key:");
-            WOLFSSL_BUFFER(encKey, ssl->specs.key_size);
+            WOLFSSL_DEBUG_TLS_SECRET(
+                "Provisioning CHACHA Record Number enc key:", encKey,
+                ssl->specs.key_size);
 #endif /* WOLFSSL_DEBUG_TLS */
         }
 
@@ -2923,8 +2926,9 @@ int Dtls13SetRecordNumberKeys(WOLFSSL* ssl, enum encrypt_side side)
             if (ret != 0)
                 return ret;
 #ifdef WOLFSSL_DEBUG_TLS
-            WOLFSSL_MSG("Provisioning CHACHA Record Number dec key:");
-            WOLFSSL_BUFFER(decKey, ssl->specs.key_size);
+            WOLFSSL_DEBUG_TLS_SECRET(
+                "Provisioning CHACHA Record Number dec key:", decKey,
+                ssl->specs.key_size);
 #endif /* WOLFSSL_DEBUG_TLS */
         }
 
