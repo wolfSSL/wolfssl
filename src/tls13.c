@@ -7614,15 +7614,14 @@ static int DoPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 inputSz,
         #endif
             /* failNoCertxPSK excuses only a ticket from a PSK session. Before
              * Finalize, so a declined ticket leaves nothing on the session. */
-            if (ret == 0 && ClientAuthRequired(ssl, current->it->isPSK) &&
-            #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-                    /* Deferred, so this handshake asks for nothing. */
-                    !ssl->options.verifyPostHandshake &&
-            #endif
-                    !current->it->peerAuthOk) {
-                WOLFSSL_MSG("Ticket session lacks client auth, skipping PSK");
+            if (ret == 0 && !wolfssl_local_TicketAuthAccepted(ssl,
+                    current->it)) {
+                WOLFSSL_MSG("Client auth missing or from another context, "
+                            "skipping PSK");
                 ret = WOLFSSL_FATAL_ERROR;
             }
+            if (ret == 0)
+                wolfssl_local_SetAuthOwner(ssl, current->it->authOwner);
             if (ret == 0)
                 DoClientTicketFinalize(ssl, current->it, current->sess);
             if (current->sess_free_cb != NULL) {
@@ -8658,6 +8657,37 @@ static void FreeDch13Args(WOLFSSL* ssl, void* pArgs)
 
 }
 
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    !defined(NO_CERTS)
+/* MatchSuite() held to the suite of the HelloRetryRequest, when both sides
+ * still allow it. The stateless reply takes a ticket's suite, and the ticket
+ * can be declined after that. */
+static int MatchHrrSuite(WOLFSSL* ssl, Suites* clSuites)
+{
+    int ret;
+    word16 suiteSz = clSuites->suiteSz;
+    byte first[SUITE_LEN];
+    const Suites* suites = WOLFSSL_SUITES(ssl);
+
+    if (FindSuite(suites, ssl->options.hrrCipherSuite0,
+                  ssl->options.hrrCipherSuite) < 0 ||
+            FindSuite(clSuites, ssl->options.hrrCipherSuite0,
+                      ssl->options.hrrCipherSuite) < 0) {
+        return MatchSuite(ssl, clSuites);
+    }
+
+    XMEMCPY(first, clSuites->suites, SUITE_LEN);
+    clSuites->suites[0] = ssl->options.hrrCipherSuite0;
+    clSuites->suites[1] = ssl->options.hrrCipherSuite;
+    clSuites->suiteSz = SUITE_LEN;
+    ret = MatchSuite(ssl, clSuites);
+    XMEMCPY(clSuites->suites, first, SUITE_LEN);
+    clSuites->suiteSz = suiteSz;
+
+    return ret;
+}
+#endif
+
 int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                        word32 helloSz)
 {
@@ -9195,7 +9225,13 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif
 #ifndef NO_CERTS
     if (!args->usingPSK) {
-        if ((ret = MatchSuite(ssl, ssl->clSuites)) < 0) {
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
+        if (ssl->options.dtls && ssl->options.cookieGood)
+            ret = MatchHrrSuite(ssl, ssl->clSuites);
+        else
+    #endif
+            ret = MatchSuite(ssl, ssl->clSuites);
+        if (ret < 0) {
         #ifdef WOLFSSL_ASYNC_CRYPT
             if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
         #endif

@@ -24603,8 +24603,8 @@ static int test_wolfSSL_sigalg_info(void)
     return EXPECT_RESULT();
 }
 
-/* peerAuthOk is the last field, so a blob written before it existed is simply
- * short and an older reader ignores the trailing byte. */
+/* The client auth record round trips, with the context that did it. A blob
+ * written before a field existed is simply short and is refused. */
 static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
 {
     EXPECT_DECLS;
@@ -24620,6 +24620,7 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     ExpectNotNull(sess = wolfSSL_SESSION_new());
     if (sess != NULL) {
         sess->peerAuthOk = 1;
+        XMEMSET(sess->authOwner, 0x5a, SESSION_AUTH_OWNER_SZ);
         sess->isSetup = 1;
     }
     ExpectIntGT((sz = wolfSSL_i2d_SSL_SESSION(sess, NULL)), 0);
@@ -24641,6 +24642,8 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     if (restored != NULL) {
         ExpectIntEQ(restored->peerAuthOk, 1);
         ExpectIntEQ(restored->isPSK, 0);
+        ExpectBufEQ(restored->authOwner, sess->authOwner,
+            SESSION_AUTH_OWNER_SZ);
     }
     ExpectPtrEq(ptr, der + sz);
     wolfSSL_SESSION_free(restored);
@@ -24649,6 +24652,9 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     /* Too few bytes is an error, not a partial import. */
     ptr = der;
     ExpectNull(wolfSSL_d2i_SSL_SESSION(NULL, &ptr, (long)sz - 1));
+    ptr = der;
+    ExpectNull(wolfSSL_d2i_SSL_SESSION(NULL, &ptr,
+        (long)sz - SESSION_AUTH_OWNER_SZ));
 
     /* More bytes than the session is allowed: the extra is ignored, the field
      * survives and *p stops at the end of the session. */

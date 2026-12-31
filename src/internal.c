@@ -23048,6 +23048,10 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
 
                 /* Certificate validated and stored. */
                 ssl->options.havePeerCert = 1;
+            #ifndef NO_WOLFSSL_SERVER
+                if (ssl->options.side == WOLFSSL_SERVER_END)
+                    wolfssl_local_RecordAuthOwner(ssl);
+            #endif
             #if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_RSA)
                 if (ssl->options.side == WOLFSSL_CLIENT_END &&
                     ssl->specs.sig_algo == rsa_kea) {
@@ -44209,6 +44213,238 @@ int ClientAuthRequired(const WOLFSSL* ssl, int usingPsk)
 #endif
 }
 
+#ifndef NO_WOLFSSL_SERVER
+/* Get the ID that names ctx in the sessions of clients it verified. With rng
+ * set, a context without an ID is given one.
+ *
+ * returns 0 on success, otherwise an error code. */
+static int GetCtxAuthOwner(WOLFSSL_CTX* ctx, WC_RNG* rng, byte* owner)
+{
+    int ret;
+
+    ret = wolfSSL_RefWithMutexLock(&ctx->ref);
+    if (ret != 0) {
+        WOLFSSL_MSG("Failed to lock CTX mutex for auth owner");
+        return ret;
+    }
+    if (!ctx->authOwnerSet) {
+        if (rng == NULL)
+            ret = NOT_READY_ERROR;
+        else
+            ret = wc_RNG_GenerateBlock(rng, ctx->authOwner,
+                                       SESSION_AUTH_OWNER_SZ);
+        if (ret == 0)
+            ctx->authOwnerSet = 1;
+    }
+    if (ret == 0)
+        XMEMCPY(owner, ctx->authOwner, SESSION_AUTH_OWNER_SZ);
+    if (wolfSSL_RefWithMutexUnlock(&ctx->ref) != 0) {
+        WOLFSSL_MSG("Failed to unlock CTX mutex after auth owner");
+        if (ret == 0)
+            ret = BAD_MUTEX_E;
+    }
+
+    return ret;
+}
+
+/* Keep who vouches for the client's auth, and under which session ID context,
+ * as the application can change both before a ticket is sent. */
+void wolfssl_local_SetAuthOwner(WOLFSSL* ssl, const byte* owner)
+{
+    XMEMCPY(ssl->authOwner, owner, SESSION_AUTH_OWNER_SZ);
+#ifdef WOLFSSL_SESSION_ID_CTX
+    ssl->authSessionCtxSz = ssl->sessionCtxSz;
+    XMEMCPY(ssl->authSessionCtx, ssl->sessionCtx, ID_LEN);
+#endif
+}
+
+/* Record that the client's certificate was checked under the current context.
+ * Without an owner, its sessions do not resume client auth. */
+void wolfssl_local_RecordAuthOwner(WOLFSSL* ssl)
+{
+    byte owner[SESSION_AUTH_OWNER_SZ];
+
+    XMEMSET(owner, 0, sizeof(owner));
+    if (!ssl->options.verifyNone) {
+        /* The owner is left all zeros on failure. */
+        if (GetCtxAuthOwner(ssl->ctx, ssl->rng, owner) != 0)
+            WOLFSSL_MSG("No auth owner, client auth will not be resumed");
+    }
+    wolfssl_local_SetAuthOwner(ssl, owner);
+}
+
+/* Get the ID of the context that verified the client, for a new session. All
+ * zeros when there is none to name. */
+void wolfssl_local_GetSessionAuthOwner(const WOLFSSL* ssl, byte* owner)
+{
+    int known = SSL_PEER_CERT_VERIFIED(ssl);
+
+    /* A post-handshake certificate not proven yet. */
+    if (ssl->options.havePeerCert && !ssl->options.havePeerVerify)
+        known = 0;
+#ifdef WOLFSSL_SESSION_ID_CTX
+    /* The session gets the current ID context, which must not vouch for auth
+     * done under another. */
+    if (ssl->sessionCtxSz > 0 &&
+            (ssl->sessionCtxSz != ssl->authSessionCtxSz ||
+             XMEMCMP(ssl->sessionCtx, ssl->authSessionCtx,
+                     ssl->sessionCtxSz) != 0)) {
+        known = 0;
+    }
+#endif
+    if (known)
+        XMEMCPY(owner, ssl->authOwner, SESSION_AUTH_OWNER_SZ);
+    else
+        XMEMSET(owner, 0, SESSION_AUTH_OWNER_SZ);
+}
+
+/* Does this connection's context trust the client auth of a session? */
+static int AuthOwnerTrusted(const WOLFSSL* ssl, const byte* owner)
+{
+    static const byte none[SESSION_AUTH_OWNER_SZ] = { 0 };
+    byte ctxOwner[SESSION_AUTH_OWNER_SZ];
+
+    if (XMEMCMP(owner, none, SESSION_AUTH_OWNER_SZ) == 0)
+        return 0;
+#ifdef WOLFSSL_SESSION_ID_CTX
+    if (ssl->sessionCtxSz > 0)
+        return 1;
+#endif
+    if (GetCtxAuthOwner(ssl->ctx, NULL, ctxOwner) != 0)
+        return 0;
+    return XMEMCMP(ctxOwner, owner, SESSION_AUTH_OWNER_SZ) == 0;
+}
+
+/* May a session be resumed given its record of client auth? Verification done
+ * by another context, under its own trust, does not count here unless both
+ * have the same session ID context. The caller has checked that those match.
+ *
+ * authRequired  A full handshake would require a client certificate.
+ * peerAuthOk    The session's client was verified.
+ * owner         ID of the context that verified it.
+ *
+ * returns 1 when it may, 0 when a full handshake is needed. */
+WC_MAYBE_UNUSED static int SessionAuthAccepted(const WOLFSSL* ssl,
+    int authRequired, int peerAuthOk, const byte* owner)
+{
+    if (!peerAuthOk)
+        return !authRequired;
+    /* The peer's identity is not used when clients are not verified. */
+    if (!authRequired && (!ssl->options.verifyPeer || ssl->options.verifyNone))
+        return 1;
+    return AuthOwnerTrusted(ssl, owner);
+}
+
+#if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET)
+/* May a TLS 1.3 ticket be resumed given its record of client auth? Changes
+ * nothing, as the stateless DTLS 1.3 reply asks too.
+ *
+ * returns 1 when it may, 0 when a full handshake is needed. */
+int wolfssl_local_TicketAuthAccepted(const WOLFSSL* ssl,
+    const InternalTicket* it)
+{
+    int authRequired = ClientAuthRequired(ssl, it->isPSK);
+
+#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+    /* Deferred, so this handshake asks for nothing. */
+    if (ssl->options.verifyPostHandshake)
+        authRequired = 0;
+#endif
+    return SessionAuthAccepted(ssl, authRequired, it->peerAuthOk,
+                               it->authOwner);
+}
+#endif
+
+/* May a TLS 1.2 session or ticket be resumed under this connection's context,
+ * given the session ID context and client auth it records? Changes nothing, as
+ * the stateless DTLS 1.2 check asks too.
+ *
+ * returns 1 when it may, 0 when a full handshake is needed. */
+int wolfssl_local_ResumeAccepted(const WOLFSSL* ssl, const byte* suite,
+    int peerAuthOk, const byte* owner, const byte* sessionCtx,
+    byte sessionCtxSz)
+{
+    int authRequired = ClientAuthRequired(ssl,
+        CipherRequires(suite[0], suite[1], REQUIRES_PSK));
+
+#ifdef WOLFSSL_SESSION_ID_CTX
+    if (ssl->sessionCtxSz > 0 &&
+            (ssl->sessionCtxSz != sessionCtxSz ||
+             XMEMCMP(ssl->sessionCtx, sessionCtx, sessionCtxSz) != 0)) {
+        WOLFSSL_MSG("Session ID context mismatch, do full handshake");
+        return 0;
+    }
+#else
+    (void)sessionCtx;
+    (void)sessionCtxSz;
+#endif
+    if (!SessionAuthAccepted(ssl, authRequired, peerAuthOk, owner)) {
+        WOLFSSL_MSG("Client auth missing or from another context, do full "
+                    "handshake");
+        return 0;
+    }
+    return 1;
+}
+
+/* The same for a session. */
+int wolfssl_local_SessionAccepted(const WOLFSSL* ssl,
+    const WOLFSSL_SESSION* session)
+{
+    const byte* sessionCtx = NULL;
+    byte sessionCtxSz = 0;
+    byte suite[SUITE_LEN];
+
+    suite[0] = session->cipherSuite0;
+    suite[1] = session->cipherSuite;
+#ifdef WOLFSSL_SESSION_ID_CTX
+    sessionCtx = session->sessionCtx;
+    sessionCtxSz = session->sessionCtxSz;
+#endif
+    return wolfssl_local_ResumeAccepted(ssl, suite, session->peerAuthOk,
+        session->authOwner, sessionCtx, sessionCtxSz);
+}
+
+#if !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12)
+/* Check that a TLS 1.2 session found for resumption may be used under this
+ * connection's context. When not, drop what it left behind so that a full
+ * handshake can follow.
+ *
+ * returns 1 when it may be resumed, 0 otherwise. */
+WC_MAYBE_UNUSED static int CheckResumeContext(WOLFSSL* ssl,
+    const WOLFSSL_SESSION* session)
+{
+    /* Not checked yet for a ticket: the SNI callback can change the context
+     * after the ticket is parsed. */
+    int ok = wolfssl_local_SessionAccepted(ssl, session);
+
+    if (ok) {
+        wolfssl_local_SetAuthOwner(ssl, session->authOwner);
+    }
+    else {
+        ssl->options.resuming = 0;
+        ssl->options.peerAuthGood = 0;
+        /* The new session must not take the declined one's cache entry. */
+        ssl->session->haveAltSessionID = 0;
+#ifdef HAVE_SESSION_TICKET
+        if (ssl->options.useTicket) {
+            if (wolfssl_local_TLSX_ReplaceSessionTicket(ssl) != 0)
+                WOLFSSL_MSG("No replacement for the declined ticket");
+        }
+#endif
+#ifdef SESSION_CERTS
+        ResetSessionCertChain(ssl);
+#endif
+#if defined(OPENSSL_ALL) && defined(KEEP_PEER_CERT) && \
+    !defined(NO_CERT_IN_TICKET) && defined(HAVE_SESSION_TICKET)
+        FreePeerCert(ssl);
+#endif
+    }
+
+    return ok;
+}
+#endif /* !NO_TLS && !WOLFSSL_NO_TLS12 */
+#endif /* !NO_WOLFSSL_SERVER */
+
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
 
 #ifndef WOLFSSL_NO_TLS12
@@ -44273,6 +44509,10 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
         WOLFSSL_START(WC_FUNC_SERVER_HELLO_SEND);
         WOLFSSL_ENTER("SendServerHello");
+
+#ifdef HAVE_SESSION_TICKET
+        wolfssl_local_TLSX_CheckNewTicket(ssl);
+#endif
 
         ret = getSessionID(ssl);
         if (ret < 0)
@@ -46532,12 +46772,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 WOLFSSL_MSG("Session lookup for resume failed");
                 ssl->options.resuming = 0;
             }
-            else if (ClientAuthRequired(ssl, CipherRequires(
-                        session->cipherSuite0, session->cipherSuite,
-                        REQUIRES_PSK)) && !session->peerAuthOk) {
-                WOLFSSL_MSG("Session lacks client auth, do full handshake");
-                ssl->options.resuming = 0;
-                ssl->options.peerAuthGood = 0;
+            else if (!CheckResumeContext(ssl, session)) {
+                WOLFSSL_MSG("Session not for this context, OldClientHello");
             }
         #if defined(HAVE_SNI) || defined(HAVE_ALPN)
             else if (VerifyTicketBinding(ssl) != 0) {
@@ -46689,14 +46925,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             ssl->options.resuming = 0;
             return ret;
         }
-        if (ClientAuthRequired(ssl, CipherRequires(session->cipherSuite0,
-                    session->cipherSuite, REQUIRES_PSK)) &&
-                !session->peerAuthOk) {
-            WOLFSSL_MSG("Session lacks client auth, do full handshake");
-            ssl->options.resuming = 0;
-            ssl->options.peerAuthGood = 0;
+        if (!CheckResumeContext(ssl, session))
             return ret;
-        }
 #if defined(HAVE_SNI) || defined(HAVE_ALPN)
         if (VerifyTicketBinding(ssl) != 0) {
             WOLFSSL_MSG("Resumed session binding mismatch, full handshake");
@@ -48521,6 +48751,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 
         it->peerAuthOk = (byte)SSL_PEER_CERT_VERIFIED(ssl);
         it->isPSK = (byte)ssl->options.usingPSK_cipher;
+        it->format = INTERNAL_TICKET_FORMAT;
+        wolfssl_local_GetSessionAuthOwner(ssl, it->authOwner);
     #ifdef HAVE_SECURE_RENEGOTIATION
         ScrPeerCertToSession(ssl, &it->scrPeerCertState, it->scrPeerCertHash);
     #endif
@@ -48574,7 +48806,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
 #endif
         }
 
-#ifdef OPENSSL_EXTRA
+#ifdef WOLFSSL_SESSION_ID_CTX
         it->sessionCtxSz = ssl->sessionCtxSz;
         XMEMCPY(it->sessionCtx, ssl->sessionCtx, ID_LEN);
 #endif
@@ -48782,6 +49014,12 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             WOLFSSL_ERROR_VERBOSE(BAD_TICKET_KEY_CB_SZ);
             return BAD_TICKET_KEY_CB_SZ;
         }
+        if (((InternalTicket*)et->enc_ticket)->format !=
+                INTERNAL_TICKET_FORMAT) {
+            WOLFSSL_MSG("Ticket has another version's format");
+            ForceZero(et->enc_ticket, (word32)outLen);
+            return WOLFSSL_TICKET_RET_REJECT;
+        }
         *it = (InternalTicket*)et->enc_ticket;
         return ret;
     }
@@ -48908,7 +49146,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (!FindSuiteSSL(ssl, psk->it->suite))
             return WOLFSSL_FATAL_ERROR;
 #endif
-#ifdef OPENSSL_EXTRA
+#ifdef WOLFSSL_SESSION_ID_CTX
         if (ssl->sessionCtxSz > 0 &&
                (psk->it->sessionCtxSz != ssl->sessionCtxSz ||
                 XMEMCMP(psk->it->sessionCtx, ssl->sessionCtx,
@@ -49050,6 +49288,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         /* After the DupSession above, which would otherwise overwrite it. */
         ssl->session->peerAuthOk = it->peerAuthOk;
         ssl->session->isPSK = it->isPSK;
+        XMEMCPY(ssl->session->authOwner, it->authOwner, SESSION_AUTH_OWNER_SZ);
+#ifdef WOLFSSL_SESSION_ID_CTX
+        ssl->session->sessionCtxSz = (byte)min(it->sessionCtxSz, ID_LEN);
+        XMEMCPY(ssl->session->sessionCtx, it->sessionCtx, ID_LEN);
+#endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         ssl->session->scrPeerCertState = it->scrPeerCertState;
         XMEMCPY(ssl->session->scrPeerCertHash, it->scrPeerCertHash,
@@ -49146,6 +49389,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         it->haveEMS = (byte)sess->haveEMS;
         it->peerAuthOk = sess->peerAuthOk;
         it->isPSK = sess->isPSK;
+        XMEMCPY(it->authOwner, sess->authOwner, SESSION_AUTH_OWNER_SZ);
 #ifdef HAVE_SECURE_RENEGOTIATION
         it->scrPeerCertState = sess->scrPeerCertState;
         XMEMCPY(it->scrPeerCertHash, sess->scrPeerCertHash, KEYID_SIZE);
@@ -49166,7 +49410,7 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         else
             XMEMCPY(it->id, sess->sessionID, ID_LEN);
 #endif
-#ifdef OPENSSL_EXTRA
+#ifdef WOLFSSL_SESSION_ID_CTX
         it->sessionCtxSz = sess->sessionCtxSz;
         XMEMCPY(it->sessionCtx, sess->sessionCtx, sess->sessionCtxSz);
 #endif

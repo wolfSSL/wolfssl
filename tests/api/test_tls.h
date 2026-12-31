@@ -123,6 +123,15 @@ int test_tls13_resumption_with_alpn(void);
 int test_tls12_session_id_resumption_alpn_mismatch(void);
 int test_tls12_old_hello_resumption_binding(void);
 int test_tls13_session_resumption_alpn_mismatch(void);
+int test_tls_resume_other_ctx_client_auth(void);
+int test_tls_resume_via_other_ctx_client_auth(void);
+int test_tls12_resume_other_ctx_peer_cert(void);
+int test_tls13_ticket_after_ctx_switch(void);
+int test_tls_resume_sni_ctx_client_auth(void);
+int test_tls_resume_old_ticket_format(void);
+int test_tls12_resume_sni_no_ticket(void);
+int test_dtls12_resume_other_ctx_cookie(void);
+int test_dtls13_hrr_suite_withdrawn(void);
 int test_tls_set_curves_list_ecc_fallback(void);
 int test_tls12_corrupted_finished(void);
 int test_tls12_peerauth_failsafe(void);
@@ -266,6 +275,15 @@ int test_tls12_record_size_limit_renegotiation(void);
         TEST_DECL_GROUP("tls", test_tls12_session_id_resumption_alpn_mismatch),\
         TEST_DECL_GROUP("tls", test_tls12_old_hello_resumption_binding),       \
         TEST_DECL_GROUP("tls", test_tls13_session_resumption_alpn_mismatch),   \
+        TEST_DECL_GROUP("tls", test_tls_resume_other_ctx_client_auth),         \
+        TEST_DECL_GROUP("tls", test_tls_resume_via_other_ctx_client_auth),     \
+        TEST_DECL_GROUP("tls", test_tls12_resume_other_ctx_peer_cert),         \
+        TEST_DECL_GROUP("tls", test_tls13_ticket_after_ctx_switch),            \
+        TEST_DECL_GROUP("tls", test_tls_resume_sni_ctx_client_auth),           \
+        TEST_DECL_GROUP("tls", test_tls_resume_old_ticket_format),             \
+        TEST_DECL_GROUP("tls", test_tls12_resume_sni_no_ticket),               \
+        TEST_DECL_GROUP("tls", test_dtls12_resume_other_ctx_cookie),           \
+        TEST_DECL_GROUP("tls", test_dtls13_hrr_suite_withdrawn),               \
         TEST_DECL_GROUP("tls", test_tls_set_curves_list_ecc_fallback),         \
         TEST_DECL_GROUP("tls", test_tls12_corrupted_finished),                 \
         TEST_DECL_GROUP("tls", test_tls12_peerauth_failsafe),                  \

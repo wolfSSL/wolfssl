@@ -6833,6 +6833,13 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         ssl->options.processReply = 0; /* doProcessInit */
         ssl->options.havePeerVerify = 0;
         ssl->options.havePeerCert = 0;
+    #ifndef NO_WOLFSSL_SERVER
+        XMEMSET(ssl->authOwner, 0, sizeof(ssl->authOwner));
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        ssl->authSessionCtxSz = 0;
+        XMEMSET(ssl->authSessionCtx, 0, sizeof(ssl->authSessionCtx));
+    #endif
+    #endif
         ssl->options.peerAuthGood = 0;
         ssl->options.usingPSK_cipher = 0;
         ssl->options.usingAnon_cipher = 0;

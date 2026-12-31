@@ -10738,10 +10738,11 @@ int test_tls12_session_id_resumption_alpn_mismatch(void)
     defined(OLD_HELLO_ALLOWED) && !defined(WOLFSSL_NO_TLS12) && \
     defined(HAVE_SNI) && defined(HAVE_ALPN) && !defined(NO_SESSION_CACHE)
 /* Resume a TLS 1.2 session ID with an SSLv2 ClientHello (no extensions). */
-static int test_tls12_old_hello_resume(int useSni, int useAlpn)
+static int test_tls12_old_hello_resume(int useSni, int useAlpn, int clientAuth,
+    int otherCtx)
 {
     EXPECT_DECLS;
-    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL, *ctx_s2 = NULL;
     WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
     struct test_memio_ctx test_ctx;
     const char* sni = "public.example";
@@ -10755,8 +10756,24 @@ static int test_tls12_old_hello_resume(int useSni, int useAlpn)
     int idx = 0;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, NULL, NULL,
                     wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, &ctx_s2, NULL, NULL,
+                    NULL, wolfTLSv1_2_server_method), 0);
+    if (clientAuth) {
+        ExpectIntEQ(wolfSSL_CTX_use_certificate_file(ctx_c, cliCertFile,
+                        CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(ctx_c, cliKeyFile,
+                        CERT_FILETYPE), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CTX_load_verify_locations(ctx_s, cliCertFile,
+                        NULL), WOLFSSL_SUCCESS);
+        wolfSSL_CTX_set_verify(ctx_s, WOLFSSL_VERIFY_PEER |
+                        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+        wolfSSL_CTX_set_verify(ctx_s2, WOLFSSL_VERIFY_PEER |
+                        WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    }
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+                    NULL, NULL), 0);
     wolfSSL_CTX_set_servername_callback(ctx_s, accept_any_sni_cb);
 #ifdef HAVE_SESSION_TICKET
     ExpectIntEQ(wolfSSL_NoTicketTLSv12(ssl_c), WOLFSSL_SUCCESS);
@@ -10794,7 +10811,7 @@ static int test_tls12_old_hello_resume(int useSni, int useAlpn)
     wolfSSL_free(ssl_s); ssl_s = NULL;
 
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
-    ExpectNotNull(ssl_s = wolfSSL_new(ctx_s));
+    ExpectNotNull(ssl_s = wolfSSL_new(otherCtx ? ctx_s2 : ctx_s));
     wolfSSL_SetIOReadCtx(ssl_s, &test_ctx);
     wolfSSL_SetIOWriteCtx(ssl_s, &test_ctx);
     if (useAlpn) {
@@ -10806,29 +10823,1158 @@ static int test_tls12_old_hello_resume(int useSni, int useAlpn)
     ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
     ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
                 WOLFSSL_ERROR_WANT_READ);
-    ExpectIntEQ(wolfSSL_session_reused(ssl_s), !useSni && !useAlpn);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_s), !useSni && !useAlpn &&
+        !(clientAuth && otherCtx));
 
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
     wolfSSL_CTX_free(ctx_s);
+    wolfSSL_CTX_free(ctx_s2);
     return EXPECT_RESULT();
 }
 #endif
 
-/* SSLv2 ClientHello resumption must not bypass the SNI/ALPN binding. */
+/* SSLv2 ClientHello resumption must not bypass the SNI/ALPN binding, or the
+ * binding of client auth to the context that did it. */
 int test_tls12_old_hello_resumption_binding(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
     defined(OLD_HELLO_ALLOWED) && !defined(WOLFSSL_NO_TLS12) && \
     defined(HAVE_SNI) && defined(HAVE_ALPN) && !defined(NO_SESSION_CACHE)
-    /* { useSni, useAlpn } */
-    static const byte cases[][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 } };
+    /* { useSni, useAlpn, clientAuth, otherCtx } */
+    static const byte cases[][4] = {
+        { 0, 0, 0, 0 }, { 1, 0, 0, 0 }, { 0, 1, 0, 0 },
+    #if !defined(NO_RSA) && !defined(WOLFSSL_NO_CLIENT_AUTH)
+        { 0, 0, 0, 1 }, { 0, 0, 1, 0 }, { 0, 0, 1, 1 },
+    #endif
+    };
     size_t i;
 
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        ExpectIntEQ(test_tls12_old_hello_resume(cases[i][0], cases[i][1]),
-                    TEST_SUCCESS);
+        ExpectIntEQ(test_tls12_old_hello_resume(cases[i][0], cases[i][1],
+                    cases[i][2], cases[i][3]), TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_FILESYSTEM) && \
+    !defined(WOLFSSL_NO_CLIENT_AUTH) && !defined(NO_SESSION_CACHE) && \
+    (!defined(WOLFSSL_NO_TLS12) || \
+     (defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET)))
+#define TEST_RESUME_CTX
+
+/* How the session gets from one context to the other */
+#define RESUME_CTX_ID       0   /* TLS 1.2 session ID */
+#define RESUME_CTX_TICKET12 1   /* TLS 1.2 ticket, keys shared */
+#define RESUME_CTX_TICKET13 2   /* TLS 1.3 ticket, keys shared */
+#define RESUME_CTX_STATE13  3   /* TLS 1.3 stateful ticket */
+#define RESUME_CTX_DTLS12   4   /* DTLS 1.2 ticket, keys shared */
+#define RESUME_CTX_DTLS13   5   /* DTLS 1.3 ticket, keys shared */
+#define RESUME_CTX_NO_HRR   6   /* the same without a cookie exchange */
+#define RESUME_CTX_KINDS    7
+
+#define RESUME_CTX_IS_13(kind) \
+    ((kind) != RESUME_CTX_ID && (kind) != RESUME_CTX_TICKET12 && \
+     (kind) != RESUME_CTX_DTLS12)
+
+#define RESUME_CTX_REQUIRE  (WOLFSSL_VERIFY_PEER | \
+                             WOLFSSL_VERIFY_FAIL_IF_NO_PEER_CERT)
+
+static int test_resume_ctx_have_kind(int kind)
+{
+    int have = 0;
+
+#ifndef WOLFSSL_NO_TLS12
+    if (kind == RESUME_CTX_ID)
+        have = 1;
+#endif
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+#ifndef WOLFSSL_NO_TLS12
+    if (kind == RESUME_CTX_TICKET12)
+        have = 1;
+#endif
+#ifdef WOLFSSL_TLS13
+    if (kind == RESUME_CTX_TICKET13)
+        have = 1;
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+    if (kind == RESUME_CTX_DTLS12)
+        have = 1;
+#endif
+#ifdef WOLFSSL_DTLS13
+    if (kind == RESUME_CTX_DTLS13)
+        have = 1;
+#ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
+    if (kind == RESUME_CTX_NO_HRR)
+        have = 1;
+#endif
+#endif
+#endif
+#if defined(HAVE_SESSION_TICKET) && defined(WOLFSSL_TLS13) && \
+    defined(OPENSSL_EXTRA) && defined(WOLFSSL_TICKET_HAVE_ID) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    if (kind == RESUME_CTX_STATE13)
+        have = 1;
+#endif
+    return have;
+}
+
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+static SessionTicketEncCb test_resume_ctx_def_enc_cb = NULL;
+
+/* The default callback has each TLS 1.2 ticket replaced when it is used. Do
+ * as an application's can, and leave that to the library. */
+static int test_resume_ctx_enc_cb(WOLFSSL* ssl,
+    unsigned char key_name[WOLFSSL_TICKET_NAME_SZ],
+    unsigned char iv[WOLFSSL_TICKET_IV_SZ],
+    unsigned char mac[WOLFSSL_TICKET_MAC_SZ], int enc, unsigned char* ticket,
+    int inLen, int* outLen, void* userCtx)
+{
+    int ret = test_resume_ctx_def_enc_cb(ssl, key_name, iv, mac, enc, ticket,
+        inLen, outLen, userCtx);
+
+    if (ret == WOLFSSL_TICKET_RET_CREATE)
+        ret = WOLFSSL_TICKET_RET_OK;
+    return ret;
+}
+#endif
+
+/* A server context trusting ca, with the session ID context id of idSz. */
+static int test_resume_ctx_server(WOLFSSL_CTX** ctx, int kind, const char* ca,
+    int verify, const char* id, int idSz)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    method_provider method = NULL;
+
+#ifndef WOLFSSL_NO_TLS12
+    if (kind == RESUME_CTX_ID || kind == RESUME_CTX_TICKET12)
+        method = wolfTLSv1_2_server_method;
+#endif
+#ifdef WOLFSSL_TLS13
+    if (kind == RESUME_CTX_TICKET13 || kind == RESUME_CTX_STATE13)
+        method = wolfTLSv1_3_server_method;
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+    if (kind == RESUME_CTX_DTLS12)
+        method = wolfDTLSv1_2_server_method;
+#endif
+#ifdef WOLFSSL_DTLS13
+    if (kind == RESUME_CTX_DTLS13 || kind == RESUME_CTX_NO_HRR)
+        method = wolfDTLSv1_3_server_method;
+#endif
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, NULL, ctx, NULL, NULL, NULL,
+        method), 0);
+    ExpectIntEQ(wolfSSL_CTX_load_verify_locations(*ctx, ca, NULL),
+        WOLFSSL_SUCCESS);
+    wolfSSL_CTX_set_verify(*ctx, verify, NULL);
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_TLS12)
+    if (kind == RESUME_CTX_ID)
+        ExpectIntEQ(wolfSSL_CTX_NoTicketTLSv12(*ctx), WOLFSSL_SUCCESS);
+#endif
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    if ((kind == RESUME_CTX_TICKET12 || kind == RESUME_CTX_DTLS12) &&
+            *ctx != NULL) {
+        test_resume_ctx_def_enc_cb = (*ctx)->ticketEncCb;
+        (*ctx)->ticketEncCb = test_resume_ctx_enc_cb;
+    }
+#endif
+#if defined(HAVE_SESSION_TICKET) && defined(OPENSSL_EXTRA)
+    if (kind == RESUME_CTX_STATE13)
+        (void)wolfSSL_CTX_set_options(*ctx, WOLFSSL_OP_NO_TICKET);
+#endif
+#ifdef WOLFSSL_SESSION_ID_CTX
+    if (idSz > 0) {
+        ExpectIntEQ(wolfSSL_CTX_set_session_id_context(*ctx,
+            (const unsigned char*)id, (unsigned int)idSz), WOLFSSL_SUCCESS);
+    }
+#else
+    (void)id;
+    (void)idSz;
+#endif
+    return EXPECT_RESULT();
+}
+
+static int test_resume_ctx_client(WOLFSSL_CTX** ctx, int kind)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    method_provider method = NULL;
+
+#ifndef WOLFSSL_NO_TLS12
+    if (kind == RESUME_CTX_ID || kind == RESUME_CTX_TICKET12)
+        method = wolfTLSv1_2_client_method;
+#endif
+#ifdef WOLFSSL_TLS13
+    if (kind == RESUME_CTX_TICKET13 || kind == RESUME_CTX_STATE13)
+        method = wolfTLSv1_3_client_method;
+#endif
+#if defined(WOLFSSL_DTLS) && !defined(WOLFSSL_NO_TLS12)
+    if (kind == RESUME_CTX_DTLS12)
+        method = wolfDTLSv1_2_client_method;
+#endif
+#ifdef WOLFSSL_DTLS13
+    if (kind == RESUME_CTX_DTLS13 || kind == RESUME_CTX_NO_HRR)
+        method = wolfDTLSv1_3_client_method;
+#endif
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, ctx, NULL, NULL, NULL, method,
+        NULL), 0);
+    ExpectIntEQ(wolfSSL_CTX_use_certificate_file(*ctx, cliCertFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CTX_use_PrivateKey_file(*ctx, cliKeyFile,
+        CERT_FILETYPE), WOLFSSL_SUCCESS);
+    return EXPECT_RESULT();
+}
+
+/* Give to the ticket keys of from, which has issued a ticket. */
+static void test_resume_ctx_share_keys(WOLFSSL_CTX* from, WOLFSSL_CTX* to)
+{
+#if defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+    if (from != NULL && to != NULL && from != to) {
+        XMEMCPY(to->ticketKeyCtx.name, from->ticketKeyCtx.name,
+            sizeof(to->ticketKeyCtx.name));
+        XMEMCPY(to->ticketKeyCtx.key, from->ticketKeyCtx.key,
+            sizeof(to->ticketKeyCtx.key));
+        XMEMCPY(to->ticketKeyCtx.expirary, from->ticketKeyCtx.expirary,
+            sizeof(to->ticketKeyCtx.expirary));
+    }
+#else
+    (void)from;
+    (void)to;
+#endif
+}
+
+/* Connect to ctx_s offering *sess, and replace it with the new session.
+ * reused is 1 or 0 for a handshake that completes, -1 for one that must not.
+ */
+static int test_resume_ctx_connect(int kind, WOLFSSL_CTX* ctx_c,
+    WOLFSSL_CTX* ctx_s, WOLFSSL_SESSION** sess, int reused)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    char msg[4];
+    int err;
+#if defined(WOLFSSL_DTLS13_NO_HRR_ON_RESUME) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC)
+    int group = WOLFSSL_ECC_SECP256R1;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        NULL, NULL), 0);
+#ifdef HAVE_SESSION_TICKET
+    ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+#endif
+    if (*sess != NULL)
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, *sess), WOLFSSL_SUCCESS);
+#ifdef WOLFSSL_DTLS13_NO_HRR_ON_RESUME
+    if (kind == RESUME_CTX_NO_HRR) {
+        ExpectIntEQ(wolfSSL_dtls13_no_hrr_on_resume(ssl_s, 1),
+            WOLFSSL_SUCCESS);
+    #if defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC)
+        /* One the server takes as it is, so that nothing else asks for a
+         * HelloRetryRequest. */
+        ExpectIntEQ(wolfSSL_set_groups(ssl_c, &group, 1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_groups(ssl_s, &group, 1), WOLFSSL_SUCCESS);
+    #endif
+    }
+#endif
+    (void)kind;
+    if (reused < 0) {
+        ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        /* The self-signed client certificate is judged, not the session. */
+        err = wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR);
+        ExpectTrue(err == WC_NO_ERR_TRACE(ASN_NO_SIGNER_E) ||
+            err == WC_NO_ERR_TRACE(ASN_SELF_SIGNED_E));
+    }
+    else {
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), reused);
+    #if defined(WOLFSSL_DTLS13_NO_HRR_ON_RESUME) && defined(HAVE_ECC)
+        /* Without a callback to wait for, the cookie is skipped. */
+        if (kind == RESUME_CTX_NO_HRR && reused && ctx_s != NULL &&
+                ssl_s != NULL
+        #ifdef HAVE_SNI
+                && ctx_s->sniRecvCb == NULL
+        #endif
+                ) {
+            ExpectIntEQ(ssl_s->options.cookieGood, 0);
+        }
+    #endif
+        /* Reading takes in a TLS 1.3 ticket. */
+        ExpectIntEQ(wolfSSL_write(ssl_s, "ok", 2), 2);
+        ExpectIntEQ(wolfSSL_read(ssl_c, msg, (int)sizeof(msg)), 2);
+        wolfSSL_SESSION_free(*sess);
+        *sess = NULL;
+        ExpectNotNull(*sess = wolfSSL_get1_session(ssl_c));
+    }
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Client auth done under one context says nothing about another one's trust,
+ * so only the context that verified the client resumes with it, or one given
+ * the same session ID context. */
+int test_tls_resume_other_ctx_client_auth(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RESUME_CTX
+#ifdef WOLFSSL_SESSION_ID_CTX
+    static const char id32[] = "0123456789abcdef0123456789abcdef";
+#endif
+    static const struct {
+        const char* idA;
+        const char* idB;
+        int         idSz;
+        byte        same;      /* return to the first context */
+        byte        trusted;   /* second context trusts the client too */
+        byte        verify;    /* second context's verify mode */
+        signed char reused;
+    } cases[] = {
+        /* The verifying context resumes its own. */
+        { NULL, NULL, 0, 1, 1, RESUME_CTX_REQUIRE,   1 },
+        /* Another one decides for itself. */
+        { NULL, NULL, 0, 0, 0, RESUME_CTX_REQUIRE,  -1 },
+        { NULL, NULL, 0, 0, 1, RESUME_CTX_REQUIRE,   0 },
+        { NULL, NULL, 0, 0, 0, WOLFSSL_VERIFY_PEER, -1 },
+        { NULL, NULL, 0, 0, 1, WOLFSSL_VERIFY_PEER,  0 },
+        /* One that does not verify clients has nothing to protect. */
+        { NULL, NULL, 0, 0, 0, WOLFSSL_VERIFY_NONE,  1 },
+    #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+        /* TLS 1.3 only: asked for later, but not taken from another. */
+        { NULL, NULL, 0, 0, 0,
+          RESUME_CTX_REQUIRE | WOLFSSL_VERIFY_POST_HANDSHAKE, 0 },
+    #endif
+#ifdef WOLFSSL_SESSION_ID_CTX
+        { "a",  "a",  1, 1, 1, RESUME_CTX_REQUIRE,   1 },
+        { id32, id32, ID_LEN, 1, 1, RESUME_CTX_REQUIRE, 1 },
+        /* The same ID context asks for sessions to be shared. */
+        { "a",  "a",  1, 0, 0, RESUME_CTX_REQUIRE,   1 },
+        { "a",  "b",  1, 0, 0, RESUME_CTX_REQUIRE,  -1 },
+        { "a",  "b",  1, 0, 1, RESUME_CTX_REQUIRE,   0 },
+        { "a",  "b",  1, 0, 0, WOLFSSL_VERIFY_NONE,  0 },
+        { "a",  NULL, 1, 0, 0, RESUME_CTX_REQUIRE,  -1 },
+        { NULL, "b",  1, 0, 0, RESUME_CTX_REQUIRE,  -1 },
+#endif
+    };
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    size_t i;
+    int kind;
+
+    for (kind = 0; kind < RESUME_CTX_KINDS; kind++) {
+        if (!test_resume_ctx_have_kind(kind))
+            continue;
+        for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+            if ((cases[i].verify & WOLFSSL_VERIFY_POST_HANDSHAKE) != 0 &&
+                    !RESUME_CTX_IS_13(kind))
+                continue;
+        #endif
+            ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_a, kind, cliCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idA,
+                (cases[i].idA != NULL) ? cases[i].idSz : 0), TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_b, kind,
+                cases[i].trusted ? cliCertFile : caCertFile, cases[i].verify,
+                cases[i].idB, (cases[i].idB != NULL) ? cases[i].idSz : 0),
+                TEST_SUCCESS);
+
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_a, &sess, 0),
+                TEST_SUCCESS);
+            test_resume_ctx_share_keys(ctx_a, ctx_b);
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c,
+                cases[i].same ? ctx_a : ctx_b, &sess, cases[i].reused),
+                TEST_SUCCESS);
+            if (cases[i].reused == 0) {
+                /* The session that took its place is good for the next. */
+                ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_b, &sess,
+                    1), TEST_SUCCESS);
+            }
+            if (!EXPECT_SUCCESS()) {
+                fprintf(stderr, "\nresume kind %d case %d\n", kind, (int)i);
+            }
+
+            wolfSSL_SESSION_free(sess);
+            sess = NULL;
+            wolfSSL_CTX_free(ctx_a);
+            ctx_a = NULL;
+            wolfSSL_CTX_free(ctx_b);
+            ctx_b = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Passing through a second context must not make the session acceptable to a
+ * third that would refuse it from the first. */
+int test_tls_resume_via_other_ctx_client_auth(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RESUME_CTX
+    static const struct {
+        const char* idA;
+        const char* idC;
+        byte        verify;    /* second context's verify mode */
+        byte        reused;    /* by the second context */
+    } cases[] = {
+        { NULL, NULL, WOLFSSL_VERIFY_NONE, 1 },
+        { NULL, NULL, RESUME_CTX_REQUIRE,  0 },
+#ifdef WOLFSSL_SESSION_ID_CTX
+        /* The declined session's ID context must not stay behind. */
+        { "a",  "a",  RESUME_CTX_REQUIRE,  0 },
+#endif
+    };
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s[3] = { NULL, NULL, NULL };
+    WOLFSSL_SESSION* sess = NULL;
+    size_t i;
+    int kind;
+    int j;
+
+    for (kind = 0; kind < RESUME_CTX_KINDS; kind++) {
+        if (!test_resume_ctx_have_kind(kind))
+            continue;
+        for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+            ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_s[0], kind, cliCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idA, cases[i].idA != NULL),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_s[1], kind, cliCertFile,
+                cases[i].verify, NULL, 0), TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_s[2], kind, caCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idC, cases[i].idC != NULL),
+                TEST_SUCCESS);
+
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_s[0], &sess,
+                0), TEST_SUCCESS);
+            test_resume_ctx_share_keys(ctx_s[0], ctx_s[1]);
+            test_resume_ctx_share_keys(ctx_s[0], ctx_s[2]);
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_s[1], &sess,
+                cases[i].reused), TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_s[2], &sess,
+                -1), TEST_SUCCESS);
+            if (!EXPECT_SUCCESS()) {
+                fprintf(stderr, "\nresume kind %d case %d\n", kind, (int)i);
+            }
+
+            wolfSSL_SESSION_free(sess);
+            sess = NULL;
+            for (j = 0; j < 3; j++) {
+                wolfSSL_CTX_free(ctx_s[j]);
+                ctx_s[j] = NULL;
+            }
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A ticket sent after a switch to another context still carries client auth
+ * done under the first one, which the second must not take for its own. */
+int test_tls13_ticket_after_ctx_switch(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RESUME_CTX) && defined(WOLFSSL_TLS13) && \
+    defined(HAVE_SESSION_TICKET) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+    static const struct {
+        const char* idA;
+        const char* idB;
+        byte        resume;    /* switch on a resumed connection */
+        byte        pending;   /* a new certificate is not proven yet */
+        byte        toB;       /* offer the ticket to the second context */
+        signed char reused;
+    } cases[] = {
+        { NULL, NULL, 0, 0, 1, -1 },
+        { NULL, NULL, 0, 0, 0,  1 },
+        { NULL, NULL, 1, 0, 1, -1 },
+        { NULL, NULL, 1, 0, 0,  1 },
+        { NULL, NULL, 1, 1, 0,  0 },
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        { "a",  "b",  0, 0, 1, -1 },
+        { NULL, "b",  0, 0, 1, -1 },
+        { "a",  NULL, 0, 0, 1, -1 },
+        { "a",  "b",  1, 0, 1, -1 },
+        { NULL, "b",  1, 0, 1, -1 },
+        /* The same ID context asks for sessions to be shared. */
+        { "a",  "a",  0, 0, 1,  1 },
+        { "a",  "a",  1, 0, 1,  1 },
+    #endif
+    };
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    struct test_memio_ctx test_ctx;
+    char msg[4];
+    size_t i;
+    int kind;
+
+    for (kind = RESUME_CTX_TICKET13; kind <= RESUME_CTX_STATE13; kind++) {
+        if (!test_resume_ctx_have_kind(kind))
+            continue;
+        for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+            ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_a, kind, cliCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idA, cases[i].idA != NULL),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_b, kind, caCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idB, cases[i].idB != NULL),
+                TEST_SUCCESS);
+
+            if (cases[i].resume) {
+                ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_a, &sess,
+                    0), TEST_SUCCESS);
+            }
+
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_a, &ssl_c,
+                &ssl_s, NULL, NULL), 0);
+            ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+            if (sess != NULL) {
+                ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+                wolfSSL_SESSION_free(sess);
+                sess = NULL;
+            }
+            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+            ExpectIntEQ(wolfSSL_session_reused(ssl_s), cases[i].resume);
+            test_resume_ctx_share_keys(ctx_a, ctx_b);
+
+            ExpectPtrEq(wolfSSL_set_SSL_CTX(ssl_s, ctx_b), ctx_b);
+            if (cases[i].pending && ssl_s != NULL) {
+                /* As between post-handshake Certificate and
+                 * CertificateVerify. */
+                ssl_s->options.havePeerCert = 1;
+                ssl_s->options.havePeerVerify = 0;
+            }
+            ExpectIntEQ(wolfSSL_send_SessionTicket(ssl_s), WOLFSSL_SUCCESS);
+            /* Reading takes in the tickets, the last one is kept. */
+            ExpectIntEQ(wolfSSL_write(ssl_s, "ok", 2), 2);
+            ExpectIntEQ(wolfSSL_read(ssl_c, msg, (int)sizeof(msg)), 2);
+            ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c,
+                cases[i].toB ? ctx_b : ctx_a, &sess, cases[i].reused),
+                TEST_SUCCESS);
+            if (!EXPECT_SUCCESS()) {
+                fprintf(stderr, "\nswitch kind %d case %d\n", kind, (int)i);
+            }
+
+            wolfSSL_SESSION_free(sess);
+            sess = NULL;
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+            wolfSSL_CTX_free(ctx_a);
+            ctx_a = NULL;
+            wolfSSL_CTX_free(ctx_b);
+            ctx_b = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_RESUME_CTX) && defined(HAVE_SNI) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL))
+#define TEST_RESUME_CTX_SNI
+
+static int test_resume_ctx_sni_cb(WOLFSSL* ssl, int* ad, void* arg)
+{
+    (void)ad;
+    if (wolfSSL_set_SSL_CTX(ssl, (WOLFSSL_CTX*)arg) == NULL)
+        return fatal_return;
+    return 0;
+}
+#endif
+
+/* The context can change in the SNI callback, after a ticket was read and,
+ * for DTLS 1.3, after the stateless reply. The second context decides, and a
+ * refused ticket still ends in a full handshake. */
+int test_tls_resume_sni_ctx_client_auth(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RESUME_CTX_SNI
+    static const struct {
+        const char* idA;
+        const char* idB;
+        byte        own;       /* the second context verified the client */
+        byte        direct;    /* no callback, straight to the second */
+        byte        trusted;   /* second context trusts the client */
+        signed char reused;
+    } cases[] = {
+        { NULL, NULL, 1, 0, 1,  1 },
+        { NULL, NULL, 0, 0, 1,  0 },
+        { NULL, NULL, 0, 0, 0, -1 },
+        { NULL, NULL, 0, 1, 1,  0 },
+        { NULL, NULL, 0, 1, 0, -1 },
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        { "a",  "b",  0, 0, 1,  0 },
+        { "a",  "b",  0, 0, 0, -1 },
+    #endif
+    };
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    WOLFSSL_CTX* ctx_d = NULL;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    size_t i;
+    int kind;
+
+    for (kind = 0; kind < RESUME_CTX_KINDS; kind++) {
+        if (!test_resume_ctx_have_kind(kind))
+            continue;
+        for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+            ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+            /* The default context: same settings as the first, and moves
+             * every connection to the second. */
+            ExpectIntEQ(test_resume_ctx_server(&ctx_a, kind, cliCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idA, cases[i].idA != NULL),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_d, kind, cliCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idA, cases[i].idA != NULL),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_b, kind,
+                cases[i].trusted ? cliCertFile : caCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idB, cases[i].idB != NULL),
+                TEST_SUCCESS);
+            wolfSSL_CTX_set_servername_callback(ctx_d, test_resume_ctx_sni_cb);
+            ExpectIntEQ(wolfSSL_CTX_set_servername_arg(ctx_d, ctx_b),
+                WOLFSSL_SUCCESS);
+        #if defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+            defined(BUILD_TLS_AES_256_GCM_SHA384)
+            /* A ticket for a suite that is not the second one's choice. */
+            if (RESUME_CTX_IS_13(kind)) {
+                ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_a,
+                    "TLS13-AES128-GCM-SHA256"), WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_d,
+                    "TLS13-AES256-GCM-SHA384:TLS13-AES128-GCM-SHA256"),
+                    WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_CTX_set_cipher_list(ctx_b,
+                    "TLS13-AES256-GCM-SHA384:TLS13-AES128-GCM-SHA256"),
+                    WOLFSSL_SUCCESS);
+            }
+        #endif
+
+            ctx = cases[i].own ? ctx_d : ctx_a;
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx, &sess, 0),
+                TEST_SUCCESS);
+            /* Tickets are made with the keys of the context moved to. */
+            test_resume_ctx_share_keys(cases[i].own ? ctx_b : ctx_a, ctx_d);
+            test_resume_ctx_share_keys(cases[i].own ? ctx_b : ctx_a, ctx_b);
+
+            ctx = cases[i].direct ? ctx_b : ctx_d;
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx, &sess,
+                cases[i].reused), TEST_SUCCESS);
+            /* An ID context of the callback's making is not known when the
+             * default context reads the ticket. */
+            if (cases[i].reused == 0 && cases[i].idA == NULL) {
+                ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx, &sess,
+                    1), TEST_SUCCESS);
+            }
+            if (!EXPECT_SUCCESS()) {
+                fprintf(stderr, "\nsni kind %d case %d\n", kind, (int)i);
+            }
+
+            wolfSSL_SESSION_free(sess);
+            sess = NULL;
+            wolfSSL_CTX_free(ctx_d);
+            ctx_d = NULL;
+            wolfSSL_CTX_free(ctx_a);
+            ctx_a = NULL;
+            wolfSSL_CTX_free(ctx_b);
+            ctx_b = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_RESUME_CTX) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+#define TEST_RESUME_CTX_OLD_TICKET
+
+/* Rewrite the session's ticket without the format and owner, as it was laid
+ * out before they were added. */
+static int test_resume_ctx_old_ticket(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* sess)
+{
+    EXPECT_DECLS;
+    const int gapSz = 1 + SESSION_AUTH_OWNER_SZ;
+    const int off = (int)WC_OFFSETOF(InternalTicket, format);
+    ExternalTicket* et = NULL;
+    WOLFSSL* ssl = NULL;
+    word16 len = 0;
+    int outLen = 0;
+    int ret;
+
+    ExpectNotNull(sess);
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    if (EXPECT_SUCCESS()) {
+        et = (ExternalTicket*)sess->ticket;
+        ato16(et->enc_len, &len);
+        outLen = len;
+        ret = ctx->ticketEncCb(ssl, et->key_name, et->iv, et->enc_ticket + len,
+            0, et->enc_ticket, len, &outLen, ctx->ticketEncCtx);
+        ExpectTrue(ret == WOLFSSL_TICKET_RET_OK ||
+            ret == WOLFSSL_TICKET_RET_CREATE);
+        ExpectIntEQ(((InternalTicket*)et->enc_ticket)->format,
+            INTERNAL_TICKET_FORMAT);
+        ExpectIntGE(outLen, off + gapSz);
+    }
+    if (EXPECT_SUCCESS()) {
+        XMEMMOVE(et->enc_ticket + off, et->enc_ticket + off + gapSz,
+            (size_t)(outLen - off - gapSz));
+        len = (word16)(outLen - gapSz);
+    #ifdef WOLFSSL_TICKET_ENC_CBC_HMAC
+        XMEMSET(et->enc_ticket + len, 0, (size_t)gapSz);
+        len = (word16)((len + 15) & ~15);
+    #endif
+        outLen = len;
+        ExpectIntEQ(ctx->ticketEncCb(ssl, et->key_name, et->iv,
+            et->enc_ticket + len, 1, et->enc_ticket, len, &outLen,
+            ctx->ticketEncCtx), WOLFSSL_TICKET_RET_OK);
+        ExpectIntEQ(outLen, len);
+        c16toa(len, et->enc_len);
+        sess->ticketLen = (word16)(len + WOLFSSL_TICKET_FIXED_SZ);
+    }
+    wolfSSL_free(ssl);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A ticket from before the owner was added has other data in its place, and
+ * must not resume, even where the owner's value would not matter. */
+int test_tls_resume_old_ticket_format(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RESUME_CTX_OLD_TICKET
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    int kind;
+
+    for (kind = 0; kind < RESUME_CTX_KINDS && EXPECT_SUCCESS(); kind++) {
+        if (!test_resume_ctx_have_kind(kind) || kind == RESUME_CTX_ID ||
+                kind == RESUME_CTX_STATE13) {
+            continue;
+        }
+        ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_server(&ctx_s, kind, cliCertFile,
+            RESUME_CTX_REQUIRE, "a", 1), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_s, &sess, 0),
+            TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_old_ticket(ctx_s, sess), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_s, &sess, 0),
+            TEST_SUCCESS);
+        if (!EXPECT_SUCCESS())
+            fprintf(stderr, "\nold ticket kind %d\n", kind);
+
+        wolfSSL_SESSION_free(sess);
+        sess = NULL;
+        wolfSSL_CTX_free(ctx_s);
+        ctx_s = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_RESUME_CTX_SNI) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_TLS12) && !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB)
+#define TEST_RESUME_CTX_NO_TICKET
+
+static int test_resume_ctx_sni_no_ticket_cb(WOLFSSL* ssl, int* ad, void* arg)
+{
+    if (test_resume_ctx_sni_cb(ssl, ad, arg) != 0)
+        return fatal_return;
+    if (wolfSSL_NoTicketTLSv12(ssl) != WOLFSSL_SUCCESS)
+        return fatal_return;
+    return 0;
+}
+#endif
+
+/* The SNI callback can leave the connection without tickets after a ticket, or
+ * a request for one, was read. None is promised then, whether the offered
+ * ticket is used or not, and the handshake completes. */
+int test_tls12_resume_sni_no_ticket(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RESUME_CTX_NO_TICKET
+    static const struct {
+        byte noCb;      /* no tickets in the context, else the connection */
+        byte offer;     /* 0 blank, 1 another context's, 2 the context's */
+        byte create;    /* the callback asks for a new ticket */
+    } cases[] = {
+        { 0, 0, 0 }, { 0, 1, 0 }, { 0, 1, 1 }, { 0, 2, 0 }, { 0, 2, 1 },
+        { 1, 0, 0 }, { 1, 1, 0 }, { 1, 1, 1 }, { 1, 2, 0 }, { 1, 2, 1 },
+    };
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    WOLFSSL_CTX* ctx_d = NULL;
+    WOLFSSL_CTX* from = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    int kind = RESUME_CTX_TICKET12;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+        ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_server(&ctx_a, kind, cliCertFile,
+            RESUME_CTX_REQUIRE, NULL, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_server(&ctx_b, kind, cliCertFile,
+            RESUME_CTX_REQUIRE, NULL, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_server(&ctx_d, kind, cliCertFile,
+            RESUME_CTX_REQUIRE, NULL, 0), TEST_SUCCESS);
+        wolfSSL_CTX_set_servername_callback(ctx_d, cases[i].noCb ?
+            test_resume_ctx_sni_cb : test_resume_ctx_sni_no_ticket_cb);
+        ExpectIntEQ(wolfSSL_CTX_set_servername_arg(ctx_d, ctx_b),
+            WOLFSSL_SUCCESS);
+        if (cases[i].create && ctx_d != NULL)
+            ctx_d->ticketEncCb = test_resume_ctx_def_enc_cb;
+
+        if (cases[i].offer != 0) {
+            from = (cases[i].offer == 1) ? ctx_a : ctx_b;
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, from, &sess, 0),
+                TEST_SUCCESS);
+            test_resume_ctx_share_keys(from, ctx_d);
+        }
+        if (cases[i].noCb && ctx_b != NULL)
+            ctx_b->ticketEncCb = NULL;
+        ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_d, &sess,
+            cases[i].offer == 2), TEST_SUCCESS);
+        if (cases[i].noCb && cases[i].offer != 2) {
+            /* The session has an ID in place of the ticket. */
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_b, &sess,
+                1), TEST_SUCCESS);
+        }
+        if (!EXPECT_SUCCESS())
+            fprintf(stderr, "\nno ticket case %d\n", (int)i);
+
+        wolfSSL_SESSION_free(sess);
+        sess = NULL;
+        wolfSSL_CTX_free(ctx_d);
+        ctx_d = NULL;
+        wolfSSL_CTX_free(ctx_a);
+        ctx_a = NULL;
+        wolfSSL_CTX_free(ctx_b);
+        ctx_b = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_RESUME_CTX) && defined(WOLFSSL_DTLS) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME)
+#define TEST_RESUME_CTX_HVR
+
+#ifdef HAVE_EXT_CACHE
+static WOLFSSL_SESSION* test_resume_hvr_sess = NULL;
+
+static int test_resume_hvr_new_cb(WOLFSSL* ssl, WOLFSSL_SESSION* sess)
+{
+    (void)ssl;
+    wolfSSL_SESSION_free(test_resume_hvr_sess);
+    test_resume_hvr_sess = wolfSSL_SESSION_dup(sess);
+    return 0;
+}
+
+static WOLFSSL_SESSION* test_resume_hvr_get_cb(WOLFSSL* ssl,
+    const unsigned char* id, int idSz, int* copy)
+{
+    (void)ssl;
+    (void)id;
+    (void)idSz;
+    *copy = 1;
+    return test_resume_hvr_sess;
+}
+#endif
+#endif
+
+/* DTLS 1.2 only skips the cookie exchange for a session that the context is
+ * sure to resume. */
+int test_dtls12_resume_other_ctx_cookie(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_RESUME_CTX_HVR
+    static const struct {
+        const char* idA;
+        const char* idB;
+        byte        same;      /* back to the context that verified */
+        byte        sni;       /* a callback moves to that context */
+        byte        dflt;      /* the one with the callback verified */
+        byte        trusted;   /* the context trusts the client */
+        byte        hvr;
+        signed char reused;
+    } cases[] = {
+        { NULL, NULL, 1, 0, 0, 1, 0,  1 },
+        { NULL, NULL, 0, 0, 0, 1, 1,  0 },
+        { NULL, NULL, 0, 0, 0, 0, 1, -1 },
+    #ifdef TEST_RESUME_CTX_SNI
+        { NULL, NULL, 1, 1, 0, 1, 1,  1 },
+        { NULL, NULL, 0, 1, 0, 1, 1,  0 },
+        { NULL, NULL, 0, 1, 1, 1, 1,  0 },
+    #endif
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        { "a",  "a",  0, 0, 0, 1, 0,  1 },
+        { "a",  "b",  0, 0, 0, 1, 1,  0 },
+    #endif
+    };
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    WOLFSSL_CTX* ctx_d = NULL;
+    WOLFSSL_CTX* ctx = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    int kind = RESUME_CTX_DTLS12;
+    int from;       /* 0 ticket, 1 session cache, 2 external cache */
+    int hvr;
+    size_t i;
+
+    for (from = 0; from < 3; from++) {
+        if (from == 0 && !test_resume_ctx_have_kind(kind))
+            continue;
+    #ifndef HAVE_EXT_CACHE
+        if (from == 2)
+            continue;
+    #endif
+        for (i = 0; i < XELEM_CNT(cases) && EXPECT_SUCCESS(); i++) {
+            ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_a, kind, cliCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idA, cases[i].idA != NULL),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_b, kind,
+                cases[i].trusted ? cliCertFile : caCertFile,
+                RESUME_CTX_REQUIRE, cases[i].idB, cases[i].idB != NULL),
+                TEST_SUCCESS);
+            ExpectIntEQ(test_resume_ctx_server(&ctx_d, kind, cliCertFile,
+                RESUME_CTX_REQUIRE, NULL, 0), TEST_SUCCESS);
+        #ifdef HAVE_SESSION_TICKET
+            if (from != 0) {
+                ExpectIntEQ(wolfSSL_CTX_NoTicketTLSv12(ctx_a),
+                    WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_CTX_NoTicketTLSv12(ctx_b),
+                    WOLFSSL_SUCCESS);
+                ExpectIntEQ(wolfSSL_CTX_NoTicketTLSv12(ctx_d),
+                    WOLFSSL_SUCCESS);
+            }
+        #endif
+        #ifdef HAVE_EXT_CACHE
+            if (from == 2) {
+                wolfSSL_CTX_sess_set_new_cb(ctx_a, test_resume_hvr_new_cb);
+                wolfSSL_CTX_sess_set_new_cb(ctx_d, test_resume_hvr_new_cb);
+                wolfSSL_CTX_sess_set_get_cb(ctx_a, test_resume_hvr_get_cb);
+                wolfSSL_CTX_sess_set_get_cb(ctx_b, test_resume_hvr_get_cb);
+                wolfSSL_CTX_sess_set_get_cb(ctx_d, test_resume_hvr_get_cb);
+                if (EXPECT_SUCCESS()) {
+                    ctx_a->internalCacheLookupOff = 1;
+                    ctx_b->internalCacheLookupOff = 1;
+                    ctx_d->internalCacheLookupOff = 1;
+                }
+            }
+        #endif
+            ctx = cases[i].dflt ? ctx_d : ctx_a;
+            ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx, &sess, 0),
+                TEST_SUCCESS);
+            test_resume_ctx_share_keys(ctx, ctx_b);
+            test_resume_ctx_share_keys(ctx, ctx_d);
+
+            ctx = cases[i].same ? ctx_a : ctx_b;
+        #ifdef TEST_RESUME_CTX_SNI
+            if (cases[i].sni) {
+                wolfSSL_CTX_set_servername_callback(ctx_d,
+                    test_resume_ctx_sni_cb);
+                ExpectIntEQ(wolfSSL_CTX_set_servername_arg(ctx_d, ctx),
+                    WOLFSSL_SUCCESS);
+                ctx = ctx_d;
+            }
+        #endif
+            XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+            ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx, &ssl_c,
+                &ssl_s, NULL, NULL), 0);
+            ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+                WOLFSSL_ERROR_WANT_READ);
+            ExpectIntGT(test_ctx.c_len, DTLS_RECORD_HEADER_SZ);
+            hvr = test_ctx.c_buff[DTLS_RECORD_HEADER_SZ] ==
+                hello_verify_request;
+            ExpectIntEQ(hvr, cases[i].hvr);
+            if (cases[i].reused < 0) {
+                ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL),
+                    0);
+            }
+            else {
+                ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL),
+                    0);
+                ExpectIntEQ(wolfSSL_session_reused(ssl_s), cases[i].reused);
+            }
+            if (!EXPECT_SUCCESS())
+                fprintf(stderr, "\ncookie kind %d case %d\n", from, (int)i);
+
+            wolfSSL_free(ssl_c);
+            ssl_c = NULL;
+            wolfSSL_free(ssl_s);
+            ssl_s = NULL;
+            wolfSSL_SESSION_free(sess);
+            sess = NULL;
+        #ifdef HAVE_EXT_CACHE
+            wolfSSL_SESSION_free(test_resume_hvr_sess);
+            test_resume_hvr_sess = NULL;
+        #endif
+            wolfSSL_CTX_free(ctx_d);
+            ctx_d = NULL;
+            wolfSSL_CTX_free(ctx_a);
+            ctx_a = NULL;
+            wolfSSL_CTX_free(ctx_b);
+            ctx_b = NULL;
+            wolfSSL_CTX_free(ctx_c);
+            ctx_c = NULL;
+        }
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A client that takes the HelloRetryRequest's suite out of its second
+ * ClientHello is refused, and not given a suite that it does not offer. */
+int test_dtls13_hrr_suite_withdrawn(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_DTLS13) && defined(BUILD_TLS_AES_128_GCM_SHA256) && \
+    defined(BUILD_TLS_AES_256_GCM_SHA384)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    /* Version, random, and the lengths of the empty session ID and cookie */
+    const int suites = DTLS_RECORD_HEADER_SZ + DTLS_HANDSHAKE_HEADER_SZ +
+        VERSION_SZ + RAN_LEN + OPAQUE8_LEN + OPAQUE8_LEN + OPAQUE16_LEN;
+    byte* ch = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    test_ctx.c_ciphers = "TLS13-AES256-GCM-SHA384:TLS13-AES128-GCM-SHA256";
+    test_ctx.s_ciphers = "TLS13-AES256-GCM-SHA384:TLS13-AES128-GCM-SHA256";
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    /* Without key shares the second ClientHello is not fragmented. */
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WOLFSSL_ERROR_WANT_READ);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    ExpectIntGT(test_ctx.s_len, suites + 2 * SUITE_LEN);
+    if (EXPECT_SUCCESS()) {
+        ch = test_ctx.s_buff + suites;
+        ExpectIntEQ(ch[0], TLS13_BYTE);
+        ExpectIntEQ(ch[1], TLS_AES_256_GCM_SHA384);
+        ch[0] = 0xff;
+    }
+    ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+        WC_NO_ERR_TRACE(INVALID_PARAMETER));
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* The session of a client another context verified leaves no certificate when
+ * it is declined and the client then presents none. */
+int test_tls12_resume_other_ctx_peer_cert(void)
+{
+    EXPECT_DECLS;
+#if defined(TEST_RESUME_CTX) && !defined(WOLFSSL_NO_TLS12) && \
+    defined(SESSION_CERTS) && defined(KEEP_PEER_CERT)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_c2 = NULL;
+    WOLFSSL_CTX* ctx_a = NULL;
+    WOLFSSL_CTX* ctx_b = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    WOLFSSL_X509* peer = NULL;
+    struct test_memio_ctx test_ctx;
+    int kind;
+
+    for (kind = RESUME_CTX_ID; kind <= RESUME_CTX_TICKET12; kind++) {
+        if (!test_resume_ctx_have_kind(kind))
+            continue;
+        ExpectIntEQ(test_resume_ctx_client(&ctx_c, kind), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_server(&ctx_a, kind, cliCertFile,
+            RESUME_CTX_REQUIRE, NULL, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_server(&ctx_b, kind, cliCertFile,
+            WOLFSSL_VERIFY_PEER, NULL, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_resume_ctx_connect(kind, ctx_c, ctx_a, &sess, 0),
+            TEST_SUCCESS);
+        test_resume_ctx_share_keys(ctx_a, ctx_b);
+
+        /* A client without a certificate */
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c2, &ctx_b, &ssl_c,
+            &ssl_s, wolfTLSv1_2_client_method, NULL), 0);
+#ifdef HAVE_SESSION_TICKET
+        ExpectIntEQ(wolfSSL_UseSessionTicket(ssl_c), WOLFSSL_SUCCESS);
+#endif
+        ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
+        ExpectNull(peer = wolfSSL_get_peer_certificate(ssl_s));
+        wolfSSL_X509_free(peer);
+        peer = NULL;
+
+        wolfSSL_free(ssl_c);
+        ssl_c = NULL;
+        wolfSSL_free(ssl_s);
+        ssl_s = NULL;
+        wolfSSL_SESSION_free(sess);
+        sess = NULL;
+        wolfSSL_CTX_free(ctx_a);
+        ctx_a = NULL;
+        wolfSSL_CTX_free(ctx_b);
+        ctx_b = NULL;
+        wolfSSL_CTX_free(ctx_c);
+        ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_c2);
+        ctx_c2 = NULL;
     }
 #endif
     return EXPECT_RESULT();

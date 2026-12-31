@@ -4746,6 +4746,86 @@ long wolfSSL_CTX_set_session_cache_mode(WOLFSSL_CTX* ctx, long mode);
 /*!
     \ingroup Setup
 
+    \brief This function sets the session ID context that
+    WOLFSSL objects made from a context inherit. A server resumes
+    only sessions made with the same session ID context as its own. Available
+    when wolfSSL is built with OPENSSL_EXTRA or WOLFSSL_SESSION_ID_CTX.
+
+    Client authentication: a server that verifies clients normally resumes a
+    client-authenticated session only under the WOLFSSL_CTX that verified the
+    client. Contexts given the same session ID context accept each other's
+    client authentication, even when their trusted CAs differ. Use the same
+    value only for contexts that trust the same clients, and different values
+    otherwise. Set it before the client is verified: a ticket sent after it
+    changes does not resume client authentication.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return WOLFSSL_FAILURE when a pointer is NULL or the length is over 32.
+
+    \param ctx pointer to the SSL context, created with wolfSSL_CTX_new().
+    \param sid_ctx the session ID context.
+    \param sid_ctx_len length of sid_ctx in bytes, at most 32.
+
+    _Example_
+    \code
+    WOLFSSL_CTX* ctx;
+    static const unsigned char id[] = "payments";
+    ...
+    if (wolfSSL_CTX_set_session_id_context(ctx, id, sizeof(id) - 1) !=
+            WOLFSSL_SUCCESS) {
+        // failed to set the session ID context
+    }
+    \endcode
+
+    \sa wolfSSL_set_session_id_context
+    \sa wolfSSL_CTX_set_session_cache_mode
+*/
+int wolfSSL_CTX_set_session_id_context(WOLFSSL_CTX* ctx,
+    const unsigned char* sid_ctx, unsigned int sid_ctx_len);
+
+/*!
+    \ingroup Setup
+
+    \brief This function sets the session ID context of one
+    connection. A server resumes
+    only sessions made with the same session ID context as its own. Available
+    when wolfSSL is built with OPENSSL_EXTRA or WOLFSSL_SESSION_ID_CTX.
+
+    Client authentication: a server that verifies clients normally resumes a
+    client-authenticated session only under the WOLFSSL_CTX that verified the
+    client. Contexts given the same session ID context accept each other's
+    client authentication, even when their trusted CAs differ. Use the same
+    value only for contexts that trust the same clients, and different values
+    otherwise. Set it before the client is verified: a ticket sent after it
+    changes does not resume client authentication.
+
+    \return WOLFSSL_SUCCESS on success.
+    \return WOLFSSL_FAILURE when a pointer is NULL or the length is over 32.
+
+    \param ssl pointer to a SSL object, created with wolfSSL_new().
+    \param id the session ID context.
+    \param len length of id in bytes, at most 32.
+
+    _Example_
+    \code
+    WOLFSSL* ssl;
+    static const unsigned char id[] = "payments";
+    ...
+    if (wolfSSL_set_session_id_context(ssl, id, sizeof(id) - 1) !=
+            WOLFSSL_SUCCESS) {
+        // failed to set the session ID context
+    }
+    \endcode
+
+    \sa wolfSSL_CTX_set_session_id_context
+    \sa wolfSSL_CTX_set_session_cache_mode
+*/
+int wolfSSL_set_session_id_context(WOLFSSL* ssl, const unsigned char* id,
+    unsigned int len);
+
+/*!
+    \ingroup Setup
+
     \brief This function registers the callback wolfSSL uses to look a session
     up in an application managed (external) session cache. It is called on the
     server side when a peer offers a session id to resume, before the internal
