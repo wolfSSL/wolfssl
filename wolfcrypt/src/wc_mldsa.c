@@ -16870,9 +16870,9 @@ static int mldsa_verify_ctx_hash(wc_MlDsaKey* key, const byte* ctx,
 #endif /* WOLFSSL_MLDSA_NO_VERIFY */
 #endif /* !WOLF_CRYPTO_CB_ONLY_MLDSA */
 
-/* Used by wc_MlDsaKey_MakePublicKey(), wc_MlDsaKey_CheckKey() and, through
- * mldsa_check_key_pair(), by wc_MlDsaKey_ExportKey() and
- * wc_MlDsaKey_KeyToDer(). */
+/* Used by wc_MlDsaKey_MakePublicKey(), wc_MlDsaKey_CheckKey(),
+ * wc_MlDsaKey_ImportKey() and, through mldsa_check_key_pair(), by
+ * wc_MlDsaKey_ExportKey() and wc_MlDsaKey_KeyToDer(). */
 #if !defined(WOLF_CRYPTO_CB_ONLY_MLDSA) && \
     defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 /* Check the public key against the private key's tr, which is H(pk).
@@ -19830,6 +19830,10 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv, word32 privSz)
 #if defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 /* Import a ML-DSA private and public keys from byte array(s).
  *
+ * When a public key is given it must match the private key's tr, H(pk). On a
+ * mismatch neither key is left set. With WOLF_CRYPTO_CB_ONLY_MLDSA the hash
+ * is not compiled in and the match is not checked.
+ *
  * @param [in] priv    Array holding private key or private+public keys
  * @param [in] privSz  Number of bytes of data in private key array.
  * @param [in] pub     Array holding public key (or NULL).
@@ -19838,6 +19842,10 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv, word32 privSz)
  * @return  0 on success.
  * @return  BAD_FUNC_ARG when a required parameter is NULL an invalid
  *          combination of keys/lengths is supplied.
+ * @return  PUBLIC_KEY_E when the public key does not belong to the private
+ *          key or an s1 or s2 coefficient is out of range.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other negative on hash error.
  */
 int wc_MlDsaKey_ImportKey(wc_MlDsaKey* key, const byte* priv, word32 privSz,
     const byte* pub, word32 pubSz)
@@ -19863,6 +19871,19 @@ int wc_MlDsaKey_ImportKey(wc_MlDsaKey* key, const byte* priv, word32 privSz,
     if (ret == 0) {
         ret = mldsa_set_priv_key(priv, privSz, key);
     }
+#ifndef WOLF_CRYPTO_CB_ONLY_MLDSA
+    if ((ret == 0) && (pub != NULL)) {
+        /* Signatures made with a mismatched pair never verify. */
+        ret = mldsa_check_pub_tr(key);
+        if (ret != 0) {
+            mldsa_wipe_priv(key);
+            key->pubKeySet = 0;
+        #ifdef WC_MLDSA_CACHE_PUB_VECTORS
+            key->pubVecSet = 0;
+        #endif
+        }
+    }
+#endif
 
     return ret;
 }
@@ -19921,10 +19942,10 @@ int wc_MlDsaKey_ExportPrivRaw(wc_MlDsaKey* key, byte* out,
 #ifdef WOLFSSL_MLDSA_PUBLIC_KEY
 /* Check the key holds a private key and the public key that belongs to it.
  *
- * Imports do not check that the two halves match, so anything that encodes
- * them together checks here first. With WOLF_CRYPTO_CB_ONLY_MLDSA the hash
- * that does the check is not compiled in, so only that both are set is
- * checked.
+ * Halves imported by separate calls are not checked to match, so anything
+ * that encodes them together checks here first. With WOLF_CRYPTO_CB_ONLY_MLDSA
+ * the hash that does the check is not compiled in, so only that both are set
+ * is checked.
  *
  * @param [in, out] key  ML-DSA key.
  * @return  0 when both are set and match.

@@ -1751,13 +1751,27 @@ int test_mldsa_check_key(void)
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_MlDsaKey_ImportKey(NULL, privCheckKey, privCheckKeyLen, pubCheckKey, pubCheckKeyLen),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, pubCheckKey, pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey,
+            privCheckKeyLen, pubCheckKey, pubCheckKeyLen),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        /* Importing each half on its own does not check the pair. */
+        ExpectIntEQ(wc_MlDsaKey_ImportPubRaw(checkKey, pubCheckKey,
+            pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(checkKey, privCheckKey,
+            privCheckKeyLen), 0);
         ExpectIntEQ(wc_MlDsaKey_CheckKey(checkKey), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
         pubCheckKey[0] ^= 0x80;
 
         /* Modify encoded t1. */
         pubCheckKey[48] ^= 0x80;
-        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, pubCheckKey, pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey,
+            privCheckKeyLen, pubCheckKey, pubCheckKeyLen),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        /* Importing each half on its own does not check the pair. */
+        ExpectIntEQ(wc_MlDsaKey_ImportPubRaw(checkKey, pubCheckKey,
+            pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(checkKey, privCheckKey,
+            privCheckKeyLen), 0);
         ExpectIntEQ(wc_MlDsaKey_CheckKey(checkKey), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
         pubCheckKey[48] ^= 0x80;
     }
@@ -1765,7 +1779,14 @@ int test_mldsa_check_key(void)
      * match, so only the tr check catches it. */
     if ((privCheckKey != NULL) && EXPECT_SUCCESS()) {
         privCheckKey[64] ^= 0x01;
-        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, pubCheckKey, pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey,
+            privCheckKeyLen, pubCheckKey, pubCheckKeyLen),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        /* Importing each half on its own does not check the pair. */
+        ExpectIntEQ(wc_MlDsaKey_ImportPubRaw(checkKey, pubCheckKey,
+            pubCheckKeyLen), 0);
+        ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(checkKey, privCheckKey,
+            privCheckKeyLen), 0);
         ExpectIntEQ(wc_MlDsaKey_CheckKey(checkKey), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
         privCheckKey[64] ^= 0x01;
         ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, pubCheckKey, pubCheckKeyLen), 0);
@@ -8800,6 +8821,144 @@ int test_mldsa_export_key_pair_check(void)
 #endif
     XFREE(outPub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(outPriv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(pub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(priv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) && \
+    defined(WC_MLDSA_HAVE_NATIVE) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
+    defined(WOLFSSL_MLDSA_PUBLIC_KEY)
+/* Holds an encoded key pair, or only a raw key without ASN.1. */
+#ifndef WOLFSSL_MLDSA_NO_ASN1
+    #define MLDSA_TEST_IMPORT_BUF_SZ    MLDSA_MAX_DER_SIZE
+#else
+    #define MLDSA_TEST_IMPORT_BUF_SZ    MLDSA_TEST_PRIV_MAX
+#endif
+
+/* Neither half of the key is set, so it cannot be exported. */
+static int mldsa_test_no_key_set(wc_MlDsaKey* key, byte* out, word32 outLen)
+{
+    EXPECT_DECLS;
+    word32 len = outLen;
+
+    ExpectIntEQ(key->prvKeySet, 0);
+    ExpectIntEQ(key->pubKeySet, 0);
+    ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(key, out, &len),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    len = outLen;
+    ExpectIntEQ(wc_MlDsaKey_ExportPubRaw(key, out, &len),
+        WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+    return EXPECT_RESULT();
+}
+
+/* Import a mismatched key pair, raw and DER encoded, at one level. */
+static int mldsa_import_key_mismatch_level(wc_MlDsaKey* key, int level,
+    byte* priv, byte* pub, byte* buf)
+{
+    EXPECT_DECLS;
+    word32 privSz = MLDSA_TEST_PRIV_MAX;
+    word32 pubSz = MLDSA_TEST_PUB_MAX;
+#ifndef WOLFSSL_MLDSA_NO_ASN1
+    int derSz = 0;
+    word32 idx = 0;
+#endif
+
+    XMEMSET(key, 0, sizeof(*key));
+    EXPECT_TEST(mldsa_test_key_pair(level, priv, &privSz, pub, &pubSz));
+    ExpectIntEQ(wc_MlDsaKey_Init(key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(key, (byte)level), 0);
+
+    /* The matching pair imports. */
+    ExpectIntEQ(wc_MlDsaKey_ImportKey(key, priv, privSz, pub, pubSz), 0);
+#ifndef WOLFSSL_MLDSA_NO_ASN1
+    ExpectIntGT(derSz = wc_MlDsaKey_KeyToDer(key, buf,
+        MLDSA_TEST_IMPORT_BUF_SZ), 0);
+#endif
+
+    /* Another t1 is refused, and the good pair held before is gone. */
+    if (EXPECT_SUCCESS()) {
+        pub[pubSz - 1] ^= 0x01;
+        ExpectIntEQ(wc_MlDsaKey_ImportKey(key, priv, privSz, pub, pubSz),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        EXPECT_TEST(mldsa_test_no_key_set(key, buf, MLDSA_TEST_IMPORT_BUF_SZ));
+        pub[pubSz - 1] ^= 0x01;
+    }
+    /* Another rho is refused. */
+    if (EXPECT_SUCCESS()) {
+        pub[0] ^= 0x01;
+        ExpectIntEQ(wc_MlDsaKey_ImportKey(key, priv, privSz, pub, pubSz),
+            WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        pub[0] ^= 0x01;
+    }
+    /* The object can still take the matching pair. */
+    ExpectIntEQ(wc_MlDsaKey_ImportKey(key, priv, privSz, pub, pubSz), 0);
+    ExpectIntEQ(key->prvKeySet, 1);
+    ExpectIntEQ(key->pubKeySet, 1);
+
+#ifndef WOLFSSL_MLDSA_NO_ASN1
+    if (EXPECT_SUCCESS()) {
+        /* Rebuild the encoding: buf was the export buffer above. */
+        ExpectIntEQ(wc_MlDsaKey_KeyToDer(key, buf,
+            MLDSA_TEST_IMPORT_BUF_SZ), derSz);
+        ExpectIntEQ(wc_MlDsaKey_PrivateKeyDecode(key, buf, (word32)derSz,
+            &idx), 0);
+        /* The public key is last in the encoding. */
+        buf[derSz - 1] ^= 0x01;
+        idx = 0;
+        ExpectIntEQ(wc_MlDsaKey_PrivateKeyDecode(key, buf, (word32)derSz,
+            &idx), WC_NO_ERR_TRACE(PUBLIC_KEY_E));
+        EXPECT_TEST(mldsa_test_no_key_set(key, buf, MLDSA_TEST_IMPORT_BUF_SZ));
+    }
+#endif
+
+    wc_MlDsaKey_Free(key);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Test that importing a key pair checks the two halves belong together. */
+int test_mldsa_import_key_mismatch(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) && \
+    defined(WC_MLDSA_HAVE_NATIVE) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
+    defined(WOLFSSL_MLDSA_PUBLIC_KEY)
+    wc_MlDsaKey* key;
+    byte* priv;
+    byte* pub;
+    byte* buf;
+
+    key = (wc_MlDsaKey*)XMALLOC(sizeof(*key), NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(key);
+    priv = (byte*)XMALLOC(MLDSA_TEST_PRIV_MAX, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(priv);
+    pub = (byte*)XMALLOC(MLDSA_TEST_PUB_MAX, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(pub);
+    buf = (byte*)XMALLOC(MLDSA_TEST_IMPORT_BUF_SZ, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER);
+    ExpectNotNull(buf);
+
+    if ((key != NULL) && (priv != NULL) && (pub != NULL) && (buf != NULL)) {
+        PRIVATE_KEY_UNLOCK();
+#ifndef WOLFSSL_NO_ML_DSA_44
+        EXPECT_TEST(mldsa_import_key_mismatch_level(key, WC_ML_DSA_44, priv,
+            pub, buf));
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_65
+        EXPECT_TEST(mldsa_import_key_mismatch_level(key, WC_ML_DSA_65, priv,
+            pub, buf));
+#endif
+#ifndef WOLFSSL_NO_ML_DSA_87
+        EXPECT_TEST(mldsa_import_key_mismatch_level(key, WC_ML_DSA_87, priv,
+            pub, buf));
+#endif
+        PRIVATE_KEY_LOCK();
+    }
+
+    XFREE(buf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(pub, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(priv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);

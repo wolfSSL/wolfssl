@@ -82408,15 +82408,17 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
             ERROR_OUT(WC_TEST_RET_ENC_I(i), out);
     }
 
-    /* The same when both halves come in one call, public key first. */
+    /* The same when the private key is imported after the public key. */
     ownPrivLen = MLDSA_MAX_KEY_SIZE;
     PRIVATE_KEY_UNLOCK();
     ret = wc_MlDsaKey_ExportPrivRaw(freshKey, ownPriv, &ownPrivLen);
     PRIVATE_KEY_LOCK();
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
-    ret = wc_MlDsaKey_ImportKey(key, ownPriv, ownPrivLen, otherPub,
-        otherPubLen);
+    ret = wc_MlDsaKey_ImportPubRaw(key, otherPub, otherPubLen);
+    if (ret != 0)
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
+    ret = wc_MlDsaKey_ImportPrivRaw(key, ownPriv, ownPrivLen);
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     res = 0;
@@ -82426,6 +82428,12 @@ static wc_test_ret_t mldsa_make_key_reuse_test(int param, const byte* expDigest,
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
     if (res != 1)
         ERROR_OUT(WC_TEST_RET_ENC_NC, out);
+
+    /* A mismatched pair is refused when both halves come in one call. */
+    ret = wc_MlDsaKey_ImportKey(key, ownPriv, ownPrivLen, otherPub,
+        otherPubLen);
+    if (ret != WC_NO_ERR_TRACE(PUBLIC_KEY_E))
+        ERROR_OUT(WC_TEST_RET_ENC_EC(ret), out);
 #endif
 
     ret = 0;

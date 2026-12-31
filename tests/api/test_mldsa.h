@@ -54,6 +54,7 @@ int test_mldsa_make_key_twice(void);
 int test_mldsa_make_public_key(void);
 int test_mldsa_make_public_key_then_export(void);
 int test_mldsa_export_key_pair_check(void);
+int test_mldsa_import_key_mismatch(void);
 int test_mldsa_verify_pubkeyset_guard(void);
 int test_mldsa_verify_cb_before_pubkeyset(void);
 int test_mldsa_make_public_key_oom(void);
@@ -119,6 +120,7 @@ int test_mldsa_make_key_id_dev(void);
     TEST_DECL_GROUP("mldsa", test_mldsa_make_public_key),                      \
     TEST_DECL_GROUP("mldsa", test_mldsa_make_public_key_then_export),          \
     TEST_DECL_GROUP("mldsa", test_mldsa_export_key_pair_check),                \
+    TEST_DECL_GROUP("mldsa", test_mldsa_import_key_mismatch),                  \
     TEST_DECL_GROUP("mldsa", test_mldsa_verify_pubkeyset_guard),               \
     TEST_DECL_GROUP("mldsa", test_mldsa_verify_cb_before_pubkeyset),           \
     TEST_DECL_GROUP("mldsa", test_mldsa_make_public_key_oom),                  \

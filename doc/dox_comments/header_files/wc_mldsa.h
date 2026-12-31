@@ -973,11 +973,17 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv,
 
     \brief Imports a raw ML-DSA key pair (private and public parts
     together). The parameter set must already be selected.
+    The public key is checked against the private key's tr (H(pk)). On a
+    mismatch neither key is left set. The check is not made when pub is NULL
+    or with WOLF_CRYPTO_CB_ONLY_MLDSA. Halves imported separately with
+    wc_MlDsaKey_ImportPrivRaw() and wc_MlDsaKey_ImportPubRaw() are not
+    checked: use wc_MlDsaKey_CheckKey().
 
     \return 0 on success.
-    \return BAD_FUNC_ARG if any required pointer is NULL.
-    \return BUFFER_E if privSz or pubSz does not match the expected
-    sizes.
+    \return BAD_FUNC_ARG if any required pointer is NULL, or privSz or pubSz
+    does not match the expected sizes.
+    \return PUBLIC_KEY_E if the public key does not belong to the private
+    key, or the private key has an s1 or s2 coefficient out of range.
 
     \param [in,out] key Pointer to a wc_MlDsaKey with parameters set.
     \param [in] priv Raw private key bytes.
@@ -986,6 +992,7 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv,
     \param [in] pubSz Length of pub.
 
     \sa wc_MlDsaKey_ExportKey
+    \sa wc_MlDsaKey_CheckKey
 */
 int wc_MlDsaKey_ImportKey(wc_MlDsaKey* key, const byte* priv, word32 privSz,
     const byte* pub, word32 pubSz);
