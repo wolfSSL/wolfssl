@@ -977,8 +977,9 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv,
     is not made when pub is NULL or with WOLF_CRYPTO_CB_ONLY_MLDSA. Any
     failure after the public key is imported, such as a mismatch or a bad
     private key, leaves neither key set, including keys held before the call.
-    A wrong privSz or pubSz leaves the key as it was. Halves imported
-    separately with wc_MlDsaKey_ImportPrivRaw() and
+    A wrong privSz or pubSz leaves the key as it was. If importing the public
+    key itself fails, an earlier private key may stay set without a public
+    key. Halves imported separately with wc_MlDsaKey_ImportPrivRaw() and
     wc_MlDsaKey_ImportPubRaw() are not checked: use wc_MlDsaKey_CheckKey().
 
     \return 0 on success.
