@@ -2021,12 +2021,16 @@ WOLFSSL_STACK* wolfSSL_X509_STORE_CTX_get_chain(WOLFSSL_X509_STORE_CTX* ctx)
     if (ctx->chain == NULL && ctx->sesChain != NULL) {
         int i;
         int error = 0;
-        int lastIdx = -1;
         WOLFSSL_X509_CHAIN* c = ctx->sesChain;
         WOLFSSL_STACK*     sk = wolfSSL_sk_new_node(ctx->heap);
+        WOLFSSL_STACK*     peers;
+        WOLFSSL_X509*      top = NULL;
+        WOLFSSL_X509*      cur = NULL;
+        WOLFSSL_X509*      issuer;
 
         if (sk == NULL)
             return NULL;
+        peers = wolfSSL_sk_X509_new_null();
 
         for (i = 0; i < c->count; i++) {
             WOLFSSL_X509* x509;
@@ -2049,50 +2053,70 @@ WOLFSSL_STACK* wolfSSL_X509_STORE_CTX_get_chain(WOLFSSL_X509_STORE_CTX* ctx)
                 break;
             }
 
-            if (wolfSSL_sk_X509_push(sk, x509) <= 0) {
+            if (wolfSSL_sk_X509_push(peers, x509) <= 0) {
                 WOLFSSL_MSG("Unable to load x509 into stack");
                 wolfSSL_X509_free(x509);
                 x509 = NULL;
                 error = 1;
                 break;
             }
-            lastIdx = i;
+            /* A CA from the store may be reported at this depth instead. */
+            if (i == ctx->peerCertDepth &&
+                    wolfSSL_X509_cmp(x509, ctx->current_cert) == 0) {
+                cur = x509;
+            }
+        }
+
+        if (!error) {
+            /* NULL when the peer sent no certs, for an empty chain. */
+            top = wolfSSL_sk_X509_value(peers, 0);
+            if (top != NULL && X509StoreChainPush(sk, top) != WOLFSSL_SUCCESS)
+                error = 1;
+        }
+        if (!error && top != NULL) {
+            /* Only peer certs that signed the path from the leaf. */
+            while (wolfSSL_X509_check_issued(top, top) != WOLFSSL_X509_V_OK &&
+                    X509StoreGetIssuerSkip(&issuer, peers, top, sk, 1) ==
+                    WOLFSSL_SUCCESS) {
+                if (X509StoreChainPush(sk, issuer) != WOLFSSL_SUCCESS) {
+                    error = 1;
+                    break;
+                }
+                top = issuer;
+            }
+            /* The cert being reported must be at error_depth. When it is not
+             * on the path, give the certs in the order sent. */
+            if (cur != NULL &&
+                    wolfSSL_sk_X509_value(sk, ctx->peerCertDepth) != cur) {
+                wolfSSL_sk_X509_pop_free(sk, NULL);
+                sk = peers;
+                peers = NULL;
+                top = wolfSSL_sk_X509_value(sk, wolfSSL_sk_X509_num(sk) - 1);
+            }
         }
 
 #if defined(WOLFSSL_NGINX) || defined(WOLFSSL_HAPROXY) || \
     defined(OPENSSL_EXTRA)
         /* add CA used to verify top of chain to the list */
-        if (!error && lastIdx >= 0) {
-            WOLFSSL_X509* x509 = wolfSSL_get_chain_X509(c, lastIdx);
-            WOLFSSL_X509* issuer = NULL;
-            if (x509 != NULL) {
-                if (wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, ctx, x509)
-                        == WOLFSSL_SUCCESS) {
-                    /* check that the certificate being looked up is not self
-                     * signed and that a issuer was found */
-                    if (issuer != NULL && wolfSSL_X509_NAME_cmp(&x509->issuer,
-                                &x509->subject) != 0) {
-                        if (wolfSSL_sk_X509_push(sk, issuer) <= 0) {
-                            WOLFSSL_MSG("Unable to load CA x509 into stack");
-                            error = 1;
-                            wolfSSL_X509_free(issuer);
-                            issuer = NULL;
-                        }
-                    }
-                    else {
-                        WOLFSSL_MSG("Certificate is self signed");
-                        wolfSSL_X509_free(issuer);
-                        issuer = NULL;
-                    }
-                }
-                else {
-                    WOLFSSL_MSG("Could not find CA for certificate");
+        if (!error && top != NULL &&
+                wolfSSL_X509_check_issued(top, top) != WOLFSSL_X509_V_OK) {
+            issuer = NULL;
+            if (wolfSSL_X509_STORE_CTX_get1_issuer(&issuer, ctx, top)
+                    == WOLFSSL_SUCCESS &&
+                    X509StoreCheckIssuerSig(top, issuer) == 0) {
+                if (wolfSSL_sk_X509_push(sk, issuer) <= 0) {
+                    WOLFSSL_MSG("Unable to load CA x509 into stack");
+                    error = 1;
+                    wolfSSL_X509_free(issuer);
                 }
             }
-            wolfSSL_X509_free(x509);
-            x509 = NULL;
+            else {
+                WOLFSSL_MSG("Could not find CA for certificate");
+                wolfSSL_X509_free(issuer);
+            }
         }
 #endif
+        wolfSSL_sk_X509_pop_free(peers, NULL);
         if (error) {
             wolfSSL_sk_X509_pop_free(sk, NULL);
             return NULL;

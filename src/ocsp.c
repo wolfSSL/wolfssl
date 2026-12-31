@@ -230,6 +230,21 @@ int CheckCertOCSP(WOLFSSL_OCSP* ocsp, DecodedCert* cert)
     return CheckCertOCSP_ex(ocsp, cert, NULL);
 }
 
+/* Call with ocspLock held. */
+static OcspEntry* FindOcspEntry(WOLFSSL_OCSP* ocsp, OcspRequest* request)
+{
+    OcspEntry* entry;
+
+    for (entry = ocsp->ocspList; entry; entry = entry->next)
+        if (XMEMCMP(entry->issuerHash,    request->issuerHash,
+                                                         OCSP_DIGEST_SIZE) == 0
+        &&  XMEMCMP(entry->issuerKeyHash, request->issuerKeyHash,
+                                                         OCSP_DIGEST_SIZE) == 0)
+            break;
+
+    return entry;
+}
+
 static int GetOcspEntry(WOLFSSL_OCSP* ocsp, OcspRequest* request,
                                                               OcspEntry** entry)
 {
@@ -242,26 +257,11 @@ static int GetOcspEntry(WOLFSSL_OCSP* ocsp, OcspRequest* request,
         return BAD_MUTEX_E;
     }
 
-    for (*entry = ocsp->ocspList; *entry; *entry = (*entry)->next)
-        if (XMEMCMP((*entry)->issuerHash,    request->issuerHash,
-                                                         OCSP_DIGEST_SIZE) == 0
-        &&  XMEMCMP((*entry)->issuerKeyHash, request->issuerKeyHash,
-                                                         OCSP_DIGEST_SIZE) == 0)
-            break;
-
-    if (*entry == NULL) {
-        *entry = (OcspEntry*)XMALLOC(sizeof(OcspEntry),
-                                       ocsp->cm->heap, DYNAMIC_TYPE_OCSP_ENTRY);
-        if (*entry) {
-            InitOcspEntry(*entry, request);
-            (*entry)->next = ocsp->ocspList;
-            ocsp->ocspList = *entry;
-        }
-    }
+    *entry = FindOcspEntry(ocsp, request);
 
     wc_UnLockMutex(&ocsp->ocspLock);
 
-    return *entry ? 0 : MEMORY_ERROR;
+    return 0;
 }
 
 
@@ -285,7 +285,8 @@ static int GetOcspStatus(WOLFSSL_OCSP* ocsp, OcspRequest* request,
         return BAD_MUTEX_E;
     }
 
-    for (*status = entry->status; *status; *status = (*status)->next)
+    for (*status = (entry != NULL) ? entry->status : NULL; *status;
+                                                 *status = (*status)->next)
         if ((*status)->serialSz == request->serialSz
         &&  !XMEMCMP((*status)->serial, request->serial, (size_t)(*status)->serialSz))
             break;
@@ -517,6 +518,7 @@ int CheckOcspRequest(WOLFSSL_OCSP* ocsp, OcspRequest* ocspRequest,
     int         urlSz          = 0;
     int         ret            = -1;
     void*       ioCtx;
+    byte        isNew          = 0;
     /* Hint for responseBuffer only, which the caller frees against the same
      * connection, so take it from there rather than have every caller pass a
      * heap it has to keep in step with its own free. */
@@ -591,8 +593,43 @@ int CheckOcspRequest(WOLFSSL_OCSP* ocsp, OcspRequest* ocspRequest,
     XFREE(request, ocsp->cm->heap, DYNAMIC_TYPE_OCSP);
 
     if (responseSz >= 0 && response) {
+        /* Cache an entry only once it holds a status. */
+        if (entry == NULL) {
+            entry = (OcspEntry*)XMALLOC(sizeof(OcspEntry), ocsp->cm->heap,
+                                        DYNAMIC_TYPE_OCSP_ENTRY);
+            if (entry != NULL) {
+                InitOcspEntry(entry, ocspRequest);
+                isNew = 1;
+            }
+        }
         ret = CheckOcspResponse(ocsp, response, responseSz, responseBuffer, status,
                             entry, ocspRequest, heap, ssl);
+        if (isNew) {
+            if (entry->status != NULL) {
+                if (wc_LockMutex(&ocsp->ocspLock) == 0) {
+                    OcspEntry* cur = FindOcspEntry(ocsp, ocspRequest);
+
+                    if (cur != NULL) {
+                        /* Added while the response was fetched. */
+                        entry->status->next = cur->status;
+                        cur->status = entry->status;
+                        cur->ownStatus = 1;
+                        cur->totalStatus++;
+                        entry->status = NULL;
+                    }
+                    else {
+                        entry->next = ocsp->ocspList;
+                        ocsp->ocspList = entry;
+                        isNew = 0;
+                    }
+                    wc_UnLockMutex(&ocsp->ocspLock);
+                }
+            }
+            if (isNew) {
+                FreeOcspEntry(entry, ocsp->cm->heap);
+                XFREE(entry, ocsp->cm->heap, DYNAMIC_TYPE_OCSP_ENTRY);
+            }
+        }
     }
 
     if (response != NULL && ocsp->cm->ocspRespFreeCb)
