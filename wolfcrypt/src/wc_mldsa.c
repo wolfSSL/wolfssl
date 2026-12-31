@@ -19830,9 +19830,10 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv, word32 privSz)
 #if defined(WOLFSSL_MLDSA_PUBLIC_KEY)
 /* Import a ML-DSA private and public keys from byte array(s).
  *
- * When a public key is given it must match the private key's tr, H(pk). On a
- * mismatch neither key is left set. With WOLF_CRYPTO_CB_ONLY_MLDSA the hash
- * is not compiled in and the match is not checked.
+ * When a public key is given it must match the private key's tr, H(pk). With
+ * WOLF_CRYPTO_CB_ONLY_MLDSA the hash is not compiled in and the match is not
+ * checked. Any failure after the public key is imported leaves neither key
+ * set, including keys held before the call.
  *
  * @param [in] priv    Array holding private key or private+public keys
  * @param [in] privSz  Number of bytes of data in private key array.
@@ -19867,23 +19868,28 @@ int wc_MlDsaKey_ImportKey(wc_MlDsaKey* key, const byte* priv, word32 privSz,
     if ((ret == 0) && (pub != NULL)) {
         /* Import public key. */
         ret = wc_MlDsaKey_ImportPubRaw(key, pub, pubSz);
-    }
-    if (ret == 0) {
-        ret = mldsa_set_priv_key(priv, privSz, key);
-    }
-#ifndef WOLF_CRYPTO_CB_ONLY_MLDSA
-    if ((ret == 0) && (pub != NULL)) {
-        /* Signatures made with a mismatched pair never verify. */
-        ret = mldsa_check_pub_tr(key);
-        if (ret != 0) {
-            mldsa_wipe_priv(key);
-            key->pubKeySet = 0;
-        #ifdef WC_MLDSA_CACHE_PUB_VECTORS
-            key->pubVecSet = 0;
+        if (ret == 0) {
+            ret = mldsa_set_priv_key(priv, privSz, key);
+        #ifndef WOLF_CRYPTO_CB_ONLY_MLDSA
+            if (ret == 0) {
+                /* Signatures made with a mismatched pair never verify. */
+                ret = mldsa_check_pub_tr(key);
+            }
         #endif
+            if (ret != 0) {
+                /* An earlier private key must not stay with the new public
+                 * key. */
+                mldsa_wipe_priv(key);
+                key->pubKeySet = 0;
+            #ifdef WC_MLDSA_CACHE_PUB_VECTORS
+                key->pubVecSet = 0;
+            #endif
+            }
         }
     }
-#endif
+    else if (ret == 0) {
+        ret = mldsa_set_priv_key(priv, privSz, key);
+    }
 
     return ret;
 }
@@ -20131,6 +20137,9 @@ static int mapOidToSecLevel(int oid)
  * @return  BAD_FUNC_ARG when input, inOutIdx or key is NULL or inSz is 0.
  * @return  BAD_COND_E when built with WC_MLDSA_FAULT_HARDEN and a fault is
  *          detected expanding a seed.
+ * @return  PUBLIC_KEY_E when there is no seed and the public key does not
+ *          belong to the private key or an s1 or s2 coefficient is out of
+ *          range.
  * @return  Other negative on parse error.
  */
 int wc_MlDsaKey_PrivateKeyDecode(wc_MlDsaKey* key, const byte* input,
