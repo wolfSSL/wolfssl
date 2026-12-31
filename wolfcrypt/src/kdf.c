@@ -1478,6 +1478,13 @@ int wc_SRTP_KDF_label(const byte* key, word32 keySz, const byte* salt,
 #ifdef WOLFSSL_SMALL_STACK
     WC_FREE_AES(aes, NULL);
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* SP 800-135r1 sec 5.3 defines labels 0x00 to 0x05 only: a private-use
+     * label is computed, with the indication (mirrors fips.c
+     * SrtpLabelResult()). */
+    if ((ret == 0) && (label > WC_SRTCP_LABEL_SALT))
+        ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
     return ret;
 
 }
@@ -1555,6 +1562,13 @@ int wc_SRTCP_KDF_label(const byte* key, word32 keySz, const byte* salt,
         wc_AesFree(aes);
 #ifdef WOLFSSL_SMALL_STACK
     WC_FREE_AES(aes, NULL);
+#endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* SP 800-135r1 sec 5.3 defines labels 0x00 to 0x05 only: a private-use
+     * label is computed, with the indication (mirrors fips.c
+     * SrtpLabelResult()). */
+    if ((ret == 0) && (label > WC_SRTCP_LABEL_SALT))
+        ret = WC_FIPS_SERVICE_RESULT(ret);
 #endif
     return ret;
 

@@ -1344,9 +1344,14 @@ int test_wc_ed25519_sign_verify_ctx_ph(void)
     sigLen = sizeof(sig);
 #ifdef WC_FIPS_ED25519CTX_NOT_APPROVED
     /* A module whose fips.h defines WC_FIPS_ED25519CTX_NOT_APPROVED rejects
-     * Ed25519ctx signing with SIG_TYPE_E. */
-    ExpectIntEQ(wc_ed25519ctx_sign_msg(msg, sizeof(msg), sig, &sigLen, &key,
-        ctx, sizeof(ctx)), WC_NO_ERR_TRACE(SIG_TYPE_E));
+     * Ed25519ctx signing -- the wrappers with SIG_TYPE_E, the native regime
+     * with FIPS_BAD_VALUE_E. */
+    {
+        int ctxRet = wc_ed25519ctx_sign_msg(msg, sizeof(msg), sig, &sigLen,
+            &key, ctx, sizeof(ctx));
+        ExpectTrue((ctxRet == WC_NO_ERR_TRACE(SIG_TYPE_E)) ||
+            (ctxRet == WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)));
+    }
 #else
     ExpectIntEQ(wc_ed25519ctx_sign_msg(msg, sizeof(msg), sig, &sigLen, &key,
         ctx, sizeof(ctx)), 0);

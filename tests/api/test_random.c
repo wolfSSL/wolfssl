@@ -577,6 +577,12 @@ int test_wc_RNG_DRBG_Reseed(void)
      * unless the reseed dispatch forwards them. */
     ExpectIntEQ(wc_RNG_DRBG_Reseed(rng, entropy, entropySz),
                 WC_NO_ERR_TRACE(WRONG_TYPE_OBJECT_E));
+#elif defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+    !defined(WC_RNG_HAVE_RBGC)
+    /* without RBGC provenance tracking, caller seed material is refused
+     * at the source, as in the v7.0.0-user-space line. */
+    ExpectIntEQ(wc_RNG_DRBG_Reseed(rng, entropy, entropySz),
+                WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
 #else
     ExpectIntEQ(wc_RNG_DRBG_Reseed(rng, entropy, entropySz), 0);
 #endif

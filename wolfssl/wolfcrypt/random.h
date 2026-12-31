@@ -667,6 +667,7 @@ enum wc_RngHealthState {
 #define WC_RNG_FLAG_NO_RBGC_PARENT         (1U << 5)
 #define WC_RNG_FLAG_ONLY_PRIMARY_SEED      (1U << 6)
 #define WC_RNG_FLAG_NO_PRIMARY_SEED        (1U << 7)
+#define WC_RNG_FLAG_KAT_SEED               (1U << 8)
 
 /* Bits a caller may change after init, via wc_RNG_{Set,Clear}Flags().  The
  * remainder are structural (set by init or by the module) and refused. */
@@ -681,6 +682,18 @@ enum wc_RngHealthState {
  * paired with an older random.[ch] that lacks this macro must enforce
  * the hold at its own service wrappers instead. */
 #define WC_RNG_ENFORCES_ENTROPY_HOLD
+
+#ifdef WC_RNG_HAVE_RBGC
+    #define WC_FIPS_RNG_IS_USER_SEEDED(rng) \
+        (((rng) != NULL) && \
+         ((rng)->RBGCStratum >= WC_RNG_RBGC_USER_SEED_STRATUM) && \
+         (((rng)->flags & WC_RNG_FLAG_KAT_SEED) == 0))
+#else
+    /* Without lineage tracking, no user-seeded instance exists: the
+     * user-seed instantiation entries are not compiled in, and caller
+     * reseed is refused at the source in native-taint builds (random.c). */
+    #define WC_FIPS_RNG_IS_USER_SEEDED(rng) 0
+#endif
 
 #ifndef WC_RNG_RBGC_USER_SEED_STRATUM
     #define WC_RNG_RBGC_USER_SEED_STRATUM 65536
@@ -954,6 +967,7 @@ WOLFSSL_API int  wc_InitRngNonce(WC_RNG* rng, const byte* nonce, word32 nonceSz)
 #define WC_RNG_INIT_FLAG_DRBG_SHA256     (1U << 10)
 #define WC_RNG_INIT_FLAG_DRBG_SHA512     (1U << 11)
 #define WC_RNG_INIT_FLAG_DRBG_CTR        (1U << 12)
+#define WC_RNG_INIT_FLAG_KAT_SEED        (1U << 13)
 
 /* Codes from the seed source or the instance that mean "not now", not
  * "not ever": a caller that can wait may retry the instantiation, reseed or

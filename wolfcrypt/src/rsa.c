@@ -42,6 +42,9 @@ RSA keys can be used to encrypt, decrypt, sign and verify data.
 #endif
 
 #include <wolfssl/wolfcrypt/rsa.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/logging.h>
 
 #ifdef WOLFSSL_AFALG_XILINX_RSA
@@ -1922,6 +1925,12 @@ int wc_RsaPad_ex(const byte* input, word32 inputLen, byte* pkcsBlock,
 {
     int ret;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
+
     switch (padType)
     {
         case WC_RSA_PKCSV15_PAD:
@@ -3649,6 +3658,12 @@ int wc_RsaDirect(const byte* in, word32 inLen, byte* out, word32* outSz,
         return BAD_FUNC_ARG;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
+
     /* sanity check on type of RSA operation */
     switch (type) {
         case RSA_PUBLIC_ENCRYPT:
@@ -3800,6 +3815,25 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
             outLen == NULL || *outLen == 0 || type == RSA_TYPE_UNKNOWN) {
         return BAD_FUNC_ARG;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 sec 5.1 / IG C.F: under WC_RSA_FIPS_GEN_MIN bits of
+     * modulus is refused before any math, every use included, as the v7.x
+     * wrappers do (fips.c RsaKeyAllowed()).  With
+     * WC_FIPS_ALLOW_SP800_131_UNDERSIZED_KEYS, public-key operations are
+     * instead admitted as legacy use (SP 800-131Ar2 sec 3), as the v8
+     * lineage admits them; the padded paths' successes return positive
+     * lengths, so legacy use carries no in-band indication. */
+    if (mp_count_bits(&key->n) < WC_RSA_FIPS_GEN_MIN) {
+#ifdef WC_FIPS_ALLOW_SP800_131_UNDERSIZED_KEYS
+        if ((type == RSA_PRIVATE_ENCRYPT) || (type == RSA_PRIVATE_DECRYPT)) {
+            return FIPS_BAD_VALUE_E;
+        }
+#else
+        return FIPS_BAD_VALUE_E;
+#endif
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
@@ -3957,6 +3991,11 @@ static int wc_RsaFunction_ex(const byte* in, word32 inLen, byte* out,
 int wc_RsaFunction(const byte* in, word32 inLen, byte* out,
                           word32* outLen, int type, RsaKey* key, WC_RNG* rng)
 {
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
     /* Always check for ciphertext of 0 or 1. (Shouldn't for OAEP decrypt.) */
     return wc_RsaFunction_ex(in, inLen, out, outLen, type, key, rng, 1);
 }
@@ -4135,6 +4174,13 @@ static int RsaPublicEncryptEx(const byte* in, word32 inLen, byte* out,
     if (in == NULL || inLen == 0 || out == NULL || key == NULL) {
         return BAD_FUNC_ARG;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The funnel for wc_RsaPublicEncrypt(_ex)(), wc_RsaSSL_Sign(), and
+     * wc_RsaPSS_Sign(_ex)() (mirrors fips.c RngSourceAllowed()). */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
 
     sz = wc_RsaEncryptSize(key);
     if (sz > (int)outLen) {
@@ -5457,6 +5503,31 @@ int wc_RsaPSS_Sign_ex(const byte* in, word32 inLen, byte* out, word32 outLen,
                       WC_RNG* rng)
 {
     int ret;
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 sec 5.4: the approved RSASSA-PSS digests are the SHA-2 and
+     * SHA-3 families (SHA-1 excluded), with the MGF built on the message
+     * digest (mirrors fips.c RsaPssSignAllowed()). */
+    if (mgf != wc_hash2mgf(hash)) {
+        return FIPS_BAD_VALUE_E;
+    }
+    switch ((int)hash) {
+        case WC_HASH_TYPE_SHA224:
+        case WC_HASH_TYPE_SHA256:
+        case WC_HASH_TYPE_SHA384:
+        case WC_HASH_TYPE_SHA512:
+        case WC_HASH_TYPE_SHA512_224:
+        case WC_HASH_TYPE_SHA512_256:
+        case WC_HASH_TYPE_SHA3_224:
+        case WC_HASH_TYPE_SHA3_256:
+        case WC_HASH_TYPE_SHA3_384:
+        case WC_HASH_TYPE_SHA3_512:
+            break;
+        default:
+            return FIPS_BAD_VALUE_E;
+    }
+#endif
+
     ret = RsaPublicEncryptEx(in, inLen, out, outLen, key,
         RSA_PRIVATE_ENCRYPT, RSA_BLOCK_TYPE_1, WC_RSA_PSS_PAD,
         hash, mgf, NULL, 0, saltLen, rng);
@@ -6010,6 +6081,12 @@ int wc_CheckProbablePrime_ex(const byte* pRaw, word32 pRawSz,
     if ((qRaw != NULL && qRawSz == 0) || (qRaw == NULL && qRawSz != 0))
         return BAD_FUNC_ARG;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
+
 #ifdef WOLFSSL_SMALL_STACK
 
     if (((p = (mp_int *)XMALLOC(sizeof(*p), NULL, DYNAMIC_TYPE_RSA_BUFFER)) == NULL) ||
@@ -6082,6 +6159,14 @@ int wc_CheckProbablePrime_ex(const byte* pRaw, word32 pRawSz,
     mp_memzero_check(p);
     mp_memzero_check(q);
 #endif
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* Without a caller RNG the Miller-Rabin rounds run without approved
+     * randomness: computed, with the indication (mirrors fips.c
+     * wc_CheckProbablePrime*_fips()). */
+    if (rng == NULL)
+        ret = WC_FIPS_SERVICE_RESULT(ret);
 #endif
 
     return ret;
@@ -6157,6 +6242,14 @@ int wc_MakeRsaKey(RsaKey* key, int size, long e, WC_RNG* rng)
         err = BAD_FUNC_ARG;
         goto out;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        err = FIPS_BAD_VALUE_E;
+        goto out;
+    }
+#endif
 
     if (!RsaSizeCheck(size)) {
         err = BAD_FUNC_ARG;

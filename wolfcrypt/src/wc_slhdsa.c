@@ -9254,6 +9254,13 @@ int wc_SlhDsaKey_MakeKey(SlhDsaKey* key, WC_RNG* rng)
         ret = BAD_FUNC_ARG;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
 #ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
     if (ret == 0) {
         idKey = WC_CRYPTOCB_HAS_ID(key);
@@ -10205,6 +10212,13 @@ int wc_SlhDsaKey_Sign(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     else if (*sigSz < key->params->sigLen) {
         ret = BAD_LENGTH_E;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
     /* An empty message may be passed as (NULL, 0); canonicalize it to a
      * readable stand-in so that downstream consumers -- hash updates and
@@ -11437,6 +11451,13 @@ int wc_SlhDsaKey_SignHash(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     else if (hashType == WC_HASH_TYPE_NONE) {
         ret = BAD_FUNC_ARG;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     if (ret == 0) {

@@ -17128,6 +17128,13 @@ int wc_AesGcmSetIV(Aes* aes, word32 ivSz,
     }
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
     if (ret == 0) {
         byte* iv = (byte*)aes->reg;
 
@@ -17320,6 +17327,12 @@ int wc_Gmac(const byte* key, word32 keySz, byte* iv, word32 ivSz,
 
         return BAD_FUNC_ARG;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
 
 #ifdef WOLFSSL_SMALL_STACK
     aes = wc_AesNew(NULL, INVALID_DEVID, &ret);
@@ -19993,6 +20006,21 @@ static int AesKeyWrapRaw(Aes* aes, word32 inSz, byte* out, const byte* aiv)
     return ret;
 }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+/* SP 800-38F sec 6.2: KW uses ICV1 = 0xA6A6A6A6A6A6A6A6; NULL selects it.
+ * An alternative ICV is refused (mirrors fips.c AesKwIcvAllowed()). */
+static int AesKwIcvAllowed(const byte* iv)
+{
+    static const byte icv1[KEYWRAP_BLOCK_SIZE] = {
+        0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6, 0xA6
+    };
+
+    if ((iv == NULL) || (XMEMCMP(iv, icv1, sizeof(icv1)) == 0))
+        return 0;
+    return FIPS_BAD_VALUE_E;
+}
+#endif
+
 int wc_AesKeyWrap_ex(Aes *aes, const byte* in, word32 inSz, byte* out,
         word32 outSz, const byte* iv)
 {
@@ -20006,6 +20034,14 @@ int wc_AesKeyWrap_ex(Aes *aes, const byte* in, word32 inSz, byte* out,
         inSz > (word32)WC_MAX_SINT_OF(int) - KEYWRAP_BLOCK_SIZE ||
         outSz < inSz + KEYWRAP_BLOCK_SIZE)
         return BAD_FUNC_ARG;
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int icvRet = AesKwIcvAllowed(iv);
+        if (icvRet != 0)
+            return icvRet;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
@@ -20193,6 +20229,14 @@ int wc_AesKeyUnWrap_ex(Aes *aes, const byte* in, word32 inSz, byte* out,
         inSz > (word32)WC_MAX_SINT_OF(int) ||
         outSz < inSz - KEYWRAP_BLOCK_SIZE)
         return BAD_FUNC_ARG;
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int icvRet = AesKwIcvAllowed(iv);
+        if (icvRet != 0)
+            return icvRet;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND

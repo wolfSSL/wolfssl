@@ -16933,6 +16933,13 @@ int wc_MlDsaKey_MakeKey(wc_MlDsaKey* key, WC_RNG* rng)
     int idDevId = INVALID_DEVID;
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
     /* Validate parameters. */
     if ((key == NULL) || (rng == NULL)) {
         ret = BAD_FUNC_ARG;
@@ -17654,6 +17661,13 @@ int wc_MlDsaKey_SignCtx(wc_MlDsaKey* key, const byte* ctx, byte ctxLen,
 {
     int ret = 0;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
     /* Validate parameters. */
     if ((sig == NULL) || (sigLen == NULL) || (key == NULL) ||
             ((msg == NULL) && (msgLen != 0))) {
@@ -17752,6 +17766,13 @@ int wc_MlDsaKey_Sign(wc_MlDsaKey* key, byte* sig, word32 *sigLen,
 {
     int ret = 0;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
     /* Validate parameters. */
     if ((sig == NULL) || (sigLen == NULL) || (key == NULL) ||
             ((msg == NULL) && (msgLen != 0))) {
@@ -17825,6 +17846,13 @@ int wc_MlDsaKey_SignCtxHash(wc_MlDsaKey* key, const byte* ctx, byte ctxLen,
    int hashAlg, WC_RNG* rng)
 {
     int ret = 0;
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
     /* Validate parameters. */
     if ((hash == NULL) || (sig == NULL) || (sigLen == NULL) || (key == NULL)) {

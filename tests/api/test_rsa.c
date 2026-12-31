@@ -286,7 +286,8 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
             &small), 0);
         ret = wc_RsaSSL_Verify(sig, 64, out, sizeof(out), &small);
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
-            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)) ||
+            (ret == WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)));
         DoExpectIntEQ(wc_FreeRsaKey(&small), 0);
 
         /* 1024 bits: encrypt and verify are both refused (FIPS 186-5
@@ -297,7 +298,8 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
         ret = wc_RsaPublicEncrypt(msg, sizeof(msg), out, sizeof(out), &small,
             &rng);
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
-            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)) ||
+            (ret == WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)));
         ret = wc_RsaSSL_Verify(sig, sizeof(sig), out, sizeof(out), &small);
 
         /* The v7.x modules refuse verify under 2048 bits (FIPS 186-5
@@ -306,11 +308,18 @@ int test_wc_RsaPublicKeyDecodeRaw(void)
          * (SP 800-131Ar2 sec 3): the garbage signature fails at
          * unpadding, not at the size gate. */
         ret = wc_RsaSSL_Verify(sig, sizeof(sig), out, sizeof(out), &small);
-    #if defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0)
+    #if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+        defined(WC_FIPS_ALLOW_SP800_131_UNDERSIZED_KEYS)
+        /* Admitted as legacy use, as the v8 lineage admits it: the
+         * garbage signature fails at unpadding. */
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(RSA_PAD_E));
+    #elif defined(HAVE_FIPS) && FIPS_VERSION3_GE(8,0,0) && \
+        !defined(WC_FIPS_RSA_VERIFY_MIN_2048)
         ExpectIntEQ(ret, WC_NO_ERR_TRACE(RSA_PAD_E));
     #else
         ExpectTrue((ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E)) ||
-            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)));
+            (ret == WC_NO_ERR_TRACE(SIG_TYPE_E)) ||
+            (ret == WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)));
     #endif
 
         DoExpectIntEQ(wc_FreeRsaKey(&small), 0);

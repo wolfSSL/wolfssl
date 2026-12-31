@@ -1946,6 +1946,14 @@ int wc_RNG_DRBG_Reseed_AddIn(WC_RNG* rng, const byte* seed, word32 seedSz,
     if (rng->RBGCStratum < WC_RNG_RBGC_USER_SEED_STRATUM)
         return WRONG_TYPE_OBJECT_E;
 #endif
+#if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && !defined(WC_RNG_HAVE_RBGC)
+    /* SP 800-90Ar1 sec 8.6.5: a caller reseed makes the instance's output
+     * non-approved; without WC_RNG_HAVE_RBGC there is no stratum to mark
+     * that, so the reseed itself is refused, as in the v7.0.0-user-space
+     * line (fips.c RngSourceAllowed()). */
+    if (seedSz > 0)
+        return FIPS_BAD_VALUE_E;
+#endif
 
     ret = rng_lock_required_check(rng);
     if (ret != 0)
@@ -4824,6 +4832,8 @@ static WARN_UNUSED_RESULT int _InitRng(WC_RNG* rng,
     if (flags & WC_RNG_INIT_FLAG_FAIL_FAST)
         rng->flags |= WC_RNG_FLAG_FAIL_FAST;
 
+    if (flags & WC_RNG_INIT_FLAG_KAT_SEED)
+        rng->flags |= WC_RNG_FLAG_KAT_SEED;
 #ifdef WOLFSSL_HEAP_TEST
     rng->heap = (void*)WOLFSSL_HEAP_TEST;
     (void)heap;
@@ -5661,7 +5671,11 @@ static WC_INLINE word32 UserSeedSzFloor(word32 flags)
  * every time.  Library internal, for known answer tests.  The
  * seed is health-tested and laid out exactly as module-gathered material
  * (WC_RNG_INIT_FLAG_TEST_USER_SEED), and is bound by no strength floor: the
- * only requirement is something beyond the test block. */
+ * only requirement is something beyond the test block.  The instance is
+ * marked WC_RNG_FLAG_KAT_SEED (WC_RNG_INIT_FLAG_KAT_SEED), exempt from the
+ * native taint-tracking regime's RNG-source gates: the public instantiation
+ * entries refuse that flag, so the exemption is reachable only from inside
+ * the library. */
 int wc_InitRngFixedSeed(WC_RNG* rng, const byte* seed, word32 seedSz)
 {
     int ret;
@@ -5673,7 +5687,8 @@ int wc_InitRngFixedSeed(WC_RNG* rng, const byte* seed, word32 seedSz)
     }
 
     ret = _InitRng(rng, NULL, 0, NULL, 0, seed, seedSz, NULL, INVALID_DEVID,
-                   NULL, WC_RNG_INIT_FLAG_TEST_USER_SEED);
+                   NULL, WC_RNG_INIT_FLAG_TEST_USER_SEED |
+                   WC_RNG_INIT_FLAG_KAT_SEED);
     /* Backstop: an RDRAND host is refused by _InitRng() itself, but a build
      * with another DRBG-less source (CUSTOM_RAND_GENERATE_BLOCK) returns 0
      * with no DRBG and would then generate without the seed. */
@@ -5718,6 +5733,10 @@ int wc_InitRngNonce_ex(WC_RNG* rng, const byte* nonce, word32 nonceSz,
 
 int wc_InitRng_ex2(WC_RNG* rng, void* heap, int devId, word32 flags)
 {
+    /* Reachable only through the library-internal instantiations
+     * (wc_InitRngFixedSeed()). */
+    if (flags & WC_RNG_INIT_FLAG_KAT_SEED)
+        return BAD_FUNC_ARG;
     return _InitRng(rng, NULL, 0, NULL, 0, NULL, 0, heap, devId, NULL, flags);
 }
 
@@ -5725,6 +5744,10 @@ int wc_InitRngNonce_ex2(WC_RNG* rng, const byte* nonce, word32 nonceSz,
                         const byte *perso, word32 persoSz,
                         void* heap, int devId, word32 flags)
 {
+    /* Reachable only through the library-internal instantiations
+     * (wc_InitRngFixedSeed()). */
+    if (flags & WC_RNG_INIT_FLAG_KAT_SEED)
+        return BAD_FUNC_ARG;
     return _InitRng(rng, nonce, nonceSz, perso, persoSz, NULL, 0,
                     heap, devId, NULL, flags);
 }
@@ -5735,6 +5758,10 @@ int wc_InitRngNonce_UserSeed(WC_RNG* rng,
                              const byte *perso, word32 persoSz,
                              void* heap, int devId, word32 flags)
 {
+    /* Reachable only through the library-internal instantiations
+     * (wc_InitRngFixedSeed()). */
+    if (flags & WC_RNG_INIT_FLAG_KAT_SEED)
+        return BAD_FUNC_ARG;
     if (seed == NULL)
         return BAD_FUNC_ARG;
     if (rng == NULL)
@@ -5841,9 +5868,16 @@ static int wc_RNG_global_fallback_init_local(const byte* seed, word32 seedSz,
                                      void* heap, int devId, WC_RNG* seedRng,
                                      word32 flags)
 {
+    int ret;
+
+    /* Reachable only through the library-internal instantiations
+     * (wc_InitRngFixedSeed()). */
+    if (flags & WC_RNG_INIT_FLAG_KAT_SEED)
+        return BAD_FUNC_ARG;
+
     /* Unconditional: a standing latch is the usual reason the instance was
      * freed, and the reinit below discharges it. */
-    int ret = wc_RNG_lock_get_unconditional(&global_fallback_rng);
+    ret = wc_RNG_lock_get_unconditional(&global_fallback_rng);
     if (ret != 0)
         return ret;
     switch (global_fallback_rng.status) {
@@ -7365,6 +7399,11 @@ static WARN_UNUSED_RESULT int SpawnRngRBGC(
 {
     WC_RNG* child = new_child_stack;
     int ret;
+
+    /* Reachable only through the library-internal instantiations
+     * (wc_InitRngFixedSeed()). */
+    if (flags & WC_RNG_INIT_FLAG_KAT_SEED)
+        return BAD_FUNC_ARG;
 
     if (parent == NULL)
         return BAD_FUNC_ARG;

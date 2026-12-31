@@ -3077,7 +3077,12 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_FAIL("RANDOM   test failed!\n", ret);
     else
         TEST_PASS("RANDOM   test passed!\n");
-#ifdef WC_TEST_RNG_AUTOLOCK
+/* Without RBGC provenance, the native taint-tracking regime refuses caller
+ * seeding at the source (as v7.0.0-user-space does), which the RNG suites'
+ * deterministic instrumentation requires -- gate them out wholesale. */
+#if defined(WC_TEST_RNG_AUTOLOCK) && \
+    !(defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+      !defined(WC_RNG_HAVE_RBGC))
     if ((ret = random_thread_test()) != 0)
         TEST_FAIL("RNGTHRD  test failed!\n", ret);
     else
@@ -3089,7 +3094,9 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
     else
         TEST_PASS("SE05XFRK test passed!\n");
 #endif
-#ifdef HAVE_WC_RNG_BANK
+#if defined(HAVE_WC_RNG_BANK) && \
+    !(defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+      !defined(WC_RNG_HAVE_RBGC))
     if ((ret = random_bank_test()) != 0)
         TEST_FAIL("RNGBANK  test failed!\n", ret);
     else
@@ -3102,7 +3109,10 @@ options: [-s max_relative_stack_bytes] [-m max_relative_heap_memory_bytes]\n\
         TEST_PASS("NOISESRC test passed!\n");
 #endif
 #if defined(HAVE_HASHDRBG) && !defined(CUSTOM_RAND_GENERATE_BLOCK) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && !defined(HAVE_SELFTEST)
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,1,0)) && \
+    !defined(HAVE_SELFTEST) && \
+    !(defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+      !defined(WC_RNG_HAVE_RBGC))
     if ((ret = rng_drbg_svc_test()) != 0)
         TEST_FAIL("RNGSVC   test failed!\n", ret);
     else
@@ -34560,6 +34570,26 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
                 lret = WC_TEST_RET_ENC_I(ret);
                 break;
             }
+#ifdef WC_RNG_INIT_FLAG_KAT_SEED
+            /* WC_RNG_INIT_FLAG_KAT_SEED is library-internal
+             * (wc_InitRngFixedSeed()): the public instantiation entries
+             * refuse it outright, so the gate-exempt WC_RNG_FLAG_KAT_SEED
+             * marking is reachable only from inside the library. */
+            ret = wc_InitRngNonce_UserSeed(&u_seed, u_seed_buf,
+                                           (word32)WC_DRBG_SEED_BUF_SIZE,
+                                           NULL, 0, NULL, 0, HEAP_HINT, devId,
+                                           WC_RNG_INIT_FLAG_KAT_SEED);
+            if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+                lret = WC_TEST_RET_ENC_EC(ret);
+                break;
+            }
+            ret = wc_InitRng_ex2(&u_seed, HEAP_HINT, devId,
+                                 WC_RNG_INIT_FLAG_KAT_SEED);
+            if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+                lret = WC_TEST_RET_ENC_EC(ret);
+                break;
+            }
+#endif /* WC_RNG_INIT_FLAG_KAT_SEED */
             /* WC_RNG_INIT_FLAG_TEST_USER_SEED: the leading block is the
              * test block and does not reach the DRBG (FIPS and non-FULL_SEED
              * builds), so the floor grows by a block. */
@@ -34616,11 +34646,14 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
                                        (word32)WC_DRBG_SEED_BUF_SIZE);
             if (ret != USER_SEED_SVC_OK)
                 lret = WC_TEST_RET_ENC_EC(ret);
-#if defined(HAVE_ECC) && defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
-    FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
+#if defined(HAVE_ECC) && \
+    ((defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+      FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)) || \
+     defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING))
             /* Tripwire for the RngSourceAllowed() gate class: an
-             * SSP-producing consumer refuses the user-stratum
-             * instance outright with BAD_FUNC_ARG. */
+             * SSP-producing consumer refuses the user-stratum instance
+             * outright -- the wrappers with BAD_FUNC_ARG, the native
+             * regime's in-tree gates with FIPS_BAD_VALUE_E. */
             if (lret == 0) {
                 WC_DECLARE_VAR(eck, ecc_key, 1, HEAP_HINT);
                 WC_ALLOC_VAR(eck, ecc_key, 1, HEAP_HINT);
@@ -34634,8 +34667,46 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_test(void)
                     }
                     else {
                         ret = wc_ecc_make_key(&u_seed, 32, eck);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+                        if (ret != WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E))
+#else
                         if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+#endif
                             lret = WC_TEST_RET_ENC_I(ret);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+                        /* Pin the KAT lane, drilling through the
+                         * abstraction as the reseed-counter checks do:
+                         * no public route mints the immutable KAT mark
+                         * post-init, and the mark -- as
+                         * wc_InitRngFixedSeed() mints it -- exempts the
+                         * same user-stratum instance from the gates.
+                         * The expected refusal is the flag-mask check's
+                         * BAD_FUNC_ARG specifically: it precedes the
+                         * lock-policy checks, which refuse everything on
+                         * this lockless instance, so matching != 0 would
+                         * pin nothing. */
+                        if (lret == 0) {
+                            ret = wc_RNG_SetFlags(&u_seed,
+                                                  WC_RNG_FLAG_KAT_SEED);
+                            if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+                                lret = WC_TEST_RET_ENC_EC(ret);
+                        }
+                        if (lret == 0) {
+                            u_seed.flags |= WC_RNG_FLAG_KAT_SEED;
+                            ret = wc_ecc_make_key(&u_seed, 32, eck);
+                            if (ret != 0)
+                                lret = WC_TEST_RET_ENC_EC(ret);
+                            ret = wc_RNG_ClearFlags(&u_seed,
+                                                    WC_RNG_FLAG_KAT_SEED);
+                            if ((lret == 0) &&
+                                (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)))
+                            {
+                                lret = WC_TEST_RET_ENC_EC(ret);
+                            }
+                            u_seed.flags &=
+                                ~(word32)WC_RNG_FLAG_KAT_SEED;
+                        }
+#endif
                         (void)wc_ecc_free(eck);
                     }
                 }
@@ -45648,7 +45719,9 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 #ifdef RSA_PSS_TEST_WRONG_PARAMS
     int              k, l;
 #endif
-#if !defined(WOLFSSL_SE050) && !(FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0))
+#if !defined(WOLFSSL_SE050) && \
+    !(FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0)) && \
+    !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     int              len;
 #endif
     byte*            plain;
@@ -45738,9 +45811,13 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
             WC_TEST_RSA_ASYNC_DO(&key->asyncDev,
                 wc_RsaPSS_Sign_ex(digest, digestSz, out, outSz,
                     hash[j], mgf[i], -1, key, rng));
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0)
-            /* The v7.x allowlist refuses hash/MGF pairings outside it. */
-            if (ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+#if (defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+     FIPS_VERSION3_LT(8,0,0)) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+            /* The v7.x allowlist (and the native regime's in-tree mirror)
+             * refuses hash/MGF pairings outside it -- the wrappers with
+             * BAD_FUNC_ARG, the native regime with FIPS_BAD_VALUE_E. */
+            if ((ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG)) ||
+                (ret == WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)))
                 continue;
 #endif
             if (ret <= 0)
@@ -45837,7 +45914,8 @@ static wc_test_ret_t rsa_pss_test(WC_RNG* rng, RsaKey* key)
 
 /* SE050 generates salts internally only of hash length */
 #ifndef WOLFSSL_SE050
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0)
+#if (defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
+     FIPS_VERSION3_LT(8,0,0)) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* The probes below pin hash[0]/mgf[0] (SHA-224 in v7 builds) and salt
      * lengths the v7.x allowlist refuses; the approved pairings were
      * covered by the matrix above. */
@@ -54783,10 +54861,12 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
                       0xf8, 0xf9 };
 #endif
 /* SHA-1 HKDF is refused by the v7 module when the approved-mode gates are
- * active (HkdfDigestAllowed() in fips.c) -- but only through the wrappers,
- * so unwrapped builds (FIPS_NO_WRAPPERS, e.g. dev-no-post) still run it
- * and still need res1. */
-#if !defined(NO_SHA) && !defined(WC_FIPS_V7_PAIRING)
+ * active (HkdfDigestAllowed() in fips.c, consulted by the wrapped one-shot
+ * and Extract/Expand forms alike), and by the native regime's in-tree
+ * roster (hmac.c).  Only unwrapped builds without native taint tracking
+ * still run it and still need res1. */
+#if !defined(NO_SHA) && !defined(WC_FIPS_V7_PAIRING) && \
+    !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     byte res1[42] = { 0x0a, 0xc1, 0xaf, 0x70, 0x02, 0xb3, 0xd7, 0x61,
                       0xd1, 0xe5, 0x52, 0x98, 0xda, 0x9d, 0x05, 0x06,
                       0xb9, 0xae, 0x52, 0x05, 0x72, 0x20, 0xa3, 0x06,
@@ -54823,7 +54903,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
     XMEMSET(okm1, 0, sizeof(okm1));
     L = (int)sizeof(okm1);
 
-#if !defined(NO_SHA) && !defined(WC_FIPS_V7_PAIRING)
+#if !defined(NO_SHA) && !defined(WC_FIPS_V7_PAIRING) && \
+    !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     PRIVATE_KEY_UNLOCK();
 #if !defined(HAVE_SELFTEST) && (!defined(HAVE_FIPS) || FIPS_VERSION_GE(7,0))
     ret = wc_HKDF_ex(WC_SHA, ikm1, (word32)sizeof(ikm1), NULL, 0, NULL, 0,
@@ -54897,26 +54978,37 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
 #endif /* !NO_SHA256 */
 
 #ifndef NO_SHA
-#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
+#if (defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+     FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)) || \
+    defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* SP 800-56C Rev. 2 Section 4 approves the HKDF auxiliary function only
      * with an approved hash and the module's key-derivation coverage is
      * SHA-256/384/512, so the generic wrappers refuse SHA-1 (see
-     * HkdfDigestAllowed in fips.c).  The consult is wrapper-resident
-     * wherever the indicator layer is, whatever the pairing's taint
-     * regime; the one-shot wc_HKDF() arms above stay keyed to the v7.x
-     * pairings, whose wrappers alone cover the one-shot form. */
+     * HkdfDigestAllowed in fips.c), as does the native regime's in-tree
+     * roster (hmac.c).  The consult is wrapper-resident wherever the
+     * indicator layer is, whatever the pairing's taint regime; the one-shot
+     * wc_HKDF() arms above stay keyed to the v7.x pairings, whose wrappers
+     * alone cover the one-shot form. */
+    /* The wrappers refuse with their argument-check code, the native
+     * regime with the FIPS-policy code.  WC_NO_ERR_TRACE() is folded in
+     * here: applied at the use sites it would token-paste the macro name
+     * and break ERR_TRACE builds. */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #define HKDF_SHA1_REFUSAL_E WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)
+#else
+    #define HKDF_SHA1_REFUSAL_E WC_NO_ERR_TRACE(BAD_FUNC_ARG)
+#endif
     PRIVATE_KEY_UNLOCK();
     ret = wc_HKDF_Extract_ex(WC_SHA, NULL, 0, ikm1, (word32)sizeof(ikm1),
                              prk, HEAP_HINT, devId);
     PRIVATE_KEY_LOCK();
-    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+    if (ret != HKDF_SHA1_REFUSAL_E)
         return WC_TEST_RET_ENC_EC(ret);
     PRIVATE_KEY_UNLOCK();
     ret = wc_HKDF_Expand_ex(WC_SHA, prk, WC_SHA_DIGEST_SIZE, NULL, 0,
                             okm1, (word32)L, HEAP_HINT, devId);
     PRIVATE_KEY_LOCK();
-    if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG))
+    if (ret != HKDF_SHA1_REFUSAL_E)
         return WC_TEST_RET_ENC_EC(ret);
     ret = 0;
 #else
@@ -68582,7 +68674,8 @@ static wc_test_ret_t ed25519ctx_test(void)
     if (ret == 0) {
         ret = wc_ed25519ctx_sign_msg(msgCtx, sizeof(msgCtx), out, &outlen, &key,
                                contextCtx, sizeof(contextCtx));
-        if (ret == WC_NO_ERR_TRACE(SIG_TYPE_E))
+        if ((ret == WC_NO_ERR_TRACE(SIG_TYPE_E)) ||
+            (ret == WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)))
             ret = 0;
         else if (ret == 0)
             ret = WC_TEST_RET_ENC_NC;
@@ -69577,11 +69670,17 @@ static wc_test_ret_t ed25519_se050_onlykeyid_test(void)
         ret = WC_TEST_RET_ENC_NC; goto done;
     }
 
-    /* Ed25519ctx must be rejected for a resident key. */
+    /* Ed25519ctx must be rejected for a resident key.  The native regime
+     * refuses the variant outright (FIPS_BAD_VALUE_E) before any key
+     * checks. */
     sigSz = (word32)sizeof(sig);
     ret = wc_ed25519ctx_sign_msg(msg, (word32)sizeof(msg), sig, &sigSz, &key,
             ctx, (byte)sizeof(ctx));
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret != WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)) {
+#else
     if (ret != WC_NO_ERR_TRACE(BAD_FUNC_ARG)) {
+#endif
         ret = WC_TEST_RET_ENC_NC; goto done;
     }
 

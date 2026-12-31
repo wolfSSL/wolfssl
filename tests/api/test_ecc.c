@@ -1139,8 +1139,14 @@ int test_wc_ecc_signVerify_hash(void)
         "000000000000000000000000000000000000000000000001",
         ECC_SECP192R1), 0);
     siglen = ECC_BUFSIZE;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* the native roster gate fires ahead of the size floor */
+    ExpectIntEQ(wc_ecc_sign_hash(digest, digestlen, sig, &siglen, &rng, &key),
+        WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
+#else
     ExpectIntEQ(wc_ecc_sign_hash(digest, digestlen, sig, &siglen, &rng, &key),
         WC_NO_ERR_TRACE(SIG_TYPE_E));
+#endif
 #endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
@@ -1505,8 +1511,14 @@ int test_wc_ecc_shared_secret(void)
     /* A too-small peer curve is refused even when the private key's curve
      * is large enough. */
     outlen = (word32)sizeof(out);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* the native roster gate fires ahead of the size floor */
+    ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
+        WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
+#else
     ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
         WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
+#endif
 #endif
     wc_ecc_free(&key);
     DoExpectIntEQ(wc_ecc_init(&key), 0);
@@ -1516,14 +1528,24 @@ int test_wc_ecc_shared_secret(void)
         "000000000000000000000000000000000000000000000001",
         ECC_SECP192R1), 0);
     outlen = (word32)sizeof(out);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
+        WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
+#else
     ExpectIntEQ(wc_ecc_shared_secret(&key, &pubKey, out, &outlen),
         WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
+#endif
 #if !defined(WOLFSSL_ATECC508A) && !defined(WOLFSSL_ATECC608A) && \
     !defined(WOLFSSL_MICROCHIP_TA100) && !defined(WOLFSSL_KCAPI_ECC) && \
     !defined(WOLF_CRYPTO_CB_ONLY_ECC) && !defined(WOLFSSL_NO_ECC_SW)
     outlen = (word32)sizeof(out);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &pubKey.pubkey, out, &outlen),
+        WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
+#else
     ExpectIntEQ(wc_ecc_shared_secret_ex(&key, &pubKey.pubkey, out, &outlen),
         WC_NO_ERR_TRACE(ECC_CURVE_OID_E));
+#endif
 #endif
 #endif
 

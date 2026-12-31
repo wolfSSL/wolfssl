@@ -2174,6 +2174,19 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
             return BAD_FUNC_ARG;
         }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* The HKDF digest roster is SHA-256/384/512, refused rather than
+         * indicated (mirrors fips.c HkdfDigestAllowed()). */
+        switch (type) {
+            case WC_SHA256:
+            case WC_SHA384:
+            case WC_SHA512:
+                break;
+            default:
+                return FIPS_BAD_VALUE_E;
+        }
+#endif
+
 #ifdef WOLF_CRYPTO_CB
         /* Try crypto callback first. Only CRYPTOCB_UNAVAILABLE falls back
          * to software. WC_PENDING_E is returned as-is: the caller polls,
@@ -2270,6 +2283,19 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         if (out == NULL || (inKey == NULL && inKeySz > 0)) {
             return BAD_FUNC_ARG;
         }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* The HKDF digest roster is SHA-256/384/512, refused rather than
+         * indicated (mirrors fips.c HkdfDigestAllowed()). */
+        switch (type) {
+            case WC_SHA256:
+            case WC_SHA384:
+            case WC_SHA512:
+                break;
+            default:
+                return FIPS_BAD_VALUE_E;
+        }
+#endif
 
         ret = wc_HmacSizeByType(type);
         if (ret < 0) {

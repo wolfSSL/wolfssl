@@ -506,6 +506,13 @@ int wc_ed448_make_key(WC_RNG* rng, int keySz, ed448_key* key)
         ret = BAD_FUNC_ARG;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
     if (ret == 0) {
         key->pubKeySet = 0;
         key->privKeySet = 0;

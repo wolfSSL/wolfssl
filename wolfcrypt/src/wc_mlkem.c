@@ -1028,6 +1028,13 @@ int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng)
         ret = BAD_FUNC_ARG;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
 #ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
     if (ret == 0) {
         idKey = WC_CRYPTOCB_HAS_ID(key);
@@ -2372,6 +2379,13 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct, unsigned char* ss,
              !MLKEM_KEY_ON_DEVICE(key)) {
         ret = BAD_STATE_E;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     if (ret == 0) {

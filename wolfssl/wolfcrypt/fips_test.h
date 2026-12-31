@@ -270,6 +270,25 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
         #define WC_FIPS_KEY_EXPORT_REFUSED(keyp) WC_FIPS_KEY_TAINTED(keyp)
     #endif
 
+    /* FIPS 186-5 sec 7.6 and 7.8: no Ed25519 context variant; the native
+     * regime refuses it in-tree (ed25519.c), mirroring the v7.x wrappers,
+     * and announces that with the same macro fips.h uses. */
+    #ifndef WC_FIPS_ED25519CTX_NOT_APPROVED
+        #define WC_FIPS_ED25519CTX_NOT_APPROVED
+    #endif
+
+    /* FIPS 186-5 sec 5.1 / IG C.F: RSA below WC_RSA_FIPS_GEN_MIN bits of
+     * modulus is refused for every use, as the v7.x wrappers do (fips.c
+     * RsaKeyAllowed()).  WC_FIPS_ALLOW_SP800_131_UNDERSIZED_KEYS instead
+     * admits undersized public-key operations as legacy use
+     * (SP 800-131Ar2 sec 3), as the v8 lineage admits them, with no
+     * in-band indication (the padded paths' successes return positive
+     * lengths); private-key operations are refused either way. */
+    #if !defined(WC_FIPS_ALLOW_SP800_131_UNDERSIZED_KEYS) && \
+        !defined(WC_FIPS_RSA_VERIFY_MIN_2048)
+        #define WC_FIPS_RSA_VERIFY_MIN_2048
+    #endif
+
     /* Stateless service classifications: a service that is computed but is
      * not approved as called delivers the indication with its success, no
      * SSP mark involved -- the in-tree homolog of the v7.x wrappers' point

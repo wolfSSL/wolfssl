@@ -4682,12 +4682,23 @@ exit:
 int wc_ecc_mulmod(const mp_int* k, ecc_point *G, ecc_point *R, mp_int* a,
                   mp_int* modulus, int map)
 {
+    int err;
+
     if ((k != NULL) && (R != NULL) && (mp_iszero(k))) {
         mp_zero(R->x);
         mp_zero(R->y);
-        return mp_set(R->z, 1);
+        err = mp_set(R->z, 1);
     }
-    return wc_ecc_mulmod_ex(k, G, R, a, modulus, map, NULL);
+    else {
+        err = wc_ecc_mulmod_ex(k, G, R, a, modulus, map, NULL);
+    }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* Raw k*G over caller-supplied curve parameters is not an approved
+     * service (the approved ECDH is wc_ecc_shared_secret()): computed,
+     * with the indication (mirrors fips.c wc_ecc_mulmod_fips()). */
+    err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+    return err;
 }
 
 #endif
@@ -5299,6 +5310,32 @@ static int ecc_custom_curve_equal(const ecc_set_type* a,
 #endif /* HAVE_ECC_DHE && WOLFSSL_CUSTOM_CURVES &&
         * !WOLF_CRYPTO_CB_ONLY_ECC */
 
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+/* The approved-curve roster: P-224/256/384/521 (mirrors fips.c
+ * EccCurveAllowed()).  A NULL key is left to the caller's own argument
+ * checks; a custom or unresolved curve (idx == ECC_CUSTOM_IDX or
+ * dp == NULL) is refused, as the wrapper refuses it, and so is any curve
+ * off the roster.  Refusals carry FIPS_BAD_VALUE_E, the code for
+ * FIPS-policy refusals, rather than the wrappers' per-site codes. */
+static int ecc_fips_curve_allowed(const ecc_key* key)
+{
+    if (key == NULL)
+        return 0;
+    if ((key->idx == ECC_CUSTOM_IDX) || (key->dp == NULL))
+        return FIPS_BAD_VALUE_E;
+
+    switch (key->dp->id) {
+        case ECC_SECP224R1:
+        case ECC_SECP256R1:
+        case ECC_SECP384R1:
+        case ECC_SECP521R1:
+            return 0;
+        default:
+            return FIPS_BAD_VALUE_E;
+    }
+}
+#endif /* FIPS_VERSION3_GE(7,0,0) && WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
+
 #ifdef HAVE_ECC_DHE
 /**
   Create an ECC shared secret between two keys
@@ -5328,6 +5365,18 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
    /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
     * DH with len(n) < 224 is disallowed.  Both curves are checked, since
     * they must match for the agreement to be valid. */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   /* The native regime admits only the roster curves for ECDH, mirroring
+    * fips.c wc_ecc_shared_secret_fips(), which consults EccCurveAllowed()
+    * ahead of the in-tree size floor below. */
+   {
+       int rosterRet = ecc_fips_curve_allowed(private_key);
+       if (rosterRet == 0)
+           rosterRet = ecc_fips_curve_allowed(public_key);
+       if (rosterRet != 0)
+           return rosterRet;
+   }
+#endif
    if (((private_key->dp != NULL) &&
         (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) ||
        ((public_key->dp != NULL) &&
@@ -5881,6 +5930,16 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
 #if FIPS_VERSION3_GE(7,0,0)
     /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
      * DH with len(n) < 224 is disallowed. */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The native regime admits only the roster curves for ECDH, mirroring
+     * fips.c wc_ecc_shared_secret_ex_fips(), which consults
+     * EccCurveAllowed() ahead of the in-tree size floor below. */
+    {
+        int rosterRet = ecc_fips_curve_allowed(private_key);
+        if (rosterRet != 0)
+            return rosterRet;
+    }
+#endif
     if ((private_key->dp != NULL) &&
         (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
         return ECC_CURVE_OID_E;
@@ -6557,6 +6616,11 @@ int wc_ecc_make_pub_ex(ecc_key* key, ecc_point* pubOut, WC_RNG* rng)
     if (key == NULL) {
         return BAD_FUNC_ARG;
     }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
 
     /* load curve info */
     ALLOC_CURVE_SPECS(ECC_CURVE_FIELD_COUNT, err);
@@ -7018,11 +7082,26 @@ int wc_ecc_make_key_ex2(WC_RNG* rng, int keysize, ecc_key* key, int curve_id,
 #endif
 
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
     /* The old SSP is being replaced: retire its mark before the keygen's
      * pairwise consistency test consults it through the sign service. */
     WC_FIPS_KEY_TAINT_CLEAR(key);
 #endif
     err = _ecc_make_key_ex(rng, keysize, key, curve_id, flags);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* Keygen admits no curve the gated ECDH/sign/verify services would
+     * refuse, so the pairwise consistency test below, which runs through
+     * the public sign and verify services, cannot be refused mid-test.
+     * (The v7.x wrappers leave the keygen curve unpoliced, but their PCT
+     * runs on the ungated in-tree services.)  The free-on-failure below
+     * applies, as it does to a failed check. */
+    if (err == MP_OKAY) {
+        err = ecc_fips_curve_allowed(key);
+    }
+#endif
 
 #if (FIPS_VERSION_GE(5,0) || defined(WOLFSSL_VALIDATE_ECC_KEYGEN)) && \
     !defined(WOLFSSL_KCAPI_ECC)
@@ -7748,6 +7827,16 @@ static int wc_ecc_sign_hash_async(const byte* in, word32 inlen, byte* out,
  * checks again after a crypto callback has had the chance to resolve it. */
 static int ecc_fips_sign_curve_allowed(const ecc_key* key)
 {
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The native regime refuses signing on any curve off the roster,
+     * mirroring the v7.x wrappers' sign paths, which consult
+     * EccCurveAllowed() ahead of the in-tree size floor below. */
+    if (key->dp != NULL) {
+        int rosterRet = ecc_fips_curve_allowed(key);
+        if (rosterRet != 0)
+            return rosterRet;
+    }
+#endif
     if ((key->dp != NULL) && (key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
         return SIG_TYPE_E;
     }
@@ -7796,6 +7885,11 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
         return err;
     }
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
@@ -7809,10 +7903,13 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
              * callback resolves it, so it passed the check above.  Check
              * again and do not release a signature made on a too-small
              * curve. */
-            if ((err == 0) && (ecc_fips_sign_curve_allowed(key) != 0)) {
-                ForceZero(out, *outlen);
-                *outlen = 0;
-                err = SIG_TYPE_E;
+            if (err == 0) {
+                int sigCurveRet = ecc_fips_sign_curve_allowed(key);
+                if (sigCurveRet != 0) {
+                    ForceZero(out, *outlen);
+                    *outlen = 0;
+                    err = sigCurveRet;
+                }
             }
         #endif
             return err;
@@ -8050,9 +8147,17 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 #endif
 
 #if FIPS_VERSION3_GE(7,0,0)
-    if (ecc_fips_sign_curve_allowed(key) != 0) {
-        return SIG_TYPE_E;
+    {
+        int sigCurveRet = ecc_fips_sign_curve_allowed(key);
+        if (sigCurveRet != 0) {
+            return sigCurveRet;
+        }
     }
+#endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
 #endif
 
     return stm32_ecc_sign_hash_ex(in, inlen, rng, key, r, s);
@@ -8509,9 +8614,17 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 #if FIPS_VERSION3_GE(7,0,0)
    /* wc_ecc_sign_hash_ex() is public, so it is gated as well as
     * wc_ecc_sign_hash(). */
-   if (ecc_fips_sign_curve_allowed(key) != 0) {
-      return SIG_TYPE_E;
+   {
+      int sigCurveRet = ecc_fips_sign_curve_allowed(key);
+      if (sigCurveRet != 0) {
+         return sigCurveRet;
+      }
    }
+#endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   /* mirrors fips.c RngSourceAllowed() */
+   if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+      return FIPS_BAD_VALUE_E;
 #endif
 
 #if defined(WOLFSSL_SP_MATH)
@@ -10241,14 +10354,39 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
         return BAD_LENGTH_E;
     }
 
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* The native regime admits only the roster curves for verify, mirroring
+     * fips.c wc_ecc_verify_hash_fips(); the v7.x pairings leave verify to
+     * the wrapper's own gate. */
+    if (key->dp != NULL) {
+        int rosterRet = ecc_fips_curve_allowed(key);
+        if (rosterRet != 0)
+            return rosterRet;
+    }
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
     if (key->devId != INVALID_DEVID)
     #endif
     {
         err = wc_CryptoCb_EccVerify(sig, siglen, hash, hashlen, res, key);
-        if (err != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+        if (err != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+            /* A key referenced by id or label has no curve until the
+             * callback resolves it, so it passed the check above.  Check
+             * again and do not release a verdict made on an off-roster
+             * curve. */
+            if (err == 0) {
+                int rosterRet = ecc_fips_curve_allowed(key);
+                if (rosterRet != 0) {
+                    *res = 0;
+                    err = rosterRet;
+                }
+            }
+#endif
             return err;
+        }
         /* fall-through when unavailable */
     }
 #endif
@@ -11009,6 +11147,14 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
     if (ConstantIsZero(hash, hashlen))
         return ECC_BAD_ARG_E;
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c wc_ecc_verify_hash_ex_fips() (EccCurveAllowed()) */
+    {
+        int rosterRet = ecc_fips_curve_allowed(key);
+        if (rosterRet != 0)
+            return rosterRet;
+    }
+#endif
 
 #if defined(PSOC6_CRYPTO_ECC)
     return psoc6_ecc_verify_hash_ex(r, s, hash, hashlen, res, key);
@@ -11060,6 +11206,14 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
    if (wc_ecc_is_valid_idx(key->idx) == 0 || key->dp == NULL) {
       return ECC_BAD_ARG_E;
    }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   /* mirrors fips.c wc_ecc_verify_hash_ex_fips() (EccCurveAllowed()) */
+   err = ecc_fips_curve_allowed(key);
+   if (err != 0) {
+      return err;
+   }
+#endif
 
    err = wc_ecc_check_r_s_range(key, r, s);
    if (err != MP_OKAY) {
