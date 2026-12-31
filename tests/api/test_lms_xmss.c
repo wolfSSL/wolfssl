@@ -2840,8 +2840,113 @@ static int lms_mc_family_roundtrip(WC_RNG* rng, int hash)
     wc_LmsKey_Free(&key);
     return EXPECT_RESULT();
 }
+
+#if !defined(WOLF_CRYPTO_CB_ONLY_LMS) && \
+    !defined(WOLFSSL_WC_LMS_SERIALIZE_STATE) && !defined(NO_SHA256) && \
+    (LMS_MAX_LEVELS >= 3) && (LMS_MAX_HEIGHT >= 5) && \
+    (!defined(WOLFSSL_NO_LMS_SHA256_256) || defined(WOLFSSL_LMS_SHA256_192))
+#define TEST_LMS_KNOWN_ANSWER
+/* Hash the signatures at indices 1022 to 1025 of a fixed L3-H5-W4 key that is
+ * loaded at index start. SEED || I is 0x00, 0x01, 0x02, ... */
+static int lms_mc_sign_digest(int hash, word32 hashLen, byte paramSet,
+    word32 start, byte* digest)
+{
+    int       ret;
+    LmsKey    key;
+    wc_Sha256 sha;
+    byte      msg[] = "lms known answer message";
+    byte      sig[8192];
+    word32    sigSz;
+    word32    i;
+
+    XMEMSET(&key, 0, sizeof(key));
+    XMEMSET(&sha, 0, sizeof(sha));
+
+    lms_mc_privSz = HSS_PRIVATE_KEY_LEN(hashLen);
+    XMEMSET(lms_mc_priv, 0, HSS_Q_LEN);
+    c32toa(start, lms_mc_priv + HSS_Q_LEN - sizeof(word32));
+    XMEMSET(lms_mc_priv + HSS_Q_LEN, 0xff, HSS_PRIV_KEY_PARAM_SET_LEN);
+    XMEMSET(lms_mc_priv + HSS_Q_LEN, paramSet, 3);
+    for (i = 0; i < hashLen + WC_LMS_I_LEN; i++) {
+        lms_mc_priv[HSS_Q_LEN + HSS_PRIV_KEY_PARAM_SET_LEN + i] = (byte)i;
+    }
+
+    ret = wc_InitSha256(&sha);
+    if (ret == 0)
+        ret = wc_LmsKey_Init(&key, NULL, INVALID_DEVID);
+    if (ret == 0)
+        ret = wc_LmsKey_SetParameters_ex(&key, 3, 5, 4, hash);
+    if (ret == 0)
+        ret = wc_LmsKey_SetWriteCb(&key, lms_mc_write_key);
+    if (ret == 0)
+        ret = wc_LmsKey_SetReadCb(&key, lms_mc_read_key);
+    if (ret == 0)
+        ret = wc_LmsKey_SetContext(&key, (void*)lms_mc_priv);
+    if (ret == 0)
+        ret = wc_LmsKey_Reload(&key);
+    for (i = start; (ret == 0) && (i <= 1025); i++) {
+        sigSz = (word32)sizeof(sig);
+        ret = wc_LmsKey_Sign(&key, sig, &sigSz, msg, (int)sizeof(msg) - 1);
+        if ((ret == 0) && (i >= 1022))
+            ret = wc_Sha256Update(&sha, sig, sigSz);
+    }
+    if (ret == 0)
+        ret = wc_Sha256Final(&sha, digest);
+
+    wc_LmsKey_Free(&key);
+    wc_Sha256Free(&sha);
+    return ret;
+}
+#endif /* TEST_LMS_KNOWN_ANSWER */
 #endif /* TEST_LMS_SW_AVAILABLE */
 #endif /* WOLFSSL_HAVE_LMS && !WOLFSSL_LMS_VERIFY_ONLY */
+
+/* LMS signing is deterministic, so every build must match these signatures,
+ * which were generated independently of wolfSSL. */
+int test_wc_LmsKey_sign_known_answer(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_LMS_KNOWN_ANSWER
+    byte digest[WC_SHA256_DIGEST_SIZE];
+#ifndef WOLFSSL_NO_LMS_SHA256_256
+    static const byte kat256[WC_SHA256_DIGEST_SIZE] = {
+        0x82, 0x51, 0xa7, 0x33, 0x3a, 0xb4, 0x25, 0x32,
+        0xb1, 0x88, 0x53, 0x66, 0xbe, 0xc5, 0xa1, 0x5a,
+        0x79, 0x5c, 0x2e, 0xaa, 0xa7, 0x42, 0x79, 0x20,
+        0xe3, 0xe1, 0xf1, 0xf9, 0xb4, 0x28, 0xe7, 0x18
+    };
+#endif
+#ifdef WOLFSSL_LMS_SHA256_192
+    static const byte kat192[WC_SHA256_DIGEST_SIZE] = {
+        0x66, 0x61, 0xb3, 0xba, 0xf7, 0xf0, 0xfe, 0x48,
+        0x6a, 0xce, 0x7a, 0x3b, 0x23, 0x5a, 0xdb, 0x50,
+        0x4f, 0x36, 0x6b, 0x4c, 0x50, 0x30, 0xa2, 0x59,
+        0x97, 0xab, 0x07, 0x0c, 0x18, 0xca, 0x3e, 0x37
+    };
+#endif
+
+    XMEMSET(digest, 0, sizeof(digest));
+
+#ifndef WOLFSSL_NO_LMS_SHA256_256
+    /* Signing up to the boundary and reloading next to it must agree. */
+    ExpectIntEQ(lms_mc_sign_digest(LMS_SHA256, WC_SHA256_DIGEST_SIZE, 0x53,
+        990, digest), 0);
+    ExpectBufEQ(digest, kat256, WC_SHA256_DIGEST_SIZE);
+    ExpectIntEQ(lms_mc_sign_digest(LMS_SHA256, WC_SHA256_DIGEST_SIZE, 0x53,
+        1022, digest), 0);
+    ExpectBufEQ(digest, kat256, WC_SHA256_DIGEST_SIZE);
+#endif
+#ifdef WOLFSSL_LMS_SHA256_192
+    ExpectIntEQ(lms_mc_sign_digest(LMS_SHA256_192, WC_SHA256_192_DIGEST_SIZE,
+        0xa7, 990, digest), 0);
+    ExpectBufEQ(digest, kat192, WC_SHA256_DIGEST_SIZE);
+    ExpectIntEQ(lms_mc_sign_digest(LMS_SHA256_192, WC_SHA256_192_DIGEST_SIZE,
+        0xa7, 1022, digest), 0);
+    ExpectBufEQ(digest, kat192, WC_SHA256_DIGEST_SIZE);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
 
 int test_wc_LmsDecisionCoverage(void)
 {

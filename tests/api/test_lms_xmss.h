@@ -48,6 +48,7 @@ int test_rfc9802_lms_x509_verify(void);
 int test_rfc9802_xmss_x509_verify(void);
 int test_rfc9802_lms_x509_gen(void);
 int test_rfc9802_xmss_x509_gen(void);
+int test_wc_LmsKey_sign_known_answer(void);
 int test_wc_LmsDecisionCoverage(void);
 int test_wc_LmsFeatureCoverage(void);
 int test_wc_XmssDecisionCoverage(void);
@@ -83,6 +84,7 @@ int test_wc_XmssKey_mt_last_leaf(void);
     TEST_DECL_GROUP("xmss", test_rfc9802_xmss_x509_verify),             \
     TEST_DECL_GROUP("lms", test_rfc9802_lms_x509_gen),                  \
     TEST_DECL_GROUP("xmss", test_rfc9802_xmss_x509_gen),                \
+    TEST_DECL_GROUP("lms", test_wc_LmsKey_sign_known_answer),           \
     TEST_DECL_GROUP("lms", test_wc_LmsDecisionCoverage),               \
     TEST_DECL_GROUP("lms", test_wc_LmsFeatureCoverage),               \
     TEST_DECL_GROUP("xmss", test_wc_XmssDecisionCoverage),            \
