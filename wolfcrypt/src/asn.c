@@ -12368,6 +12368,12 @@ int wc_RsaPublicKeyDecode_ex(const byte* input, word32* inOutIdx, word32 inSz,
             }
         }
     }
+    /* RSAPublicKey holds the modulus and the exponent and nothing else. */
+    if ((ret == 0) && (*inOutIdx !=
+            dataASN[RSAPUBLICKEYASN_IDX_PUBKEY_RSA_N].offset +
+            dataASN[RSAPUBLICKEYASN_IDX_PUBKEY_RSA_SEQ].length)) {
+        ret = ASN_PARSE_E;
+    }
     if (ret == 0) {
         /* Return the buffers and lengths asked for. */
         if (n != NULL) {
@@ -27100,6 +27106,412 @@ static WC_NO_INLINE int ConfirmSelfSignature(DecodedCert* cert, int type,
     return ret;
 }
 
+#ifdef HAVE_ECC
+/* Check that the certificate's EC public key can be decoded. Not inlined, so
+ * its key is off ParseCertRelative()'s stack.
+ *
+ * @param [in] cert  Decoded certificate object.
+ * @return  0 when the key is valid.
+ * @return  ASN_ECC_KEY_E when the point is invalid or its form not supported.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  NO_VALID_DEVID when only a device can check the key and none did.
+ * @return  Other negative value when the curve is not supported, or the crypto
+ *          callback fails to check the key.
+ */
+static WC_NO_INLINE int CheckCertEccKey(DecodedCert* cert)
+{
+    WC_DECLARE_VAR(key, ecc_key, 1, 0);
+    word32 idx = 0;
+    int ret = 0;
+
+    WC_ALLOC_VAR_EX(key, ecc_key, 1, cert->heap, DYNAMIC_TYPE_ECC,
+        ret=MEMORY_E);
+    if (WC_VAR_OK(key)) {
+        ret = wc_ecc_init_ex(key, cert->heap, cert->sigCtx.devId);
+        if (ret == 0) {
+            /* RFC 5480 2.2: hybrid and unknown point forms are rejected. */
+            ret = wc_EccPublicKeyDecode(cert->publicKey, &idx, key,
+                cert->pubKeySize);
+        #ifdef WOLF_CRYPTO_CB_ONLY_ECC
+            /* Only a device can check that the point is on the curve. */
+            if (ret == 0) {
+                ret = wc_ecc_check_key(key);
+            }
+        #endif
+            wc_ecc_free(key);
+        }
+        WC_FREE_VAR_EX(key, cert->heap, DYNAMIC_TYPE_ECC);
+    }
+
+    return ret;
+}
+#endif /* HAVE_ECC */
+
+#ifdef HAVE_ED25519
+/* Check the certificate's Ed25519 public key. Not inlined, so its key is off
+ * ParseCertRelative()'s stack.
+ *
+ * @param [in] cert  Decoded certificate object.
+ * @return  0 when the key is valid.
+ * @return  PUBLIC_KEY_E when the length or the point is invalid.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  NOT_COMPILED_IN when public key import is not built in.
+ * @return  NO_VALID_DEVID when only a device can check the key and none did.
+ * @return  The crypto callback's error when it fails to check the key.
+ */
+static WC_NO_INLINE int CheckCertEd25519Key(DecodedCert* cert)
+{
+#ifdef HAVE_ED25519_KEY_IMPORT
+    WC_DECLARE_VAR(key, ed25519_key, 1, 0);
+    int ret = 0;
+
+    /* RFC 8410 4 and RFC 8032 5.1.2: the 32 octets of the point. */
+    if (cert->pubKeySize != ED25519_PUB_KEY_SIZE) {
+        return PUBLIC_KEY_E;
+    }
+
+    /* Import decodes the point, RFC 8032 5.1.3.
+     * It also rejects small order. */
+    WC_ALLOC_VAR_EX(key, ed25519_key, 1, cert->heap, DYNAMIC_TYPE_ED25519,
+        ret=MEMORY_E);
+    if (WC_VAR_OK(key)) {
+        ret = wc_ed25519_init_ex(key, cert->heap, cert->sigCtx.devId);
+        if (ret == 0) {
+            ret = wc_ed25519_import_public(cert->publicKey, cert->pubKeySize,
+                key);
+            wc_ed25519_free(key);
+        }
+        WC_FREE_VAR_EX(key, cert->heap, DYNAMIC_TYPE_ED25519);
+    }
+
+    return ret;
+#else
+    (void)cert;
+    return NOT_COMPILED_IN;
+#endif
+}
+#endif /* HAVE_ED25519 */
+
+#ifdef HAVE_ED448
+/* Check the certificate's Ed448 public key. Not inlined, so its key is off
+ * ParseCertRelative()'s stack.
+ *
+ * @param [in] cert  Decoded certificate object.
+ * @return  0 when the key is valid.
+ * @return  PUBLIC_KEY_E when the length or the point is invalid.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  NOT_COMPILED_IN when public key import is not built in.
+ * @return  The crypto callback's error when it fails to check the key.
+ */
+static WC_NO_INLINE int CheckCertEd448Key(DecodedCert* cert)
+{
+#ifdef HAVE_ED448_KEY_IMPORT
+    WC_DECLARE_VAR(key, ed448_key, 1, 0);
+    int ret = 0;
+
+    /* RFC 8410 4 and RFC 8032 5.2.2: the 57 octets of the point. */
+    if (cert->pubKeySize != ED448_PUB_KEY_SIZE) {
+        return PUBLIC_KEY_E;
+    }
+
+    /* Import decodes the point, RFC 8032 5.2.3.
+     * It also rejects small order. */
+    WC_ALLOC_VAR_EX(key, ed448_key, 1, cert->heap, DYNAMIC_TYPE_ED448,
+        ret=MEMORY_E);
+    if (WC_VAR_OK(key)) {
+        ret = wc_ed448_init_ex(key, cert->heap, cert->sigCtx.devId);
+        if (ret == 0) {
+            ret = wc_ed448_import_public(cert->publicKey, cert->pubKeySize,
+                key);
+            wc_ed448_free(key);
+        }
+        WC_FREE_VAR_EX(key, cert->heap, DYNAMIC_TYPE_ED448);
+    }
+
+    return ret;
+#else
+    (void)cert;
+    return NOT_COMPILED_IN;
+#endif
+}
+#endif /* HAVE_ED448 */
+
+#ifdef WOLFSSL_HAVE_LMS
+/* Check the certificate's HSS/LMS public key. Not inlined, so its key is off
+ * ParseCertRelative()'s stack.
+ *
+ * @param [in] cert  Decoded certificate object.
+ * @return  0 when the key is valid.
+ * @return  PUBLIC_KEY_E when the length is invalid.
+ * @return  NOT_COMPILED_IN when the parameters are unknown or not built in.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static WC_NO_INLINE int CheckCertLmsKey(DecodedCert* cert)
+{
+    WC_DECLARE_VAR(key, LmsKey, 1, 0);
+    int ret = 0;
+
+    WC_ALLOC_VAR_EX(key, LmsKey, 1, cert->heap, DYNAMIC_TYPE_LMS,
+        ret=MEMORY_E);
+    if (WC_VAR_OK(key)) {
+        ret = wc_LmsKey_Init(key, cert->heap, cert->sigCtx.devId);
+        if (ret == 0) {
+            /* RFC 9802 5.1: the hss_public_key of RFC 8554. Import finds the
+             * parameters in the key and checks the length against them. */
+            ret = wc_LmsKey_ImportPubRaw(key, cert->publicKey,
+                cert->pubKeySize);
+            if (ret != 0 && ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
+                ret = PUBLIC_KEY_E;
+            }
+            wc_LmsKey_Free(key);
+        }
+        WC_FREE_VAR_EX(key, cert->heap, DYNAMIC_TYPE_LMS);
+    }
+
+    return ret;
+}
+#endif /* WOLFSSL_HAVE_LMS */
+
+#ifdef WOLFSSL_HAVE_XMSS
+/* Check the certificate's XMSS or XMSS^MT public key. Not inlined, so its key
+ * is off ParseCertRelative()'s stack.
+ *
+ * @param [in] cert  Decoded certificate object.
+ * @return  0 when the key is valid.
+ * @return  PUBLIC_KEY_E when the length is invalid.
+ * @return  NOT_COMPILED_IN when the parameters are unknown or not built in.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static WC_NO_INLINE int CheckCertXmssKey(DecodedCert* cert)
+{
+    WC_DECLARE_VAR(key, XmssKey, 1, 0);
+    int ret = 0;
+
+    WC_ALLOC_VAR_EX(key, XmssKey, 1, cert->heap, DYNAMIC_TYPE_XMSS,
+        ret=MEMORY_E);
+    if (WC_VAR_OK(key)) {
+        ret = wc_XmssKey_Init(key, cert->heap, cert->sigCtx.devId);
+        if (ret == 0) {
+            /* RFC 9802 5.2 and 5.3: the public key of RFC 8391. Import finds
+             * the parameters in the key and checks the length against them. */
+            ret = wc_XmssKey_ImportPubRaw_ex(key, cert->publicKey,
+                cert->pubKeySize, cert->keyOID == XMSSMTk);
+            if (ret != 0 && ret != WC_NO_ERR_TRACE(NOT_COMPILED_IN)) {
+                ret = PUBLIC_KEY_E;
+            }
+            wc_XmssKey_Free(key);
+        }
+        WC_FREE_VAR_EX(key, cert->heap, DYNAMIC_TYPE_XMSS);
+    }
+
+    return ret;
+}
+#endif /* WOLFSSL_HAVE_XMSS */
+
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_ASN1)
+/* Check the certificate's ML-KEM public key. Not inlined, so its key is off
+ * ParseCertRelative()'s stack.
+ *
+ * @param [in] cert  Decoded certificate object.
+ * @param [in] type  Type of ML-KEM key.
+ * @return  0 when the key is valid.
+ * @return  PUBLIC_KEY_E when the length or a coefficient is invalid.
+ * @return  NOT_COMPILED_IN when the parameters are not built in.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  Other negative value on other error.
+ */
+static WC_NO_INLINE int CheckCertMlKemKey(DecodedCert* cert, int type)
+{
+    WC_DECLARE_VAR(key, MlKemKey, 1, 0);
+    int ret = 0;
+
+    WC_ALLOC_VAR_EX(key, MlKemKey, 1, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY,
+        ret=MEMORY_E);
+    if (WC_VAR_OK(key)) {
+        ret = wc_MlKemKey_Init(key, type, cert->heap, cert->sigCtx.devId);
+        if (ret == 0) {
+            /* RFC 9935 4: the raw key. Import checks the length and that the
+             * coefficients are in range. */
+            ret = wc_MlKemKey_DecodePublicKey(key, cert->publicKey,
+                cert->pubKeySize);
+            if (ret == WC_NO_ERR_TRACE(BUFFER_E)) {
+                ret = PUBLIC_KEY_E;
+            }
+            wc_MlKemKey_Free(key);
+        }
+        WC_FREE_VAR_EX(key, cert->heap, DYNAMIC_TYPE_PUBLIC_KEY);
+    }
+
+    return ret;
+}
+#endif /* WOLFSSL_HAVE_MLKEM && !WOLFSSL_MLKEM_NO_ASN1 */
+
+/* Check the certificate's public key. Every key type GetCertKey() stores must
+ * be listed, as others are rejected.
+ *
+ * @param [in] cert  Decoded certificate object.
+ * @return  0 when the key is valid.
+ * @return  ASN_UNKNOWN_OID_E when the key type is not listed.
+ * @return  Other negative value when the key is invalid or on other error.
+ */
+static int CheckCertPubKey(DecodedCert* cert)
+{
+    int ret = 0;
+#ifndef NO_RSA
+    word32 idx = 0;
+    int length = 0;
+#endif
+
+    switch (cert->keyOID) {
+#ifndef NO_RSA
+    #ifdef WC_RSA_PSS
+        case RSAPSSk:
+    #endif
+        case RSAk:
+            /* RFC 3279 2.3.1: the key is an RSAPublicKey. The decoder also
+             * takes a SubjectPublicKeyInfo, which has no INTEGER first. */
+            ret = GetSequence(cert->publicKey, &idx, &length,
+                cert->pubKeySize);
+            if (ret >= 0) {
+                ret = GetASNInt(cert->publicKey, &idx, &length,
+                    cert->pubKeySize);
+            }
+            if (ret == 0) {
+                idx = 0;
+                ret = wc_RsaPublicKeyDecode_ex(cert->publicKey, &idx,
+                    cert->pubKeySize, NULL, NULL, NULL, NULL);
+            }
+            break;
+#endif /* !NO_RSA */
+#ifdef HAVE_ECC
+    #if defined(WOLFSSL_SM2) && defined(WOLFSSL_SM3)
+        case SM2k:
+    #endif
+        case ECDSAk:
+            ret = CheckCertEccKey(cert);
+            break;
+#endif /* HAVE_ECC */
+#ifdef HAVE_ED25519
+        case ED25519k:
+            ret = CheckCertEd25519Key(cert);
+            break;
+#endif /* HAVE_ED25519 */
+#ifdef HAVE_ED448
+        case ED448k:
+            ret = CheckCertEd448Key(cert);
+            break;
+#endif /* HAVE_ED448 */
+#ifdef WOLFSSL_HAVE_MLDSA
+    /* RFC 9881 4: the raw key. Any key of the right length decodes. */
+    #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
+        case DILITHIUM_LEVEL2k:
+    #endif
+        case ML_DSA_44k:
+            if (cert->pubKeySize != WC_MLDSA_44_PUB_KEY_SIZE)
+                ret = PUBLIC_KEY_E;
+            break;
+    #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
+        case DILITHIUM_LEVEL3k:
+    #endif
+        case ML_DSA_65k:
+            if (cert->pubKeySize != WC_MLDSA_65_PUB_KEY_SIZE)
+                ret = PUBLIC_KEY_E;
+            break;
+    #ifdef WOLFSSL_MLDSA_FIPS204_DRAFT
+        case DILITHIUM_LEVEL5k:
+    #endif
+        case ML_DSA_87k:
+            if (cert->pubKeySize != WC_MLDSA_87_PUB_KEY_SIZE)
+                ret = PUBLIC_KEY_E;
+            break;
+#endif /* WOLFSSL_HAVE_MLDSA */
+#ifdef WOLFSSL_HAVE_SLHDSA
+    /* RFC 9909 5: PK.seed || PK.root, 2*n bytes. */
+        case SLH_DSA_SHAKE_128Fk:
+        case SLH_DSA_SHAKE_128Sk:
+        case SLH_DSA_SHA2_128Fk:
+        case SLH_DSA_SHA2_128Sk:
+            if (cert->pubKeySize != WC_SLHDSA_SHAKE128S_PUB_LEN)
+                ret = PUBLIC_KEY_E;
+            break;
+        case SLH_DSA_SHAKE_192Fk:
+        case SLH_DSA_SHAKE_192Sk:
+        case SLH_DSA_SHA2_192Fk:
+        case SLH_DSA_SHA2_192Sk:
+            if (cert->pubKeySize != WC_SLHDSA_SHAKE192S_PUB_LEN)
+                ret = PUBLIC_KEY_E;
+            break;
+        case SLH_DSA_SHAKE_256Fk:
+        case SLH_DSA_SHAKE_256Sk:
+        case SLH_DSA_SHA2_256Fk:
+        case SLH_DSA_SHA2_256Sk:
+            if (cert->pubKeySize != WC_SLHDSA_SHAKE256S_PUB_LEN)
+                ret = PUBLIC_KEY_E;
+            break;
+#endif /* WOLFSSL_HAVE_SLHDSA */
+#if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_MLKEM_NO_ASN1)
+        case ML_KEM_512k:
+            ret = CheckCertMlKemKey(cert, WC_ML_KEM_512);
+            break;
+        case ML_KEM_768k:
+            ret = CheckCertMlKemKey(cert, WC_ML_KEM_768);
+            break;
+        case ML_KEM_1024k:
+            ret = CheckCertMlKemKey(cert, WC_ML_KEM_1024);
+            break;
+#endif /* WOLFSSL_HAVE_MLKEM && !WOLFSSL_MLKEM_NO_ASN1 */
+#ifdef WOLFSSL_HAVE_LMS
+        case HSS_LMSk:
+            ret = CheckCertLmsKey(cert);
+            break;
+#endif /* WOLFSSL_HAVE_LMS */
+#ifdef WOLFSSL_HAVE_XMSS
+        case XMSSk:
+        case XMSSMTk:
+            ret = CheckCertXmssKey(cert);
+            break;
+#endif /* WOLFSSL_HAVE_XMSS */
+#ifdef HAVE_FALCON
+    /* Only the length is checked. */
+        case FALCON_LEVEL1k:
+            if (cert->pubKeySize != FALCON_LEVEL1_PUB_KEY_SIZE)
+                ret = PUBLIC_KEY_E;
+            break;
+        case FALCON_LEVEL5k:
+            if (cert->pubKeySize != FALCON_LEVEL5_PUB_KEY_SIZE)
+                ret = PUBLIC_KEY_E;
+            break;
+#endif /* HAVE_FALCON */
+#if defined(WOLFSSL_HAVE_FRODOKEM) && !defined(WOLFSSL_FRODOKEM_NO_ASN1)
+    /* Only the length is checked. */
+        case FRODOKEM_976_SHAKEk:
+        case FRODOKEM_976_AESk:
+        case EFRODOKEM_976_SHAKEk:
+        case EFRODOKEM_976_AESk:
+            if (cert->pubKeySize != WC_FRODOKEM_976_PUBLIC_KEY_SIZE)
+                ret = PUBLIC_KEY_E;
+            break;
+        case FRODOKEM_1344_SHAKEk:
+        case FRODOKEM_1344_AESk:
+        case EFRODOKEM_1344_SHAKEk:
+        case EFRODOKEM_1344_AESk:
+            if (cert->pubKeySize != WC_FRODOKEM_1344_PUBLIC_KEY_SIZE)
+                ret = PUBLIC_KEY_E;
+            break;
+#endif /* WOLFSSL_HAVE_FRODOKEM && !WOLFSSL_FRODOKEM_NO_ASN1 */
+#ifndef NO_DSA
+        case DSAk:
+            /* ParseDsaKey() has checked the encoding. */
+            break;
+#endif /* !NO_DSA */
+        default:
+            ret = ASN_UNKNOWN_OID_E;
+            break;
+    }
+
+    return ret;
+}
+
 int ParseCertRelative(DecodedCert* cert, int type, int verify,
                       WOLFSSL_CERT_MANAGER* cm, Signer *extraCAList)
 {
@@ -27887,6 +28299,16 @@ int ParseCertRelative(DecodedCert* cert, int type, int verify,
                     }
                 }
             #endif /* WOLFSSL_DUAL_ALG_CERTS */
+
+                /* Check (and/or decode) the public key stored in the leaf. */
+                if (type == CERT_TYPE) {
+                    ret = CheckCertPubKey(cert);
+                    if (ret != 0) {
+                        WOLFSSL_MSG("Certificate public key is invalid");
+                        WOLFSSL_ERROR_VERBOSE(ret);
+                        return ret;
+                    }
+                }
             }
         #ifdef WOLFSSL_DUAL_ALG_CERTS
             /* The caller checked the native signature only. ret is 0 or

@@ -44432,6 +44432,15 @@ static wc_test_ret_t rsa_decode_test(RsaKey* keyPub)
             0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01,
             0x05, 0x00, 0x00,
             0x03, 0x09, 0x00, 0x30, 0x06, 0x02, 0x01, 0x23, 0x02, 0x1, 0x03 };
+    /* Defect under test: a third INTEGER in the RSAPublicKey. The modulus is
+     * too long to be taken for the version of a private key. */
+    WOLFSSL_SMALL_STACK_STATIC const byte badExtraInt[] = {
+            0x30, 0x0e, 0x02, 0x06, 0x23, 0x01, 0x02, 0x03, 0x04, 0x05,
+            0x02, 0x01, 0x03, 0x02, 0x01, 0x05 };
+    /* The key in good between two NULLs, which are not part of it. */
+    WOLFSSL_SMALL_STACK_STATIC const byte goodMiddle[] = {
+            0x05, 0x00, 0x30, 0x06, 0x02, 0x01, 0x23, 0x02, 0x01, 0x03,
+            0x05, 0x00 };
 
     ret = wc_InitRsaKey(keyPub, NULL);
     if (ret != 0)
@@ -44669,7 +44678,23 @@ static wc_test_ret_t rsa_decode_test(RsaKey* keyPub)
     ret = wc_InitRsaKey(keyPub, NULL);
     if (ret != 0) return WC_TEST_RET_ENC_EC(ret);
 
+    inSz = sizeof(badExtraInt); inOutIdx = 0;
+    ret = wc_RsaPublicKeyDecode(badExtraInt, &inOutIdx, keyPub, inSz);
+    if (ret != WC_NO_ERR_TRACE(ASN_PARSE_E)) {
+        ret = WC_TEST_RET_ENC_EC(ret); goto done;
+    }
+    wc_FreeRsaKey(keyPub);
+    ret = wc_InitRsaKey(keyPub, NULL);
+    if (ret != 0) return WC_TEST_RET_ENC_EC(ret);
+
     /* Valid data cases. */
+    inSz = sizeof(goodMiddle); inOutIdx = 2;
+    ret = wc_RsaPublicKeyDecode(goodMiddle, &inOutIdx, keyPub, inSz);
+    if (ret != 0) { ret = WC_TEST_RET_ENC_EC(ret); goto done; }
+    if (inOutIdx != inSz - 2) { ret = WC_TEST_RET_ENC_NC; goto done; }
+    wc_FreeRsaKey(keyPub);
+    ret = wc_InitRsaKey(keyPub, NULL);
+    if (ret != 0) return WC_TEST_RET_ENC_EC(ret);
     inSz = sizeof(good); inOutIdx = 0;
     ret = wc_RsaPublicKeyDecode(good, &inOutIdx, keyPub, inSz);
     if (ret != 0) { ret = WC_TEST_RET_ENC_EC(ret); goto done; }
