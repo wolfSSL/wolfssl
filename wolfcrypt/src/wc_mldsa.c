@@ -19689,8 +19689,9 @@ static int mldsa_set_priv_key(const byte* priv, word32 privSz,
 
     if (ret == 0) {
         /* Reject a private key whose s1 or s2 coefficients are out of range
-         * before copying it in, so a failed import never overwrites an
-         * existing key or leaves the object in an inconsistent state. */
+         * before copying it in, so failing here leaves an existing private
+         * key as it was. wc_MlDsaKey_ImportKey() clears both keys if it has
+         * already replaced the public key. */
         const byte* s1p = priv + MLDSA_PUB_SEED_SZ + MLDSA_K_SZ + MLDSA_TR_SZ;
         ret = mldsa_check_eta_range(s1p, key->params->eta,
             (word32)key->params->s1EncSz + key->params->s2EncSz);
@@ -19833,7 +19834,8 @@ int wc_MlDsaKey_ImportPrivRaw(wc_MlDsaKey* key, const byte* priv, word32 privSz)
  * When a public key is given it must match the private key's tr, H(pk). With
  * WOLF_CRYPTO_CB_ONLY_MLDSA the hash is not compiled in and the match is not
  * checked. Any failure after the public key is imported leaves neither key
- * set, including keys held before the call.
+ * set, including keys held before the call. A wrong privSz or pubSz leaves
+ * the key as it was.
  *
  * @param [in] priv    Array holding private key or private+public keys
  * @param [in] privSz  Number of bytes of data in private key array.
@@ -19862,6 +19864,12 @@ int wc_MlDsaKey_ImportKey(wc_MlDsaKey* key, const byte* priv, word32 privSz,
     }
     if ((ret == 0) && (key->level != WC_ML_DSA_44) &&
             (key->level != WC_ML_DSA_65) && (key->level != WC_ML_DSA_87)) {
+        ret = BAD_FUNC_ARG;
+    }
+
+    /* Check before the public key is replaced, so that a wrong size leaves
+     * the key as it was. */
+    if ((ret == 0) && (privSz != (word32)wc_MlDsaKey_Size(key))) {
         ret = BAD_FUNC_ARG;
     }
 

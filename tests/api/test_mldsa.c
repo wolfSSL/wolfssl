@@ -1751,9 +1751,8 @@ int test_mldsa_check_key(void)
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, 0, pubCheckKey, pubCheckKeyLen),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        /* The key generated above must not stay with the new public key. */
-        ExpectIntEQ(checkKey->prvKeySet, 0);
-        ExpectIntEQ(checkKey->pubKeySet, 0);
+        /* A wrong size leaves the key pair generated above as it was. */
+        ExpectIntEQ(wc_MlDsaKey_CheckKey(checkKey), 0);
         ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, NULL, pubCheckKeyLen),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
         ExpectIntEQ(wc_MlDsaKey_ImportKey(checkKey, privCheckKey, privCheckKeyLen, pubCheckKey, 0),
@@ -8219,8 +8218,16 @@ int test_mldsa_make_key_twice(void)
  * holds its private key in software. */
 #define TEST_MLDSA_MAKEPUB_DEVID 0x4D4C4450
 
-#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) && \
-    defined(WC_MLDSA_HAVE_NATIVE)
+/* mldsa_test_key_pair() needs key generation or the bench vectors. */
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_NATIVE) && \
+    (defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) || \
+     (defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
+      defined(WOLFSSL_MLDSA_PUBLIC_KEY) && \
+      !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY)))
+    #define MLDSA_TEST_HAVE_KEY_PAIR
+#endif
+
+#ifdef MLDSA_TEST_HAVE_KEY_PAIR
 /* Sizes of the buffers mldsa_test_key_pair() fills. */
 #define MLDSA_TEST_PRIV_MAX     WC_MLDSA_87_PRV_KEY_SIZE
 #define MLDSA_TEST_PUB_MAX      WC_MLDSA_87_PUB_KEY_SIZE
@@ -8304,7 +8311,10 @@ static int mldsa_test_key_pair(int level, byte* priv, word32* privSz,
 #endif
     return EXPECT_RESULT();
 }
+#endif /* MLDSA_TEST_HAVE_KEY_PAIR */
 
+#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) && \
+    defined(WC_MLDSA_HAVE_NATIVE)
 /* Derive the public key of a private-only key at one level. */
 static int mldsa_make_public_key_level(wc_MlDsaKey* key, int level)
 {
@@ -8834,15 +8844,10 @@ int test_mldsa_export_key_pair_check(void)
     return EXPECT_RESULT();
 }
 
-#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) && \
-    defined(WC_MLDSA_HAVE_NATIVE) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
-    defined(WOLFSSL_MLDSA_PUBLIC_KEY)
-/* Holds an encoded key pair, or only a raw key without ASN.1. */
-#ifndef WOLFSSL_MLDSA_NO_ASN1
-    #define MLDSA_TEST_IMPORT_BUF_SZ    MLDSA_MAX_DER_SIZE
-#else
-    #define MLDSA_TEST_IMPORT_BUF_SZ    MLDSA_TEST_PRIV_MAX
-#endif
+#if defined(MLDSA_TEST_HAVE_KEY_PAIR) && \
+    defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
+/* Holds an encoded key pair. */
+#define MLDSA_TEST_IMPORT_BUF_SZ    MLDSA_MAX_BOTH_KEY_DER_SIZE
 
 /* Neither half of the key is set, so it cannot be exported. */
 static int mldsa_test_no_key_set(wc_MlDsaKey* key, byte* out, word32 outLen)
@@ -8899,8 +8904,15 @@ static int mldsa_import_key_mismatch_level(wc_MlDsaKey* key, int level,
             WC_NO_ERR_TRACE(PUBLIC_KEY_E));
         pub[0] ^= 0x01;
     }
-    /* A private key with s1 out of range leaves no earlier key behind. */
     ExpectIntEQ(wc_MlDsaKey_ImportKey(key, priv, privSz, pub, pubSz), 0);
+    /* A wrong size leaves the key as it was. */
+    ExpectIntEQ(wc_MlDsaKey_ImportKey(key, priv, privSz - 1, pub, pubSz),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_MlDsaKey_ImportKey(key, priv, privSz, pub, pubSz - 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(key->prvKeySet, 1);
+    ExpectIntEQ(key->pubKeySet, 1);
+    /* A private key with s1 out of range leaves no earlier key behind. */
     if (EXPECT_SUCCESS()) {
         byte s1Byte = priv[MLDSA_PUB_SEED_SZ + MLDSA_K_SZ + MLDSA_TR_SZ];
 
@@ -8940,9 +8952,8 @@ static int mldsa_import_key_mismatch_level(wc_MlDsaKey* key, int level,
 int test_mldsa_import_key_mismatch(void)
 {
     EXPECT_DECLS;
-#if defined(WOLFSSL_HAVE_MLDSA) && defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) && \
-    defined(WC_MLDSA_HAVE_NATIVE) && defined(WOLFSSL_MLDSA_PRIVATE_KEY) && \
-    defined(WOLFSSL_MLDSA_PUBLIC_KEY)
+#if defined(MLDSA_TEST_HAVE_KEY_PAIR) && \
+    defined(WOLFSSL_MLDSA_PRIVATE_KEY) && defined(WOLFSSL_MLDSA_PUBLIC_KEY)
     wc_MlDsaKey* key;
     byte* priv;
     byte* pub;
