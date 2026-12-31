@@ -7182,6 +7182,14 @@ static word16 TLSX_SessionTicket_Write(SessionTicket* ticket, byte* output,
 
 
 #ifndef NO_WOLFSSL_SERVER
+/* Can this connection make TLS 1.2 tickets? The SNI callback can have moved it
+ * to a context without them, whose setting the connection does not copy. */
+static int TLSX_SessionTicket_CanMake(const WOLFSSL* ssl)
+{
+    return ssl->ctx->ticketEncCb != NULL && !ssl->ctx->noTicketTls12 &&
+           !ssl->options.noTicketTls12;
+}
+
 /* Answer the client's TLS 1.2 ticket, which is not used, with a new one.
  *
  * returns 0 on success, including when the context has no tickets. */
@@ -7189,8 +7197,7 @@ int wolfssl_local_TLSX_ReplaceSessionTicket(WOLFSSL* ssl)
 {
     int ret = 0;
 
-    /* The SNI callback can have moved to a context without tickets. */
-    if (ssl->ctx->ticketEncCb != NULL && !ssl->options.noTicketTls12) {
+    if (TLSX_SessionTicket_CanMake(ssl)) {
         ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions, NULL,
                                                   ssl->heap);
         if (ret == WOLFSSL_SUCCESS) {
@@ -7210,8 +7217,7 @@ int wolfssl_local_TLSX_ReplaceSessionTicket(WOLFSSL* ssl)
  * off, after the client's extension was read. */
 void wolfssl_local_TLSX_CheckNewTicket(WOLFSSL* ssl)
 {
-    if (ssl->options.useTicket &&
-            (ssl->ctx->ticketEncCb == NULL || ssl->options.noTicketTls12)) {
+    if (ssl->options.useTicket && !TLSX_SessionTicket_CanMake(ssl)) {
         WOLFSSL_MSG("No tickets for this connection, not sending one");
         TLSX_Remove(&ssl->extensions, TLSX_SESSION_TICKET, ssl->heap);
         ssl->options.createTicket = 0;

@@ -24603,8 +24603,8 @@ static int test_wolfSSL_sigalg_info(void)
     return EXPECT_RESULT();
 }
 
-/* The client auth record round trips, with the context that did it. A blob
- * written before a field existed is simply short and is refused. */
+/* The client auth record round trips, with the context that did it. A blob from
+ * before that context was kept is read without one, and no further. */
 static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
 {
     EXPECT_DECLS;
@@ -24616,6 +24616,10 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     const unsigned char* ptr = NULL;
     unsigned char* pp = NULL;
     int sz = 0;
+    int oldSz = 0;
+    int flags = 0;
+    int i;
+    static const byte none[SESSION_AUTH_OWNER_SZ] = { 0 };
 
     ExpectNotNull(sess = wolfSSL_SESSION_new());
     if (sess != NULL) {
@@ -24675,6 +24679,30 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     ExpectPtrEq(ptr, der + (2 * sz));
     wolfSSL_SESSION_free(restored);
     restored = NULL;
+
+    /* Two from before the owner was added, back to back. */
+    oldSz = sz - SESSION_AUTH_OWNER_SZ;
+    flags = oldSz - 1;
+#ifdef HAVE_SECURE_RENEGOTIATION
+    flags -= OPAQUE8_LEN + KEYID_SIZE;
+#endif
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(der[flags], 0x05);
+        der[flags] = 0x01;
+        XMEMCPY(der + oldSz, der, (size_t)oldSz);
+    }
+    ptr = der;
+    for (i = 1; i <= 2; i++) {
+        ExpectNotNull(restored = wolfSSL_d2i_SSL_SESSION(NULL, &ptr,
+            (long)(der + (2 * oldSz) - ptr)));
+        if (restored != NULL) {
+            ExpectIntEQ(restored->peerAuthOk, 1);
+            ExpectBufEQ(restored->authOwner, none, SESSION_AUTH_OWNER_SZ);
+        }
+        ExpectPtrEq(ptr, der + (i * oldSz));
+        wolfSSL_SESSION_free(restored);
+        restored = NULL;
+    }
 
     /* isPSK shares the byte, and each flag decodes on its own. */
     if (sess != NULL) {

@@ -38,8 +38,8 @@
  *     server then keeps state for it and sends its flight to that address
  *     until the handshake times out. See RFC 9147 Section 5.1. A session that
  *     the context's client auth policy refuses still gets the cookie exchange.
- *     So does every DTLS 1.2 session when an SNI callback is set, as it can
- *     change the context. For DTLS 1.3 the PSK binder is only checked once
+ *     So does every session when an SNI callback is set, as it can change the
+ *     context. For DTLS 1.3 the PSK binder is only checked once
  *     stateful. A ClientHello with a known identity and a bad binder is a fatal
  *     error for the WOLFSSL object.
  *
@@ -739,14 +739,13 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                             suites->suites + i) != 0) {
                         continue;
                     }
-                    if (!wolfssl_local_TicketAuthAccepted(ssl, current->it)) {
-                        if (!SniMayMoveCtx(ssl))
-                            continue;
+                    /* The SNI callback can change what is asked of the
+                     * client, so no ticket is certain before it. */
+                    if (SniMayMoveCtx(ssl))
                         pskInfo->mayDecline = 1;
-                    }
-                    else if (current->it->peerAuthOk && SniMayMoveCtx(ssl)) {
-                        pskInfo->mayDecline = 1;
-                    }
+                    else if (!wolfssl_local_TicketAuthAccepted(ssl,
+                            current->it))
+                        continue;
 
                     pskInfo->cipherSuite0 = current->it->suite[0];
                     pskInfo->cipherSuite  = current->it->suite[1];

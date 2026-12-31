@@ -132,6 +132,9 @@ int test_tls_resume_old_ticket_format(void);
 int test_tls12_resume_sni_no_ticket(void);
 int test_dtls12_resume_other_ctx_cookie(void);
 int test_dtls13_hrr_suite_withdrawn(void);
+int test_dtls13_resume_sni_late_decline(void);
+int test_tls13_resume_cert_cb_policy(void);
+int test_tls_resume_local_trust(void);
 int test_tls_set_curves_list_ecc_fallback(void);
 int test_tls12_corrupted_finished(void);
 int test_tls12_peerauth_failsafe(void);
@@ -284,6 +287,9 @@ int test_tls12_record_size_limit_renegotiation(void);
         TEST_DECL_GROUP("tls", test_tls12_resume_sni_no_ticket),               \
         TEST_DECL_GROUP("tls", test_dtls12_resume_other_ctx_cookie),           \
         TEST_DECL_GROUP("tls", test_dtls13_hrr_suite_withdrawn),               \
+        TEST_DECL_GROUP("tls", test_dtls13_resume_sni_late_decline),           \
+        TEST_DECL_GROUP("tls", test_tls13_resume_cert_cb_policy),              \
+        TEST_DECL_GROUP("tls", test_tls_resume_local_trust),                   \
         TEST_DECL_GROUP("tls", test_tls_set_curves_list_ecc_fallback),         \
         TEST_DECL_GROUP("tls", test_tls12_corrupted_finished),                 \
         TEST_DECL_GROUP("tls", test_tls12_peerauth_failsafe),                  \

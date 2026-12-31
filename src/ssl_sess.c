@@ -3033,6 +3033,12 @@ void wolfSSL_CTX_sess_set_remove_cb(WOLFSSL_CTX* ctx, void (*f)(WOLFSSL_CTX*,
 }
 
 
+#if defined(HAVE_EXT_CACHE) && !defined(NO_WOLFSSL_SERVER)
+/* In the flags byte of a serialized session that ends with an authOwner. The
+ * other bits are peerAuthOk, 0x01, and isPSK, 0x02. */
+#define SESSION_HAS_AUTH_OWNER  0x04
+#endif
+
 /*
  *
  * Note: It is expected that the importing and exporting function have been
@@ -3230,7 +3236,8 @@ int wolfSSL_i2d_SSL_SESSION(WOLFSSL_SESSION* sess, unsigned char** p)
 #endif /* HAVE_ALPN */
 #endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
 #ifndef NO_WOLFSSL_SERVER
-        data[idx++] = (byte)(sess->peerAuthOk | (sess->isPSK << 1));
+        data[idx++] = (byte)(sess->peerAuthOk | (sess->isPSK << 1) |
+                             SESSION_HAS_AUTH_OWNER);
 #endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         data[idx++] = sess->scrPeerCertState;
@@ -3278,6 +3285,9 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
 #ifdef SESSION_CERTS
     int j;
     word16 length;
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    int hasAuthOwner;
 #endif
 #endif /* HAVE_EXT_CACHE */
 
@@ -3559,6 +3569,7 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
     }
     s->peerAuthOk = (data[idx] & 0x01) != 0;
     s->isPSK = (data[idx] & 0x02) != 0;
+    hasAuthOwner = (data[idx] & SESSION_HAS_AUTH_OWNER) != 0;
     idx++;
 #endif
 #ifdef HAVE_SECURE_RENEGOTIATION
@@ -3571,12 +3582,19 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
     idx += KEYID_SIZE;
 #endif
 #ifndef NO_WOLFSSL_SERVER
-    if (i - idx < SESSION_AUTH_OWNER_SZ) {
-        ret = BUFFER_ERROR;
-        goto end;
+    /* An older version's session has none, and no context trusts its client
+     * auth. What follows it is not part of it. */
+    if (hasAuthOwner) {
+        if (i - idx < SESSION_AUTH_OWNER_SZ) {
+            ret = BUFFER_ERROR;
+            goto end;
+        }
+        XMEMCPY(s->authOwner, data + idx, SESSION_AUTH_OWNER_SZ);
+        idx += SESSION_AUTH_OWNER_SZ;
     }
-    XMEMCPY(s->authOwner, data + idx, SESSION_AUTH_OWNER_SZ);
-    idx += SESSION_AUTH_OWNER_SZ;
+    else {
+        XMEMSET(s->authOwner, 0, SESSION_AUTH_OWNER_SZ);
+    }
 #endif
 
     if (sess != NULL) {

@@ -21638,6 +21638,11 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
         XMEMSET(args, 0, sizeof(ProcPeerCertArgs));
         args->idx = *inOutIdx;
         args->begin = *inOutIdx;
+    #ifndef NO_WOLFSSL_SERVER
+        /* Before any callback, which can change the context. */
+        if (ssl->options.side == WOLFSSL_SERVER_END)
+            wolfssl_local_GetVerifyOwner(ssl, args->authOwner);
+    #endif
         /* A new certificate list; the previous one's CAs are not signers for
          * it. */
         SslWaivedCAsFree(ssl);
@@ -23050,7 +23055,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 ssl->options.havePeerCert = 1;
             #ifndef NO_WOLFSSL_SERVER
                 if (ssl->options.side == WOLFSSL_SERVER_END)
-                    wolfssl_local_RecordAuthOwner(ssl);
+                    wolfssl_local_RecordAuthOwner(ssl, args->authOwner);
             #endif
             #if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_RSA)
                 if (ssl->options.side == WOLFSSL_CLIENT_END &&
@@ -44258,17 +44263,48 @@ void wolfssl_local_SetAuthOwner(WOLFSSL* ssl, const byte* owner)
 #endif
 }
 
-/* Record that the client's certificate was checked under the current context.
- * Without an owner, its sessions do not resume client auth. */
-void wolfssl_local_RecordAuthOwner(WOLFSSL* ssl)
+/* Does the connection verify with a store of its own, whose trust the context
+ * does not stand for? Not when a session ID context is set, as that alone says
+ * who shares sessions. */
+static int AuthTrustIsLocal(const WOLFSSL* ssl)
 {
-    byte owner[SESSION_AUTH_OWNER_SZ];
+#ifdef WOLFSSL_LOCAL_X509_STORE
+    if (ssl->x509_store_pt != NULL) {
+    #ifdef WOLFSSL_SESSION_ID_CTX
+        return ssl->sessionCtxSz == 0;
+    #else
+        return 1;
+    #endif
+    }
+#endif
+    (void)ssl;
+    return 0;
+}
 
-    XMEMSET(owner, 0, sizeof(owner));
-    if (!ssl->options.verifyNone) {
+/* Get the ID of the context that a client certificate is about to be checked
+ * under. All zeros when there is none to name, and then the sessions do not
+ * resume client auth. */
+void wolfssl_local_GetVerifyOwner(WOLFSSL* ssl, byte* owner)
+{
+    XMEMSET(owner, 0, SESSION_AUTH_OWNER_SZ);
+    if (!ssl->options.verifyNone && !AuthTrustIsLocal(ssl)) {
         /* The owner is left all zeros on failure. */
         if (GetCtxAuthOwner(ssl->ctx, ssl->rng, owner) != 0)
             WOLFSSL_MSG("No auth owner, client auth will not be resumed");
+    }
+}
+
+/* Record that the client's certificate was checked. started is what
+ * wolfssl_local_GetVerifyOwner() gave before. A callback can have changed the
+ * context since, and then neither one is the owner. */
+void wolfssl_local_RecordAuthOwner(WOLFSSL* ssl, const byte* started)
+{
+    byte owner[SESSION_AUTH_OWNER_SZ];
+
+    wolfssl_local_GetVerifyOwner(ssl, owner);
+    if (XMEMCMP(owner, started, SESSION_AUTH_OWNER_SZ) != 0) {
+        WOLFSSL_MSG("Context changed while verifying, no auth owner");
+        XMEMSET(owner, 0, sizeof(owner));
     }
     wolfssl_local_SetAuthOwner(ssl, owner);
 }
@@ -44306,6 +44342,8 @@ static int AuthOwnerTrusted(const WOLFSSL* ssl, const byte* owner)
 
     if (XMEMCMP(owner, none, SESSION_AUTH_OWNER_SZ) == 0)
         return 0;
+    if (AuthTrustIsLocal(ssl))
+        return 0;
 #ifdef WOLFSSL_SESSION_ID_CTX
     if (ssl->sessionCtxSz > 0)
         return 1;
@@ -44336,6 +44374,20 @@ WC_MAYBE_UNUSED static int SessionAuthAccepted(const WOLFSSL* ssl,
 }
 
 #if defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET)
+/* The TLS 1.3 check of a record of client auth, from a ticket or a session. */
+static int Tls13AuthAccepted(const WOLFSSL* ssl, int isPSK, int peerAuthOk,
+    const byte* owner)
+{
+    int authRequired = ClientAuthRequired(ssl, isPSK);
+
+#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
+    /* Deferred, so this handshake asks for nothing. */
+    if (ssl->options.verifyPostHandshake)
+        authRequired = 0;
+#endif
+    return SessionAuthAccepted(ssl, authRequired, peerAuthOk, owner);
+}
+
 /* May a TLS 1.3 ticket be resumed given its record of client auth? Changes
  * nothing, as the stateless DTLS 1.3 reply asks too.
  *
@@ -44343,17 +44395,31 @@ WC_MAYBE_UNUSED static int SessionAuthAccepted(const WOLFSSL* ssl,
 int wolfssl_local_TicketAuthAccepted(const WOLFSSL* ssl,
     const InternalTicket* it)
 {
-    int authRequired = ClientAuthRequired(ssl, it->isPSK);
+    return Tls13AuthAccepted(ssl, it->isPSK, it->peerAuthOk, it->authOwner);
+}
 
-#ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-    /* Deferred, so this handshake asks for nothing. */
-    if (ssl->options.verifyPostHandshake)
-        authRequired = 0;
+/* Is the TLS 1.3 session being resumed still acceptable? Asked again after a
+ * callback that can change the context or verify mode.
+ *
+ * returns 1 when it is, 0 otherwise. */
+int wolfssl_local_ResumedAuthAccepted(const WOLFSSL* ssl)
+{
+    const WOLFSSL_SESSION* session = ssl->session;
+
+#ifdef WOLFSSL_SESSION_ID_CTX
+    if (ssl->sessionCtxSz > 0 &&
+            (ssl->sessionCtxSz != session->sessionCtxSz ||
+             XMEMCMP(ssl->sessionCtx, session->sessionCtx,
+                     ssl->sessionCtxSz) != 0)) {
+        return 0;
+    }
 #endif
-    return SessionAuthAccepted(ssl, authRequired, it->peerAuthOk,
-                               it->authOwner);
+    return Tls13AuthAccepted(ssl, session->isPSK, session->peerAuthOk,
+                             session->authOwner);
 }
 #endif
+
+#ifndef NO_TLS
 
 /* May a TLS 1.2 session or ticket be resumed under this connection's context,
  * given the session ID context and client auth it records? Changes nothing, as
@@ -44404,7 +44470,7 @@ int wolfssl_local_SessionAccepted(const WOLFSSL* ssl,
         session->authOwner, sessionCtx, sessionCtxSz);
 }
 
-#if !defined(NO_TLS) && !defined(WOLFSSL_NO_TLS12)
+#ifndef WOLFSSL_NO_TLS12
 /* Check that a TLS 1.2 session found for resumption may be used under this
  * connection's context. When not, drop what it left behind so that a full
  * handshake can follow.
@@ -44442,7 +44508,8 @@ WC_MAYBE_UNUSED static int CheckResumeContext(WOLFSSL* ssl,
 
     return ok;
 }
-#endif /* !NO_TLS && !WOLFSSL_NO_TLS12 */
+#endif /* !WOLFSSL_NO_TLS12 */
+#endif /* !NO_TLS */
 #endif /* !NO_WOLFSSL_SERVER */
 
 #if !defined(NO_WOLFSSL_SERVER) && !defined(NO_TLS)
@@ -49009,15 +49076,27 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 return WOLFSSL_TICKET_RET_REJECT;
             }
         }
-        if (outLen > (int)inLen || outLen < (int)WOLFSSL_INTERNAL_TICKET_LEN) {
+        if (outLen > (int)inLen || outLen < 0) {
             WOLFSSL_MSG("Bad user ticket decrypt len");
             WOLFSSL_ERROR_VERBOSE(BAD_TICKET_KEY_CB_SZ);
             return BAD_TICKET_KEY_CB_SZ;
         }
-        if (((InternalTicket*)et->enc_ticket)->format !=
+        /* An older version's ticket can be shorter, once unpadded. */
+        if (outLen < (int)WOLFSSL_INTERNAL_TICKET_LEN ||
+                ((InternalTicket*)et->enc_ticket)->format !=
                 INTERNAL_TICKET_FORMAT) {
             WOLFSSL_MSG("Ticket has another version's format");
+        #ifdef WOLFSSL_CHECK_MEM_ZERO
+            if (outLen > 0) {
+                wc_MemZero_Add("Rejected ticket", et->enc_ticket,
+                    (word32)outLen);
+            }
+        #endif
             ForceZero(et->enc_ticket, (word32)outLen);
+        #ifdef WOLFSSL_CHECK_MEM_ZERO
+            if (outLen > 0)
+                wc_MemZero_Check(et->enc_ticket, (word32)outLen);
+        #endif
             return WOLFSSL_TICKET_RET_REJECT;
         }
         *it = (InternalTicket*)et->enc_ticket;
