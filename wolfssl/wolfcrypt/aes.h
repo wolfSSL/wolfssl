@@ -330,9 +330,13 @@ enum {
 
     KEYWRAP_BLOCK_SIZE  = 8,
 
-    GCM_NONCE_MAX_SZ = 16, /* wolfCrypt's maximum nonce size allowed. */
+    /* IV sizes that wc_AesGcmSetIV() and wc_AesGcmSetExtIV() accept (8, 12
+     * or 16). The software implementations of wc_AesGcmEncrypt(),
+     * wc_AesGcmDecrypt() and wc_AesGcmInit() accept any non-zero IV size;
+     * FIPS builds and platform backends may impose additional restrictions. */
+    GCM_NONCE_MAX_SZ = 16, /* largest IV for wc_AesGcmSetIV/SetExtIV */
     GCM_NONCE_MID_SZ = 12, /* The default nonce size for AES-GCM. */
-    GCM_NONCE_MIN_SZ = 8,  /* wolfCrypt's minimum nonce size allowed. */
+    GCM_NONCE_MIN_SZ = 8,  /* smallest IV for wc_AesGcmSetIV/SetExtIV */
     CCM_NONCE_MIN_SZ = 7,
     CCM_NONCE_MAX_SZ = 13,
     CTR_SZ   = 4,
