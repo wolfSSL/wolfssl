@@ -11099,11 +11099,10 @@ typedef word32 GcmImWord;
 /* Load GCM_IM_OCTETS octets as a big-endian word. */
 static WC_INLINE GcmImWord GcmImLoad(const byte* p)
 {
-    GcmImWord v;
+    GcmImWord v = 0;
 #ifdef WOLFSSL_WIDE_BYTE
     /* One octet per byte cell: assemble the word from the octets. */
     int i;
-    v = 0;
     for (i = 0; i < GCM_IM_OCTETS; i++) {
         v = (GcmImWord)((v << 8) | WC_OCTET(p[i]));
     }
