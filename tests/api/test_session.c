@@ -3594,6 +3594,186 @@ int test_wolfSSL_client_cache_id_overwrite(void)
     return EXPECT_RESULT();
 }
 
+/* A client session under the ID of another cached session must not get that
+ * session's certificate chain or ex_data. */
+int test_wolfSSL_client_cache_id_peer_state(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_SESSION_CACHE) && !defined(NO_TLS) && \
+    !defined(WOLFSSL_NO_TLS12) && \
+    (defined(SESSION_CERTS) || defined(HAVE_EX_DATA)) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL* ssl_c2 = NULL;
+    WOLFSSL* ssl_s2 = NULL;
+    struct test_memio_ctx test_ctx;
+#ifdef HAVE_EX_DATA
+    int tagA = 0;
+#endif
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+
+    if (EXPECT_SUCCESS()) {
+        /* The second handshake evicts the first from a one entry cache. */
+        ExpectIntEQ(AddSessionToCache(ctx_c, ssl_c->session,
+            ssl_c->session->sessionID, ID_LEN, NULL, WOLFSSL_CLIENT_END, 0,
+            NULL), 0);
+    #ifdef HAVE_EX_DATA
+        ExpectIntEQ(wolfSSL_SESSION_set_ex_data(ssl_c->session, 0, &tagA),
+            WOLFSSL_SUCCESS);
+    #endif
+        /* Adding the same session again keeps what the entry has. */
+    #ifdef SESSION_CERTS
+        ExpectIntGT(ssl_c->session->chain.count, 0);
+        ssl_c->session->chain.count = 0;
+    #endif
+        ExpectIntEQ(AddSessionToCache(ctx_c, ssl_c->session,
+            ssl_c->session->sessionID, ID_LEN, NULL, WOLFSSL_CLIENT_END, 0,
+            NULL), 0);
+    #ifdef SESSION_CERTS
+        ExpectIntGT(ssl_c->session->chain.count, 0);
+    #endif
+    #ifdef HAVE_EX_DATA_CRYPTO
+        ExpectPtrEq(wolfSSL_SESSION_get_ex_data(ssl_c->session, 0), &tagA);
+    #endif
+
+        /* The second session's server names the ID of the first. */
+        XMEMCPY(ssl_c2->session->sessionID, ssl_c->session->sessionID, ID_LEN);
+        ssl_c2->session->sessionIDSz = ID_LEN;
+    #ifdef SESSION_CERTS
+        ssl_c2->session->chain.count = 0;
+    #endif
+        ExpectIntEQ(AddSessionToCache(ctx_c, ssl_c2->session,
+            ssl_c2->session->sessionID, ID_LEN, NULL, WOLFSSL_CLIENT_END, 0,
+            NULL), 0);
+    #ifdef SESSION_CERTS
+        ExpectIntEQ(ssl_c2->session->chain.count, 0);
+    #endif
+    #ifdef HAVE_EX_DATA
+        ExpectNull(wolfSSL_SESSION_get_ex_data(ssl_c2->session, 0));
+    #endif
+    }
+
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if !defined(NO_SESSION_CACHE) && !defined(NO_CLIENT_CACHE) && \
+    !defined(MICRO_SESSION_CACHE) && !defined(NO_TLS) && \
+    defined(WOLFSSL_TLS13) && defined(HAVE_SESSION_TICKET) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && \
+    defined(HAVE_EX_DATA_CRYPTO) && defined(OPENSSL_EXTRA) && \
+    defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER)
+#define TEST_CLIENT_CACHE_TLS13_EX_DATA
+static int test_client_cache_ex_tag;
+static int test_client_cache_ex_frees;
+
+static void test_client_cache_ex_free(void* p, void* ptr, CRYPTO_EX_DATA* a,
+        int idx, long argValue, void* arg)
+{
+    (void)p;
+    (void)ptr;
+    (void)argValue;
+    (void)arg;
+    if (CRYPTO_get_ex_data(a, idx) == &test_client_cache_ex_tag)
+        test_client_cache_ex_frees++;
+}
+#endif
+
+/* A resumed TLS 1.3 session has a new secret under the old ID until the next
+ * ticket. Caching it then must not free ex_data that it still has. */
+int test_wolfSSL_client_cache_tls13_ex_data(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_CLIENT_CACHE_TLS13_EX_DATA
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLFSSL* ssl_c2 = NULL;
+    WOLFSSL* ssl_s2 = NULL;
+    WOLFSSL_SESSION* sess = NULL;
+    void* kept = NULL;
+    struct test_memio_ctx test_ctx;
+    byte msg[1] = { 0x41 };
+    CRYPTO_EX_cb_ctx* saved = crypto_ex_cb_ctx_session;
+
+    /* Callbacks go by their place in the list, so the first has index 0. */
+    crypto_ex_cb_ctx_session = NULL;
+    test_client_cache_ex_frees = 0;
+    (void)SSL_SESSION_get_ex_new_index(0, NULL, NULL, NULL,
+        test_client_cache_ex_free);
+    ExpectNotNull(crypto_ex_cb_ctx_session);
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(wolfSSL_SESSION_set_ex_data(ssl_c->session, 0,
+            &test_client_cache_ex_tag), WOLFSSL_SUCCESS);
+    }
+    /* Reading brings in the ticket, which caches the session. */
+    ExpectIntEQ(wolfSSL_write(ssl_s, msg, sizeof(msg)), sizeof(msg));
+    ExpectIntEQ(wolfSSL_read(ssl_c, msg, sizeof(msg)), sizeof(msg));
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c2, &ssl_s2,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c2, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c2, ssl_s2, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_session_reused(ssl_c2), 1);
+    if (EXPECT_SUCCESS()) {
+        ExpectBufEQ(ssl_c2->session->sessionID, ssl_c->session->sessionID,
+            ID_LEN);
+        ExpectBufNE(ssl_c2->session->masterSecret,
+            ssl_c->session->masterSecret, SECRET_LEN);
+    }
+
+    if (ssl_c2 != NULL) {
+        ExpectIntEQ(wolfSSL_CTX_add_session(ctx_c, ssl_c2->session),
+            WOLFSSL_SUCCESS);
+        /* Kept or freed, but not both. */
+        kept = wolfSSL_SESSION_get_ex_data(ssl_c2->session, 0);
+        ExpectIntEQ(test_client_cache_ex_frees, kept == NULL);
+        if (kept != NULL)
+            ExpectPtrEq(kept, &test_client_cache_ex_tag);
+        ExpectIntEQ(wolfSSL_SSL_CTX_remove_session(ctx_c, ssl_c2->session), 1);
+    }
+    wolfSSL_free(ssl_c2);
+    wolfSSL_free(ssl_c);
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_s2);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    ExpectIntEQ(test_client_cache_ex_frees, 1);
+
+    crypto_ex_cb_free(crypto_ex_cb_ctx_session);
+    crypto_ex_cb_ctx_session = saved;
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_client_cache_set1_id(void)
 {
     EXPECT_DECLS;

@@ -2126,6 +2126,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     int row;
     int i;
     int overwrite = 0;
+    int sameSession = 0;
     word32 cacheGen = 0;
     (void)ctx;
     (void)sessionIndex;
@@ -2259,8 +2260,15 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     cacheSession = &sessRow->Sessions[idx];
 #endif
 
-#ifdef HAVE_EX_DATA_CRYPTO
+    /* A client's peer picks the ID, so there the secret has to match too. */
     if (overwrite) {
+        sameSession = (side == WOLFSSL_SERVER_END) ||
+            (ConstantCompare(cacheSession->masterSecret,
+                addSession->masterSecret, SECRET_LEN) == 0);
+    }
+
+#ifdef HAVE_EX_DATA_CRYPTO
+    if (sameSession) {
         /* Figure out who owns the ex_data */
         if (cacheSession->ownExData) {
             /* Prioritize cacheSession copy */
@@ -2270,6 +2278,12 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
         /* else will be copied in wolfSSL_DupSession call */
     }
     else if (cacheSession->ownExData) {
+        /* What a session loaded from this entry still points at stays. */
+        for (i = 0; overwrite && i < MAX_EX_DATA; i++) {
+            if (cacheSession->ex_data.ex_data[i] ==
+                    addSession->ex_data.ex_data[i])
+                cacheSession->ex_data.ex_data[i] = NULL;
+        }
         crypto_ex_cb_free_data(cacheSession, crypto_ex_cb_ctx_session,
                                &cacheSession->ex_data);
         cacheSession->ownExData = 0;
@@ -2283,7 +2297,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
     cacheSession->cacheRow = row;
     /* Only a re-add of the same session keeps existing references to this
      * entry valid; any other write, same session ID or not, invalidates them. */
-    if (!overwrite || ConstantCompare(cacheSession->masterSecret,
+    if (!sameSession || ConstantCompare(cacheSession->masterSecret,
             addSession->masterSecret, SECRET_LEN) != 0)
         cacheSession->cacheGen = ++sessRow->cacheGen;
     cacheGen = cacheSession->cacheGen;
@@ -2321,7 +2335,7 @@ int AddSessionToCache(WOLFSSL_CTX* ctx, WOLFSSL_SESSION* addSession,
 #endif /* WOLFSSL_TLS13 && WOLFSSL_TICKET_NONCE_MALLOC && FIPS_VERSION_GE(5,3)*/
 #endif
 #ifdef SESSION_CERTS
-    if (overwrite &&
+    if (sameSession &&
             addSession->chain.count == 0 &&
             cacheSession->chain.count > 0) {
         /* Copy in the certs from the session */
