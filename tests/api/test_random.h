@@ -57,6 +57,7 @@ int test_wc_RNG_CtrDrbgDecisionCoverage(void);
 int test_wc_RNG_HealthTest_CTR_CAVP(void);
 int test_wc_Entropy_Get(void);
 int test_wc_RNG_Fork(void);
+int test_wc_RNG_ForkSamePid(void);
 
 #define TEST_RANDOM_DECLS                                           \
     TEST_DECL_GROUP("random", test_wc_InitRng),                     \
@@ -91,6 +92,7 @@ int test_wc_RNG_Fork(void);
     TEST_DECL_GROUP("random", test_wc_RNG_CtrDrbg_FailureState),     \
     TEST_DECL_GROUP("random", test_wc_RNG_CtrDrbg_HealthTestFaults), \
     TEST_DECL_GROUP("random", test_wc_RNG_CtrDrbgDecisionCoverage),  \
-    TEST_DECL_GROUP("random", test_wc_RNG_HealthTest_CTR_CAVP)
+    TEST_DECL_GROUP("random", test_wc_RNG_HealthTest_CTR_CAVP),       \
+    TEST_DECL_GROUP("random", test_wc_RNG_ForkSamePid)
 
 #endif /* WOLFCRYPT_TEST_RANDOM_H */

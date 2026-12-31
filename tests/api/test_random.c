@@ -3355,3 +3355,77 @@ int test_wc_RNG_HealthTest_CTR_CAVP(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(TEST_WC_RNG_FORK) && defined(WC_RNG_LOCK_ATFORK) && \
+    defined(WC_RNG_HAVE_ENTROPY_EPOCH)
+#define TEST_WC_RNG_FORK_SAME_PID
+/* Fork with an instance made with flags, and have the child take the pid the
+ * instance was seeded under. */
+static int test_wc_RNG_ForkSamePid_run(word32 flags)
+{
+    EXPECT_DECLS;
+    WC_RNG rng;
+    byte parent[32];
+    byte child[32];
+    int fds[2] = { -1, -1 };
+    int piped;
+    pid_t pid = -1;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(parent, 0, sizeof(parent));
+    XMEMSET(child, 0, sizeof(child));
+
+    ExpectIntEQ(wc_InitRng_ex2(&rng, HEAP_HINT, INVALID_DEVID, flags), 0);
+    ExpectIntEQ(wc_RNG_GenerateBlock(&rng, parent, sizeof(parent)), 0);
+
+    piped = EXPECT_SUCCESS() && (pipe(fds) == 0);
+    ExpectIntEQ(piped, 1);
+    if (piped)
+        pid = fork();
+    ExpectIntGE(pid, 0);
+    if (pid == 0) {
+        int ok;
+
+        rng.pid = getpid();
+        ok = (wc_RNG_GenerateBlock(&rng, child, sizeof(child)) == 0) &&
+            (write(fds[1], child, sizeof(child)) == (ssize_t)sizeof(child));
+
+        /* Wait to be killed: exiting would have valgrind report the parent's
+         * allocations as leaks. */
+        if (ok) {
+            for (;;)
+                pause();
+        }
+        _exit(1);
+    }
+    if (pid > 0) {
+        ExpectIntEQ(wc_RNG_GenerateBlock(&rng, parent, sizeof(parent)), 0);
+        close(fds[1]);
+        ExpectIntEQ(read(fds[0], child, sizeof(child)), (int)sizeof(child));
+        close(fds[0]);
+        DoExpectIntEQ(kill(pid, SIGKILL), 0);
+        DoExpectIntEQ(waitpid(pid, NULL, 0), pid);
+        ExpectBufNE(parent, child, sizeof(parent));
+    }
+    else if (piped) {
+        close(fds[0]);
+        close(fds[1]);
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A forked child that has the pid the instance was seeded under must not
+ * repeat the parent's output either, with or without the automatic lock. */
+int test_wc_RNG_ForkSamePid(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_WC_RNG_FORK_SAME_PID
+    ExpectIntEQ(test_wc_RNG_ForkSamePid_run(0), TEST_SUCCESS);
+    ExpectIntEQ(test_wc_RNG_ForkSamePid_run(WC_RNG_INIT_FLAG_NO_AUTO_LOCK),
+        TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}

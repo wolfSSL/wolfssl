@@ -1245,6 +1245,35 @@ int test_wc_PKCS12_PBKDF_ex_sha512_256(void)
     return EXPECT_RESULT();
 }
 
+/* A hash whose block is larger than the largest the KDF has room for is
+ * refused. SHAKE128 has such a block, and a digest short enough to pass. */
+int test_wc_PKCS12_PBKDF_ex_shake128(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_PKCS12) && !defined(NO_PWDBASED) && defined(WOLFSSL_SHA3) && \
+    defined(WOLFSSL_SHAKE128) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST) && (WC_MAX_BLOCK_SIZE < WC_SHA3_128_BLOCK_SIZE)
+    static const byte passwd[] = {
+        0x00, 0x73, 0x00, 0x6d, 0x00, 0x65, 0x00, 0x67,
+        0x00, 0x00
+    };
+    static const byte salt[] = {
+        0x0a, 0x58, 0xCF, 0x64, 0x53, 0x0d, 0x82, 0x3f
+    };
+    /* More than one digest, so that a second block is worked out. */
+    byte derived[48];
+
+    XMEMSET(derived, 0, sizeof(derived));
+    ExpectIntEQ(wc_PKCS12_PBKDF_ex(derived, passwd, (int)sizeof(passwd),
+        salt, (int)sizeof(salt), 1, (int)sizeof(derived),
+        WC_HASH_TYPE_SHAKE128, 1, NULL), WC_NO_ERR_TRACE(HASH_TYPE_E));
+    ExpectIntEQ(wc_PKCS12_PBKDF(derived, passwd, (int)sizeof(passwd),
+        salt, (int)sizeof(salt), 1, (int)sizeof(derived),
+        WC_HASH_TYPE_SHAKE128, 1), WC_NO_ERR_TRACE(HASH_TYPE_E));
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * MC/DC decision coverage for the PKCS#12 container API
  * (wolfcrypt/src/pkcs12.c). The pkcs12 group's other tests are almost all

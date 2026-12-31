@@ -506,6 +506,9 @@ int wc_PKCS12_PBKDF_ex(byte* output, const byte* passwd, int passLen,
     if (ret == 0)
         return BAD_STATE_E;
     v = (word32)ret;
+    /* B and the sum it is added into hold one block of WC_MAX_BLOCK_SIZE. */
+    if (v > (word32)WC_MAX_BLOCK_SIZE)
+        return HASH_TYPE_E;
     /* the block size must not be mistaken for a result when kLen is 0 and the
      * derivation loop below never runs */
     ret = 0;
@@ -757,6 +760,9 @@ int wc_PKCS12_PBKDF_ex(byte* output, const byte* passwd, int passLen,
     if (ret == 0)
         return BAD_STATE_E;
     v = (word32)ret;
+    /* B holds one block of WC_MAX_BLOCK_SIZE. */
+    if (v > (word32)WC_MAX_BLOCK_SIZE)
+        return HASH_TYPE_E;
 
     /* RFC 7292 B.2 step 2: S = salt repeated to ceil(saltLen/v)*v bytes */
     sLen = v * (((word32)saltLen + v - 1) / v);

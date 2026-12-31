@@ -46,6 +46,9 @@
     through taking or releasing a lock; POSIX does not allow fork() from a
     signal handler with handlers like these anyway.  Values stay safe either
     way, with or without the handlers: the child reseeds on its pid change.
+    In a build with the entropy epoch (WC_RNG_HAVE_ENTROPY_EPOCH), the
+    handlers also make the child reseed when its pid is one the instance was
+    seeded under before, as after the seeding process has exited.
 
     Builds without the handlers, macOS among them, leave a forked child only
     exec(): a child that calls the RNG instead blocks for good if any thread

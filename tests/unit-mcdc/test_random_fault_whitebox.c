@@ -1808,6 +1808,36 @@ static int wb_invalidation_faults(void)
 }
 #endif
 
+#if !defined(WC_NO_RNG) && defined(WC_RNG_LOCK_ATFORK) && \
+    defined(WC_RNG_HAVE_ENTROPY_EPOCH)
+#include <sys/wait.h>
+#include <unistd.h>
+#define WB_RNG_FIRST_CALL_FORK
+/* An instance without the automatic lock is the first call of the process. The
+ * entropy epoch of a forked child still moves on. */
+static int wb_first_call_fork(void)
+{
+    WC_RNG rng;
+    wc_RNG_entropy_epoch_t epoch;
+    pid_t pid;
+    int status = -1;
+
+    if (wc_InitRng_ex2(&rng, NULL, INVALID_DEVID,
+            WC_RNG_INIT_FLAG_NO_AUTO_LOCK) != 0)
+        return 1;
+    epoch = wc_RNG_get_global_entropy_epoch();
+    pid = fork();
+    if (pid == 0)
+        _exit(wc_RNG_get_global_entropy_epoch() == epoch);
+    if (pid > 0) {
+        if (waitpid(pid, &status, 0) != pid)
+            status = -1;
+    }
+    (void)wc_FreeRng(&rng);
+    return status != 0;
+}
+#endif
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -1815,6 +1845,12 @@ int main(void)
 #ifdef WC_NO_RNG
     printf("  WC_NO_RNG defined; nothing to exercise\n");
 #else
+#ifdef WB_RNG_FIRST_CALL_FORK
+    if (wb_first_call_fork()) {
+        printf("fork after the first call: done (with failures)\n");
+        return 0;
+    }
+#endif
 #ifdef WB_RNG_CAS_FAULT
 #if defined(WC_RNG_HAVE_ENTROPY_EPOCH) && defined(WC_RNG_HAVE_RBGC) && \
     !defined(WC_RNG_RBGC_STRATUM_IMMUTABLE) && !defined(CUSTOM_RAND_GENERATE_BLOCK)
