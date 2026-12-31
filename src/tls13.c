@@ -5981,7 +5981,6 @@ int SendTls13ClientHello(WOLFSSL* ssl)
                     args->length - bindersSz, client_hello, &bindersSz);
                 if (ret < 0)
                     return ret;
-                ret = 0;
             }
         }
 #endif
