@@ -319,6 +319,7 @@
 #include <tests/api/test_evp_pkey.h>
 #include <tests/api/test_certman.h>
 #include <tests/api/test_idevid.h>
+#include <tests/api/test_sniffer.h>
 #include <tests/api/test_tls13.h>
 #include <tests/api/test_tls13_bounds.h>
 #include <tests/api/test_tls13_features.h>
@@ -48603,9 +48604,8 @@ static int SnifferTestData(word16 cliPort, word32 seq, int toServer,
 
 #define SNIFFER_TEST_RSA_SZ 256    /* server_key_der_2048 modulus size */
 
-/* An application_data record that was not decrypted must not be sized by the
- * last record that was. The client turns decryption back off with a
- * ServerHello of its own that reads as a TLS 1.3 HelloRetryRequest. */
+/* A ServerHello from the client that reads as a TLS 1.3 HelloRetryRequest
+ * would turn decryption back off. It is refused and the session ends. */
 static int test_sniffer_plaintext_app_data(void)
 {
     EXPECT_DECLS;
@@ -48630,8 +48630,6 @@ static int test_sniffer_plaintext_app_data(void)
         0x00, 0x06,
         0x00, 0x2b, 0x00, 0x02, 0x03, 0x04
     };
-    /* one byte of application data, not encrypted */
-    static const byte appData[] = { 0x17, 0x03, 0x03, 0x00, 0x01, 0x41 };
     char   err[WOLFSSL_MAX_ERROR_SZ];
     byte   pms[SECRET_LEN];
     byte   ms[SECRET_LEN];
@@ -48715,12 +48713,8 @@ static int test_sniffer_plaintext_app_data(void)
     seq += (word32)sizeof(cke);
     ExpectIntEQ(SnifferTestData(40031, seq, 1, ccs, (int)sizeof(ccs), err), 0);
     seq += (word32)sizeof(ccs);
-    ExpectIntEQ(SnifferTestData(40031, seq, 1, enc, (int)sizeof(enc), err), 0);
-    seq += (word32)sizeof(enc);
-
-    /* Its one byte of data is the last byte of the packet. */
-    ExpectIntEQ(SnifferTestData(40031, seq, 1, appData, (int)sizeof(appData),
-        err), WOLFSSL_SNIFFER_FATAL_ERROR);
+    ExpectIntEQ(SnifferTestData(40031, seq, 1, enc, (int)sizeof(enc), err),
+        WOLFSSL_SNIFFER_FATAL_ERROR);
 
     ssl_FreeSniffer();
     wc_AesFree(&aes);
@@ -51057,6 +51051,7 @@ TEST_CASE testCases[] = {
 #endif
     TEST_DECL(test_sniffer_finished_after_release),
 #endif
+    TEST_SNIFFER_DECLS,
 
     /* This test needs to stay at the end to clean up any caches allocated. */
     TEST_DECL(test_wolfSSL_Cleanup)
