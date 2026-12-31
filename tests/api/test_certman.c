@@ -4895,6 +4895,163 @@ int test_wolfSSL_CRL_unknown_critical_entry_ext(void)
     return EXPECT_RESULT();
 }
 
+/* Malformed CRL entry extensions in a correctly signed CRL must fail the load
+ * and not hide an unknown critical extension (RFC 5280 Section 5.3). */
+int test_wolfSSL_CRL_malformed_entry_ext(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CERT_GEN) && defined(HAVE_CRL) && !defined(NO_RSA) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM) && \
+    !defined(NO_ASN) && defined(OPENSSL_EXTRA) && !defined(NO_SHA256)
+    enum { ENTRY_EXTS_SZ = 14 };
+    /* Extensions wc_MakeCRL_ex() encodes for reason code 1. The others are
+     * the same size so that they can replace it in the CRL body. */
+    static const byte reasonExts[ENTRY_EXTS_SZ] = {
+        0x30, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x55, 0x1d, 0x15,
+        0x04, 0x03, 0x0a, 0x01, 0x01
+    };
+    static const struct {
+        byte exts[ENTRY_EXTS_SZ];
+        int  ret;
+    } crls[] = {
+        /* Recognized reason code. */
+        { { 0x30, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x55, 0x1d, 0x15,
+            0x04, 0x03, 0x0a, 0x01, 0x01 }, WOLFSSL_SUCCESS },
+        /* Unknown, not critical. */
+        { { 0x30, 0x0c, 0x30, 0x0a, 0x06, 0x06, 0x2a, 0x03, 0x04, 0x05, 0x06,
+            0x07, 0x04, 0x00 }, WOLFSSL_SUCCESS },
+        /* Unknown critical. The original ASN.1 code reports every bad entry
+         * as a parse error. */
+        { { 0x30, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x2a, 0x03, 0x04,
+            0x01, 0x01, 0xff, 0x04, 0x00 },
+#ifdef WOLFSSL_ASN_TEMPLATE
+          WC_NO_ERR_TRACE(ASN_CRIT_EXT_E) },
+#else
+          WC_NO_ERR_TRACE(ASN_PARSE_E) },
+#endif
+        /* NULL, then unknown critical. */
+        { { 0x30, 0x0c, 0x05, 0x00, 0x30, 0x08, 0x06, 0x01, 0x2a,
+            0x01, 0x01, 0xff, 0x04, 0x00 }, WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        /* NULL between the OID and the critical BOOLEAN. */
+        { { 0x30, 0x0c, 0x30, 0x0a, 0x06, 0x01, 0x2a, 0x05, 0x00,
+            0x01, 0x01, 0xff, 0x04, 0x00 }, WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        /* Extensions in a SET instead of a SEQUENCE. */
+        { { 0x31, 0x0c, 0x30, 0x0a, 0x06, 0x03, 0x2a, 0x03, 0x04,
+            0x01, 0x01, 0xff, 0x04, 0x00 }, WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        /* Empty extensions followed by a second extensions SEQUENCE. */
+        { { 0x30, 0x00, 0x30, 0x0a, 0x30, 0x08, 0x06, 0x01, 0x2a,
+            0x01, 0x01, 0xff, 0x04, 0x00 }, WC_NO_ERR_TRACE(ASN_PARSE_E) }
+    };
+    const byte thisUpdate[] = "260101000000Z";  /* Jan 1, 2026 */
+    const byte nextUpdate[] = "350101000000Z";  /* Jan 1, 2035 */
+    const byte crlNum[] = { 0x05 };
+    byte certBuf[4096];
+    byte keyBuf[4096];
+    byte issuerDer[512];
+    byte tbs[1024];
+    byte der[2048];
+    byte* issuerPtr = issuerDer;
+    const unsigned char* p = NULL;
+    int certSz = 0;
+    int keySz = 0;
+    int issuerDerSz = 0;
+    int tbsSz = 0;
+    int derSz = 0;
+    int extsIdx = 0;
+    int rngInit = 0;
+    int rsaKeyInit = 0;
+    int i;
+    word32 idx = 0;
+    XFILE f = XBADFILE;
+    WC_RNG rng;
+    RsaKey rsaKey;
+    RevokedCert rc;
+    WOLFSSL_X509* ca = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+
+    ExpectTrue((f = XFOPEN("./certs/ca-cert.der", "rb")) != XBADFILE);
+    if (f != XBADFILE) {
+        ExpectIntGT(certSz = (int)XFREAD(certBuf, 1, sizeof(certBuf), f), 0);
+        XFCLOSE(f);
+        f = XBADFILE;
+    }
+    ExpectTrue((f = XFOPEN("./certs/ca-key.der", "rb")) != XBADFILE);
+    if (f != XBADFILE) {
+        ExpectIntGT(keySz = (int)XFREAD(keyBuf, 1, sizeof(keyBuf), f), 0);
+        XFCLOSE(f);
+        f = XBADFILE;
+    }
+
+    p = certBuf;
+    ExpectNotNull(ca = wolfSSL_d2i_X509(NULL, &p, certSz));
+    ExpectIntGT(issuerDerSz = wolfSSL_i2d_X509_NAME(
+        wolfSSL_X509_get_subject_name(ca), NULL), 0);
+    ExpectIntLE(issuerDerSz, (int)sizeof(issuerDer));
+    if (EXPECT_SUCCESS()) {
+        ExpectIntGT(wolfSSL_i2d_X509_NAME(wolfSSL_X509_get_subject_name(ca),
+            &issuerPtr), 0);
+    }
+
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    if (EXPECT_SUCCESS()) {
+        rngInit = 1;
+    }
+    ExpectIntEQ(wc_InitRsaKey(&rsaKey, NULL), 0);
+    if (EXPECT_SUCCESS()) {
+        rsaKeyInit = 1;
+    }
+    ExpectIntEQ(wc_RsaPrivateKeyDecode(keyBuf, &idx, &rsaKey, (word32)keySz),
+        0);
+
+    XMEMSET(&rc, 0, sizeof(rc));
+    rc.serialNumber[0] = 0x42;
+    rc.serialSz = 1;
+    XMEMCPY(rc.revDate, thisUpdate, sizeof(thisUpdate) - 1);
+    rc.revDateFormat = ASN_UTC_TIME;
+    rc.reasonCode = 1;
+    ExpectIntGT(tbsSz = wc_MakeCRL_ex(issuerDer, (word32)issuerDerSz,
+        thisUpdate, ASN_UTC_TIME, nextUpdate, ASN_UTC_TIME, &rc, crlNum,
+        (word32)sizeof(crlNum), CTC_SHA256wRSA, 2, tbs, (word32)sizeof(tbs)),
+        0);
+
+    /* Find the entry extensions to replace. */
+    while (extsIdx + ENTRY_EXTS_SZ <= tbsSz &&
+            XMEMCMP(tbs + extsIdx, reasonExts, ENTRY_EXTS_SZ) != 0) {
+        extsIdx++;
+    }
+    ExpectIntLE(extsIdx + ENTRY_EXTS_SZ, tbsSz);
+
+    for (i = 0; EXPECT_SUCCESS() && i < (int)(sizeof(crls) / sizeof(*crls));
+            i++) {
+        XMEMCPY(tbs + extsIdx, crls[i].exts, ENTRY_EXTS_SZ);
+        ExpectIntGT(derSz = wc_SignCRL_ex(tbs, tbsSz, CTC_SHA256wRSA, der,
+            (word32)sizeof(der), &rsaKey, NULL, &rng), 0);
+
+        ExpectNotNull(cm = wolfSSL_CertManagerNew());
+        ExpectIntEQ(wolfSSL_CertManagerLoadCABuffer(cm, certBuf, certSz,
+            WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, der, derSz,
+            WOLFSSL_FILETYPE_ASN1), crls[i].ret);
+        wolfSSL_CertManagerFree(cm);
+        cm = NULL;
+        if (EXPECT_FAIL()) {
+            printf("    (failed with CRL %d)\n", i);
+        }
+    }
+
+    wolfSSL_X509_free(ca);
+    if (rsaKeyInit) {
+        wc_FreeRsaKey(&rsaKey);
+    }
+    if (rngInit) {
+        wc_FreeRng(&rng);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 #if !defined(NO_CERTS) && defined(HAVE_CRL) && !defined(NO_RSA) && \
     !defined(NO_FILESYSTEM) && defined(WC_ASN_UNKNOWN_EXT_CB)
 /* Counter context plus the OID we observed on the unknown extension. */

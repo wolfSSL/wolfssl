@@ -43,6 +43,7 @@ int test_DecodeCertExtensions_certpol_trailing_junk(void);
 int test_DecodeCertExtensions_empty_certpol_trailing(void);
 int test_DecodeExtensions_der_boolean(void);
 int test_ParseCRLEntryExtensions_der_boolean(void);
+int test_ParseCRLEntryExtensions_malformed(void);
 int test_wc_PemToDer_trusted_cert(void);
 int test_wc_PemPubKeyToDer(void);
 int test_wc_PemCertToDer(void);
@@ -126,6 +127,7 @@ int test_wc_MakeCRL_ex2(void);
     TEST_DECL_GROUP("asn", test_DecodeCertExtensions_empty_certpol_trailing), \
     TEST_DECL_GROUP("asn", test_DecodeExtensions_der_boolean),      \
     TEST_DECL_GROUP("asn", test_ParseCRLEntryExtensions_der_boolean), \
+    TEST_DECL_GROUP("asn", test_ParseCRLEntryExtensions_malformed), \
     TEST_DECL_GROUP("asn", test_wc_PemToDer_trusted_cert), \
     TEST_DECL_GROUP("asn", test_wc_PemPubKeyToDer),                 \
     TEST_DECL_GROUP("asn", test_wc_PemCertToDer),                   \
