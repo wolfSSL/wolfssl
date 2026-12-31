@@ -122,6 +122,43 @@ int test_wc_Md5Copy(void)
         "\xe9\x80\x09\x98\xec\xf8\x42\x7e",
         "\x90\x01\x50\x98\x3c\xd2\x4f\xb0"
         "\xd6\x96\x3f\x7d\x28\xe1\x7f\x72");
+#ifdef DIGEST_GENERIC_COPY
+    DIGEST_SELF_COPY_TEST(wc_Md5, Md5, MD5,
+        "\x90\x01\x50\x98\x3c\xd2\x4f\xb0"
+        "\xd6\x96\x3f\x7d\x28\xe1\x7f\x72");
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+/* Test that wc_Md5Free() wipes the context, including a partial input block
+ * that never reached wc_Md5Final(). */
+int test_wc_Md5Free(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_MD5) && !defined(WOLFSSL_TI_HASH) && \
+    (!defined(WOLFSSL_IMX6_CAAM) || defined(WOLFSSL_QNX_CAAM))
+    wc_Md5 md5;
+    const byte* p = (const byte*)&md5;
+    byte bits;
+    word32 i;
+
+    XMEMSET(&md5, 0, sizeof(md5));
+
+    ExpectIntEQ(wc_InitMd5(&md5), 0);
+    ExpectIntEQ(wc_Md5Update(&md5, (const byte*)"secret", 6), 0);
+    for (bits = 0, i = 0; i < (word32)sizeof(md5); i++)
+        bits |= p[i];
+    ExpectIntNE(bits, 0);
+
+    wc_Md5Free(&md5);
+    for (bits = 0, i = 0; i < (word32)sizeof(md5); i++)
+        bits |= p[i];
+    ExpectIntEQ(bits, 0);
+
+    /* Freeing again, or freeing NULL, must be safe. */
+    wc_Md5Free(&md5);
+    wc_Md5Free(NULL);
 #endif
     return EXPECT_RESULT();
 }
