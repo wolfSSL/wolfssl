@@ -2852,44 +2852,89 @@ int ProcessBuffer(WOLFSSL_CTX* ctx, const unsigned char* buff, long sz,
 #if defined(WOLFSSL_WPAS) && defined(HAVE_CRL)
 /* Try to parse data as a PEM CRL.
  *
- * @param [in]  ctx       SSL context object.
- * @param [in]  buff      Buffer containing potential CRL in PEM format.
- * @param [in]  sz        Amount of data in buffer remaining.
- * @param [out] consumed  Number of bytes in buffer was the CRL.
+ * @param [in, out] cm        Certificate manager to load CRL into. NULL when
+ *                            only stepping over the CRL.
+ * @param [in]      heap      Dynamic memory allocation hint.
+ * @param [in]      buff      Buffer containing potential CRL in PEM format.
+ * @param [in]      sz        Amount of data in buffer remaining.
+ * @param [out]     consumed  Number of bytes to step over to find the next CRL.
  * @return  0 on success.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ * @return  ASN_NO_PEM_HEADER when there is no CRL.
+ * @return  Other negative value when the CRL was not decoded or not accepted.
  */
-static int ProcessChainBufferCRL(WOLFSSL_CTX* ctx, const unsigned char* buff,
-    long sz, long* consumed)
+static int ProcessChainBufferCRL(WOLFSSL_CERT_MANAGER* cm, void* heap,
+    const unsigned char* buff, long sz, long* consumed)
 {
-    int        ret = 0;
-    DerBuffer* der = NULL;
+    int         ret;
+    long        i = 0;
+    const char* header = NULL;
+    const char* crl;
+    DerBuffer*  der = NULL;
     WC_DECLARE_VAR(info, EncryptedInfo, 1, 0);
 
     WOLFSSL_MSG("Trying a CRL");
 
-    /* A PEM CRL has no Proc-Type header, so the encryption information must
-     * start zeroed or PemToDer() acts on a stale encrypted-key flag. */
-    WC_CALLOC_VAR_EX(info, EncryptedInfo, 1, ctx->heap,
-        DYNAMIC_TYPE_ENCRYPTEDINFO, ret = MEMORY_E);
-
+    *consumed = sz;
+    ret = wc_PemGetHeaderFooter(CRL_TYPE, &header, NULL);
     if (ret == 0) {
-        ret = PemToDer(buff, sz, CRL_TYPE, &der, NULL, info, NULL);
+        /* Look first as PemToDer() adds to the error queue when not found. */
+        crl = XSTRNSTR((const char*)buff, header, (unsigned int)sz);
+        if (crl == NULL) {
+            /* The search stops at a NUL, which may end the previous block. */
+            while ((i < sz) && (buff[i] != '\0')) {
+                i++;
+            }
+            while ((i < sz) && (buff[i] == '\0')) {
+                i++;
+            }
+            *consumed = i;
+            ret = WC_NO_ERR_TRACE(ASN_NO_PEM_HEADER);
+        }
+        else {
+            i = (long)(crl - (const char*)buff) + (long)XSTRLEN(header);
+            /* Decode up to the next header as the footer may be missing. */
+            crl = XSTRNSTR((const char*)buff + i, header,
+                (unsigned int)(sz - i));
+            if (crl != NULL) {
+                i = (long)(crl - (const char*)buff);
+                sz = i;
+            }
+            *consumed = i;
+        }
     }
     if (ret == 0) {
-        WOLFSSL_MSG("   Processed a CRL");
-        wolfSSL_CertManagerLoadCRLBuffer(ctx->cm, der->buffer, der->length,
-            WOLFSSL_FILETYPE_ASN1);
-        FreeDer(&der);
+        /* A PEM CRL has no Proc-Type header, so the encryption information must
+         * start zeroed or PemToDer() acts on a stale encrypted-key flag. */
+        WC_CALLOC_VAR_EX(info, EncryptedInfo, 1, heap,
+            DYNAMIC_TYPE_ENCRYPTEDINFO, ret = MEMORY_E);
+    }
+    if (ret == 0) {
+        ret = PemToDer(buff, sz, CRL_TYPE, &der, heap, info, NULL);
+    }
+    if (ret == 0) {
         *consumed = info->consumed;
     }
+    if ((ret == 0) && (cm != NULL)) {
+        WOLFSSL_MSG("   Processed a CRL");
+        ret = wolfSSL_CertManagerLoadCRLBuffer(cm, der->buffer, der->length,
+            WOLFSSL_FILETYPE_ASN1);
+        if (ret == WOLFSSL_SUCCESS) {
+            ret = 0;
+        }
+    }
 
-    WC_FREE_VAR_EX(info, ctx->heap, DYNAMIC_TYPE_ENCRYPTEDINFO);
+    FreeDer(&der);
+    WC_FREE_VAR_EX(info, heap, DYNAMIC_TYPE_ENCRYPTEDINFO);
 
     return ret;
 }
 #endif
 
 /* Process all chain certificates (and CRLs) in the PEM data.
+ *
+ * The first CRL that decodes from PEM turns on CRL checking, even when it is
+ * then not accepted, so that certificates are refused and not left unchecked.
  *
  * @param [in, out] ctx     SSL context object.
  * @param [in, out] ssl     SSL object.
@@ -2900,6 +2945,7 @@ static int ProcessChainBufferCRL(WOLFSSL_CTX* ctx, const unsigned char* buff,
  * @param [in]      source_name   Associated filename or other source ID.
  * @return  1 on success.
  * @return  0 on failure.
+ * @return  BAD_FUNC_ARG when ctx and ssl are NULL.
  * @return  MEMORY_E when dynamic memory allocation fails.
  */
 static int ProcessChainBuffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
@@ -2909,6 +2955,16 @@ static int ProcessChainBuffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     int  ret    = 0;
     long used   = 0;
     int  gotOne = 0;
+#if defined(WOLFSSL_WPAS) && defined(HAVE_CRL)
+    int   crlRet;
+    long  crlSz = 0;
+    void* heap  = WOLFSSL_HEAP(ctx, ssl);
+    WOLFSSL_CERT_MANAGER* cm;
+
+    if ((ctx == NULL) && (ssl == NULL)) {
+        return BAD_FUNC_ARG;
+    }
+#endif
 
     WOLFSSL_MSG("Processing CA PEM file");
     /* Keep processing file while no errors and data to parse. */
@@ -2925,9 +2981,15 @@ static int ProcessChainBuffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         /* Other error parsing. */
         else if (ret < 0) {
 #if defined(WOLFSSL_WPAS) && defined(HAVE_CRL)
-            /* Try parsing a CRL. */
-            if (ProcessChainBufferCRL(ctx, buff + used, sz - used,
-                    &consumed) == 0) {
+            /* Step over a CRL that is before the end of a bad certificate. */
+            crlRet = ProcessChainBufferCRL(NULL, heap, buff + used,
+                (consumed > 0) ? consumed : sz - used, &crlSz);
+            if (crlRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+                gotOne = 0;
+                ret = crlRet;
+            }
+            else if (crlRet == 0) {
+                consumed = crlSz;
                 ret = 0;
             }
             else
@@ -2955,7 +3017,37 @@ static int ProcessChainBuffer(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         }
         /* Update used count. */
         used += consumed;
+#if defined(WOLFSSL_WPAS) && defined(HAVE_CRL)
+        /* Step over NULs between blocks as they stop the search. */
+        while ((used < sz) && (buff[used] == '\0')) {
+            used++;
+        }
+#endif
     }
+
+#if defined(WOLFSSL_WPAS) && defined(HAVE_CRL)
+    /* Load CRLs last as a CRL is only accepted once its issuer is loaded.
+     * Done on error too, as the CAs that were loaded stay trusted. */
+    used = 0;
+    while (used < sz) {
+        /* Callbacks made when loading may replace the certificate manager. */
+        cm = (ctx != NULL) ? ctx->cm : SSL_CM(ssl);
+        crlRet = ProcessChainBufferCRL(cm, heap, buff + used, sz - used,
+            &crlSz);
+        if (crlRet == WC_NO_ERR_TRACE(MEMORY_E)) {
+            gotOne = 0;
+            ret = crlRet;
+        }
+        else if ((crlRet == WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR)) &&
+                 (cm->crl == NULL)) {
+            /* Checking could not be turned on. */
+            gotOne = 0;
+            ret = 0;
+            break;
+        }
+        used += crlSz;
+    }
+#endif
 
     /* May have other unparsable data but did we get a certificate? */
     if (gotOne) {
