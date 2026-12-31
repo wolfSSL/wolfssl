@@ -2279,6 +2279,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         word32 outIdx = 0;
         word32 hashSz;
         byte   n = 0x1;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        int    shortPrk = 0;
+#endif
 
         if (out == NULL || (inKey == NULL && inKeySz > 0)) {
             return BAD_FUNC_ARG;
@@ -2343,6 +2346,17 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         #if FIPS_VERSION3_GE(6,0,0)
             ret = wc_HmacSetKey_ex(myHmac, type, inKey, inKeySz,
                                    FIPS_ALLOW_SHORT);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* A PRK under 112 bits is admitted and the expansion computed:
+             * the keying is internal, so fold the admission and retire its
+             * mark, and deliver the indication once, at the tail, with the
+             * completed OKM. */
+            if (ret == WC_FIPS_KEY_TAINT_INDICATION) {
+                WC_FIPS_KEY_TAINT_CLEAR(myHmac);
+                shortPrk = 1;
+                ret = 0;
+            }
+#endif
         #else
             ret = wc_HmacSetKey(myHmac, type, inKey, inKeySz);
         #endif
@@ -2382,6 +2396,15 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
 #endif
         wc_HmacFree(myHmac);
         WC_FREE_VAR_EX(myHmac, NULL, DYNAMIC_TYPE_HMAC);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* SP 800-56C Rev. 2 sec 5: an expansion keyed below 112 bits of
+         * security strength is computed, with the non-approved indication
+         * (FIPS 140-3 IG 2.4.C).  A failed expansion keeps its own code,
+         * and its wiped output. */
+        if (shortPrk)
+            ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
         return ret;
     }

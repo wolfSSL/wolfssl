@@ -54967,6 +54967,33 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t hkdf_test(void)
     if (XMEMCMP(okm1, res3, (unsigned long)L) != 0)
         return WC_TEST_RET_ENC_NC;
 
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING))
+    {
+        /* A PRK under 112 bits is expanded in full; under FIPS taint
+         * tracking the completed OKM comes with the non-approved
+         * indication. */
+        WOLFSSL_SMALL_STACK_STATIC const byte short_prk_okm[42] = {
+            0x33, 0xbc, 0xb7, 0x16, 0xb9, 0xc0, 0x83, 0xa9,
+            0xf5, 0x27, 0xbe, 0x14, 0x51, 0x15, 0xa4, 0x0a,
+            0x5d, 0x3c, 0x34, 0x0a, 0xe7, 0x92, 0x48, 0x9c,
+            0x24, 0xd4, 0x5f, 0x86, 0x1e, 0x56, 0xcb, 0xc3,
+            0x10, 0xaa, 0x0d, 0xb4, 0xa8, 0x2b, 0xb3, 0x9d,
+            0xe2, 0x74
+        };
+
+        XMEMSET(okm1, 0, sizeof(okm1));
+        PRIVATE_KEY_UNLOCK();
+        ret = wc_HKDF_Expand(WC_SHA256, ikm1, 10, NULL, 0, okm1,
+                             (word32)sizeof(okm1));
+        PRIVATE_KEY_LOCK();
+        if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
+            return WC_TEST_RET_ENC_EC(ret);
+        if (XMEMCMP(okm1, short_prk_okm, sizeof(okm1)) != 0)
+            return WC_TEST_RET_ENC_NC;
+    }
+#endif
+
 #ifndef HAVE_FIPS
     /* fips can't have key size under 14 bytes, salt is key too */
     PRIVATE_KEY_UNLOCK();
