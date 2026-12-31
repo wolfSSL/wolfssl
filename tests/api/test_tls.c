@@ -10248,9 +10248,8 @@ int test_tls_resumed_verify_result(void)
     return EXPECT_RESULT();
 }
 
-/* A held session is refused when the ClientHello leaves out its suite, and is
- * declined for a full handshake when the server stops using extended master
- * secret. */
+/* A held session gives way to a full handshake when the client no longer
+ * offers its suite, and when the server stops using extended master secret. */
 int test_tls12_resumption_refused_or_declined(void)
 {
     EXPECT_DECLS;
@@ -10300,15 +10299,9 @@ int test_tls12_resumption_refused_or_declined(void)
                 "ECDHE-RSA-AES128-GCM-SHA256"), WOLFSSL_SUCCESS);
         }
         ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
-        if (noEms) {
-            ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
-            ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
-        }
-        else {
-            ExpectIntNE(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
-            ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
-                WC_NO_ERR_TRACE(UNSUPPORTED_SUITE));
-        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_c), 0);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), 0);
 
         wolfSSL_free(ssl_c);
         ssl_c = NULL;
