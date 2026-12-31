@@ -2873,6 +2873,14 @@ int wolfSSL_Init(void)
 #endif
     }
 
+#ifdef WOLFSSL_RSA_SHARED_LOCK
+    /* Every call, so one made once the kernel runs makes the lock an earlier
+     * one could not.  Without it RSA operations fail, not wolfSSL_Init(). */
+    if ((ret == WOLFSSL_SUCCESS) && (wolfssl_local_rsa_lock_init() != 0)) {
+        WOLFSSL_MSG("No RSA lock: RSA operations will fail");
+    }
+#endif
+
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
     /* System wide crypto policy disabled by default. */
     XMEMSET(&crypto_policy, 0, sizeof(crypto_policy));
@@ -4178,6 +4186,9 @@ int wolfSSL_Cleanup(void)
     }
 #endif
 
+#ifdef WOLFSSL_RSA_SHARED_LOCK
+    wolfssl_local_rsa_lock_free();
+#endif
 #ifdef HAVE_GLOBAL_RNG
 #ifndef WOLFSSL_MUTEX_INITIALIZER
     if ((globalRNGMutex_valid == 1) && (wc_FreeMutex(&globalRNGMutex) != 0)) {
