@@ -347,7 +347,7 @@ int test_mp_exptmod_wipe(void)
     mp_int m;
     mp_int two;
     byte   val[80];
-#if SP_INT_BITS >= 2048
+#if (SP_INT_BITS >= 2048) && !defined(WC_SP_FIPS_OLD_MODEXP)
     byte   mod[128];
 #endif
 
@@ -381,7 +381,7 @@ int test_mp_exptmod_wipe(void)
     ExpectIntEQ(mp_wipe_run(MP_WIPE_EXPTMOD, &b, &e, &m), TEST_SUCCESS);
     ExpectIntEQ(mp_wipe_run(MP_WIPE_INVMOD, &b, NULL, &m), TEST_SUCCESS);
 
-#if SP_INT_BITS >= 2048
+#if (SP_INT_BITS >= 2048) && !defined(WC_SP_FIPS_OLD_MODEXP)
     /* A 1024-bit modulus uses the size specific implementation when there is
      * one. The modulus may be a secret prime, as when testing for primality,
      * so no freed buffer may hold it. */
