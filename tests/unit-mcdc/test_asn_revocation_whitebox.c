@@ -1343,8 +1343,9 @@ static void wb_parse_crl_entry_extensions(void)
      * The tokeniser walks each extension by hand (tag / length / content)
      * and every probe is an AND whose second operand only shows its other
      * value on a deliberately broken encoding. Real CRLs are well-formed, so
-     * these are white-box only. Each shape is parsed on its own; a break out
-     * of the loop is the expected outcome and reasonCode simply stays unset.
+     * these are white-box only. A malformed extension fails the parse, so
+     * that it cannot hide a critical one after it. A bad reason value is
+     * ignored and reasonCode simply stays unset.
      */
     {
         byte  seqBuf[64];
@@ -1359,13 +1360,53 @@ static void wb_parse_crl_entry_extensions(void)
         sz = WB_SEQ(list, seqBuf, idx2);
         reasonCode = -1;
         ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
-        WB_CHECK(reasonCode == -1, "extension whose first item is not an OID");
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E) && reasonCode == -1,
+                "extension whose first item is not an OID");
+
+        /* (a2) the same malformed extension with an unknown critical one
+         *      after it, which must not be skipped with success. */
+        b = 0xAA;
+        sz += wb_ext(list + sz, wbOidOther, sizeof(wbOidOther), 1, 1, &b, 1);
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                "malformed extension before an unknown critical one");
 
         /* (b) an empty extension SEQUENCE -> the tag read itself fails. */
         sz = WB_SEQ(list, seqBuf, 0);
         reasonCode = -1;
         ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
-        WB_CHECK(reasonCode == -1, "empty extension SEQUENCE (tag read fails)");
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E) && reasonCode == -1,
+                "empty extension SEQUENCE (tag read fails)");
+
+        /* (b2) an INTEGER in place of the extension SEQUENCE. */
+        b = 0x01;
+        sz = wb_tlv(list, ASN_INTEGER, &b, 1);
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                "extension is not a SEQUENCE");
+
+        /* (b3) an OID tag with no length. */
+        b = ASN_OBJECT_ID;
+        sz = WB_SEQ(list, &b, 1);
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E), "OID length read fails");
+
+        /* (b4) unknown OID with no value -> GetOctetString() fails. */
+        idx2 = wb_tlv(seqBuf, ASN_OBJECT_ID, wbOidOther, sizeof(wbOidOther));
+        sz = WB_SEQ(list, seqBuf, idx2);
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                "unknown extension with no value");
+
+        /* (b5) unknown OID with a critical BOOLEAN after the value -> value
+         *      does not reach the end of the extension. */
+        b = 0xFF;
+        idx2 += wb_tlv(seqBuf + idx2, ASN_OCTET_STRING, NULL, 0);
+        idx2 += wb_tlv(seqBuf + idx2, ASN_BOOLEAN, &b, 1);
+        sz = WB_SEQ(list, seqBuf, idx2);
+        ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
+        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_PARSE_E),
+                "critical BOOLEAN after the value");
 
         /* (c) reason OID with NOTHING after it -> the optional-critical
          *     probe's tag read fails (1st operand false). */
@@ -1377,7 +1418,8 @@ static void wb_parse_crl_entry_extensions(void)
             sz = WB_SEQ(list, seqBuf, idx2);
             reasonCode = -1;
             ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
-            WB_CHECK(reasonCode == -1, "reason OID with no value (probe fails)");
+            WB_CHECK(ret == 0 && reasonCode == -1,
+                    "reason OID with no value (probe fails)");
         }
 
         /* (c2) reason OID with a ZERO-LENGTH OCTET STRING: GetOctetString()
@@ -1396,7 +1438,7 @@ static void wb_parse_crl_entry_extensions(void)
             sz = WB_SEQ(list, seqBuf, idx2);
             reasonCode = -1;
             ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
-            WB_CHECK(reasonCode == -1,
+            WB_CHECK(ret == 0 && reasonCode == -1,
                     ":37042 1st operand false (empty reason OCTET STRING)");
         }
 
@@ -1417,7 +1459,7 @@ static void wb_parse_crl_entry_extensions(void)
             sz = WB_SEQ(list, seqBuf, idx2);
             reasonCode = -1;
             ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
-            WB_CHECK(reasonCode == -1,
+            WB_CHECK(ret == 0 && reasonCode == -1,
                     ":37046 1st operand false (truncated reason length)");
         }
 
@@ -1440,7 +1482,8 @@ static void wb_parse_crl_entry_extensions(void)
             sz = WB_SEQ(list, seqBuf, idx2);
             reasonCode = -1;
             ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
-            WB_CHECK(reasonCode == -1, "reason value is INTEGER, not ENUMERATED");
+            WB_CHECK(ret == 0 && reasonCode == -1,
+                    "reason value is INTEGER, not ENUMERATED");
         }
 
         /* (e) reason ENUMERATED carrying TWO content bytes -> the
@@ -1461,9 +1504,9 @@ static void wb_parse_crl_entry_extensions(void)
             sz = WB_SEQ(list, seqBuf, idx2);
             reasonCode = -1;
             ret = ParseCRL_EntryExtensions(list, 0, sz, &reasonCode, NULL);
-            WB_CHECK(reasonCode == -1, "reason ENUMERATED with length != 1");
+            WB_CHECK(ret == 0 && reasonCode == -1,
+                    "reason ENUMERATED with length != 1");
         }
-        (void)ret;
     }
 
     /* Unknown (non-reason) OID, not critical, dcrl==NULL (no callback

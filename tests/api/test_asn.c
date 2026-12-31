@@ -2907,6 +2907,73 @@ int test_ParseCRLEntryExtensions_der_boolean(void)
     return EXPECT_RESULT();
 }
 
+/* A malformed CRL entry extension must fail the parse and not hide an unknown
+ * critical extension (RFC 5280 Section 5.3). */
+int test_ParseCRLEntryExtensions_malformed(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_CERTS) && !defined(NO_ASN) && defined(HAVE_CRL)
+    /* Unknown extension 1.2.3.4 with an empty value. */
+    #define TEST_UNK_EXT  0x30, 0x07, 0x06, 0x03, 0x2a, 0x03, 0x04, 0x04, 0x00
+    /* Same extension marked critical. */
+    #define TEST_CRIT_EXT 0x30, 0x0a, 0x06, 0x03, 0x2a, 0x03, 0x04, \
+                          0x01, 0x01, 0xff, 0x04, 0x00
+    static const byte unknown[] = { TEST_UNK_EXT };
+    static const byte unknownThenCrit[] = { TEST_UNK_EXT, TEST_CRIT_EXT };
+    /* INTEGER in place of an extension. */
+    static const byte notSeq[] = { 0x02, 0x01, 0x01, TEST_CRIT_EXT };
+    static const byte emptySeq[] = { 0x30, 0x00, TEST_CRIT_EXT };
+    /* First item of the extension is an INTEGER. */
+    static const byte notOid[] = { 0x30, 0x03, 0x02, 0x01, 0x01,
+        TEST_CRIT_EXT };
+    static const byte noOidLen[] = { 0x30, 0x01, 0x06, TEST_CRIT_EXT };
+    /* OID length runs past the end of its extension. */
+    static const byte longOid[] = { 0x30, 0x03, 0x06, 0x05, 0x2a,
+        TEST_CRIT_EXT };
+    static const byte noValue[] = { 0x30, 0x05, 0x06, 0x03, 0x2a, 0x03, 0x04 };
+    /* NULL before the critical BOOLEAN. */
+    static const byte critAfterNull[] = { 0x30, 0x0c, 0x06, 0x03, 0x2a, 0x03,
+        0x04, 0x05, 0x00, 0x01, 0x01, 0xff, 0x04, 0x00 };
+    /* Critical BOOLEAN after the value. */
+    static const byte critAfterValue[] = { 0x30, 0x0a, 0x06, 0x03, 0x2a, 0x03,
+        0x04, 0x04, 0x00, 0x01, 0x01, 0xff };
+    static const struct {
+        const byte* der;
+        word32      derSz;
+        int         ret;
+    } exts[] = {
+        { unknown, (word32)sizeof(unknown), 0 },
+        { unknownThenCrit, (word32)sizeof(unknownThenCrit),
+          WC_NO_ERR_TRACE(ASN_CRIT_EXT_E) },
+        { notSeq, (word32)sizeof(notSeq), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { emptySeq, (word32)sizeof(emptySeq), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { notOid, (word32)sizeof(notOid), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { noOidLen, (word32)sizeof(noOidLen), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { longOid, (word32)sizeof(longOid), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { noValue, (word32)sizeof(noValue), WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { critAfterNull, (word32)sizeof(critAfterNull),
+          WC_NO_ERR_TRACE(ASN_PARSE_E) },
+        { critAfterValue, (word32)sizeof(critAfterValue),
+          WC_NO_ERR_TRACE(ASN_PARSE_E) }
+    };
+    int reasonCode = -1;
+    int i;
+
+    for (i = 0; i < (int)(sizeof(exts) / sizeof(*exts)); i++) {
+        ExpectIntEQ(wc_ParseCRLReasonFromExtensions(exts[i].der, exts[i].derSz,
+            &reasonCode), exts[i].ret);
+        ExpectIntEQ(reasonCode, -1);
+        if (EXPECT_FAIL()) {
+            printf("    (failed with extension list %d)\n", i);
+            break;
+        }
+    }
+    #undef TEST_UNK_EXT
+    #undef TEST_CRIT_EXT
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wc_PemToDer_trusted_cert(void)
 {
     EXPECT_DECLS;

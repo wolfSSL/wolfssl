@@ -9463,8 +9463,7 @@ static int GetRevoked(RevokedCert* rcert, const byte* buff, word32* idx,
 
     (void)rcert;
 #endif /* CRL_STATIC_REVOKED_LIST */
-    /* get date */
-#ifndef NO_ASN_TIME
+    /* get date, needed even with NO_ASN_TIME to reach the extensions */
     ret = GetBasicDate(buff, idx, rc->revDate, &rc->revDateFormat, maxIdx);
     if (ret < 0) {
         WOLFSSL_MSG("Expecting Date");
@@ -9473,51 +9472,50 @@ static int GetRevoked(RevokedCert* rcert, const byte* buff, word32* idx,
 #endif
         return ret;
     }
-#endif
     /* Initialize reason code to absent */
     rc->reasonCode = -1;
 
     /* Parse CRL entry extensions if present */
     if (*idx < end) {
         word32 extIdx = *idx;
-        int extLen;
-        byte tag;
-
-        /* Check for SEQUENCE tag (extensions wrapper) */
-        if (GetASNTag(buff, &extIdx, &tag, end) == 0 &&
-                tag == (ASN_SEQUENCE | ASN_CONSTRUCTED)) {
-            word32 seqIdx = extIdx - 1;  /* back up to re-read tag */
-            if (GetSequence(buff, &seqIdx, &extLen, end) >= 0) {
-                word32 extEnd = seqIdx + (word32)extLen;
-
+        int extLen = 0;
 #if defined(OPENSSL_EXTRA)
-                /* Store raw DER of extensions for OpenSSL compat API */
-                {
-                    word32 rawStart = *idx;
-                    word32 rawLen = end - rawStart;
-                    rc->extensions = (byte*)XMALLOC(rawLen, dcrl->heap,
-                                                    DYNAMIC_TYPE_REVOKED);
-                    if (rc->extensions != NULL) {
-                        XMEMCPY(rc->extensions, buff + rawStart, rawLen);
-                        rc->extensionsSz = rawLen;
-                    }
-                }
+        word32 rawStart = *idx;
+        word32 rawLen = end - rawStart;
 #endif
 
-                ret = ParseCRL_EntryExtensions(buff, seqIdx, extEnd,
-                    &rc->reasonCode, NULL);
-                if (ret != 0) {
+        /* Only the extensions SEQUENCE may follow the date. Skipping anything
+         * else could miss a critical extension that must be rejected. */
+        if (GetSequence(buff, &extIdx, &extLen, end) < 0 ||
+                extIdx + (word32)extLen != end) {
+            ret = ASN_PARSE_E;
+        }
+
+        if (ret == 0) {
 #if defined(OPENSSL_EXTRA)
-                    XFREE(rc->extensions, dcrl->heap, DYNAMIC_TYPE_REVOKED);
-                    rc->extensions = NULL;
-                    rc->extensionsSz = 0;
+            /* Store raw DER of extensions for OpenSSL compat API */
+            rc->extensions = (byte*)XMALLOC(rawLen, dcrl->heap,
+                                            DYNAMIC_TYPE_REVOKED);
+            if (rc->extensions != NULL) {
+                XMEMCPY(rc->extensions, buff + rawStart, rawLen);
+                rc->extensionsSz = rawLen;
+            }
+#endif
+
+            ret = ParseCRL_EntryExtensions(buff, extIdx, end,
+                &rc->reasonCode, NULL);
+        }
+
+        if (ret != 0) {
+#if defined(OPENSSL_EXTRA)
+            XFREE(rc->extensions, dcrl->heap, DYNAMIC_TYPE_REVOKED);
+            rc->extensions = NULL;
+            rc->extensionsSz = 0;
 #endif
 #ifndef CRL_STATIC_REVOKED_LIST
-                    XFREE(rc, dcrl->heap, DYNAMIC_TYPE_REVOKED);
+            XFREE(rc, dcrl->heap, DYNAMIC_TYPE_REVOKED);
 #endif
-                    return ret;
-                }
-            }
+            return ret;
         }
     }
 

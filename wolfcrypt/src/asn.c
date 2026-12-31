@@ -40815,7 +40815,7 @@ static const byte crlReasonOid[] = { 0x55, 0x1d, 0x15 };
  * is present. Per RFC 5280 Section 5.3, returns ASN_CRIT_EXT_E if any
  * unknown extension is marked critical, unless a registered
  * unknownExtCallback on dcrl accepts it. dcrl may be NULL (no callback
- * dispatch). Returns 0 on success. */
+ * dispatch). Returns 0 on success and ASN_PARSE_E on a malformed extension. */
 static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                                     int* reasonCode, DecodedCRL* dcrl)
 {
@@ -40832,23 +40832,25 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
         int critical = 0;
         int isReasonOid = 0;
 
-        /* Each extension is a SEQUENCE */
+        /* Each extension is a SEQUENCE. Malformed encodings must fail the
+         * parse: stopping early would skip the extensions that follow,
+         * including any critical one that must be rejected. */
         if (GetSequence(buff, &idx, &len, maxIdx) < 0) {
-            break;
+            return ASN_PARSE_E;
         }
         end = idx + (word32)len;
 
         /* Parse OID: tag, length (short or long form), content */
         if (GetASNTag(buff, &idx, &tag, end) < 0 ||
                 tag != ASN_OBJECT_ID) {
-            break;
+            return ASN_PARSE_E;
         }
         if (GetLength(buff, &idx, &oidLen, end) < 0) {
-            break;
+            return ASN_PARSE_E;
         }
         oidContent = idx;
         if (idx + (word32)oidLen > end) {
-            break;
+            return ASN_PARSE_E;
         }
 
         /* Check if it's the CRL Reason OID: 2.5.29.21 */
@@ -40865,8 +40867,6 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
                 tag == ASN_BOOLEAN) {
             int ret = GetBoolean(buff, &idx, end);
             if (ret < 0) {
-                /* Stopping here would skip the extensions that follow,
-                 * including any critical one that must be rejected. */
                 return ASN_PARSE_E;
             }
             critical = ret;
@@ -40890,18 +40890,22 @@ static int ParseCRL_EntryExtensions(const byte* buff, word32 idx, word32 maxIdx,
         }
         else {
             int handled = 0;
+            word32 valIdx = idx;
+            int    valLen = 0;
+
+            /* Only the value may follow. Anything else could be hiding a
+             * misplaced critical BOOLEAN. */
+            if (GetOctetString(buff, &valIdx, &valLen, end) < 0 ||
+                    valIdx + (word32)valLen != end) {
+                return ASN_PARSE_E;
+            }
 #ifdef WC_ASN_UNKNOWN_EXT_CB
             if (dcrl != NULL && (dcrl->unknownExtCallback32 != NULL ||
                                  dcrl->unknownExtCallback32Ex != NULL ||
                                  dcrl->unknownExtCallback != NULL ||
                                  dcrl->unknownExtCallbackEx != NULL)) {
-                word32 valIdx = idx;
-                int    valLen = 0;
                 int    cbRet;
 
-                if (GetOctetString(buff, &valIdx, &valLen, end) < 0) {
-                    return ASN_PARSE_E;
-                }
                 /* Validate the OID encoding before decoding it. GetLength()
                  * returns 0 (not an error) for a zero-length item, and an OID
                  * whose last content octet has bit 8 set encodes no complete

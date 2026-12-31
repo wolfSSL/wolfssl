@@ -62,6 +62,7 @@ int test_wolfSSL_CRL_duplicate_extensions(void);
 int test_wolfSSL_CRL_critical_idp(void);
 int test_wolfSSL_CRL_unknown_critical_ext(void);
 int test_wolfSSL_CRL_unknown_critical_entry_ext(void);
+int test_wolfSSL_CRL_malformed_entry_ext(void);
 int test_wolfSSL_CRL_unknown_ext_cb_rescues_critical_entry_ext(void);
 int test_wolfSSL_CRL_unknown_ext_cb_rescues_critical_crl_ext(void);
 int test_wolfSSL_CRL_unknown_ext_cb_positive_return_fails_load(void);
@@ -128,6 +129,7 @@ int test_wolfSSL_win_store_certs(void);
     TEST_DECL_GROUP("certman", test_wolfSSL_CRL_critical_idp),             \
     TEST_DECL_GROUP("certman", test_wolfSSL_CRL_unknown_critical_ext),     \
     TEST_DECL_GROUP("certman", test_wolfSSL_CRL_unknown_critical_entry_ext), \
+    TEST_DECL_GROUP("certman", test_wolfSSL_CRL_malformed_entry_ext),      \
     TEST_DECL_GROUP("certman",                                              \
         test_wolfSSL_CRL_unknown_ext_cb_rescues_critical_entry_ext),        \
     TEST_DECL_GROUP("certman",                                              \
