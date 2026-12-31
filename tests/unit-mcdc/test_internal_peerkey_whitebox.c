@@ -1155,17 +1155,49 @@ static int wb_cert_request_context(WbFix* f)
 #endif
 
 #if !defined(NO_CERTS) && defined(HAVE_CRL) && \
-    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
-     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
-static int wb_chain_crl_issuer(void)
+static int wb_chain_crl_is_root(void)
 {
     Signer ca;
+    int failed = 0;
+
+    /* Loaded as trusted, self signed, no authority key ID: a root. */
     XMEMSET(&ca, 0, sizeof(ca));
-    if (ChainCRLCheckPastIssuer(NULL) || ChainCRLCheckPastIssuer(&ca))
-        return 1;
+    ca.type = WOLFSSL_USER_CA;
+    ca.selfSigned = 1;
+    failed |= !ChainCRLCheckIsRoot(&ca);
+    /* The same CA learned from a peer's chain is not a root. */
+    ca.type = WOLFSSL_CHAIN_CA;
+    failed |= ChainCRLCheckIsRoot(&ca);
+    ca.type = WOLFSSL_TEMP_CA;
+    failed |= ChainCRLCheckIsRoot(&ca);
+    ca.type = WOLFSSL_USER_CA;
+    /* Issued by another name is not a root. */
     ca.issuerNameHash[SIGNER_DIGEST_SIZE - 1] = 1;
-    return !ChainCRLCheckPastIssuer(&ca);
+    failed |= ChainCRLCheckIsRoot(&ca);
+    ca.issuerNameHash[SIGNER_DIGEST_SIZE - 1] = 0;
+    ca.selfSigned = 0;
+#if !defined(NO_SKID) && !defined(IGNORE_NAME_CONSTRAINTS)
+    /* Self-issued, not self signed, no authority key ID: a key renewal. */
+    failed |= ChainCRLCheckIsRoot(&ca);
+    /* Self-issued, authority key ID names its own key: a root. */
+    ca.authKeyIdSet = 1;
+    failed |= !ChainCRLCheckIsRoot(&ca);
+    /* The same CA learned from a peer's chain is not a root. */
+    ca.type = WOLFSSL_CHAIN_CA;
+    failed |= ChainCRLCheckIsRoot(&ca);
+    ca.type = WOLFSSL_USER_CA;
+    /* Self-issued, authority key ID names another key: a key renewal. */
+    ca.authKeyIdHash[SIGNER_DIGEST_SIZE - 1] = 1;
+    failed |= ChainCRLCheckIsRoot(&ca);
+#else
+    /* Self-issued, not self signed, loaded as trusted: a root. */
+    failed |= !ChainCRLCheckIsRoot(&ca);
+    /* Self-issued, not self signed, loaded as an intermediate: not a root. */
+    ca.type = WOLFSSL_USER_INTER;
+    failed |= ChainCRLCheckIsRoot(&ca);
+#endif
+    return failed;
 }
 #endif
 
@@ -1311,11 +1343,9 @@ int main(void)
     }
 #endif
 #if !defined(NO_CERTS) && defined(HAVE_CRL) && \
-    (defined(HAVE_CERTIFICATE_STATUS_REQUEST) || \
-     defined(HAVE_CERTIFICATE_STATUS_REQUEST_V2)) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
-    if (wb_chain_crl_issuer()) {
-        puts("internal peer-key white-box: unexpected CRL issuer decision");
+    if (wb_chain_crl_is_root()) {
+        puts("internal peer-key white-box: unexpected CRL root decision");
         failed = 1;
     }
 #endif
