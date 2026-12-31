@@ -3046,6 +3046,17 @@ int test_wolfSSL_CTX_add_client_custom_ext(void)
         test_custom_ext_parse_cb, NULL), 0);
 #endif
 
+    /* The EC-JPAKE type is rejected only when wolfSSL handles it. */
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    ExpectIntEQ(wolfSSL_CTX_add_client_custom_ext(ctx, TLSXT_ECJPAKE_KKPP,
+        test_custom_ext_add_cb, test_custom_ext_free_cb, NULL,
+        test_custom_ext_parse_cb, NULL), 0);
+#else
+    ExpectIntEQ(wolfSSL_CTX_add_client_custom_ext(ctx, TLSXT_ECJPAKE_KKPP,
+        test_custom_ext_add_cb, test_custom_ext_free_cb, NULL,
+        test_custom_ext_parse_cb, NULL), WOLFSSL_SUCCESS);
+#endif
+
     /* free_cb without add_cb is rejected. */
     ExpectIntEQ(wolfSSL_CTX_add_client_custom_ext(ctx, TEST_CUSTOM_EXT_TYPE,
         NULL, test_custom_ext_free_cb, NULL,

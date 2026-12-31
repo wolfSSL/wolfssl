@@ -2108,7 +2108,7 @@ int test_TLSX_ValidateSupportedCurves(void)
             suites), 0);
         /* second == some value not matched by any explicit ECC_BYTE case
          * (no ECDHE_ECDSA/ECDHE_RSA cipher id): falls to "default". */
-        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFF, &oid),
+        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFE, &oid),
                     1);
     }
     wolfSSL_free(ssl);
@@ -2127,7 +2127,7 @@ int test_TLSX_ValidateSupportedCurves(void)
                 groups, (word16)sizeof(groups));
         ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
             suites), 0);
-        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFF, &oid),
+        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFE, &oid),
                     1);
     }
     wolfSSL_free(ssl);
@@ -2150,7 +2150,7 @@ int test_TLSX_ValidateSupportedCurves(void)
                 groups, (word16)sizeof(groups));
         ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
             suites), 0);
-        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFF, &oid),
+        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFE, &oid),
                     1);
     }
     wolfSSL_free(ssl);
@@ -2210,7 +2210,7 @@ int test_TLSX_ValidateSupportedCurves(void)
                 groups, (word16)sizeof(groups));
         ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
             suites), 0);
-        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFF, &oid),
+        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFE, &oid),
                     1);
     }
     wolfSSL_free(ssl);
@@ -2228,7 +2228,7 @@ int test_TLSX_ValidateSupportedCurves(void)
                 groups, (word16)sizeof(groups));
         ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
             suites), 0);
-        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFF, &oid),
+        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFE, &oid),
                     1);
     }
     wolfSSL_free(ssl);
@@ -2248,7 +2248,7 @@ int test_TLSX_ValidateSupportedCurves(void)
                 groups, (word16)sizeof(groups));
         ExpectIntEQ(wolfssl_local_TLSX_Parse(ssl, ext, extLen, client_hello,
             suites), 0);
-        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFF, &oid),
+        ExpectIntEQ(TLSX_ValidateSupportedCurves(ssl, ECC_BYTE, 0xFE, &oid),
                     1);
     }
     wolfSSL_free(ssl);

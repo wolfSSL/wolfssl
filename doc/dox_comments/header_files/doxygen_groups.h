@@ -209,6 +209,27 @@
     Sign (wc_SignEccsiHash()) a message with the hash of the ID and the Secret Signing Key (SSK) and Public Validation Token (PVT).\n
     Verify (wc_VerifyEccsiHash()) a message with the hash of the signer's ID.
 
+    \defgroup ECJPAKE Algorithms - EC-JPAKE
+    EC-JPAKE is a password authenticated key exchange specified in RFC 8236,
+    using the Schnorr proofs of RFC 8235. wolfCrypt implements the profile of
+    draft-cragie-tls-ecjpake-01, as used by Thread commissioning: P-256,
+    SHA-256 and the TLS message encoding.
+
+    Both sides make the same calls. Each side's output from a write call is
+    the input to the matching read call on the other side:
+      -# Initialize with the role and password: wc_EcJpakeInit()
+      -# Exchange round one: wc_EcJpakeWriteRound1(), wc_EcJpakeReadRound1()
+      -# Exchange round two: wc_EcJpakeWriteRound2(), wc_EcJpakeReadRound2()
+      -# Derive the premaster secret: wc_EcJpakeDeriveSecret()
+      -# Free: wc_EcJpakeFree()
+
+    Calls made out of order return BAD_STATE_E.
+
+    \warning No call reports that the passwords differ. In that case every call
+    succeeds and the two sides derive different secrets. The application must
+    confirm that both sides hold the same key, as the TLS Finished messages do,
+    before trusting the peer.
+
     \defgroup SAKKE_Overview Overview of SAKKE Key
     SAKKE (Sakai-Kasahara Key Encryption) is specified in RFC 6508 (https://tools.ietf.org/html/rfc6508).
 

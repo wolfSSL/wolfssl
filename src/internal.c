@@ -3747,6 +3747,10 @@ void SSL_CtxResourceFree(WOLFSSL_CTX* ctx)
 #endif
     ctx->method = NULL;
 
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    EcJpakeFreePassword(ctx->heap, &ctx->ecJpakePw, &ctx->ecJpakePwSz);
+#endif
+
     XFREE(ctx->suites, ctx->heap, DYNAMIC_TYPE_SUITES);
     ctx->suites = NULL;
 #ifdef WOLFSSL_HAVE_OUR_CERT_SIGALGO
@@ -8563,10 +8567,12 @@ int InitSSL_Suites(WOLFSSL* ssl)
     byte haveRSA = 0;
     byte haveMcast = 0;
     byte haveCertSetupCb = 0;
+    byte haveEcJpake = 0;
 
     (void)haveAnon; /* Squash unused var warnings */
     (void)haveMcast;
     (void)haveCertSetupCb;
+    (void)haveEcJpake;
 
     if (!ssl)
         return BAD_FUNC_ARG;
@@ -8589,6 +8595,9 @@ int InitSSL_Suites(WOLFSSL* ssl)
     if (ssl->ctx->certSetupCb != NULL)
         haveCertSetupCb = 1;
 #endif /* WOLFSSL_TLS13 && !NO_CERTS && OPENSSL_EXTRA */
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    haveEcJpake = (ssl->ecJpakePw != NULL);
+#endif
 
 #ifdef WOLFSSL_EARLY_DATA
     if (ssl->options.side == WOLFSSL_SERVER_END)
@@ -8619,10 +8628,11 @@ int InitSSL_Suites(WOLFSSL* ssl)
 
 #if !defined(NO_CERTS) && !defined(WOLFSSL_SESSION_EXPORT)
     /* make sure server has cert and key unless using PSK, Anon,
-     * Multicast or cert setup callback. This should be true even if just
-     * switching ssl ctx */
+     * Multicast, EC-JPAKE or cert setup callback. This should be true even if
+     * just switching ssl ctx */
     if (ssl->options.side == WOLFSSL_SERVER_END &&
-            !havePSK && !haveAnon && !haveMcast && !haveCertSetupCb) {
+            !havePSK && !haveAnon && !haveMcast && !haveCertSetupCb &&
+            !haveEcJpake) {
 
         /* server certificate must be loaded */
         if ((!ssl->buffers.certificate || !ssl->buffers.certificate->buffer)
@@ -9268,6 +9278,15 @@ int SetSSL_CTX(WOLFSSL* ssl, WOLFSSL_CTX* ctx, int writeDup)
             ssl->arrays->server_hint[MAX_PSK_ID_LEN] = '\0'; /* null term */
         }
 #endif /* NO_PSK */
+
+#ifdef WOLFSSL_DTLS_ECJPAKE
+        if (ctx->ecJpakePw != NULL &&
+                EcJpakeSetPassword(ssl->heap, &ssl->ecJpakePw,
+                                   &ssl->ecJpakePwSz, ctx->ecJpakePw,
+                                   ctx->ecJpakePwSz) != 0) {
+            return MEMORY_E;
+        }
+#endif
 
         if (ssl->suites != NULL) {
             if (ctx->suites == NULL)
@@ -11247,6 +11266,11 @@ void wolfSSL_ResourceFree(WOLFSSL* ssl)
     DetachPendingAsyncDev(ssl, ssl->asyncDev);
 #endif
 
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    FreeEcJpake(ssl);
+    EcJpakeFreePassword(ssl->heap, &ssl->ecJpakePw, &ssl->ecJpakePwSz);
+#endif
+
 #ifdef HAVE_EX_DATA_CLEANUP_HOOKS
     wolfSSL_CRYPTO_cleanup_ex_data(&ssl->ex_data);
 #endif
@@ -11636,6 +11660,10 @@ void FreeHandshakeResources(WOLFSSL* ssl)
 {
     WOLFSSL_ENTER("FreeHandshakeResources");
 
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    FreeEcJpake(ssl);
+#endif
+
 #ifdef WOLFSSL_DTLS
     if (ssl->options.dtls) {
         /* DTLS_POOL (DTLSv1.3 flushes the queue autonomously) */
@@ -11676,8 +11704,13 @@ void FreeHandshakeResources(WOLFSSL* ssl)
 #endif
     {
     #ifndef OPENSSL_EXTRA
-        /* free suites unless using compatibility layer */
-        FreeSuites(ssl);
+        /* free suites unless using compatibility layer or EC-JPAKE */
+    #ifdef WOLFSSL_DTLS_ECJPAKE
+        if (ssl->ecJpakePw == NULL)
+    #endif
+        {
+            FreeSuites(ssl);
+        }
     #endif
         /* hsHashes */
         FreeHandshakeHashes(ssl);
@@ -11800,6 +11833,9 @@ void FreeHandshakeResources(WOLFSSL* ssl)
 #endif
     TLSX_Remove(&ssl->extensions, TLSX_EC_POINT_FORMATS, ssl->heap);
     TLSX_Remove(&ssl->extensions, TLSX_SUPPORTED_GROUPS, ssl->heap);
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    TLSX_Remove(&ssl->extensions, TLSX_ECJPAKE_KKPP, ssl->heap);
+#endif
 #ifdef WOLFSSL_TLS13
     TLSX_Remove(&ssl->extensions, TLSX_SUPPORTED_VERSIONS, ssl->heap);
     TLSX_Remove(&ssl->extensions, TLSX_KEY_SHARE, ssl->heap);
@@ -23978,8 +24014,10 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                     return OUT_OF_ORDER_E;
                 }
                 if (ssl->options.usingPSK_cipher ||
-                        ssl->options.usingAnon_cipher) {
-                    WOLFSSL_MSG("Cert received with PSK or anon cipher");
+                        ssl->options.usingAnon_cipher ||
+                        ssl->specs.kea == ecjpake_kea) {
+                    WOLFSSL_MSG("Cert received with PSK, anon or EC-JPAKE "
+                                "cipher");
                     WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
                     return OUT_OF_ORDER_E;
                 }
@@ -24082,6 +24120,7 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                 if (ssl->specs.kea != psk_kea &&
                         ssl->specs.kea != dhe_psk_kea &&
                         ssl->specs.kea != ecdhe_psk_kea &&
+                        ssl->specs.kea != ecjpake_kea &&
                         !ssl->options.usingAnon_cipher) {
                     WOLFSSL_MSG("No Certificate before ServerKeyExchange");
                     WOLFSSL_ERROR_VERBOSE(OUT_OF_ORDER_E);
@@ -24166,6 +24205,7 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
                 if (ssl->specs.kea == psk_kea ||
                     ssl->specs.kea == dhe_psk_kea ||
                     ssl->specs.kea == ecdhe_psk_kea ||
+                    ssl->specs.kea == ecjpake_kea ||
                     ssl->options.usingAnon_cipher) {
                     WOLFSSL_MSG("No Cert required");
                 }
@@ -24332,6 +24372,7 @@ static int SanityCheckMsgReceived(WOLFSSL* ssl, byte type)
             if (ssl->options.verifyPeer &&
                     !ssl->options.usingPSK_cipher &&
                     !ssl->options.usingAnon_cipher &&
+                    ssl->specs.kea != ecjpake_kea &&
                     !ssl->msgsReceived.got_certificate) {
                 return OUT_OF_ORDER_E;
             }
@@ -32388,8 +32429,10 @@ int SendCertificate(WOLFSSL* ssl)
     WOLFSSL_START(WC_FUNC_CERTIFICATE_SEND);
     WOLFSSL_ENTER("SendCertificate");
 
-    if (ssl->options.usingPSK_cipher || ssl->options.usingAnon_cipher) {
-        WOLFSSL_MSG("Not sending certificate msg. Using PSK or ANON cipher.");
+    if (ssl->options.usingPSK_cipher || ssl->options.usingAnon_cipher ||
+            ssl->specs.kea == ecjpake_kea) {
+        WOLFSSL_MSG("Not sending certificate msg. Using PSK, ANON or EC-JPAKE "
+                    "cipher.");
         return 0;  /* not needed */
     }
 
@@ -32872,7 +32915,8 @@ int SendCertificateRequest(WOLFSSL* ssl)
     if (IsAtLeastTLSv1_2(ssl))
         reqSz += LENGTH_SZ + localHashSigAlgoSz;
 
-    if (ssl->options.usingPSK_cipher || ssl->options.usingAnon_cipher)
+    if (ssl->options.usingPSK_cipher || ssl->options.usingAnon_cipher ||
+            ssl->specs.kea == ecjpake_kea)
         return 0;  /* not needed */
 
 #if !defined(WOLFSSL_NO_CA_NAMES) && defined(OPENSSL_EXTRA)
@@ -33124,6 +33168,10 @@ int SendCertificateStatus(WOLFSSL* ssl)
     if (ssl == NULL || SSL_CM(ssl) == NULL) {
         WOLFSSL_MSG("SendCertificateStatus bad args");
         return BAD_FUNC_ARG;
+    }
+
+    if (ssl->specs.kea == ecjpake_kea) {
+        return 0;  /* not needed */
     }
 
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST
@@ -35653,6 +35701,11 @@ static const CipherSuiteInfo cipher_names[] =
 #ifdef BUILD_TLS_ECDHE_ECDSA_WITH_AES_256_CCM_8
     SUITE_INFO("ECDHE-ECDSA-AES256-CCM-8","TLS_ECDHE_ECDSA_WITH_AES_256_CCM_8",ECC_BYTE,TLS_ECDHE_ECDSA_WITH_AES_256_CCM_8, TLSv1_2_MINOR, SSLv3_MAJOR),
     SUITE_ALIAS("ECDHE-ECDSA-AES256-CCM8",ECC_BYTE,TLS_ECDHE_ECDSA_WITH_AES_256_CCM_8, TLSv1_2_MINOR, SSLv3_MAJOR)
+#endif
+
+#ifdef BUILD_TLS_ECJPAKE_WITH_AES_128_CCM_8
+    SUITE_INFO("ECJPAKE-AES128-CCM-8","TLS_ECJPAKE_WITH_AES_128_CCM_8",ECC_BYTE,TLS_ECJPAKE_WITH_AES_128_CCM_8, TLSv1_2_MINOR, SSLv3_MAJOR),
+    SUITE_ALIAS("ECJPAKE-AES128-CCM8",ECC_BYTE,TLS_ECJPAKE_WITH_AES_128_CCM_8, TLSv1_2_MINOR, SSLv3_MAJOR)
 #endif
 
 #ifdef BUILD_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
@@ -39472,6 +39525,11 @@ static int IsTls13CipherSuite(byte first, byte second)
         if (IsSCR(ssl))
             ssl->options.resuming = 0;
 #endif
+#ifdef WOLFSSL_DTLS_ECJPAKE
+        /* Each connection proves the password. */
+        if (ssl->ecJpakePw != NULL)
+            ssl->options.resuming = 0;
+#endif
 
         idSz = ssl->options.resuming ? ssl->session->sessionIDSz : 0;
 
@@ -40194,6 +40252,16 @@ static int IsTls13CipherSuite(byte first, byte second)
         }
         else
             ssl->options.haveEMS = 0; /* If no extensions, no EMS */
+
+    #ifdef WOLFSSL_DTLS_ECJPAKE
+        if (cs0 == ECC_BYTE && cs1 == TLS_ECJPAKE_WITH_AES_128_CCM_8 &&
+                !ssl->ecJpakePeerRound1) {
+            WOLFSSL_MSG("ServerHello without EC-JPAKE round one");
+            SendAlert(ssl, alert_fatal, handshake_failure);
+            WOLFSSL_ERROR_VERBOSE(MISSING_HANDSHAKE_DATA);
+            return MISSING_HANDSHAKE_DATA;
+        }
+    #endif
 #else
         /* !HAVE_TLS_EXTENSIONS */
         {
@@ -41382,6 +41450,20 @@ static int DoServerKeyExchange(WOLFSSL* ssl, const byte* input,
                     break;
                 }
             #endif /* (HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448) && !NO_PSK */
+            #ifdef WOLFSSL_DTLS_ECJPAKE
+                case ecjpake_kea:
+                {
+                    ret = wc_EcJpakeReadRound2(ssl->ecJpake, input + args->idx,
+                                               size);
+                    args->idx += size;
+                    if (ret != 0) {
+                        WOLFSSL_MSG("EC-JPAKE round two failed");
+                        SendAlert(ssl, alert_fatal, handshake_failure);
+                        FreeEcJpake(ssl);
+                    }
+                    break;
+                }
+            #endif /* WOLFSSL_DTLS_ECJPAKE */
                 default:
                     ret = BAD_KEA_TYPE_E;
             } /* switch(ssl->specs.kea) */
@@ -41403,6 +41485,7 @@ static int DoServerKeyExchange(WOLFSSL* ssl, const byte* input,
                 case psk_kea:
                 case dhe_psk_kea:
                 case ecdhe_psk_kea:
+                case ecjpake_kea:
                 {
                     /* Nothing to do in this sub-state */
                     break;
@@ -41604,6 +41687,7 @@ static int DoServerKeyExchange(WOLFSSL* ssl, const byte* input,
                 case psk_kea:
                 case dhe_psk_kea:
                 case ecdhe_psk_kea:
+                case ecjpake_kea:
                 {
                     /* Nothing to do in this sub-state */
                     break;
@@ -41823,6 +41907,7 @@ static int DoServerKeyExchange(WOLFSSL* ssl, const byte* input,
                 case psk_kea:
                 case dhe_psk_kea:
                 case ecdhe_psk_kea:
+                case ecjpake_kea:
                 {
                     /* Nothing to do in this sub-state */
                     break;
@@ -42299,6 +42384,13 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                     break;
                 }
             #endif /* HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448 */
+            #ifdef WOLFSSL_DTLS_ECJPAKE
+                case ecjpake_kea:
+                {
+                    /* Nothing to do in this sub-state */
+                    break;
+                }
+            #endif /* WOLFSSL_DTLS_ECJPAKE */
 
                 default:
                     ret = BAD_KEA_TYPE_E;
@@ -42540,6 +42632,14 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                     break;
                 }
             #endif /* HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448 */
+            #ifdef WOLFSSL_DTLS_ECJPAKE
+                case ecjpake_kea:
+                {
+                    ret = wc_EcJpakeWriteRound2(ssl->ecJpake, ssl->rng,
+                        args->encSecret, &args->encSz);
+                    break;
+                }
+            #endif /* WOLFSSL_DTLS_ECJPAKE */
 
                 default:
                     ret = BAD_KEA_TYPE_E;
@@ -42769,6 +42869,20 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                     break;
                 }
             #endif /* HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448 */
+            #ifdef WOLFSSL_DTLS_ECJPAKE
+                case ecjpake_kea:
+                {
+                    ret = wc_EcJpakeDeriveSecret(ssl->ecJpake, ssl->rng,
+                        ssl->arrays->preMasterSecret,
+                        &ssl->arrays->preMasterSz);
+                    FreeEcJpake(ssl);
+                    if (ret != 0) {
+                        WOLFSSL_MSG("EC-JPAKE secret derivation failed");
+                        SendAlert(ssl, alert_fatal, handshake_failure);
+                    }
+                    break;
+                }
+            #endif /* WOLFSSL_DTLS_ECJPAKE */
 
                 default:
                     ret = BAD_KEA_TYPE_E;
@@ -42856,6 +42970,13 @@ int SendClientKeyExchange(WOLFSSL* ssl)
                     break;
                 }
             #endif /* HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448 */
+            #ifdef WOLFSSL_DTLS_ECJPAKE
+                case ecjpake_kea:
+                {
+                    /* Nothing to do in this sub-state */
+                    break;
+                }
+            #endif /* WOLFSSL_DTLS_ECJPAKE */
 
                 default:
                     ret = BAD_KEA_TYPE_E;
@@ -42882,7 +43003,8 @@ int SendClientKeyExchange(WOLFSSL* ssl)
 
             if (ssl->specs.kea == ecc_diffie_hellman_kea ||
                 ssl->specs.kea == dhe_psk_kea ||
-                ssl->specs.kea == ecdhe_psk_kea) { /* always off */
+                ssl->specs.kea == ecdhe_psk_kea ||
+                ssl->specs.kea == ecjpake_kea) { /* always off */
                 tlsSz = 0;
             }
 
@@ -45187,6 +45309,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                         break;
                     }
                 #endif /* HAVE_ECC || HAVE_CURVE25519 || HAVE_CURVE448 */
+                #ifdef WOLFSSL_DTLS_ECJPAKE
+                    case ecjpake_kea:
+                    {
+                        /* Nothing to do in this sub-state */
+                        break;
+                    }
+                #endif
                     default:
                         /* Skip ServerKeyExchange */
                         goto exit_sske;
@@ -45226,6 +45355,23 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                         break;
                     }
                 #endif /* !NO_PSK */
+                #ifdef WOLFSSL_DTLS_ECJPAKE
+                    case ecjpake_kea:
+                    {
+                        args->idx = RECORD_HEADER_SZ + HANDSHAKE_HEADER_SZ;
+                        args->length = WC_ECJPAKE_ROUND2_SZ;
+                        SetSendSzWithDtlsExtra(ssl, args);
+                        CHECK_RET(ret, AllocArgsInput(ssl, args), exit_sske);
+                        CHECK_RET(ret, wc_EcJpakeWriteRound2(ssl->ecJpake,
+                                                      ssl->rng,
+                                                      args->output + args->idx,
+                                                      &args->length),
+                                  exit_sske);
+                        AddHeaders(args->output, args->length,
+                                                    server_key_exchange, ssl);
+                        break;
+                    }
+                #endif /* WOLFSSL_DTLS_ECJPAKE */
                 #if !defined(NO_DH) && !defined(NO_PSK)
                     case dhe_psk_kea:
                     {
@@ -46091,6 +46237,15 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
                 return 0;
             }
 
+        }
+#endif
+
+#ifdef WOLFSSL_DTLS_ECJPAKE
+        if (first == ECC_BYTE && second == TLS_ECJPAKE_WITH_AES_128_CCM_8) {
+            if (ssl->version.minor != DTLSv1_2_MINOR || ssl->ecJpake == NULL) {
+                WOLFSSL_MSG("EC-JPAKE needs DTLS 1.2 and the peer's round one");
+                return 0;
+            }
         }
 #endif
 
@@ -47625,6 +47780,13 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (ret == 0)
             ret = MatchSuite(ssl, ssl->clSuites);
 
+#ifdef WOLFSSL_DTLS_ECJPAKE
+        if (ret == WC_NO_ERR_TRACE(MATCH_SUITE_ERROR) &&
+                ssl->ecJpakePw != NULL) {
+            SendAlert(ssl, alert_fatal, handshake_failure);
+        }
+#endif
+
 #if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_SUPPORTED_CURVES)
         /* RFC 8422 Section 5.1.2: abort only when an ECC suite was actually
          * negotiated and the client's ec_point_formats omitted the uncompressed
@@ -47634,7 +47796,8 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
         if (ret == 0 && ssl->options.peerNoUncompPF &&
                 (ssl->specs.kea == ecc_diffie_hellman_kea ||
                  ssl->specs.kea == ecc_static_diffie_hellman_kea ||
-                 ssl->specs.kea == ecdhe_psk_kea)) {
+                 ssl->specs.kea == ecdhe_psk_kea ||
+                 ssl->specs.kea == ecjpake_kea)) {
             WOLFSSL_MSG("Client ec_point_formats extension missing "
                         "uncompressed format for negotiated ECC suite");
             SendAlert(ssl, alert_fatal, illegal_parameter);
@@ -47642,6 +47805,11 @@ static int AddPSKtoPreMasterSecret(WOLFSSL* ssl)
             WOLFSSL_ERROR_VERBOSE(ret);
             goto out;
         }
+#endif
+
+#ifdef WOLFSSL_DTLS_ECJPAKE
+        if (ret == 0 && ssl->specs.kea == ecjpake_kea)
+            ret = TLSX_EcJpake_Respond(ssl);
 #endif
 
 #if defined(HAVE_TLS_EXTENSIONS) && defined(HAVE_ENCRYPT_THEN_MAC) && \
@@ -50708,7 +50876,8 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
                 }
 
             #if !defined(NO_CERTS) && !defined(WOLFSSL_NO_CLIENT_AUTH)
-                if (ClientAuthRequired(ssl, ssl->options.usingPSK_cipher) &&
+                if (ClientAuthRequired(ssl, ssl->options.usingPSK_cipher ||
+                                            ssl->specs.kea == ecjpake_kea) &&
                         !ssl->options.havePeerCert) {
                     WOLFSSL_MSG("client didn't present peer cert");
                     ERROR_OUT(NO_PEER_CERT, exit_dcke);
@@ -50783,6 +50952,13 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
                         break;
                     }
                 #endif /* (HAVE_ECC || CURVE25519 || CURVE448) && !NO_PSK */
+                #ifdef WOLFSSL_DTLS_ECJPAKE
+                    case ecjpake_kea:
+                    {
+                        /* Nothing to do in this sub-state */
+                        break;
+                    }
+                #endif /* WOLFSSL_DTLS_ECJPAKE */
                     default:
                         WOLFSSL_MSG("Bad kea type");
                         ret = BAD_KEA_TYPE_E;
@@ -51019,6 +51195,20 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
                         break;
                     }
                 #endif /* (HAVE_ECC || CURVE25519 || CURVE448) && !NO_PSK */
+                #ifdef WOLFSSL_DTLS_ECJPAKE
+                    case ecjpake_kea:
+                    {
+                        ret = wc_EcJpakeReadRound2(ssl->ecJpake,
+                            input + args->idx, size);
+                        args->idx += size;
+                        if (ret != 0) {
+                            WOLFSSL_MSG("EC-JPAKE round two failed");
+                            SendAlert(ssl, alert_fatal, handshake_failure);
+                            FreeEcJpake(ssl);
+                        }
+                        break;
+                    }
+                #endif /* WOLFSSL_DTLS_ECJPAKE */
                     default:
                         ret = BAD_KEA_TYPE_E;
                 } /* switch (ssl->specs.kea) */
@@ -51245,6 +51435,20 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
                         break;
                     }
                 #endif /* (HAVE_ECC || CURVE25519 || CURVE448) && !NO_PSK */
+                #ifdef WOLFSSL_DTLS_ECJPAKE
+                    case ecjpake_kea:
+                    {
+                        ret = wc_EcJpakeDeriveSecret(ssl->ecJpake, ssl->rng,
+                            ssl->arrays->preMasterSecret,
+                            &ssl->arrays->preMasterSz);
+                        FreeEcJpake(ssl);
+                        if (ret != 0) {
+                            WOLFSSL_MSG("EC-JPAKE secret derivation failed");
+                            SendAlert(ssl, alert_fatal, handshake_failure);
+                        }
+                        break;
+                    }
+                #endif /* WOLFSSL_DTLS_ECJPAKE */
                     default:
                         ret = BAD_KEA_TYPE_E;
                 } /* switch (ssl->specs.kea) */
@@ -51382,6 +51586,13 @@ static int DefTicketEncCb(WOLFSSL* ssl, byte key_name[WOLFSSL_TICKET_NAME_SZ],
                         break;
                     }
                 #endif /* (HAVE_ECC || CURVE25519 || CURVE448) && !NO_PSK */
+                #ifdef WOLFSSL_DTLS_ECJPAKE
+                    case ecjpake_kea:
+                    {
+                        /* Nothing to do in this sub-state */
+                        break;
+                    }
+                #endif /* WOLFSSL_DTLS_ECJPAKE */
                     default:
                         ret = BAD_KEA_TYPE_E;
                 } /* switch (ssl->specs.kea) */

@@ -55,6 +55,127 @@ int wolfSSL_set_dtls_fd_connected(WOLFSSL* ssl, int fd)
 }
 #endif
 
+#if defined(WOLFSSL_DTLS) && defined(WOLFCRYPT_HAVE_ECJPAKE)
+/* Set the EC-JPAKE password on a context, restrict it to the EC-JPAKE cipher
+ * suite and turn session resumption off. Objects created from the context get a
+ * copy.
+ *
+ * @param [in, out] ctx   SSL/TLS context using a DTLS 1.2 method.
+ * @param [in]      pw    Password octets.
+ * @param [in]      pwSz  Length of the password in octets.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ctx or pw is NULL or pwSz is zero.
+ * @return  VERSION_ERROR when ctx is not using a DTLS 1.2 method.
+ * @return  WOLFSSL_FAILURE when the cipher suite cannot be set.
+ * @return  MEMORY_E when allocation fails.
+ * @return  NOT_COMPILED_IN when the cipher suite is not in this build.
+ */
+int wolfSSL_CTX_set_ecjpake_password(WOLFSSL_CTX* ctx, const unsigned char* pw,
+                                     unsigned int pwSz)
+{
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    byte* newPw = NULL;
+    word32 newPwSz = 0;
+
+    WOLFSSL_ENTER("wolfSSL_CTX_set_ecjpake_password");
+
+    if (ctx == NULL || pw == NULL || pwSz == 0) {
+        return BAD_FUNC_ARG;
+    }
+    if (ctx->method->version.major != DTLS_MAJOR || ctx->method->downgrade ||
+            ctx->method->version.minor != DTLSv1_2_MINOR) {
+        WOLFSSL_MSG("EC-JPAKE requires a DTLS 1.2 method");
+        return VERSION_ERROR;
+    }
+
+    if (EcJpakeSetPassword(ctx->heap, &newPw, &newPwSz, pw, pwSz) != 0) {
+        return MEMORY_E;
+    }
+    if (wolfSSL_CTX_set_cipher_list(ctx, "ECJPAKE-AES128-CCM-8") !=
+            WOLFSSL_SUCCESS) {
+        EcJpakeFreePassword(ctx->heap, &newPw, &newPwSz);
+        return WOLFSSL_FAILURE;
+    }
+    EcJpakeFreePassword(ctx->heap, &ctx->ecJpakePw, &ctx->ecJpakePwSz);
+    ctx->ecJpakePw = newPw;
+    ctx->ecJpakePwSz = newPwSz;
+    /* No session resumption. */
+    ctx->sessionCacheOff = 1;
+#ifdef HAVE_SESSION_TICKET
+    ctx->noTicketTls12 = 1;
+#endif
+    return WOLFSSL_SUCCESS;
+#else
+    (void)ctx;
+    (void)pw;
+    (void)pwSz;
+    return NOT_COMPILED_IN;
+#endif /* WOLFSSL_DTLS_ECJPAKE */
+}
+
+/* Set the EC-JPAKE password on an object, replacing one copied from its
+ * context, restrict it to the EC-JPAKE cipher suite and turn session resumption
+ * off.
+ *
+ * @param [in, out] ssl   SSL/TLS object using a DTLS 1.2 method.
+ * @param [in]      pw    Password octets.
+ * @param [in]      pwSz  Length of the password in octets.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  BAD_FUNC_ARG when ssl or pw is NULL or pwSz is zero.
+ * @return  VERSION_ERROR when ssl is not using a DTLS 1.2 method.
+ * @return  BAD_STATE_E when the exchange has already started.
+ * @return  WOLFSSL_FAILURE when the cipher suite cannot be set.
+ * @return  MEMORY_E when allocation fails.
+ * @return  NOT_COMPILED_IN when the cipher suite is not in this build.
+ */
+int wolfSSL_set_ecjpake_password(WOLFSSL* ssl, const unsigned char* pw,
+                                 unsigned int pwSz)
+{
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    byte* newPw = NULL;
+    word32 newPwSz = 0;
+
+    WOLFSSL_ENTER("wolfSSL_set_ecjpake_password");
+
+    if (ssl == NULL || pw == NULL || pwSz == 0) {
+        return BAD_FUNC_ARG;
+    }
+    if (!ssl->options.dtls || ssl->options.downgrade ||
+            ssl->version.minor != DTLSv1_2_MINOR) {
+        WOLFSSL_MSG("EC-JPAKE requires a DTLS 1.2 method");
+        return VERSION_ERROR;
+    }
+    if (ssl->ecJpake != NULL) {
+        WOLFSSL_MSG("EC-JPAKE exchange already started");
+        return BAD_STATE_E;
+    }
+
+    if (EcJpakeSetPassword(ssl->heap, &newPw, &newPwSz, pw, pwSz) != 0) {
+        return MEMORY_E;
+    }
+    if (wolfSSL_set_cipher_list(ssl, "ECJPAKE-AES128-CCM-8") !=
+            WOLFSSL_SUCCESS) {
+        EcJpakeFreePassword(ssl->heap, &newPw, &newPwSz);
+        return WOLFSSL_FAILURE;
+    }
+    EcJpakeFreePassword(ssl->heap, &ssl->ecJpakePw, &ssl->ecJpakePwSz);
+    ssl->ecJpakePw = newPw;
+    ssl->ecJpakePwSz = newPwSz;
+    /* No session resumption. */
+    ssl->options.sessionCacheOff = 1;
+#ifdef HAVE_SESSION_TICKET
+    ssl->options.noTicketTls12 = 1;
+#endif
+    return WOLFSSL_SUCCESS;
+#else
+    (void)ssl;
+    (void)pw;
+    (void)pwSz;
+    return NOT_COMPILED_IN;
+#endif /* WOLFSSL_DTLS_ECJPAKE */
+}
+#endif /* WOLFSSL_DTLS && WOLFCRYPT_HAVE_ECJPAKE */
+
 /* Determine whether the object is configured for DTLS.
  *
  * @param [in] ssl  SSL/TLS object.

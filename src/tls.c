@@ -1631,7 +1631,8 @@ int wolfSSL_GetHmacType_ex(CipherSpecs* specs)
 
 /** Highest extension type that TLSX_ToSemaphore() maps directly onto its own
  * semaphore index. Higher types are either remapped into the remaining indices
- * (renegotiation_info, QUIC, ECH, CKS) or fall outside the semaphore's range.
+ * (renegotiation_info, QUIC, ECH, CKS, EC-JPAKE) or fall outside the
+ * semaphore's range.
  * This boundary also drives duplicate-extension detection in
  * wolfssl_local_TLSX_Parse(); keep the two in sync. */
 #define SEMAPHORE_MAX_DIRECT_TYPE 62
@@ -1675,6 +1676,10 @@ static WC_INLINE word16 TLSX_ToSemaphore(word16 type)
 #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS)
         case TLSX_CKS:
             return 66;
+#endif
+#ifdef WOLFSSL_DTLS_ECJPAKE
+        case TLSX_ECJPAKE_KKPP: /* 0x0100 */
+            return 67;
 #endif
         default:
             if (type > SEMAPHORE_MAX_DIRECT_TYPE) {
@@ -6620,6 +6625,11 @@ int TLSX_ValidateSupportedCurves(const WOLFSSL* ssl, byte first, byte second,
                     key |= ssl->ecdhCurveOID == oid;
                     ephmSuite = 1;
                 break;
+#ifdef WOLFSSL_DTLS_ECJPAKE
+                case TLS_ECJPAKE_WITH_AES_128_CCM_8:
+                    key |= oid == ECC_SECP256R1_OID;
+                break;
+#endif
 
     #ifdef WOLFSSL_STATIC_DH
                 /* ECDH_ECDSA */
@@ -6722,6 +6732,14 @@ int TLSX_ValidateSupportedCurves(const WOLFSSL* ssl, byte first, byte second,
     /* Check we found at least one supported curve */
     if (!foundCurve)
         return 0;
+
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    /* EC-JPAKE can't use another curve. */
+    if (first == ECC_BYTE && second == TLS_ECJPAKE_WITH_AES_128_CCM_8) {
+        *ecdhCurveOID = ECC_SECP256R1_OID;
+        return key;
+    }
+#endif
 
     *ecdhCurveOID = ssl->ecdhCurveOID;
     /* Choose the default if it is at the required strength. */
@@ -14747,6 +14765,195 @@ static int TLSX_QuicTP_Parse(WOLFSSL *ssl, const byte *input, size_t len, int ex
 #define CID_FREE(a, b) 0
 #endif /* defined(WOLFSSL_DTLS_CID) */
 
+#ifdef WOLFSSL_DTLS_ECJPAKE
+/******************************************************************************/
+/* ecjpake_key_kp_pair (draft-cragie-tls-ecjpake-01 Section 7.2.2)            */
+/******************************************************************************/
+
+void FreeEcJpake(WOLFSSL* ssl)
+{
+    if (ssl->ecJpake != NULL) {
+        wc_EcJpakeFree(ssl->ecJpake);
+        XFREE(ssl->ecJpake, ssl->heap, DYNAMIC_TYPE_ECC);
+        ssl->ecJpake = NULL;
+    }
+    ssl->ecJpakePeerRound1 = 0;
+}
+
+/* Replaces *pw with a copy of in. */
+int EcJpakeSetPassword(void* heap, byte** pw, word32* pwSz, const byte* in,
+                       word32 inSz)
+{
+    byte* copy = (byte*)XMALLOC(inSz, heap, DYNAMIC_TYPE_SECRET);
+
+    if (copy == NULL) {
+        return MEMORY_E;
+    }
+    XMEMCPY(copy, in, inSz);
+    EcJpakeFreePassword(heap, pw, pwSz);
+    *pw = copy;
+    *pwSz = inSz;
+    return 0;
+}
+
+void EcJpakeFreePassword(void* heap, byte** pw, word32* pwSz)
+{
+    if (*pw != NULL) {
+        ForceZero(*pw, *pwSz);
+        XFREE(*pw, heap, DYNAMIC_TYPE_SECRET);
+        *pw = NULL;
+    }
+    *pwSz = 0;
+    (void)heap;
+}
+
+/* Starts a new exchange from the password, dropping any earlier one. */
+static int TLSX_EcJpake_Start(WOLFSSL* ssl, int role)
+{
+    int ret;
+
+    FreeEcJpake(ssl);
+    ssl->ecJpake = (EcJpake*)XMALLOC(sizeof(EcJpake), ssl->heap,
+                                     DYNAMIC_TYPE_ECC);
+    if (ssl->ecJpake == NULL) {
+        return MEMORY_E;
+    }
+    ret = wc_EcJpakeInit(ssl->ecJpake, role, ECC_SECP256R1, ssl->ecJpakePw,
+                         ssl->ecJpakePwSz, ssl->heap, ssl->devId);
+    if (ret != 0) {
+        XFREE(ssl->ecJpake, ssl->heap, DYNAMIC_TYPE_ECC);
+        ssl->ecJpake = NULL;
+    }
+    return ret;
+}
+
+/* Generates this side's round one message and adds it as an extension. */
+static int TLSX_EcJpake_AddRound1(WOLFSSL* ssl)
+{
+    int ret;
+    byte* data;
+    word32 sz = WC_ECJPAKE_ROUND1_SZ;
+
+    data = (byte*)XMALLOC(WC_ECJPAKE_ROUND1_SZ, ssl->heap, DYNAMIC_TYPE_TLSX);
+    if (data == NULL) {
+        return MEMORY_E;
+    }
+    ret = wc_EcJpakeWriteRound1(ssl->ecJpake, ssl->rng, data, &sz);
+    if (ret == 0) {
+        ret = TLSX_Push(&ssl->extensions, TLSX_ECJPAKE_KKPP, data, ssl->heap);
+    }
+    if (ret != 0) {
+        XFREE(data, ssl->heap, DYNAMIC_TYPE_TLSX);
+    }
+    return ret;
+}
+
+/* Adds the client's round one message, the same one for each ClientHello of a
+ * handshake. */
+static int TLSX_EcJpake_Use(WOLFSSL* ssl)
+{
+    int ret;
+
+    if (ssl->ecJpakePw == NULL) {
+        return 0;
+    }
+    if (ssl->ecJpake != NULL) {
+        return 0;
+    }
+
+    ret = TLSX_EcJpake_Start(ssl, WC_ECJPAKE_CLIENT);
+    if (ret == 0) {
+        ret = TLSX_EcJpake_AddRound1(ssl);
+    }
+    if (ret != 0) {
+        FreeEcJpake(ssl);
+    }
+    return ret;
+}
+
+#ifndef NO_WOLFSSL_SERVER
+/* Adds the server's round one message to the ServerHello. */
+int TLSX_EcJpake_Respond(WOLFSSL* ssl)
+{
+    int ret;
+
+    /* No certificate is sent, so none is stapled. */
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST
+    ssl->status_request = 0;
+    TLSX_Remove(&ssl->extensions, TLSX_STATUS_REQUEST, ssl->heap);
+#endif
+#ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
+    ssl->status_request_v2 = 0;
+    TLSX_Remove(&ssl->extensions, TLSX_STATUS_REQUEST_V2, ssl->heap);
+#endif
+
+    ret = TLSX_EcJpake_AddRound1(ssl);
+    if (ret == 0) {
+        TLSX_SetResponse(ssl, TLSX_ECJPAKE_KKPP);
+    }
+    else {
+        FreeEcJpake(ssl);
+    }
+    return ret;
+}
+#endif
+
+static word16 TLSX_EcJpake_Write(const byte* data, byte* output)
+{
+    XMEMCPY(output, data, WC_ECJPAKE_ROUND1_SZ);
+    return WC_ECJPAKE_ROUND1_SZ;
+}
+
+/* Verifies the peer's round one message. */
+static int TLSX_EcJpake_Parse(WOLFSSL* ssl, const byte* input, word16 length,
+                              byte msgType)
+{
+    int ret;
+
+    switch (msgType) {
+#ifndef NO_WOLFSSL_SERVER
+        case client_hello:
+            if (ssl->ecJpakePw == NULL) {
+                return 0;
+            }
+            ret = TLSX_EcJpake_Start(ssl, WC_ECJPAKE_SERVER);
+            if (ret != 0) {
+                return ret;
+            }
+            break;
+#endif
+#ifndef NO_WOLFSSL_CLIENT
+        case server_hello:
+            if (ssl->ecJpake == NULL) {
+                return TLSX_HandleUnsupportedExtension(ssl);
+            }
+            if (ssl->options.cipherSuite0 != ECC_BYTE ||
+                    ssl->options.cipherSuite !=
+                        TLS_ECJPAKE_WITH_AES_128_CCM_8) {
+                WOLFSSL_MSG("EC-JPAKE extension without its cipher suite");
+                SendAlert(ssl, alert_fatal, handshake_failure);
+                WOLFSSL_ERROR_VERBOSE(INVALID_PARAMETER);
+                return INVALID_PARAMETER;
+            }
+            break;
+#endif
+        default:
+            return EXT_NOT_ALLOWED;
+    }
+
+    ret = wc_EcJpakeReadRound1(ssl->ecJpake, input, length);
+    if (ret == 0) {
+        ssl->ecJpakePeerRound1 = 1;
+    }
+    else {
+        WOLFSSL_MSG("EC-JPAKE round one failed");
+        SendAlert(ssl, alert_fatal, handshake_failure);
+        FreeEcJpake(ssl);
+    }
+    return ret;
+}
+#endif /* WOLFSSL_DTLS_ECJPAKE */
+
 #if defined(HAVE_RPK)
 /******************************************************************************/
 /* Client_Certificate_Type extension                                          */
@@ -16798,6 +17005,12 @@ void TLSX_FreeAll(TLSX* list, void* heap)
                 CID_FREE((byte*)extension->data, heap);
                 break;
 #endif /* WOLFSSL_DTLS_CID */
+#ifdef WOLFSSL_DTLS_ECJPAKE
+            case TLSX_ECJPAKE_KKPP:
+                WOLFSSL_MSG("EC-JPAKE extension free");
+                XFREE(extension->data, heap, DYNAMIC_TYPE_TLSX);
+                break;
+#endif /* WOLFSSL_DTLS_ECJPAKE */
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
             case TLSX_ECH:
                 WOLFSSL_MSG("ECH extension free");
@@ -17079,6 +17292,11 @@ static int TLSX_GetSize(TLSX* list, byte* semaphore, byte msgType,
                 length += CID_GET_SIZE((byte*)extension->data);
                 break;
 #endif /* WOLFSSL_DTLS_CID */
+#ifdef WOLFSSL_DTLS_ECJPAKE
+            case TLSX_ECJPAKE_KKPP:
+                length += WC_ECJPAKE_ROUND1_SZ;
+                break;
+#endif /* WOLFSSL_DTLS_ECJPAKE */
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
             case TLSX_ECH:
                 length += ECH_GET_SIZE((WOLFSSL_ECH*)extension->data, msgType);
@@ -17400,6 +17618,13 @@ static int TLSX_Write(TLSX* list, byte* output, byte* semaphore,
                 break;
 
 #endif /* WOLFSSL_DTLS_CID */
+#ifdef WOLFSSL_DTLS_ECJPAKE
+            case TLSX_ECJPAKE_KKPP:
+                WOLFSSL_MSG("EC-JPAKE extension to write");
+                offset += TLSX_EcJpake_Write((byte*)extension->data,
+                                             output + offset);
+                break;
+#endif /* WOLFSSL_DTLS_ECJPAKE */
 #if defined(WOLFSSL_TLS13) && defined(HAVE_ECH)
             case TLSX_ECH:
                 WOLFSSL_MSG("ECH extension to write");
@@ -17513,6 +17738,14 @@ static int TLSX_PopulateSupportedGroups(WOLFSSL* ssl, TLSX** extensions)
     word16 idx = 0;
     word16 name;
     int ret;
+
+#ifdef WOLFSSL_DTLS_ECJPAKE
+    /* EC-JPAKE offers its one curve. */
+    if (ssl->ecJpakePw != NULL) {
+        return TLSX_UseSupportedCurve(extensions, WOLFSSL_ECC_SECP256R1,
+                                      ssl->heap, ssl->options.side);
+    }
+#endif
 
     while ((name = TLSX_NextSupportedGroup(ssl, &idx)) !=
             WOLFSSL_NAMED_GROUP_INVALID) {
@@ -17672,6 +17905,12 @@ int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
             }
         }
 #endif /* HAVE_CERTIFICATE_STATUS_REQUEST_V2 */
+
+#ifdef WOLFSSL_DTLS_ECJPAKE
+        ret = TLSX_EcJpake_Use(ssl);
+        if (ret != 0)
+            return ret;
+#endif
 
 #ifdef WOLFSSL_SRTP
         if (ssl->options.dtls && ssl->dtlsSrtpProfiles != 0) {
@@ -18459,6 +18698,9 @@ static int TLSX_CustomExt_IsKnown(word16 ext_type)
         case TLSXT_KEY_SHARE:
         case TLSXT_CONNECTION_ID:
         case TLSXT_KEY_QUIC_TP_PARAMS:
+    #ifdef WOLFSSL_DTLS_ECJPAKE
+        case TLSXT_ECJPAKE_KKPP:
+    #endif
         case TLSXT_ECH:
         case TLSXT_ECH_OUTER_EXTENSIONS:
         case TLSXT_CKS:
@@ -19845,6 +20087,9 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
         #if defined(WOLFSSL_TLS13) && defined(WOLFSSL_DUAL_ALG_CERTS)
             || (type == TLSX_CKS)
         #endif
+        #ifdef WOLFSSL_DTLS_ECJPAKE
+            || (type == TLSX_ECJPAKE_KKPP)
+        #endif
             )
         {
             /* Detect duplicate recognized extensions. */
@@ -20566,6 +20811,12 @@ WOLFSSL_TEST_VIS int wolfssl_local_TLSX_Parse(WOLFSSL* ssl, const byte* input,
                 break;
 
 #endif /* defined(WOLFSSL_DTLS_CID) */
+#ifdef WOLFSSL_DTLS_ECJPAKE
+            case TLSX_ECJPAKE_KKPP:
+                WOLFSSL_MSG("EC-JPAKE extension received");
+                ret = TLSX_EcJpake_Parse(ssl, input + offset, size, msgType);
+                break;
+#endif /* WOLFSSL_DTLS_ECJPAKE */
 #if defined(HAVE_RPK)
             case TLSX_CLIENT_CERTIFICATE_TYPE:
                 WOLFSSL_MSG("Client Certificate Type extension received");

@@ -44,6 +44,7 @@
         <li>\ref ED25519</li>
         <li>\ref ED448</li>
         <li>\ref ECCSI</li>
+        <li>\ref ECJPAKE</li>
         <li>\ref SAKKE</li>
         <li>\ref HMAC</li>
         <li>\ref MD2</li>
