@@ -171,9 +171,6 @@ static void TLSX_KeyShare_FreeAll(KeyShareEntry* list, void* heap);
 
 #ifdef HAVE_SUPPORTED_CURVES
 static int TLSX_PopulateSupportedGroups(WOLFSSL* ssl, TLSX** extensions);
-#if defined(HAVE_ECC) && defined(HAVE_ECC_BRAINPOOL)
-static int TLSX_PreTls13Reachable(const WOLFSSL* ssl);
-#endif
 #endif
 
 #if defined(HAVE_ECC) && !defined(NO_ECC_SECP)
@@ -190,6 +187,14 @@ static int TLSX_PreTls13Reachable(const WOLFSSL* ssl);
         #define TLSX_HAVE_SECP521R1
     #endif
 #endif
+
+#if defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
+    (!defined(TLSX_HAVE_SECP256R1) || defined(HAVE_ECC_KOBLITZ) || \
+     defined(HAVE_ECC_BRAINPOOL))
+    #define TLSX_HAVE_PRE_TLS13_GROUPS
+static int TLSX_PreTls13Reachable(const WOLFSSL* ssl);
+#endif
+
 #if defined(WOLFSSL_HAVE_MLKEM) && !defined(WOLFSSL_NO_ML_KEM) && \
     defined(WOLFSSL_PQC_HYBRIDS) && !defined(WOLFSSL_NO_ML_KEM_1024) && \
     !defined(HAVE_FIPS) && defined(HAVE_CURVE448) && ECC_MIN_KEY_SZ <= 448
@@ -5332,6 +5337,32 @@ static const word16 preferredGroup[] = {
     ((sizeof(preferredGroup)/sizeof(*preferredGroup)) - 1)
                                             /* -1 for the invalid group */
 
+#if defined(WOLFSSL_TLS13) || defined(TLSX_HAVE_PRE_TLS13_GROUPS)
+/* Groups that RFC 8446 B.3.1.4 allows only before TLS 1.3.
+ *
+ * group  The group to check.
+ * returns 1 when the group is allowed only before TLS 1.3. */
+static int TLSX_GroupIsPreTls13(int group)
+{
+    switch (group) {
+        case WOLFSSL_ECC_SECP160K1:
+        case WOLFSSL_ECC_SECP160R1:
+        case WOLFSSL_ECC_SECP160R2:
+        case WOLFSSL_ECC_SECP192K1:
+        case WOLFSSL_ECC_SECP192R1:
+        case WOLFSSL_ECC_SECP224K1:
+        case WOLFSSL_ECC_SECP224R1:
+        case WOLFSSL_ECC_SECP256K1:
+        case WOLFSSL_ECC_BRAINPOOLP256R1:
+        case WOLFSSL_ECC_BRAINPOOLP384R1:
+        case WOLFSSL_ECC_BRAINPOOLP512R1:
+            return 1;
+        default:
+            return 0;
+    }
+}
+#endif
+
 /* Runtime conditions on a group from preferredGroup[].
  *
  * ssl   The SSL/TLS object.
@@ -5366,21 +5397,21 @@ static int TLSX_DefaultGroupAllowed(const WOLFSSL* ssl, word16 name)
         return sz >= ssl->options.minDhKeySz && sz <= ssl->options.maxDhKeySz;
     #endif
     }
+#ifdef TLSX_HAVE_SECP256R1
+    if (name <= WOLFSSL_ECC_SECP224R1)
+        return 0;
+#endif
+#ifdef TLSX_HAVE_PRE_TLS13_GROUPS
+    if (TLSX_GroupIsPreTls13(name)) {
+        return !IsAtLeastTLSv1_3(ssl->version) || TLSX_PreTls13Reachable(ssl);
+    }
+#endif
     switch (name) {
         /* RFC 8734 codepoints are TLS 1.3 only. */
         case WOLFSSL_ECC_BRAINPOOLP256R1TLS13:
         case WOLFSSL_ECC_BRAINPOOLP384R1TLS13:
         case WOLFSSL_ECC_BRAINPOOLP512R1TLS13:
             return IsAtLeastTLSv1_3(ssl->version);
-    #if defined(HAVE_ECC) && defined(HAVE_ECC_BRAINPOOL)
-        /* RFC 7027 codepoints, also offered by TLS 1.3 when it may fall back
-         * to TLS 1.2. */
-        case WOLFSSL_ECC_BRAINPOOLP256R1:
-        case WOLFSSL_ECC_BRAINPOOLP384R1:
-        case WOLFSSL_ECC_BRAINPOOLP512R1:
-            return !IsAtLeastTLSv1_3(ssl->version) ||
-                   TLSX_PreTls13Reachable(ssl);
-    #endif
         default:
             return 1;
     }
@@ -12931,13 +12962,17 @@ int TLSX_KeyShare_Empty(WOLFSSL* ssl)
  *
  * ssl    The SSL/TLS object.
  * group  The group to check ranking for.
- * returns ranking from 0 to MAX_GROUP_COUNT-1 or -1 when group not in list.
+ * returns ranking from 0 to MAX_GROUP_COUNT-1 or -1 when group not in list or
+ * not allowed in TLS 1.3.
  */
 static int TLSX_KeyShare_GroupRank(const WOLFSSL* ssl, int group)
 {
     byte i;
     const word16* groups;
     byte numGroups;
+
+    if (TLSX_GroupIsPreTls13(group))
+        return WOLFSSL_FATAL_ERROR;
 
     if (ssl->numGroups == 0) {
         /* If the user didn't specify a group list with a preferred order,
@@ -17455,7 +17490,7 @@ static int TLSX_Write(TLSX* list, byte* output, byte* semaphore,
 
 #ifdef HAVE_SUPPORTED_CURVES
 
-#if defined(HAVE_ECC) && defined(HAVE_ECC_BRAINPOOL)
+#ifdef TLSX_HAVE_PRE_TLS13_GROUPS
 /* Returns 1 when a client's supported_versions would also offer a version
  * before 1.3. */
 static int TLSX_PreTls13Reachable(const WOLFSSL* ssl)
@@ -17525,8 +17560,8 @@ static int TLSX_PopulateSupportedGroups(WOLFSSL* ssl, TLSX** extensions)
     return WOLFSSL_SUCCESS;
 }
 
-#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH) && defined(HAVE_ECC) && \
-    defined(HAVE_ECC_BRAINPOOL)
+#if defined(WOLFSSL_TLS13) && defined(HAVE_ECH) && \
+    defined(TLSX_HAVE_PRE_TLS13_GROUPS)
 /* Gives the ECH outer ClientHello the full default groups list and the inner
  * one, which offers only TLS 1.3, the list without the pre-1.3 groups. */
 static int TLSX_EchSplitSupportedGroups(WOLFSSL* ssl)
@@ -17778,12 +17813,11 @@ int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
                     int set = 0;
                     int i, j;
 
-                    /* Find the first element of ssl->group[] that is also
-                     * present in preferredGroup[]. The user's ranking wins;
-                     * if nothing intersects, send no key share and let the
-                     * server drive group selection via HRR. */
+                    /* Use the user's first group that TLS 1.3 can use. */
                     namedGroup = WOLFSSL_NAMED_GROUP_INVALID;
                     for (i = 0; i < ssl->numGroups && !set; i++) {
+                        if (TLSX_GroupIsPreTls13(ssl->group[i]))
+                            continue;
                         for (j = 0; preferredGroup[j] != WOLFSSL_NAMED_GROUP_INVALID; j++) {
                             if (preferredGroup[j] == ssl->group[i]) {
                                 namedGroup = ssl->group[i];
@@ -18077,8 +18111,7 @@ int TLSX_PopulateExtensions(WOLFSSL* ssl, byte isServer)
                 else {
                     ret = ECH_USE(ssl->echConfigs, &(ssl->extensions),
                             ssl->heap, ssl->rng);
-                #if defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
-                    defined(HAVE_ECC_BRAINPOOL)
+                #ifdef TLSX_HAVE_PRE_TLS13_GROUPS
                     if (ret == 0)
                         ret = TLSX_EchSplitSupportedGroups(ssl);
                 #endif

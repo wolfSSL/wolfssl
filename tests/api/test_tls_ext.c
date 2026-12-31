@@ -3710,6 +3710,27 @@ int test_TLSX_SupportedCurve_empty_or_unsupported(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+static int test_tls_ext_group_count(WOLFSSL* ssl, word16 name)
+{
+    TLSX* ext = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
+    SupportedCurves* curves = NULL;
+    int cnt = 0;
+    word16 i;
+
+    if (ext != NULL)
+        curves = (SupportedCurves*)ext->data;
+    for (i = 0; (curves != NULL) && (i < curves->count); i++) {
+        if (curves->name[i] == name)
+            cnt++;
+    }
+    return cnt;
+}
+#endif
+
 #if !defined(NO_WOLFSSL_CLIENT) && defined(HAVE_SUPPORTED_CURVES) && \
     defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && defined(WOLFSSL_TLS13) && \
     !defined(WOLFSSL_NO_TLS12) && defined(HAVE_ECC) && \
@@ -3893,6 +3914,10 @@ static int test_brainpool_ech_offer(method_provider serverMethod,
             ext = TLSX_Find(ssl_s->extensions, TLSX_SUPPORTED_GROUPS);
         if (ext != NULL)
             ExpectIntEQ(ext->resp, 0);
+        if (ssl_s != NULL) {
+            ExpectIntEQ(test_tls_ext_group_count(ssl_s,
+                        WOLFSSL_ECC_SECP256K1), 0);
+        }
     }
     ExpectNotNull(ext);
     test_brainpool_count(ext, tls13Cnt, tls12Cnt);
@@ -5029,42 +5054,38 @@ int test_TLSX_SupportedCurve_check_priority(void)
     return EXPECT_RESULT();
 }
 
-#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC_BRAINPOOL) && \
-    defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
-    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
-static int test_tls_ext_group_count(WOLFSSL* ssl, word16 name)
-{
-    TLSX* ext = TLSX_Find(ssl->extensions, TLSX_SUPPORTED_GROUPS);
-    SupportedCurves* curves = NULL;
-    int cnt = 0;
-    word16 i;
-
-    if (ext != NULL)
-        curves = (SupportedCurves*)ext->data;
-    for (i = 0; (curves != NULL) && (i < curves->count); i++) {
-        if (curves->name[i] == name)
-            cnt++;
-    }
-    return cnt;
-}
-#endif
-
-/* The default list follows the version: RFC 7027 brainpool groups for TLS 1.2,
- * RFC 8734 ones for TLS 1.3, both when TLS 1.3 may fall back to TLS 1.2, and
- * no ML-KEM groups for TLS 1.2. */
+/* The default list follows the version: groups TLS 1.3 does not allow are left
+ * out unless TLS 1.2 can still be negotiated, and TLS 1.2 gets no TLS 1.3 only
+ * groups. No version gets a SEC curve weaker than P-256. */
 int test_TLSX_SupportedGroups_default_filter(void)
 {
     EXPECT_DECLS;
 #if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
-    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC_BRAINPOOL) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
     defined(WOLFSSL_TLS13) && !defined(WOLFSSL_NO_TLS12) && \
     (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
     const method_provider methods[] = { wolfTLSv1_2_client_method,
         wolfTLSv1_3_client_method, wolfSSLv23_client_method };
-    const int want12[] = { 1, 0, 1 };
-    const int want13[] = { 0, 1, 1 };
+    /* Times each group is offered, in the order of methods. */
+    static const struct {
+        word16 name;
+        int want[3];
+    } groups[] = {
+    #ifdef HAVE_ECC_BRAINPOOL
+        { WOLFSSL_ECC_BRAINPOOLP256R1, { 1, 0, 1 } },
+        { WOLFSSL_ECC_BRAINPOOLP256R1TLS13, { 0, 1, 1 } },
+    #endif
+    #ifdef HAVE_ECC_KOBLITZ
+        { WOLFSSL_ECC_SECP256K1, { 1, 0, 1 } },
+    #endif
+    #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
+        !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 224
+        { WOLFSSL_ECC_SECP224R1, { 0, 0, 0 } },
+    #endif
+        { WOLFSSL_NAMED_GROUP_INVALID, { 0, 0, 0 } }
+    };
     int m;
+    int i;
 
     for (m = 0; m < (int)(sizeof(methods) / sizeof(methods[0])); m++) {
         struct test_memio_ctx test_ctx;
@@ -5079,11 +5100,11 @@ int test_TLSX_SupportedGroups_default_filter(void)
         ExpectIntEQ(wolfSSL_connect(ssl_c), -1);
         ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
         if (ssl_c != NULL) {
-            ExpectIntEQ(test_tls_ext_group_count(ssl_c,
-                        WOLFSSL_ECC_BRAINPOOLP256R1), want12[m]);
-            ExpectIntEQ(test_tls_ext_group_count(ssl_c,
-                        WOLFSSL_ECC_BRAINPOOLP256R1TLS13), want13[m]);
-            if (want13[m] == 0) {
+            for (i = 0; groups[i].name != WOLFSSL_NAMED_GROUP_INVALID; i++) {
+                ExpectIntEQ(test_tls_ext_group_count(ssl_c, groups[i].name),
+                            groups[i].want[m]);
+            }
+            if (methods[m] == wolfTLSv1_2_client_method) {
                 ExpectIntEQ(test_tls_ext_group_count(ssl_c,
                             WOLFSSL_ML_KEM_768), 0);
                 ExpectIntEQ(test_tls_ext_group_count(ssl_c,
@@ -5092,6 +5113,76 @@ int test_TLSX_SupportedGroups_default_filter(void)
                             WOLFSSL_SECP256R1MLKEM768), 0);
             }
         }
+
+        wolfSSL_free(ssl_c);
+        wolfSSL_free(ssl_s);
+        wolfSSL_CTX_free(ctx_c);
+        wolfSSL_CTX_free(ctx_s);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+/* A TLS 1.3 server asks for the group it can use, not for one that only older
+ * versions allow, whichever comes first in its own preference order. */
+int test_TLSX_KeyShare_skip_pre_tls13_groups(void)
+{
+    EXPECT_DECLS;
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(HAVE_SUPPORTED_CURVES) && defined(HAVE_ECC) && \
+    defined(WOLFSSL_TLS13)
+    /* The group to skip, then the group to use. */
+    static const word16 offers[][2] = {
+    #if (defined(HAVE_ECC224) || defined(HAVE_ALL_CURVES)) && \
+        !defined(NO_ECC_SECP) && ECC_MIN_KEY_SZ <= 224 && \
+        defined(HAVE_FFDHE_2048) && !defined(NO_DH) && \
+        WOLFSSL_MIN_DHKEY_BITS <= 2048 && WOLFSSL_MAX_DHKEY_BITS >= 2048
+        { WOLFSSL_ECC_SECP224R1, WOLFSSL_FFDHE_2048 },
+    #endif
+    #if (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+        defined(HAVE_ECC_KOBLITZ) && ECC_MIN_KEY_SZ <= 256 && \
+        defined(HAVE_CURVE25519) && !defined(HAVE_FIPS)
+        { WOLFSSL_ECC_SECP256K1, WOLFSSL_ECC_X25519 },
+    #endif
+    #if (defined(HAVE_ECC512) || defined(HAVE_ALL_CURVES)) && \
+        (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && \
+        defined(HAVE_ECC_BRAINPOOL) && !defined(NO_ECC_SECP) && \
+        ECC_MIN_KEY_SZ <= 256
+        { WOLFSSL_ECC_BRAINPOOLP512R1, WOLFSSL_ECC_SECP256R1 },
+    #endif
+        { WOLFSSL_NAMED_GROUP_INVALID, WOLFSSL_NAMED_GROUP_INVALID }
+    };
+    int i;
+
+    /* Each pair runs twice: the server chooses the group, then the client. */
+    for (i = 0; offers[i / 2][0] != WOLFSSL_NAMED_GROUP_INVALID; i++) {
+        int groups[2];
+        struct test_memio_ctx test_ctx;
+        WOLFSSL_CTX* ctx_c = NULL;
+        WOLFSSL_CTX* ctx_s = NULL;
+        WOLFSSL* ssl_c = NULL;
+        WOLFSSL* ssl_s = NULL;
+
+        groups[0] = offers[i / 2][0];
+        groups[1] = offers[i / 2][1];
+
+        XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+        ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c,
+                    &ssl_s, wolfTLSv1_3_client_method,
+                    wolfTLSv1_3_server_method), 0);
+        if ((i % 2) == 0) {
+            ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, (word16)groups[0]),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_UseSupportedCurve(ssl_c, (word16)groups[1]),
+                        WOLFSSL_SUCCESS);
+            ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+        }
+        else {
+            ExpectIntEQ(wolfSSL_set_groups(ssl_c, groups, 2), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        if (ssl_s != NULL)
+            ExpectIntEQ(ssl_s->namedGroup, groups[1]);
 
         wolfSSL_free(ssl_c);
         wolfSSL_free(ssl_s);

@@ -18308,7 +18308,10 @@ int  wolfSSL_preferred_group(WOLFSSL* ssl);
     list is an array of named-group identifiers (see the table below) and
     \p count is the number of identifiers in the array. Use this function to
     set the key-exchange parameters used by TLS v1.3 connections; the order
-    of the array becomes the local KeyShare preference order.
+    of the array becomes the local KeyShare preference order. Groups that
+    TLS v1.3 does not allow, such as WOLFSSL_ECC_SECP224R1, are still sent in
+    the supported_groups extension, but they are skipped when choosing the
+    KeyShare group.
 
     Recognized identifiers and the build options each one requires are listed
     below. The identifiers are defined in the anonymous enum in
