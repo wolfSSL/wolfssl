@@ -50,6 +50,8 @@ int test_tls13_rpk_untrusted(void);
 int test_tls13_rpk_trust(void);
 int test_tls13_rpk_unoffered_cert_type(void);
 int test_tls13_rpk_multiple_certs(void);
+int test_tls13_rpk_send_type_mismatch(void);
+int test_tls13_rpk_ctx_use_certificate(void);
 int test_tls13_pq_groups(void);
 int test_tls13_multi_pqc_key_share(void);
 int test_tls13_mlkem1024x448_group(void);
@@ -341,6 +343,8 @@ int test_tls13_record_size_limit(void);
     TEST_DECL_GROUP("tls13", test_tls13_rpk_trust),             \
     TEST_DECL_GROUP("tls13", test_tls13_rpk_unoffered_cert_type), \
     TEST_DECL_GROUP("tls13", test_tls13_rpk_multiple_certs), \
+    TEST_DECL_GROUP("tls13", test_tls13_rpk_send_type_mismatch), \
+    TEST_DECL_GROUP("tls13", test_tls13_rpk_ctx_use_certificate), \
     TEST_DECL_GROUP("tls13", test_tls13_pq_groups),             \
     TEST_DECL_GROUP("tls13", test_tls13_multi_pqc_key_share),   \
     TEST_DECL_GROUP("tls13", test_tls13_mlkem1024x448_group),   \
