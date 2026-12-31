@@ -5384,8 +5384,7 @@ WOLFSSL_LOCAL int sp_ModExp_3072(const sp_int* base, const sp_int* exp,
     const sp_int* mod, sp_int* res);
 WOLFSSL_LOCAL int sp_ModExp_4096(const sp_int* base, const sp_int* exp,
     const sp_int* mod, sp_int* res);
-#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(6,0,0) && FIPS_VERSION3_LT(7,0,0)
-/* SP code in FIPS v6 bundles only has the versions without a length. */
+#ifdef WC_SP_FIPS_OLD_MODEXP
 #define sp_ModExp_1024_ex(base, exp, bits, mod, res) \
     sp_ModExp_1024(base, exp, mod, res)
 #define sp_ModExp_1536_ex(base, exp, bits, mod, res) \
