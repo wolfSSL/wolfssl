@@ -394,7 +394,7 @@ namespace wolfSSL.CSharp
         [DllImport(wolfssl_dll)]
         private extern static int wc_curve25519_import_private_raw(IntPtr privKey, IntPtr pubKey, IntPtr key);
         [DllImport(wolfssl_dll)]
-        private extern static int wc_curve25519_export_private_raw(IntPtr key, IntPtr outPrivKey, IntPtr outPubKey);
+        private extern static int wc_curve25519_export_private_raw(IntPtr key, byte[] outBuffer, ref uint outLen);
 #else
         [DllImport(wolfssl_dll, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr wc_curve25519_new(IntPtr heap, int devId, IntPtr result_code);
@@ -437,7 +437,7 @@ namespace wolfSSL.CSharp
         [DllImport(wolfssl_dll, CallingConvention = CallingConvention.Cdecl)]
         private extern static int wc_curve25519_import_private_raw(IntPtr privKey, IntPtr pubKey, IntPtr key);
         [DllImport(wolfssl_dll, CallingConvention = CallingConvention.Cdecl)]
-        private extern static int wc_curve25519_export_private_raw(IntPtr key, IntPtr outPrivKey, IntPtr outPubKey);
+        private extern static int wc_curve25519_export_private_raw(IntPtr key, byte[] outBuffer, ref uint outLen);
 #endif
 
         /********************************
@@ -726,6 +726,7 @@ namespace wolfSSL.CSharp
         public static readonly int ED25519_SIG_SIZE = 64;     /* ED25519 pub + priv  */
         public static readonly int ED25519_KEY_SIZE = 32;     /* Private key only */
         public static readonly int ED25519_PUB_KEY_SIZE = 32; /* Compressed public */
+        public static readonly int CURVE25519_KEYSIZE = 32;   /* Private or public key */
         public static readonly int AES_128_KEY_SIZE = 16;     /* for 128 bit */
         public static readonly int AES_192_KEY_SIZE = 24;     /* for 192 bit */
         public static readonly int AES_256_KEY_SIZE = 32;     /* for 256 bit */
@@ -1338,7 +1339,7 @@ namespace wolfSSL.CSharp
                     return null;
                 }
 
-                /* Get own salt */
+                /* Get own salt. Points into ctx, so it must not be freed here. */
                 saltPtr = wc_ecc_ctx_get_own_salt(ctx);
                 if (saltPtr == IntPtr.Zero)
                 {
@@ -1354,11 +1355,6 @@ namespace wolfSSL.CSharp
             {
                 log(ERROR_LOG, "ECIES get own salt exception: " + e.ToString());
                 return null;
-            }
-            finally
-            {
-                /* Cleanup */
-                if (saltPtr != IntPtr.Zero) Marshal.FreeHGlobal(saltPtr);
             }
 
             return salt;
@@ -2330,31 +2326,31 @@ namespace wolfSSL.CSharp
         /// <summary>
         /// Initialize an ED25519 key.
         /// </summary>
-        /// <param name="key">Buffer to receive the initialized key</param>
+        /// <param name="key">Receives the initialized key. It is allocated by the native
+        /// library and must be released with Ed25519FreeKey().</param>
         /// <returns>0 on success, otherwise an error code</returns>
         public static int Ed25519InitKey(out IntPtr key)
         {
+            int ret;
+            IntPtr resultCode = IntPtr.Zero;
             key = IntPtr.Zero;
+
             try
             {
-                key = Marshal.AllocHGlobal(ED25519_SIG_SIZE);
-                int ret = wc_ed25519_init(key);
+                resultCode = Marshal.AllocHGlobal(sizeof(int));
+                Marshal.WriteInt32(resultCode, MEMORY_E);
 
-                if (ret != 0)
-                {
-                    Marshal.FreeHGlobal(key);
-                    key = IntPtr.Zero;
-                }
-
-                return ret;
+                /* Allocates and initializes a full native ed25519_key */
+                key = wc_ed25519_new(IntPtr.Zero, INVALID_DEVID, resultCode);
+                ret = Marshal.ReadInt32(resultCode);
             }
-            catch
+            finally
             {
                 /* Cleanup */
-                Marshal.FreeHGlobal(key);
-                key = IntPtr.Zero;
-                throw;
+                if (resultCode != IntPtr.Zero) Marshal.FreeHGlobal(resultCode);
             }
+
+            return ret;
         }
 
         /// <summary>
@@ -2591,7 +2587,7 @@ namespace wolfSSL.CSharp
                 key = wc_curve25519_new(IntPtr.Zero, INVALID_DEVID, IntPtr.Zero);
                 if (key != IntPtr.Zero)
                 {
-                    ret = wc_Ed25519PrivateKeyDecode(input, ref idx, key, (uint)input.Length);
+                    ret = wc_Curve25519PrivateKeyDecode(input, ref idx, key, (uint)input.Length);
                     if (ret != 0)
                     {
                         Curve25519FreeKey(key);
@@ -2769,27 +2765,53 @@ namespace wolfSSL.CSharp
         /// Import a Curve25519 private key from a byte array
         /// </summary>
         /// <param name="privateKey">Private key byte array</param>
-        /// <returns>Allocated Curve25519 key structure or null</returns>
+        /// <returns>Curve25519 key allocated by the native library, or IntPtr.Zero on
+        /// failure. Must be released with Curve25519FreeKey().</returns>
         public static IntPtr Curve25519ImportPrivateKey(byte[] privateKey)
         {
             IntPtr key = IntPtr.Zero;
+            IntPtr inPtr = IntPtr.Zero;
+
+            if (privateKey == null || privateKey.Length != CURVE25519_KEYSIZE)
+            {
+                log(ERROR_LOG, "Curve25519 import private key invalid key length");
+                return IntPtr.Zero;
+            }
 
             try
             {
-                key = Marshal.AllocHGlobal(privateKey.Length);
-                Marshal.Copy(privateKey, 0, key, privateKey.Length);
-                int ret = wc_curve25519_import_private(key, privateKey.Length, key);
+                key = wc_curve25519_new(IntPtr.Zero, INVALID_DEVID, IntPtr.Zero);
+                if (key == IntPtr.Zero)
+                {
+                    throw new OutOfMemoryException("Failed to allocate memory for the key.");
+                }
+
+                inPtr = Marshal.AllocHGlobal(privateKey.Length);
+                Marshal.Copy(privateKey, 0, inPtr, privateKey.Length);
+
+                int ret = wc_curve25519_import_private(inPtr, privateKey.Length, key);
                 if (ret != 0)
                 {
-                    Marshal.FreeHGlobal(key);
+                    log(ERROR_LOG, "Curve25519 import private key failed. Error code: " + ret);
+                    Curve25519FreeKey(key);
                     key = IntPtr.Zero;
                 }
             }
             catch (Exception e)
             {
                 log(ERROR_LOG, "Curve25519 import private key exception " + e.ToString());
-                if (key != IntPtr.Zero) Marshal.FreeHGlobal(key);
+                if (key != IntPtr.Zero) Curve25519FreeKey(key);
                 key = IntPtr.Zero;
+            }
+            finally
+            {
+                /* Cleanup */
+                if (inPtr != IntPtr.Zero)
+                {
+                    /* Clear the private key copy before releasing it */
+                    Marshal.Copy(new byte[CURVE25519_KEYSIZE], 0, inPtr, CURVE25519_KEYSIZE);
+                    Marshal.FreeHGlobal(inPtr);
+                }
             }
 
             return key;
@@ -2799,27 +2821,48 @@ namespace wolfSSL.CSharp
         /// Import a Curve25519 public key from a byte array
         /// </summary>
         /// <param name="publicKey">Public key byte array</param>
-        /// <returns>Allocated Curve25519 key structure or null</returns>
+        /// <returns>Curve25519 key allocated by the native library, or IntPtr.Zero on
+        /// failure. Must be released with Curve25519FreeKey().</returns>
         public static IntPtr Curve25519ImportPublicKey(byte[] publicKey)
         {
             IntPtr key = IntPtr.Zero;
+            IntPtr inPtr = IntPtr.Zero;
+
+            if (publicKey == null || publicKey.Length != CURVE25519_KEYSIZE)
+            {
+                log(ERROR_LOG, "Curve25519 import public key invalid key length");
+                return IntPtr.Zero;
+            }
 
             try
             {
-                key = Marshal.AllocHGlobal(publicKey.Length);
-                Marshal.Copy(publicKey, 0, key, publicKey.Length);
-                int ret = wc_curve25519_import_public(key, publicKey.Length, key);
+                key = wc_curve25519_new(IntPtr.Zero, INVALID_DEVID, IntPtr.Zero);
+                if (key == IntPtr.Zero)
+                {
+                    throw new OutOfMemoryException("Failed to allocate memory for the key.");
+                }
+
+                inPtr = Marshal.AllocHGlobal(publicKey.Length);
+                Marshal.Copy(publicKey, 0, inPtr, publicKey.Length);
+
+                int ret = wc_curve25519_import_public(inPtr, publicKey.Length, key);
                 if (ret != 0)
                 {
-                    Marshal.FreeHGlobal(key);
+                    log(ERROR_LOG, "Curve25519 import public key failed. Error code: " + ret);
+                    Curve25519FreeKey(key);
                     key = IntPtr.Zero;
                 }
             }
             catch (Exception e)
             {
                 log(ERROR_LOG, "Curve25519 import public key exception " + e.ToString());
-                if (key != IntPtr.Zero) Marshal.FreeHGlobal(key);
+                if (key != IntPtr.Zero) Curve25519FreeKey(key);
                 key = IntPtr.Zero;
+            }
+            finally
+            {
+                /* Cleanup */
+                if (inPtr != IntPtr.Zero) Marshal.FreeHGlobal(inPtr);
             }
 
             return key;
@@ -2832,9 +2875,9 @@ namespace wolfSSL.CSharp
         /// <returns>Private key as byte array</returns>
         public static byte[] Curve25519ExportPrivateKey(IntPtr key)
         {
-            byte[] privateKey = new byte[ED25519_KEY_SIZE];
+            byte[] privateKey = new byte[CURVE25519_KEYSIZE];
             uint privSize = (uint)privateKey.Length;
-            int ret = wc_curve25519_export_public(key, privateKey, ref privSize);
+            int ret = wc_curve25519_export_private_raw(key, privateKey, ref privSize);
             if (ret != 0)
             {
                 throw new Exception("Failed to export Curve25519 private key. Error code: " + ret);
@@ -3877,6 +3920,18 @@ namespace wolfSSL.CSharp
             IntPtr addAuthPtr = IntPtr.Zero;
             uint addAuthSz = 0;
 
+            if (iv == null || plaintext == null || ciphertext == null || authTag == null)
+            {
+                log(ERROR_LOG, "AES-GCM Encrypt invalid argument");
+                return BAD_FUNC_ARG;
+            }
+            /* Native code writes plaintext.Length bytes to the output */
+            if (ciphertext.Length < plaintext.Length)
+            {
+                log(ERROR_LOG, "AES-GCM Encrypt output buffer too small");
+                return BUFFER_E;
+            }
+
             try
             {
                 /* Allocate memory */
@@ -3901,7 +3956,7 @@ namespace wolfSSL.CSharp
                     log(ERROR_LOG, "Failed to Encrypt data using AES-GCM. Error code: " + ret);
                 }
                 else {
-                    Marshal.Copy(ciphertextPtr, ciphertext, 0, ciphertext.Length);
+                    Marshal.Copy(ciphertextPtr, ciphertext, 0, plaintext.Length);
                     Marshal.Copy(authTagPtr, authTag, 0, authTag.Length);
                     ret = 0;
                 }
@@ -3926,7 +3981,7 @@ namespace wolfSSL.CSharp
         public static int AesGcmEncrypt(IntPtr aes, byte[] iv, byte[] plaintext,
             byte[] ciphertext, byte[] authTag)
         {
-            return AesGcmEncrypt(aes, iv, plaintext, ciphertext, null);
+            return AesGcmEncrypt(aes, iv, plaintext, ciphertext, authTag, null);
         }
 
         /// <summary>
@@ -3948,6 +4003,18 @@ namespace wolfSSL.CSharp
             IntPtr authTagPtr = IntPtr.Zero;
             IntPtr addAuthPtr = IntPtr.Zero;
             uint addAuthSz = 0;
+
+            if (iv == null || ciphertext == null || plaintext == null || authTag == null)
+            {
+                log(ERROR_LOG, "AES-GCM Decrypt invalid argument");
+                return BAD_FUNC_ARG;
+            }
+            /* Native code writes ciphertext.Length bytes to the output */
+            if (plaintext.Length < ciphertext.Length)
+            {
+                log(ERROR_LOG, "AES-GCM Decrypt output buffer too small");
+                return BUFFER_E;
+            }
 
             try
             {
@@ -3974,7 +4041,7 @@ namespace wolfSSL.CSharp
                     log(ERROR_LOG, "Failed to Decrypt data using AES-GCM. Error code: " + ret);
                 }
                 else {
-                    Marshal.Copy(plaintextPtr, plaintext, 0, plaintext.Length);
+                    Marshal.Copy(plaintextPtr, plaintext, 0, ciphertext.Length);
                     ret = 0;
                 }
             }

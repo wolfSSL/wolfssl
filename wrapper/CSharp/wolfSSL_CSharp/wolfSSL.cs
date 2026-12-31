@@ -2050,6 +2050,14 @@ namespace wolfSSL.CSharp
         public static int get_ciphers(StringBuilder list, int sz)
 #endif
         {
+            /* Native code writes up to sz bytes into the marshalled buffer */
+#if WindowsCE
+            if (list == null || sz < 0 || sz > list.Length)
+#else
+            if (list == null || sz < 0 || sz > list.Capacity)
+#endif
+                return FAILURE;
+
             try
             {
                 return wolfSSL_get_ciphers(list, sz);
