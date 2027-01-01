@@ -9328,6 +9328,7 @@ int wc_RNG_GenerateBlock(WC_RNG* rng, byte* output, word32 sz)
     else if (ret == WC_NO_ERR_TRACE(DRBG_CONT_FAILURE)) {
         ret = DRBG_CONT_FIPS_E;
         rng->status = DRBG_CONT_FAILED;
+        WC_RNG_ESCALATE_CONT_FAILURE();
     }
     else {
         /* A mandatory reseed above can leave a seed health verdict in ret, and
