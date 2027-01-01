@@ -2150,6 +2150,16 @@ WOLFSSL_API int wc_rng_bank_inst_reinit(
         return ret;
     }
 
+    /* The instance must be checked out. The lock records no owner, so this
+     * only checks that some caller holds it; the caller is trusted to be the
+     * holder, as the comment above the function requires. */
+    if (! (cur_lock & WC_RNG_LOCK_HELD)) {
+#ifdef WC_RNG_BANK_HAVE_INST_OP_GATE
+        WOLFSSL_ATOMIC_STORE(bank->inst_op_gate, WC_RNG_BANK_INST_OP_FREE);
+#endif
+        return OBJECT_NOT_LOCKED_E;
+    }
+
 #ifdef WC_RNG_DEBUG_STATS
     stats_snap_ret =
         wc_rng_debug_stats_snap(&s, WC_RNG_BANK_INST_TO_RNG(rng_inst));
