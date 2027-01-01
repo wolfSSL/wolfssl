@@ -11058,10 +11058,10 @@ mlkem_rej_uniform_n_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11119,10 +11119,10 @@ mlkem_rej_uniform_n_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11180,10 +11180,10 @@ mlkem_rej_uniform_n_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11241,10 +11241,10 @@ mlkem_rej_uniform_n_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11302,10 +11302,10 @@ mlkem_rej_uniform_n_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11363,10 +11363,10 @@ mlkem_rej_uniform_n_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11424,10 +11424,10 @@ mlkem_rej_uniform_n_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11488,10 +11488,10 @@ L_mlkem_rej_uniform_n_avx2_start_256:
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11548,7 +11548,7 @@ L_mlkem_rej_uniform_n_avx2_start_128:
         vpmovmskb	rbx, xmm2
         mov	r12, 21845
         pext	ebx, ebx, r12d
-        movq	xmm3, QWORD PTR [r11+8*rbx]
+        vmovq	xmm3, QWORD PTR [r11+8*rbx]
         vpaddb	xmm4, xmm3, xmm7
         vpunpcklbw	xmm3, xmm3, xmm4
         vpshufb	xmm0, xmm0, xmm3
@@ -11688,10 +11688,10 @@ mlkem_rej_uniform_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11753,10 +11753,10 @@ mlkem_rej_uniform_avx2 PROC
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11819,10 +11819,10 @@ L_mlkem_rej_uniform_avx2_start_256:
         shr	r14, 24
         and	r13, 255
         and	r14, 255
-        movq	xmm2, QWORD PTR [r11+8*r12]
-        movq	xmm3, QWORD PTR [r11+8*rcx]
-        movq	xmm4, QWORD PTR [r11+8*r13]
-        movq	xmm5, QWORD PTR [r11+8*r14]
+        vmovq	xmm2, QWORD PTR [r11+8*r12]
+        vmovq	xmm3, QWORD PTR [r11+8*rcx]
+        vmovq	xmm4, QWORD PTR [r11+8*r13]
+        vmovq	xmm5, QWORD PTR [r11+8*r14]
         vinserti128	ymm2, ymm2, xmm4, 1
         vinserti128	ymm3, ymm3, xmm5, 1
         vpaddb	ymm4, ymm2, ymm7
@@ -11879,7 +11879,7 @@ L_mlkem_rej_uniform_avx2_start_128:
         vpmovmskb	rbx, xmm2
         mov	r12, 21845
         pext	ebx, ebx, r12d
-        movq	xmm3, QWORD PTR [r11+8*rbx]
+        vmovq	xmm3, QWORD PTR [r11+8*rbx]
         vpaddb	xmm4, xmm3, xmm7
         vpunpcklbw	xmm3, xmm3, xmm4
         vpshufb	xmm0, xmm0, xmm3
@@ -14011,7 +14011,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx], xmm0
-        movss	DWORD PTR [rcx+16], xmm1
+        vmovss	DWORD PTR [rcx+16], xmm1
         vpmulhw	ymm0, ymm2, [rdx+64]
         vpmulhw	ymm1, ymm2, [rdx+96]
         vpmulhrsw	ymm0, ymm0, ymm3
@@ -14027,7 +14027,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx+20], xmm0
-        movss	DWORD PTR [rcx+36], xmm1
+        vmovss	DWORD PTR [rcx+36], xmm1
         vpmulhw	ymm0, ymm2, [rdx+128]
         vpmulhw	ymm1, ymm2, [rdx+160]
         vpmulhrsw	ymm0, ymm0, ymm3
@@ -14043,7 +14043,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx+40], xmm0
-        movss	DWORD PTR [rcx+56], xmm1
+        vmovss	DWORD PTR [rcx+56], xmm1
         vpmulhw	ymm0, ymm2, [rdx+192]
         vpmulhw	ymm1, ymm2, [rdx+224]
         vpmulhrsw	ymm0, ymm0, ymm3
@@ -14059,7 +14059,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx+60], xmm0
-        movss	DWORD PTR [rcx+76], xmm1
+        vmovss	DWORD PTR [rcx+76], xmm1
         vpmulhw	ymm0, ymm2, [rdx+256]
         vpmulhw	ymm1, ymm2, [rdx+288]
         vpmulhrsw	ymm0, ymm0, ymm3
@@ -14075,7 +14075,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx+80], xmm0
-        movss	DWORD PTR [rcx+96], xmm1
+        vmovss	DWORD PTR [rcx+96], xmm1
         vpmulhw	ymm0, ymm2, [rdx+320]
         vpmulhw	ymm1, ymm2, [rdx+352]
         vpmulhrsw	ymm0, ymm0, ymm3
@@ -14091,7 +14091,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx+100], xmm0
-        movss	DWORD PTR [rcx+116], xmm1
+        vmovss	DWORD PTR [rcx+116], xmm1
         vpmulhw	ymm0, ymm2, [rdx+384]
         vpmulhw	ymm1, ymm2, [rdx+416]
         vpmulhrsw	ymm0, ymm0, ymm3
@@ -14107,7 +14107,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx+120], xmm0
-        movss	DWORD PTR [rcx+136], xmm1
+        vmovss	DWORD PTR [rcx+136], xmm1
         vpmulhw	ymm0, ymm2, [rdx+448]
         vpmulhw	ymm1, ymm2, [rdx+480]
         vpmulhrsw	ymm0, ymm0, ymm3
@@ -14123,7 +14123,7 @@ mlkem_compress_5_avx2 PROC
         vextracti128	xmm1, ymm0, 1
         vpblendvb	xmm0, xmm0, xmm1, xmm8
         vmovdqu	OWORD PTR [rcx+140], xmm0
-        movss	DWORD PTR [rcx+156], xmm1
+        vmovss	DWORD PTR [rcx+156], xmm1
         vmovdqu	xmm6, OWORD PTR [rsp+8]
         vmovdqu	xmm7, OWORD PTR [rsp+24]
         vmovdqu	xmm8, OWORD PTR [rsp+40]

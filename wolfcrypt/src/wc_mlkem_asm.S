@@ -11085,10 +11085,10 @@ _mlkem_rej_uniform_n_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11146,10 +11146,10 @@ _mlkem_rej_uniform_n_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11207,10 +11207,10 @@ _mlkem_rej_uniform_n_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11268,10 +11268,10 @@ _mlkem_rej_uniform_n_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11329,10 +11329,10 @@ _mlkem_rej_uniform_n_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11390,10 +11390,10 @@ _mlkem_rej_uniform_n_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11451,10 +11451,10 @@ _mlkem_rej_uniform_n_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11515,10 +11515,10 @@ L_mlkem_rej_uniform_n_avx2_start_256:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11575,7 +11575,7 @@ L_mlkem_rej_uniform_n_avx2_start_128:
         vpmovmskb	%xmm2, %rbx
         movq	$0x5555, %r10
         pextl	%r10d, %ebx, %ebx
-        movq	(%r9,%rbx,8), %xmm3
+        vmovq	(%r9,%rbx,8), %xmm3
         vpaddb	%xmm7, %xmm3, %xmm4
         vpunpcklbw	%xmm4, %xmm3, %xmm3
         vpshufb	%xmm3, %xmm0, %xmm0
@@ -11709,10 +11709,10 @@ _mlkem_rej_uniform_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11774,10 +11774,10 @@ _mlkem_rej_uniform_avx2:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11840,10 +11840,10 @@ L_mlkem_rej_uniform_avx2_start_256:
         shrq	$24, %r12
         andq	$0xff, %r11
         andq	$0xff, %r12
-        movq	(%r9,%r10,8), %xmm2
-        movq	(%r9,%rcx,8), %xmm3
-        movq	(%r9,%r11,8), %xmm4
-        movq	(%r9,%r12,8), %xmm5
+        vmovq	(%r9,%r10,8), %xmm2
+        vmovq	(%r9,%rcx,8), %xmm3
+        vmovq	(%r9,%r11,8), %xmm4
+        vmovq	(%r9,%r12,8), %xmm5
         vinserti128	$0x01, %xmm4, %ymm2, %ymm2
         vinserti128	$0x01, %xmm5, %ymm3, %ymm3
         vpaddb	%ymm7, %ymm2, %ymm4
@@ -11900,7 +11900,7 @@ L_mlkem_rej_uniform_avx2_start_128:
         vpmovmskb	%xmm2, %rbx
         movq	$0x5555, %r10
         pextl	%r10d, %ebx, %ebx
-        movq	(%r9,%rbx,8), %xmm3
+        vmovq	(%r9,%rbx,8), %xmm3
         vpaddb	%xmm7, %xmm3, %xmm4
         vpunpcklbw	%xmm4, %xmm3, %xmm3
         vpshufb	%xmm3, %xmm0, %xmm0
@@ -14343,7 +14343,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, (%rdi)
-        movss	%xmm1, 16(%rdi)
+        vmovss	%xmm1, 16(%rdi)
         vpmulhw	64(%rsi), %ymm2, %ymm0
         vpmulhw	96(%rsi), %ymm2, %ymm1
         vpmulhrsw	%ymm3, %ymm0, %ymm0
@@ -14359,7 +14359,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, 20(%rdi)
-        movss	%xmm1, 36(%rdi)
+        vmovss	%xmm1, 36(%rdi)
         vpmulhw	128(%rsi), %ymm2, %ymm0
         vpmulhw	160(%rsi), %ymm2, %ymm1
         vpmulhrsw	%ymm3, %ymm0, %ymm0
@@ -14375,7 +14375,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, 40(%rdi)
-        movss	%xmm1, 56(%rdi)
+        vmovss	%xmm1, 56(%rdi)
         vpmulhw	192(%rsi), %ymm2, %ymm0
         vpmulhw	224(%rsi), %ymm2, %ymm1
         vpmulhrsw	%ymm3, %ymm0, %ymm0
@@ -14391,7 +14391,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, 60(%rdi)
-        movss	%xmm1, 76(%rdi)
+        vmovss	%xmm1, 76(%rdi)
         vpmulhw	256(%rsi), %ymm2, %ymm0
         vpmulhw	288(%rsi), %ymm2, %ymm1
         vpmulhrsw	%ymm3, %ymm0, %ymm0
@@ -14407,7 +14407,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, 80(%rdi)
-        movss	%xmm1, 96(%rdi)
+        vmovss	%xmm1, 96(%rdi)
         vpmulhw	320(%rsi), %ymm2, %ymm0
         vpmulhw	352(%rsi), %ymm2, %ymm1
         vpmulhrsw	%ymm3, %ymm0, %ymm0
@@ -14423,7 +14423,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, 100(%rdi)
-        movss	%xmm1, 116(%rdi)
+        vmovss	%xmm1, 116(%rdi)
         vpmulhw	384(%rsi), %ymm2, %ymm0
         vpmulhw	416(%rsi), %ymm2, %ymm1
         vpmulhrsw	%ymm3, %ymm0, %ymm0
@@ -14439,7 +14439,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, 120(%rdi)
-        movss	%xmm1, 136(%rdi)
+        vmovss	%xmm1, 136(%rdi)
         vpmulhw	448(%rsi), %ymm2, %ymm0
         vpmulhw	480(%rsi), %ymm2, %ymm1
         vpmulhrsw	%ymm3, %ymm0, %ymm0
@@ -14455,7 +14455,7 @@ _mlkem_compress_5_avx2:
         vextracti128	$0x01, %ymm0, %xmm1
         vpblendvb	%xmm8, %xmm1, %xmm0, %xmm0
         vmovdqu	%xmm0, 140(%rdi)
-        movss	%xmm1, 156(%rdi)
+        vmovss	%xmm1, 156(%rdi)
         vzeroupper
         repz retq
 #ifndef __APPLE__

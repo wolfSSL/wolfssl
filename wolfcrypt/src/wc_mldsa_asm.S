@@ -27016,24 +27016,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vmovdqu	128(%rdi), %ymm0
@@ -27064,24 +27064,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vmovdqu	256(%rdi), %ymm0
@@ -27112,24 +27112,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vmovdqu	384(%rdi), %ymm0
@@ -27160,24 +27160,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vmovdqu	512(%rdi), %ymm0
@@ -27208,24 +27208,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vmovdqu	640(%rdi), %ymm0
@@ -27256,24 +27256,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vmovdqu	768(%rdi), %ymm0
@@ -27304,24 +27304,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vmovdqu	896(%rdi), %ymm0
@@ -27352,24 +27352,24 @@ _wc_mldsa_encode_gamma1_17_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrb	$8, %xmm0, 8(%rsi)
-        movq	%xmm4, 9(%rsi)
+        vmovq	%xmm4, 9(%rsi)
         vpextrb	$8, %xmm4, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrb	$8, %xmm1, 8(%rsi)
-        movq	%xmm5, 9(%rsi)
+        vmovq	%xmm5, 9(%rsi)
         vpextrb	$8, %xmm5, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrb	$8, %xmm2, 8(%rsi)
-        movq	%xmm6, 9(%rsi)
+        vmovq	%xmm6, 9(%rsi)
         vpextrb	$8, %xmm6, 17(%rsi)
         addq	$18, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrb	$8, %xmm3, 8(%rsi)
-        movq	%xmm7, 9(%rsi)
+        vmovq	%xmm7, 9(%rsi)
         vpextrb	$8, %xmm7, 17(%rsi)
         addq	$18, %rsi
         vzeroupper
@@ -27480,24 +27480,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vmovdqu	128(%rdi), %ymm0
@@ -27528,24 +27528,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vmovdqu	256(%rdi), %ymm0
@@ -27576,24 +27576,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vmovdqu	384(%rdi), %ymm0
@@ -27624,24 +27624,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vmovdqu	512(%rdi), %ymm0
@@ -27672,24 +27672,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vmovdqu	640(%rdi), %ymm0
@@ -27720,24 +27720,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vmovdqu	768(%rdi), %ymm0
@@ -27768,24 +27768,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vmovdqu	896(%rdi), %ymm0
@@ -27816,24 +27816,24 @@ _wc_mldsa_encode_gamma1_19_avx2:
         vextracti128	$0x01, %ymm1, %xmm5
         vextracti128	$0x01, %ymm2, %xmm6
         vextracti128	$0x01, %ymm3, %xmm7
-        movq	%xmm0, (%rsi)
+        vmovq	%xmm0, (%rsi)
         vpextrw	$4, %xmm0, 8(%rsi)
-        movq	%xmm4, 10(%rsi)
+        vmovq	%xmm4, 10(%rsi)
         vpextrw	$4, %xmm4, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm1, (%rsi)
+        vmovq	%xmm1, (%rsi)
         vpextrw	$4, %xmm1, 8(%rsi)
-        movq	%xmm5, 10(%rsi)
+        vmovq	%xmm5, 10(%rsi)
         vpextrw	$4, %xmm5, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm2, (%rsi)
+        vmovq	%xmm2, (%rsi)
         vpextrw	$4, %xmm2, 8(%rsi)
-        movq	%xmm6, 10(%rsi)
+        vmovq	%xmm6, 10(%rsi)
         vpextrw	$4, %xmm6, 18(%rsi)
         addq	$20, %rsi
-        movq	%xmm3, (%rsi)
+        vmovq	%xmm3, (%rsi)
         vpextrw	$4, %xmm3, 8(%rsi)
-        movq	%xmm7, 10(%rsi)
+        vmovq	%xmm7, 10(%rsi)
         vpextrw	$4, %xmm7, 18(%rsi)
         addq	$20, %rsi
         vzeroupper
@@ -30826,9 +30826,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_0:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_0
 L_mldsa_use_hint_88_avx2_hints_done_0_0:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -30912,9 +30912,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_1:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_1
 L_mldsa_use_hint_88_avx2_hints_done_0_1:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -30998,9 +30998,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_2:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_2
 L_mldsa_use_hint_88_avx2_hints_done_0_2:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31084,9 +31084,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_3:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_3
 L_mldsa_use_hint_88_avx2_hints_done_0_3:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31170,9 +31170,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_4:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_4
 L_mldsa_use_hint_88_avx2_hints_done_0_4:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31256,9 +31256,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_5:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_5
 L_mldsa_use_hint_88_avx2_hints_done_0_5:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31342,9 +31342,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_6:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_6
 L_mldsa_use_hint_88_avx2_hints_done_0_6:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31428,9 +31428,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_7:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_7
 L_mldsa_use_hint_88_avx2_hints_done_0_7:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31514,9 +31514,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_8:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_8
 L_mldsa_use_hint_88_avx2_hints_done_0_8:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31600,9 +31600,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_9:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_9
 L_mldsa_use_hint_88_avx2_hints_done_0_9:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31686,9 +31686,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_10:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_10
 L_mldsa_use_hint_88_avx2_hints_done_0_10:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31772,9 +31772,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_11:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_11
 L_mldsa_use_hint_88_avx2_hints_done_0_11:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31858,9 +31858,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_12:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_12
 L_mldsa_use_hint_88_avx2_hints_done_0_12:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -31944,9 +31944,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_13:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_13
 L_mldsa_use_hint_88_avx2_hints_done_0_13:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32030,9 +32030,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_14:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_14
 L_mldsa_use_hint_88_avx2_hints_done_0_14:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32116,9 +32116,9 @@ L_mldsa_use_hint_88_avx2_hints_next_0_15:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_0_15
 L_mldsa_use_hint_88_avx2_hints_done_0_15:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32203,9 +32203,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_0:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_0
 L_mldsa_use_hint_88_avx2_hints_done_1_0:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32289,9 +32289,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_1:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_1
 L_mldsa_use_hint_88_avx2_hints_done_1_1:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32375,9 +32375,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_2:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_2
 L_mldsa_use_hint_88_avx2_hints_done_1_2:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32461,9 +32461,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_3:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_3
 L_mldsa_use_hint_88_avx2_hints_done_1_3:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32547,9 +32547,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_4:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_4
 L_mldsa_use_hint_88_avx2_hints_done_1_4:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32633,9 +32633,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_5:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_5
 L_mldsa_use_hint_88_avx2_hints_done_1_5:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32719,9 +32719,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_6:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_6
 L_mldsa_use_hint_88_avx2_hints_done_1_6:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32805,9 +32805,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_7:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_7
 L_mldsa_use_hint_88_avx2_hints_done_1_7:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32891,9 +32891,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_8:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_8
 L_mldsa_use_hint_88_avx2_hints_done_1_8:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -32977,9 +32977,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_9:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_9
 L_mldsa_use_hint_88_avx2_hints_done_1_9:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33063,9 +33063,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_10:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_10
 L_mldsa_use_hint_88_avx2_hints_done_1_10:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33149,9 +33149,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_11:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_11
 L_mldsa_use_hint_88_avx2_hints_done_1_11:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33235,9 +33235,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_12:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_12
 L_mldsa_use_hint_88_avx2_hints_done_1_12:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33321,9 +33321,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_13:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_13
 L_mldsa_use_hint_88_avx2_hints_done_1_13:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33407,9 +33407,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_14:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_14
 L_mldsa_use_hint_88_avx2_hints_done_1_14:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33493,9 +33493,9 @@ L_mldsa_use_hint_88_avx2_hints_next_1_15:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_1_15
 L_mldsa_use_hint_88_avx2_hints_done_1_15:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33580,9 +33580,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_0:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_0
 L_mldsa_use_hint_88_avx2_hints_done_2_0:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33666,9 +33666,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_1:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_1
 L_mldsa_use_hint_88_avx2_hints_done_2_1:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33752,9 +33752,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_2:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_2
 L_mldsa_use_hint_88_avx2_hints_done_2_2:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33838,9 +33838,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_3:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_3
 L_mldsa_use_hint_88_avx2_hints_done_2_3:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -33924,9 +33924,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_4:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_4
 L_mldsa_use_hint_88_avx2_hints_done_2_4:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34010,9 +34010,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_5:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_5
 L_mldsa_use_hint_88_avx2_hints_done_2_5:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34096,9 +34096,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_6:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_6
 L_mldsa_use_hint_88_avx2_hints_done_2_6:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34182,9 +34182,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_7:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_7
 L_mldsa_use_hint_88_avx2_hints_done_2_7:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34268,9 +34268,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_8:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_8
 L_mldsa_use_hint_88_avx2_hints_done_2_8:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34354,9 +34354,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_9:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_9
 L_mldsa_use_hint_88_avx2_hints_done_2_9:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34440,9 +34440,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_10:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_10
 L_mldsa_use_hint_88_avx2_hints_done_2_10:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34526,9 +34526,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_11:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_11
 L_mldsa_use_hint_88_avx2_hints_done_2_11:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34612,9 +34612,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_12:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_12
 L_mldsa_use_hint_88_avx2_hints_done_2_12:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34698,9 +34698,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_13:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_13
 L_mldsa_use_hint_88_avx2_hints_done_2_13:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34784,9 +34784,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_14:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_14
 L_mldsa_use_hint_88_avx2_hints_done_2_14:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34870,9 +34870,9 @@ L_mldsa_use_hint_88_avx2_hints_next_2_15:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_2_15
 L_mldsa_use_hint_88_avx2_hints_done_2_15:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -34957,9 +34957,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_0:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_0
 L_mldsa_use_hint_88_avx2_hints_done_3_0:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35043,9 +35043,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_1:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_1
 L_mldsa_use_hint_88_avx2_hints_done_3_1:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35129,9 +35129,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_2:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_2
 L_mldsa_use_hint_88_avx2_hints_done_3_2:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35215,9 +35215,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_3:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_3
 L_mldsa_use_hint_88_avx2_hints_done_3_3:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35301,9 +35301,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_4:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_4
 L_mldsa_use_hint_88_avx2_hints_done_3_4:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35387,9 +35387,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_5:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_5
 L_mldsa_use_hint_88_avx2_hints_done_3_5:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35473,9 +35473,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_6:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_6
 L_mldsa_use_hint_88_avx2_hints_done_3_6:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35559,9 +35559,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_7:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_7
 L_mldsa_use_hint_88_avx2_hints_done_3_7:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35645,9 +35645,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_8:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_8
 L_mldsa_use_hint_88_avx2_hints_done_3_8:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35731,9 +35731,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_9:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_9
 L_mldsa_use_hint_88_avx2_hints_done_3_9:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35817,9 +35817,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_10:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_10
 L_mldsa_use_hint_88_avx2_hints_done_3_10:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35903,9 +35903,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_11:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_11
 L_mldsa_use_hint_88_avx2_hints_done_3_11:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -35989,9 +35989,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_12:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_12
 L_mldsa_use_hint_88_avx2_hints_done_3_12:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36075,9 +36075,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_13:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_13
 L_mldsa_use_hint_88_avx2_hints_done_3_13:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36161,9 +36161,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_14:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_14
 L_mldsa_use_hint_88_avx2_hints_done_3_14:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36247,9 +36247,9 @@ L_mldsa_use_hint_88_avx2_hints_next_3_15:
         mov	(%rsi,%rax,1), %r8b
         jmp	L_mldsa_use_hint_88_avx2_hints_next_3_15
 L_mldsa_use_hint_88_avx2_hints_done_3_15:
-        movd	%r10d, %xmm6
+        vmovd	%r10d, %xmm6
         shr	$8, %r10
-        movd	%r10d, %xmm7
+        vmovd	%r10d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36455,9 +36455,9 @@ L_mldsa_use_hint_32_avx2_hints_next__0:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__0
 L_mldsa_use_hint_32_avx2_hints_done__0:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36529,9 +36529,9 @@ L_mldsa_use_hint_32_avx2_hints_next__1:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__1
 L_mldsa_use_hint_32_avx2_hints_done__1:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36603,9 +36603,9 @@ L_mldsa_use_hint_32_avx2_hints_next__2:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__2
 L_mldsa_use_hint_32_avx2_hints_done__2:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36677,9 +36677,9 @@ L_mldsa_use_hint_32_avx2_hints_next__3:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__3
 L_mldsa_use_hint_32_avx2_hints_done__3:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36751,9 +36751,9 @@ L_mldsa_use_hint_32_avx2_hints_next__4:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__4
 L_mldsa_use_hint_32_avx2_hints_done__4:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36825,9 +36825,9 @@ L_mldsa_use_hint_32_avx2_hints_next__5:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__5
 L_mldsa_use_hint_32_avx2_hints_done__5:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36899,9 +36899,9 @@ L_mldsa_use_hint_32_avx2_hints_next__6:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__6
 L_mldsa_use_hint_32_avx2_hints_done__6:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -36973,9 +36973,9 @@ L_mldsa_use_hint_32_avx2_hints_next__7:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__7
 L_mldsa_use_hint_32_avx2_hints_done__7:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37047,9 +37047,9 @@ L_mldsa_use_hint_32_avx2_hints_next__8:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__8
 L_mldsa_use_hint_32_avx2_hints_done__8:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37121,9 +37121,9 @@ L_mldsa_use_hint_32_avx2_hints_next__9:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__9
 L_mldsa_use_hint_32_avx2_hints_done__9:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37195,9 +37195,9 @@ L_mldsa_use_hint_32_avx2_hints_next__10:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__10
 L_mldsa_use_hint_32_avx2_hints_done__10:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37269,9 +37269,9 @@ L_mldsa_use_hint_32_avx2_hints_next__11:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__11
 L_mldsa_use_hint_32_avx2_hints_done__11:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37343,9 +37343,9 @@ L_mldsa_use_hint_32_avx2_hints_next__12:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__12
 L_mldsa_use_hint_32_avx2_hints_done__12:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37417,9 +37417,9 @@ L_mldsa_use_hint_32_avx2_hints_next__13:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__13
 L_mldsa_use_hint_32_avx2_hints_done__13:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37491,9 +37491,9 @@ L_mldsa_use_hint_32_avx2_hints_next__14:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__14
 L_mldsa_use_hint_32_avx2_hints_done__14:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37565,9 +37565,9 @@ L_mldsa_use_hint_32_avx2_hints_next__15:
         mov	(%rdx,%r8,1), %r9b
         jmp	L_mldsa_use_hint_32_avx2_hints_next__15
 L_mldsa_use_hint_32_avx2_hints_done__15:
-        movd	%r11d, %xmm6
+        vmovd	%r11d, %xmm6
         shr	$8, %r11
-        movd	%r11d, %xmm7
+        vmovd	%r11d, %xmm7
         vpbroadcastd	%xmm6, %ymm6
         vpbroadcastd	%xmm7, %ymm7
         vpsllvd	%ymm13, %ymm6, %ymm6
@@ -37616,9 +37616,9 @@ _wc_mldsa_vec_check_low_avx2:
 #endif /* __APPLE__ */
         movl	%edx, %edx
         subl	$0x01, %edx
-        movd	%edx, %xmm2
+        vmovd	%edx, %xmm2
         negl	%edx
-        movd	%edx, %xmm3
+        vmovd	%edx, %xmm3
         vpbroadcastd	%xmm2, %ymm2
         vpbroadcastd	%xmm3, %ymm3
         vpxor	%ymm8, %ymm8, %ymm8
@@ -37937,6 +37937,7 @@ _wc_mldsa_poly_add_avx2:
         vmovdqu	%ymm5, 928(%rdi)
         vmovdqu	%ymm6, 960(%rdi)
         vmovdqu	%ymm7, 992(%rdi)
+        vzeroupper
         repz retq
 #ifndef __APPLE__
 .size	wc_mldsa_poly_add_avx2,.-wc_mldsa_poly_add_avx2
@@ -38083,6 +38084,7 @@ _wc_mldsa_poly_sub_avx2:
         vmovdqu	%ymm5, 928(%rdi)
         vmovdqu	%ymm6, 960(%rdi)
         vmovdqu	%ymm7, 992(%rdi)
+        vzeroupper
         repz retq
 #ifndef __APPLE__
 .size	wc_mldsa_poly_sub_avx2,.-wc_mldsa_poly_sub_avx2
@@ -38263,6 +38265,7 @@ _wc_mldsa_poly_make_pos_avx2:
         vmovdqu	%ymm1, 928(%rdi)
         vmovdqu	%ymm2, 960(%rdi)
         vmovdqu	%ymm3, 992(%rdi)
+        vzeroupper
         repz retq
 #ifndef __APPLE__
 .size	wc_mldsa_poly_make_pos_avx2,.-wc_mldsa_poly_make_pos_avx2
@@ -49878,10 +49881,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -49900,10 +49903,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -49922,10 +49925,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -49944,10 +49947,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -49966,10 +49969,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -49988,10 +49991,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50010,10 +50013,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50032,10 +50035,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50054,10 +50057,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50076,10 +50079,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50098,10 +50101,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50120,10 +50123,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50142,10 +50145,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50164,10 +50167,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50186,10 +50189,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50208,10 +50211,10 @@ _wc_mldsa_encode_w1_88_x2_avx512:
         vpord	%zmm1, %zmm0, %zmm0
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm2
         vpord	%zmm2, %zmm0, %zmm0
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
         vextracti32x4	$2, %zmm0, %xmm2
-        movq	%xmm2, (%rcx)
+        vmovq	%xmm2, (%rcx)
         vpextrd	$2, %xmm2, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -50709,9 +50712,9 @@ _wc_mldsa_encode_eta_2_x2_avx512:
         vshufi64x2	$0xf5, %zmm0, %zmm0, %zmm4
         vpord	%zmm4, %zmm0, %zmm0
         vextracti32x4	$2, %zmm0, %xmm4
-        movq	%xmm0, (%rdx)
+        vmovq	%xmm0, (%rdx)
         vpextrd	$2, %xmm0, 8(%rdx)
-        movq	%xmm4, (%rcx)
+        vmovq	%xmm4, (%rcx)
         vpextrd	$2, %xmm4, 8(%rcx)
         addq	$12, %rdx
         addq	$12, %rcx
@@ -51871,10 +51874,10 @@ _wc_mldsa_encode_t0_t1_x2_avx512:
         addq	$13, %rdx
         addq	$13, %rcx
         vextracti32x4	$2, %zmm3, %xmm1
-        movq	%xmm3, (%rdx)
+        vmovq	%xmm3, (%rdx)
         vpextrd	$2, %xmm3, 8(%rdx)
         vpextrb	$12, %xmm3, 12(%rdx)
-        movq	%xmm1, (%rcx)
+        vmovq	%xmm1, (%rcx)
         vpextrd	$2, %xmm1, 8(%rcx)
         vpextrb	$12, %xmm1, 12(%rcx)
         addq	$13, %rdx
@@ -51897,9 +51900,9 @@ _wc_mldsa_encode_t0_t1_x2_avx512:
         addq	$10, %r8
         addq	$10, %r9
         vextracti32x4	$2, %zmm5, %xmm1
-        movq	%xmm5, (%r8)
+        vmovq	%xmm5, (%r8)
         vpextrw	$4, %xmm5, 8(%r8)
-        movq	%xmm1, (%r9)
+        vmovq	%xmm1, (%r9)
         vpextrw	$4, %xmm1, 8(%r9)
         addq	$10, %r8
         addq	$10, %r9
@@ -64296,9 +64299,9 @@ _wc_mldsa_vec_check_low_avx512:
 #endif /* __APPLE__ */
         movl	%edx, %edx
         subl	$0x01, %edx
-        movd	%edx, %xmm2
+        vmovd	%edx, %xmm2
         negl	%edx
-        movd	%edx, %xmm3
+        vmovd	%edx, %xmm3
         vpbroadcastd	%xmm2, %zmm2
         vpbroadcastd	%xmm3, %zmm3
         kxorw	%k5, %k5, %k5
