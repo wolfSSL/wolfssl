@@ -232,6 +232,10 @@ ECC Curve Sizes:
 #include <wolfssl/wolfcrypt/asn_public.h>
 
 #include <wolfssl/wolfcrypt/ecc.h>
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/asn.h>
 #include <wolfssl/wolfcrypt/hash.h>
 
@@ -464,6 +468,12 @@ int ecc_blind_k_rng(ecc_key* key, WC_RNG* rng)
     }
     if (ret == 0) {
         ret = mp_rand(key->kb, ECC_BLIND_K_DIGITS(key), rng);
+    #if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR)
+        /* A non-approved indication is a success for a blinding draw
+         * (see RsaFunctionPrivate()). */
+        if (ret == WC_FIPS_NOT_APPROVED)
+            ret = 0;
+    #endif
         if (ret == 0) {
             ret = mp_grow(key->k, ECC_BLIND_K_DIGITS(key));
         }
@@ -3430,6 +3440,7 @@ int ecc_map_ex(ecc_point* P, mp_int* modulus, mp_digit mp, int ct)
         else
         #endif
         {
+            /* No SP map routine for this modulus. */
             err = ECC_BAD_ARG_E;
         }
 
@@ -4671,12 +4682,23 @@ exit:
 int wc_ecc_mulmod(const mp_int* k, ecc_point *G, ecc_point *R, mp_int* a,
                   mp_int* modulus, int map)
 {
+    int err;
+
     if ((k != NULL) && (R != NULL) && (mp_iszero(k))) {
         mp_zero(R->x);
         mp_zero(R->y);
-        return mp_set(R->z, 1);
+        err = mp_set(R->z, 1);
     }
-    return wc_ecc_mulmod_ex(k, G, R, a, modulus, map, NULL);
+    else {
+        err = wc_ecc_mulmod_ex(k, G, R, a, modulus, map, NULL);
+    }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* Raw k*G over caller-supplied curve parameters is not an approved
+     * service (the approved ECDH is wc_ecc_shared_secret()): computed,
+     * with the indication (mirrors fips.c wc_ecc_mulmod_fips()). */
+    err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+    return err;
 }
 
 #endif
@@ -5288,6 +5310,32 @@ static int ecc_custom_curve_equal(const ecc_set_type* a,
 #endif /* HAVE_ECC_DHE && WOLFSSL_CUSTOM_CURVES &&
         * !WOLF_CRYPTO_CB_ONLY_ECC */
 
+#if FIPS_VERSION3_GE(7,0,0) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+/* The approved-curve roster: P-224/256/384/521 (mirrors fips.c
+ * EccCurveAllowed()).  A NULL key is left to the caller's own argument
+ * checks; a custom or unresolved curve (idx == ECC_CUSTOM_IDX or
+ * dp == NULL) is refused, as the wrapper refuses it, and so is any curve
+ * off the roster.  Refusals carry FIPS_BAD_VALUE_E, the code for
+ * FIPS-policy refusals, rather than the wrappers' per-site codes. */
+static int ecc_fips_curve_allowed(const ecc_key* key)
+{
+    if (key == NULL)
+        return 0;
+    if ((key->idx == ECC_CUSTOM_IDX) || (key->dp == NULL))
+        return FIPS_BAD_VALUE_E;
+
+    switch (key->dp->id) {
+        case ECC_SECP224R1:
+        case ECC_SECP256R1:
+        case ECC_SECP384R1:
+        case ECC_SECP521R1:
+            return 0;
+        default:
+            return FIPS_BAD_VALUE_E;
+    }
+}
+#endif /* FIPS_VERSION3_GE(7,0,0) && WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
+
 #ifdef HAVE_ECC_DHE
 /**
   Create an ECC shared secret between two keys
@@ -5312,6 +5360,30 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
                                                             outlen == NULL) {
        return BAD_FUNC_ARG;
    }
+
+#if FIPS_VERSION3_GE(7,0,0)
+   /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+    * DH with len(n) < 224 is disallowed.  Both curves are checked, since
+    * they must match for the agreement to be valid. */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   /* The native regime admits only the roster curves for ECDH, mirroring
+    * fips.c wc_ecc_shared_secret_fips(), which consults EccCurveAllowed()
+    * ahead of the in-tree size floor below. */
+   {
+       int rosterRet = ecc_fips_curve_allowed(private_key);
+       if (rosterRet == 0)
+           rosterRet = ecc_fips_curve_allowed(public_key);
+       if (rosterRet != 0)
+           return rosterRet;
+   }
+#endif
+   if (((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) ||
+       ((public_key->dp != NULL) &&
+        (public_key->dp->size < WC_ECC_FIPS_GEN_MIN))) {
+       return ECC_CURVE_OID_E;
+   }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
@@ -5398,6 +5470,12 @@ int wc_ecc_shared_secret(ecc_key* private_key, ecc_key* public_key, byte* out,
                                  0);
 #endif /* WOLFSSL_ATECC508A */
 #endif /* !WOLF_CRYPTO_CB_ONLY_ECC */
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   /* the lab census consults both parties' marks */
+   err = WC_FIPS_KEY_TAINT_RESULT(private_key, err);
+   err = WC_FIPS_KEY_TAINT_RESULT(public_key, err);
+#endif
 
    return err;
 }
@@ -5849,6 +5927,25 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
         return BAD_FUNC_ARG;
     }
 
+#if FIPS_VERSION3_GE(7,0,0)
+    /* SP 800-56A Rev. 3 Section 5.5.1.2 and SP 800-131A Rev. 2 Table 4: EC
+     * DH with len(n) < 224 is disallowed. */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The native regime admits only the roster curves for ECDH, mirroring
+     * fips.c wc_ecc_shared_secret_ex_fips(), which consults
+     * EccCurveAllowed() ahead of the in-tree size floor below. */
+    {
+        int rosterRet = ecc_fips_curve_allowed(private_key);
+        if (rosterRet != 0)
+            return rosterRet;
+    }
+#endif
+    if ((private_key->dp != NULL) &&
+        (private_key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
+        return ECC_CURVE_OID_E;
+    }
+#endif
+
     /* type valid? */
     if (private_key->type != ECC_PRIVATEKEY &&
             private_key->type != ECC_PRIVATEKEY_ONLY) {
@@ -5978,7 +6075,15 @@ static int ecc_shared_secret_point(ecc_key* private_key, ecc_point* point,
 int wc_ecc_shared_secret_ex(ecc_key* private_key, ecc_point* point,
                             byte* out, word32 *outlen)
 {
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = ecc_shared_secret_point(private_key, point, out,
+                                                outlen, 1);
+        return WC_FIPS_KEY_TAINT_RESULT(private_key, taint_ret);
+    }
+#else
     return ecc_shared_secret_point(private_key, point, out, outlen, 1);
+#endif
 }
 #endif /* WOLF_CRYPTO_CB_ONLY_ECC */
 #elif defined(WOLFSSL_KCAPI_ECC)
@@ -6511,6 +6616,11 @@ int wc_ecc_make_pub_ex(ecc_key* key, ecc_point* pubOut, WC_RNG* rng)
     if (key == NULL) {
         return BAD_FUNC_ARG;
     }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
 
     /* load curve info */
     ALLOC_CURVE_SPECS(ECC_CURVE_FIELD_COUNT, err);
@@ -6524,6 +6634,9 @@ int wc_ecc_make_pub_ex(ecc_key* key, ecc_point* pubOut, WC_RNG* rng)
     wc_ecc_curve_free(curve);
     FREE_CURVE_SPECS();
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#endif
     return err;
 }
 
@@ -6968,7 +7081,27 @@ int wc_ecc_make_key_ex2(WC_RNG* rng, int keysize, ecc_key* key, int curve_id,
     }
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+    /* The old SSP is being replaced: retire its mark before the keygen's
+     * pairwise consistency test consults it through the sign service. */
+    WC_FIPS_KEY_TAINT_CLEAR(key);
+#endif
     err = _ecc_make_key_ex(rng, keysize, key, curve_id, flags);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* Keygen admits no curve the gated ECDH/sign/verify services would
+     * refuse, so the pairwise consistency test below, which runs through
+     * the public sign and verify services, cannot be refused mid-test.
+     * (The v7.x wrappers leave the keygen curve unpoliced, but their PCT
+     * runs on the ungated in-tree services.)  The free-on-failure below
+     * applies, as it does to a failed check. */
+    if (err == MP_OKAY) {
+        err = ecc_fips_curve_allowed(key);
+    }
+#endif
 
 #if (FIPS_VERSION_GE(5,0) || defined(WOLFSSL_VALIDATE_ECC_KEYGEN)) && \
     !defined(WOLFSSL_KCAPI_ECC)
@@ -6991,6 +7124,11 @@ int wc_ecc_make_key_ex2(WC_RNG* rng, int keysize, ecc_key* key, int curve_id,
         if (free_err != 0)
             err = free_err;
     }
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (err == MP_OKAY)
+        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
 #endif
 
     return err;
@@ -7376,6 +7514,37 @@ static word32 ecc_order_size(const ecc_set_type* dp)
 }
 #endif
 
+#if FIPS_VERSION3_GE(7,0,0) && \
+    (defined(HAVE_ECC_SIGN) || defined(HAVE_ECC_VERIFY))
+/* SP 800-131A Rev. 2 Table 2 disallows ECDSA signature generation with
+ * len(n) < 224, and FIPS v7+ admits no curve below 224 bits for signature
+ * verification either (no legacy-use carve-out).  Every signing and
+ * verifying entry point calls this ahead of any crypto-callback or hardware
+ * dispatch, so no backend signs or verifies on a too-small curve.  The curve
+ * is resolved from key->dp, never from ecc_sets[key->idx], so a custom-curve
+ * key (idx == ECC_CUSTOM_IDX) cannot index out of range.  A key with no
+ * curve set is left to the caller's own argument checks; wc_ecc_sign_hash()
+ * and wc_ecc_verify_hash() check again after a crypto callback has had the
+ * chance to resolve it. */
+static int ecc_fips_sig_curve_allowed(const ecc_key* key)
+{
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The native regime refuses any curve off the roster, mirroring the
+     * v7.x wrappers, which consult EccCurveAllowed() ahead of the in-tree
+     * size floor below. */
+    if (key->dp != NULL) {
+        int rosterRet = ecc_fips_curve_allowed(key);
+        if (rosterRet != 0)
+            return rosterRet;
+    }
+#endif
+    if ((key->dp != NULL) && (key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
+        return SIG_TYPE_E;
+    }
+    return 0;
+}
+#endif /* FIPS_VERSION3_GE(7,0,0) && (HAVE_ECC_SIGN || HAVE_ECC_VERIFY) */
+
 #ifdef HAVE_ECC_SIGN
 
 #if defined(WOLFSSL_ATECC508A) || defined(WOLFSSL_ATECC608A) ||  \
@@ -7677,25 +7846,6 @@ static int wc_ecc_sign_hash_async(const byte* in, word32 inlen, byte* out,
 }
 #endif /* WOLFSSL_ASYNC_CRYPT && WC_ASYNC_ENABLE_ECC */
 
-#if FIPS_VERSION3_GE(7,0,0)
-/* SP 800-131A Rev. 2 Table 2: ECDSA digital signature generation with
- * len(n) < 224 is disallowed, while signature verification with those
- * curves remains legacy use, so only the signing paths are gated.  Every
- * signing entry point calls this ahead of any crypto-callback or hardware
- * dispatch, so no backend signs on a too-small curve.  The curve is resolved
- * from key->dp, never from ecc_sets[key->idx], so a custom-curve key
- * (idx == ECC_CUSTOM_IDX) cannot index out of range.  A key with no curve
- * set is left to the caller's own argument checks; wc_ecc_sign_hash()
- * checks again after a crypto callback has had the chance to resolve it. */
-static int ecc_fips_sign_curve_allowed(const ecc_key* key)
-{
-    if ((key->dp != NULL) && (key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
-        return SIG_TYPE_E;
-    }
-    return 0;
-}
-#endif /* FIPS_VERSION3_GE(7,0,0) */
-
 /**
  Sign a message digest
  in        The message digest to sign
@@ -7732,10 +7882,15 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
     }
 
 #if FIPS_VERSION3_GE(7,0,0)
-    err = ecc_fips_sign_curve_allowed(key);
+    err = ecc_fips_sig_curve_allowed(key);
     if (err != 0) {
         return err;
     }
+#endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
 #endif
 
 #ifdef WOLF_CRYPTO_CB
@@ -7750,10 +7905,13 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
              * callback resolves it, so it passed the check above.  Check
              * again and do not release a signature made on a too-small
              * curve. */
-            if ((err == 0) && (ecc_fips_sign_curve_allowed(key) != 0)) {
-                ForceZero(out, *outlen);
-                *outlen = 0;
-                err = SIG_TYPE_E;
+            if (err == 0) {
+                int sigCurveRet = ecc_fips_sig_curve_allowed(key);
+                if (sigCurveRet != 0) {
+                    ForceZero(out, *outlen);
+                    *outlen = 0;
+                    err = sigCurveRet;
+                }
             }
         #endif
             return err;
@@ -7839,6 +7997,11 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
 #else
     err = wc_ecc_sign_hash_ex(in, inlen, rng, key, r, s);
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use of the r/s service: this one-shot service re-delivers
+     * the indication at its own tail, after the DER encode */
+    WC_FIPS_SERVICE_ABSORB(err);
+#endif
     if (err < 0) {
         mp_clear(r);
         mp_clear(s);
@@ -7868,6 +8031,17 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
     FREE_MP_INT_SIZE(s, key->heap, DYNAMIC_TYPE_ECC);
     FREE_MP_INT_SIZE(r, key->heap, DYNAMIC_TYPE_ECC);
 #endif /* WOLFSSL_ASYNC_CRYPT */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#if (defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
+     defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+    /* FIPS 140-3 IG 10.3.A: without a deterministic-ECDSA CAST an RFC 6979
+     * signature is a non-approved use: computed, with the indication. */
+    if (key->deterministic)
+        err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+#endif
     return err;
 #endif /* !WOLF_CRYPTO_CB_ONLY_ECC */
 }
@@ -7975,9 +8149,17 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 #endif
 
 #if FIPS_VERSION3_GE(7,0,0)
-    if (ecc_fips_sign_curve_allowed(key) != 0) {
-        return SIG_TYPE_E;
+    {
+        int sigCurveRet = ecc_fips_sig_curve_allowed(key);
+        if (sigCurveRet != 0) {
+            return sigCurveRet;
+        }
     }
+#endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
 #endif
 
     return stm32_ecc_sign_hash_ex(in, inlen, rng, key, r, s);
@@ -8434,9 +8616,17 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 #if FIPS_VERSION3_GE(7,0,0)
    /* wc_ecc_sign_hash_ex() is public, so it is gated as well as
     * wc_ecc_sign_hash(). */
-   if (ecc_fips_sign_curve_allowed(key) != 0) {
-      return SIG_TYPE_E;
+   {
+      int sigCurveRet = ecc_fips_sig_curve_allowed(key);
+      if (sigCurveRet != 0) {
+         return sigCurveRet;
+      }
    }
+#endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   /* mirrors fips.c RngSourceAllowed() */
+   if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+      return FIPS_BAD_VALUE_E;
 #endif
 
 #if defined(WOLFSSL_SP_MATH)
@@ -8514,6 +8704,17 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
            ecc_sign_k_forcezero(key);
    #endif
        }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+       /* the SP dispatch exits here: same treatments as the software
+        * tail below */
+       err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#if (defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
+     defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+       if (key->deterministic)
+           err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+#endif
        return err;
    }
 #else
@@ -8693,6 +8894,18 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
    FREE_MP_INT_SIZE(e_lcl, key->heap, DYNAMIC_TYPE_ECC);
    FREE_CURVE_SPECS();
 #endif /* !WOLFSSL_SP_MATH */
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#if (defined(WOLFSSL_ECDSA_DETERMINISTIC_K) || \
+     defined(WOLFSSL_ECDSA_DETERMINISTIC_K_VARIANT)) && \
+    !defined(WC_FIPS_HAVE_ECDSA_DET_CAST)
+   /* FIPS 140-3 IG 10.3.A: without a deterministic-ECDSA CAST an RFC 6979
+    * signature is a non-approved use: computed, with the indication. */
+   if (key->deterministic)
+       err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+#endif
 
    return err;
 }
@@ -9109,6 +9322,17 @@ int wc_ecc_sign_set_k(const byte* k, word32 klen, ecc_key* key)
 
     wc_ecc_curve_free(curve);
     FREE_CURVE_SPECS();
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        /* A caller-chosen k is a key-extraction vector (a reused or biased k
+         * can disclose the private scalar through the signature): the key
+         * carries the exposure mark, so every later SSP-bearing use is
+         * indicated. */
+        WC_FIPS_KEY_TAINT_SET(key, WC_FIPS_TAINT_EXPOSURE);
+        /* the establishing service itself returns the indication */
+        ret = WC_FIPS_KEY_TAINT_INDICATION;
+    }
+#endif
     return ret;
 }
 #endif /* WOLFSSL_ECDSA_SET_K || WOLFSSL_ECDSA_SET_K_ONE_LOOP */
@@ -10132,14 +10356,39 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
         return BAD_LENGTH_E;
     }
 
+#if FIPS_VERSION3_GE(7,0,0)
+    /* The native regime admits only the roster curves for verify, mirroring
+     * fips.c wc_ecc_verify_hash_fips(); under the wrappers the in-tree size
+     * floor applies here as it does for signing. */
+    {
+        int sigCurveRet = ecc_fips_sig_curve_allowed(key);
+        if (sigCurveRet != 0)
+            return sigCurveRet;
+    }
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
     if (key->devId != INVALID_DEVID)
     #endif
     {
         err = wc_CryptoCb_EccVerify(sig, siglen, hash, hashlen, res, key);
-        if (err != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
+        if (err != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
+#if FIPS_VERSION3_GE(7,0,0)
+            /* A key referenced by id or label has no curve until the
+             * callback resolves it, so it passed the check above.  Check
+             * again and do not release a verdict made on a refused
+             * curve. */
+            if (err == 0) {
+                int curveRet = ecc_fips_sig_curve_allowed(key);
+                if (curveRet != 0) {
+                    *res = 0;
+                    err = curveRet;
+                }
+            }
+#endif
             return err;
+        }
         /* fall-through when unavailable */
     }
 #endif
@@ -10307,6 +10556,9 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
 
     /* make sure required variables are reset */
     wc_ecc_reset(key);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#endif
     return err;
 #endif /* !WOLF_CRYPTO_CB_ONLY_ECC */
 }
@@ -10897,6 +11149,13 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
     if (ConstantIsZero(hash, hashlen))
         return ECC_BAD_ARG_E;
 #endif
+#if FIPS_VERSION3_GE(7,0,0)
+    {
+        int sigCurveRet = ecc_fips_sig_curve_allowed(key);
+        if (sigCurveRet != 0)
+            return sigCurveRet;
+    }
+#endif
 
 #if defined(PSOC6_CRYPTO_ECC)
     return psoc6_ecc_verify_hash_ex(r, s, hash, hashlen, res, key);
@@ -10948,6 +11207,13 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
    if (wc_ecc_is_valid_idx(key->idx) == 0 || key->dp == NULL) {
       return ECC_BAD_ARG_E;
    }
+
+#if FIPS_VERSION3_GE(7,0,0)
+   err = ecc_fips_sig_curve_allowed(key);
+   if (err != 0) {
+      return err;
+   }
+#endif
 
    err = wc_ecc_check_r_s_range(key, r, s);
    if (err != MP_OKAY) {
@@ -11137,6 +11403,9 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
    (void)keySz;
    (void)hashlen;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+   err = WC_FIPS_KEY_TAINT_RESULT(key, err);
+#endif
    return err;
 #endif /* WOLFSSL_STM32_PKA */
 }
@@ -11311,9 +11580,8 @@ int wc_ecc_import_point_der_ex(const byte* in, word32 inLen,
                     (ECC_CURVE_FIELD_PRIME | ECC_CURVE_FIELD_AF |
                         ECC_CURVE_FIELD_BF));
 
-        #if defined(WOLFSSL_CUSTOM_CURVES) && \
-            defined(WOLFSSL_VALIDATE_ECC_IMPORT)
-            /* validate prime is prime for custom curves */
+        #ifdef WOLFSSL_CUSTOM_CURVES
+            /* SP 800-186 E.3 square root needs an odd prime modulus */
             if (err == MP_OKAY && curve_idx == ECC_CUSTOM_IDX) {
                 int isPrime = MP_NO;
                 err = mp_prime_is_prime(curve->prime, 8, &isPrime);
@@ -11687,7 +11955,14 @@ int wc_ecc_export_x963(ecc_key* key, byte* out, word32* outLen)
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_EXPORT_KEY */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = _ecc_export_x963(key, out, outLen);
+        return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
+    }
+#else
     return _ecc_export_x963(key, out, outLen);
+#endif
 }
 
 /* export public ECC key in ANSI X9.63 format, extended with
@@ -11701,7 +11976,14 @@ int wc_ecc_export_x963_ex(ecc_key* key, byte* out, word32* outLen,
     }
 #ifdef HAVE_COMP_KEY
     else
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = wc_ecc_export_x963_compressed(key, out, outLen);
+        return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
+    }
+#else
         return wc_ecc_export_x963_compressed(key, out, outLen);
+#endif
 #else
     return NOT_COMPILED_IN;
 #endif
@@ -12081,6 +12363,12 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
 
     if (flags & WC_ECC_FLAG_COFACTOR) {
         err = ecc_check_privkey_gen_helper(key);
+        /* The helper's mismatch verdict; its operational errors (mp
+         * codes) propagate raw.  Mapped here because the sign/verify
+         * arm below can surface ECC_PRIV_KEY_E operationally, from the
+         * deterministic-k helper. */
+        if (err == WC_NO_ERR_TRACE(ECC_PRIV_KEY_E))
+            err = ECC_PCT_E;
     }
 
     if (!err && (flags & WC_ECC_FLAG_DEC_SIGN)) {
@@ -12118,7 +12406,7 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
             err = wc_ecc_verify_hash(sig, sigLen,
                     digest, WC_SHA256_DIGEST_SIZE, &res, key);
 
-        if (res == 0)
+        if ((err == 0) && (res == 0))
             err = ECC_PCT_E;
 
         if (dynRng) {
@@ -12129,9 +12417,11 @@ static int _ecc_pairwise_consistency_test(ecc_key* key, WC_RNG* rng)
     }
     (void)rng;
 
-    if (err != 0)
-        err = ECC_PCT_E;
-
+    /* Only the test's own verdicts map to ECC_PCT_E (the arms above): an
+     * operational failure inside the test -- an allocation, or a draw
+     * refused while the entropy source is held -- propagates raw.  It is
+     * not evidence against the key pair, and the FIPS wrapper's PCT
+     * latch keys on ECC_PCT_E. */
     return err;
 }
 #endif /* (FIPS v5 or later || WOLFSSL_VALIDATE_ECC_KEYGEN) && \
@@ -12515,6 +12805,9 @@ int wc_ecc_check_key(ecc_key* key)
      * configured) and otherwise runs the software/HW checks, or fails closed
      * under WOLF_CRYPTO_CB_ONLY_ECC. */
     ret = _ecc_validate_public_key(key, 0, 1);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 
@@ -12694,9 +12987,8 @@ static int _ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
                 (ECC_CURVE_FIELD_PRIME | ECC_CURVE_FIELD_AF |
                  ECC_CURVE_FIELD_BF));
 
-    #if defined(WOLFSSL_CUSTOM_CURVES) && \
-        defined(WOLFSSL_VALIDATE_ECC_IMPORT)
-        /* validate prime is prime for custom curves */
+    #ifdef WOLFSSL_CUSTOM_CURVES
+        /* SP 800-186 E.3 square root needs an odd prime modulus */
         if (err == MP_OKAY && key->idx == ECC_CUSTOM_IDX) {
             int isPrime = MP_NO;
             err = mp_prime_is_prime(curve->prime, 8, &isPrime);
@@ -13013,7 +13305,18 @@ int wc_ecc_import_x963_ex2(const byte* in, word32 inLen, ecc_key* key,
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = _ecc_import_x963_ex2(in, inLen, key, curve_id,
+                                             untrusted);
+        /* a key-establishing import: a clean success retires any old mark */
+        if (taint_ret == 0)
+            WC_FIPS_KEY_TAINT_CLEAR(key);
+        return taint_ret;
+    }
+#else
     return _ecc_import_x963_ex2(in, inLen, key, curve_id, untrusted);
+#endif
 }
 
 /* import public ECC key in ANSI X9.63 format */
@@ -13258,7 +13561,13 @@ static int ecc_export_ex(ecc_key* key, byte* qx, word32* qxLen,
 int wc_ecc_export_ex(ecc_key* key, byte* qx, word32* qxLen,
                  byte* qy, word32* qyLen, byte* d, word32* dLen, int encType)
 {
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    int taint_ret;
+    taint_ret = ecc_export_ex(key, qx, qxLen, qy, qyLen, d, dLen, encType, 0);
+    return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
+#else
     return ecc_export_ex(key, qx, qxLen, qy, qyLen, d, dLen, encType, 0);
+#endif
 }
 
 /* Export the private key only, with d at the size of the order when dOrderSz
@@ -13293,7 +13602,14 @@ int wc_ecc_export_private_only(ecc_key* key, byte* out, word32* outLen)
         return BAD_FUNC_ARG;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = ecc_export_private(key, out, outLen, 0);
+        return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
+    }
+#else
     return ecc_export_private(key, out, outLen, 0);
+#endif
 }
 
 /* Export the private key zero-padded to the size of the order, as RFC 5915
@@ -13348,8 +13664,16 @@ int wc_ecc_export_public_raw(ecc_key* key, byte* qx, word32* qxLen,
 int wc_ecc_export_private_raw(ecc_key* key, byte* qx, word32* qxLen,
                               byte* qy, word32* qyLen, byte* d, word32* dLen)
 {
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = wc_ecc_export_ex(key, qx, qxLen, qy, qyLen, d, dLen,
+            WC_TYPE_UNSIGNED_BIN);
+        return WC_FIPS_KEY_TAINT_RESULT(key, taint_ret);
+    }
+#else
     return wc_ecc_export_ex(key, qx, qxLen, qy, qyLen, d, dLen,
         WC_TYPE_UNSIGNED_BIN);
+#endif
 }
 
 #endif /* HAVE_ECC_KEY_EXPORT */
@@ -13453,6 +13777,8 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
                                       ecc_key* key, int curve_id)
 {
     int ret;
+    word32 maxSz;
+
     if (key == NULL || priv == NULL) {
         return BAD_FUNC_ARG;
     }
@@ -13486,6 +13812,22 @@ static int _ecc_import_private_key_ex(const byte* priv, word32 privSz,
         ecc_forcezero_k(key);
         key->type = 0;
         return ret;
+    }
+
+    maxSz = 0;
+    if (key->dp != NULL) {
+        maxSz = ecc_order_size(key->dp);
+    #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
+        /* A CAAM black key carries its MAC after the scalar. */
+        maxSz += WC_CAAM_MAC_SZ;
+    #endif
+    }
+    /* RFC 5915 sec 3: the private key is ceiling(log2(n)/8) octets. On
+     * rejection wipe any old scalar and keep an imported public key. */
+    if ((privSz == 0) || (privSz > maxSz)) {
+        ecc_forcezero_k(key);
+        key->type = (pub != NULL) ? ECC_PUBLICKEY : 0;
+        return BAD_FUNC_ARG;
     }
 
 #if defined(WOLFSSL_QNX_CAAM) || defined(WOLFSSL_IMXRT1170_CAAM)
@@ -13678,7 +14020,18 @@ int wc_ecc_import_private_key_ex(const byte* priv, word32 privSz,
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = _ecc_import_private_key_ex(priv, privSz, pub, pubSz,
+                                                   key, curve_id);
+        /* a key-establishing import: a clean success retires any old mark */
+        if (taint_ret == 0)
+            WC_FIPS_KEY_TAINT_CLEAR(key);
+        return taint_ret;
+    }
+#else
     return _ecc_import_private_key_ex(priv, privSz, pub, pubSz, key, curve_id);
+#endif
 }
 
 /* ecc private key import, public key in ANSI X9.63 format, private raw */
@@ -14118,7 +14471,18 @@ static int wc_ecc_import_raw_private(ecc_key* key, const char* qx,
     }
 #endif /* WOLF_CRYPTO_CB && WOLF_CRYPTO_CB_SETKEY */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    {
+        int taint_ret = _ecc_import_raw_private(key, qx, qy, d, curve_id,
+                                                encType);
+        /* a key-establishing import: a clean success retires any old mark */
+        if (taint_ret == 0)
+            WC_FIPS_KEY_TAINT_CLEAR(key);
+        return taint_ret;
+    }
+#else
     return _ecc_import_raw_private(key, qx, qy, d, curve_id, encType);
+#endif
 }
 
 /**
@@ -17361,6 +17725,10 @@ int wc_ecc_encrypt_ex(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
                 ret = BAD_FUNC_ARG;
                 break;
         }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* internal use: ECIES carries its own approval accounting */
+        WC_FIPS_SERVICE_ABSORB(ret);
+#endif
     }
 
     if (ret == 0) {
@@ -17898,6 +18266,10 @@ int wc_ecc_decrypt(ecc_key* privKey, ecc_key* pubKey, const byte* msg,
                 ret = BAD_FUNC_ARG;
                 break;
          }
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* internal use: ECIES carries its own approval accounting */
+        WC_FIPS_SERVICE_ABSORB(ret);
+#endif
     }
 
     if (ret == 0 && ecc_is_gcm(ctx->encAlgo)) {
@@ -18265,6 +18637,7 @@ done:
     #define SQRTMOD_MOD_EXP_TMP_CNT 3
 #endif
 #endif
+/* prime must be an odd prime: the import callers check custom moduli. */
 static int mp_sqrtmod_prime(mp_int* n, mp_int* prime, mp_int* ret)
 {
 #if defined(SQRTMOD_USE_MOD_EXP)
@@ -18518,15 +18891,6 @@ out:
       res = mp_jacobi(Z, prime, &legendre);
       if (res == MP_OKAY && legendre == -1)
         break;
-
-#if defined(WOLFSSL_CUSTOM_CURVES)
-      /* P224R1 succeeds with a value of 11. */
-      if (mp_cmp_d(Z, 22) == MP_EQ) {
-        /* This is to clamp the loop in case 'prime' is not really prime */
-        res = MP_VAL;
-        break;
-      }
-#endif
 
       /* Z = Z + 1 */
       if (res == MP_OKAY)
@@ -18894,6 +19258,9 @@ int wc_X963_KDF(enum wc_HashType type, const byte* secret, word32 secretSz,
 
     outIdx = out;
     XMEMSET(counter, 0, sizeof(counter));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Add("wc_X963_KDF tmp", tmp, sizeof(tmp));
+#endif
 
     while (remaining > 0) {
 
@@ -18928,9 +19295,19 @@ int wc_X963_KDF(enum wc_HashType type, const byte* secret, word32 secretSz,
         outIdx += copySz;
     }
 
+    ForceZero(tmp, sizeof(tmp));
+#ifdef WOLFSSL_CHECK_MEM_ZERO
+    wc_MemZero_Check(tmp, sizeof(tmp));
+#endif
     wc_HashFree(hash, type);
 
      WC_FREE_VAR_EX(hash, NULL, DYNAMIC_TYPE_HASHES);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 140-3 IG 2.4.C: the X9.63 KDF's use context cannot be verified
+     * here: computed, with the non-approved indication. */
+    ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
     return ret;
 }

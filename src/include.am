@@ -1289,10 +1289,6 @@ src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/sha3_asm.S
 endif
 endif
 
-if BUILD_DH
-src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/dh.c
-endif
-
 if BUILD_CMAC
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/cmac.c
 endif
@@ -1303,6 +1299,11 @@ endif
 
 if BUILD_ED25519
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/ed25519.c
+endif
+
+# Inside the boundary, but X25519 is not an approved service: no wrappers.
+if BUILD_CURVE25519
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/curve25519.c
 endif
 
 if BUILD_ARMASM
@@ -1477,9 +1478,9 @@ if BUILD_RNG_BANK
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/rng_bank.c
 endif
 
-# Past wolfcrypt_last.c: X25519 and X448 are not v7 module services.
-if BUILD_CURVE25519
-src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/curve25519.c
+# Past wolfcrypt_last.c: X448 and DH are outside the v7 module.
+if BUILD_DH
+src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/dh.c
 endif
 if BUILD_CURVE448
 src_libwolfssl@LIBSUFFIX@_la_SOURCES += wolfcrypt/src/curve448.c

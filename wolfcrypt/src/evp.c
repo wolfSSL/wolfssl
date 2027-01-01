@@ -5618,13 +5618,9 @@ int wolfSSL_PKCS5_PBKDF2_HMAC_SHA1(const char *pass, int passlen,
 
     ret = wc_PBKDF2((byte*)out, (byte*)pass, passlen, (byte*)salt, saltlen,
                     iter, keylen, WC_SHA);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* Key is derived; a salt under 128 bits is the expected indicator
-     * (SP 800-132 sec 5.1). Any other one fails below. */
-    if (ret == WC_FIPS_NOT_APPROVED && saltlen < 16)
-        ret = 0;
-#endif
+    /* Key is derived; a salt under 128 bits is the expected indication
+     * (SP 800-132 sec 5.1). Any other one fails. */
+    WC_FIPS_CONSUMER_FOLD_WHEN(ret, saltlen < 16);
     if (ret == 0)
         return WOLFSSL_SUCCESS;
     else
@@ -5654,13 +5650,9 @@ int wolfSSL_PKCS5_PBKDF2_HMAC(const char *pass, int passlen,
 
     ret = wc_PBKDF2((byte*)out, (byte*)pass, passlen, (byte*)salt, saltlen,
                     iter, keylen, pbkdf2HashType);
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
-    /* Key is derived; a salt under 128 bits is the expected indicator
-     * (SP 800-132 sec 5.1). Any other one fails below. */
-    if (ret == WC_FIPS_NOT_APPROVED && saltlen < 16)
-        ret = 0;
-#endif
+    /* Key is derived; a salt under 128 bits is the expected indication
+     * (SP 800-132 sec 5.1). Any other one fails. */
+    WC_FIPS_CONSUMER_FOLD_WHEN(ret, saltlen < 16);
     if (ret == 0)
         return WOLFSSL_SUCCESS;
     else
@@ -7407,6 +7399,9 @@ void wolfSSL_EVP_init(void)
 
         ret = wc_PBKDF1_ex(key, (int)info->keySz, iv, (int)info->ivSz, data, sz,
                            salt, saltSz, count, hashType, NULL);
+        /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2
+         * only): the key is derived, with the expected indication. */
+        WC_FIPS_CONSUMER_FOLD(ret);
         if (ret == 0)
             ret = (int)info->keySz;
 
@@ -12449,14 +12444,12 @@ int wolfSSL_EVP_MD_type(const WOLFSSL_EVP_MD* type)
         if (data == NULL)
             return WOLFSSL_FAILURE;
 
-        /* The underlying update functions take a word32 length. Feed the data
-         * in chunks so the whole of sz is hashed instead of sz mod 2^32.
-         * Detect the narrowing by round-tripping rather than comparing against
-         * a constant, so this holds for any width of size_t. */
+        /* wolfCrypt takes at most WC_MAX_INPUT_SZ bytes in one call, so feed
+         * the data in chunks of that size. */
         do {
-            word32 chunk = (word32)sz;
-            if ((size_t)chunk != sz)
-                chunk = WC_MAX_UINT_OF(word32);
+            word32 chunk = WC_MAX_INPUT_SZ;
+            if (sz < WC_MAX_INPUT_SZ)
+                chunk = (word32)sz;
 
         #ifndef NO_HMAC
             if (ctx->isHMAC) {

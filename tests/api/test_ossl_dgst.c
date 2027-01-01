@@ -462,17 +462,13 @@ int test_wolfSSL_SHA256(void)
     ExpectNotNull(SHA256(input, inLen, hash));
     ExpectIntEQ(XMEMCMP(hash, output, WC_SHA256_DIGEST_SIZE), 0);
 
-    /* Data length that doesn't fit in 32 bits must fail, not be truncated.
-     * Rejected before data is read. */
-    if (sizeof(size_t) > sizeof(word32)) {
-        ExpectNull(SHA256(input, (size_t)WOLFSSL_MAX_32BIT + 1 + inLen, hash));
-    }
-    if (sizeof(unsigned long) > sizeof(word32)) {
-        ExpectIntEQ(SHA256_Init(&ctx), 1);
-        ExpectIntEQ(SHA256_Update(&ctx, input,
-            (unsigned long)WOLFSSL_MAX_32BIT + 1 + inLen), 0);
-        ExpectIntEQ(SHA256_Final(hash, &ctx), 1);
-    }
+    /* Lengths past 32 bits are fed to wolfCrypt in pieces, matching
+     * OpenSSL; exercising that takes a >4GB buffer, so it is not armed
+     * here. */
+    /* NULL data with a length is refused. */
+    ExpectIntEQ(SHA256_Init(&ctx), 1);
+    ExpectIntEQ(SHA256_Update(&ctx, NULL, 1), 0);
+    ExpectIntEQ(SHA256_Final(hash, &ctx), 1);
 #endif
     return EXPECT_RESULT();
 }

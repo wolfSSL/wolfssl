@@ -132,6 +132,7 @@
 
 #include <wolfssl/ssl.h>
 #include <wolfssl/internal.h>
+#include <wolfssl/wolfcrypt/fips_consumer.h>
 #include <wolfssl/error-ssl.h>
 #include <wolfssl/wolfcrypt/hash.h>
 #include <wolfssl/wolfcrypt/hmac.h>
@@ -552,6 +553,10 @@ static int _DeriveTlsKeys(byte* key_dig, word32 key_dig_len,
     ret = wc_PRF_TLS(key_dig, key_dig_len, ms, msLen, key_label, KEY_LABEL_SZ,
                seed, SEED_LEN, tls1_2, hash_type, heap, devId);
     PRIVATE_KEY_LOCK();
+    /* No indicator absorb here: "key expansion" never indicates --
+     * Tls12KdfResult() (fips.c) indicates only the RFC 5246 "master
+     * secret" label (FIPS 140-3 IG D.Q), handled in
+     * _MakeTlsMasterSecret(). */
 #else
     /* Pseudo random function must be enabled in the configuration. */
     ret = PRF_MISSING;
@@ -664,6 +669,13 @@ static int _MakeTlsMasterSecret(byte* ms, word32 msLen,
     ret = wc_PRF_TLS(ms, msLen, pms, pmsLen, master_label, MASTER_LABEL_SZ,
                seed, SEED_LEN, tls1_2, hash_type, heap, devId);
     PRIVATE_KEY_LOCK();
+    /* An RFC 5246 "master secret" derivation is a non-approved service
+     * (FIPS 140-3 IG D.Q: TLS 1.2 approves the extended master secret,
+     * RFC 7627, only), computed with the indication.  The handshake
+     * proceeds -- the TLS stack is the consumer here, and a non-EMS peer
+     * is a protocol reality -- with the non-approved standing implicit
+     * in the negotiated parameters (no EMS extension). */
+    WC_FIPS_CONSUMER_FOLD(ret);
 #else
     /* Pseudo random function must be enabled in the configuration. */
     ret = PRF_MISSING;
@@ -808,6 +820,16 @@ int MakeTlsMasterSecret(WOLFSSL* ssl)
     else
 #endif /* HAVE_EXTENDED_MASTER */
     {
+#ifdef WC_FIPS_TLS12_EMS_ONLY
+        /* IG D.Q: the module derives TLS 1.2 master secrets only with the
+         * extended master secret (RFC 7627); wc_PRF() inside the boundary
+         * refuses the "master secret" label before deriving.  Surface the
+         * dedicated error ahead of the derivation (and ahead of any
+         * master-secret callback, which would sidestep the module policy),
+         * so callers and the require-EMS machinery see one consistent
+         * verdict. */
+        return EXT_MASTER_SECRET_NEEDED_E;
+#else /* !WC_FIPS_TLS12_EMS_ONLY */
 
 #if !defined(NO_CERTS) && defined(HAVE_PK_CALLBACKS)
         ret = PROTOCOLCB_UNAVAILABLE;
@@ -825,6 +847,7 @@ int MakeTlsMasterSecret(WOLFSSL* ssl)
                       ssl->arrays->serverRandom, IsAtLeastTLSv1_2(ssl),
                       ssl->specs.mac_algorithm, ssl->heap, ssl->devId);
         }
+#endif /* !WC_FIPS_TLS12_EMS_ONLY */
     }
 #ifdef HAVE_SECRET_CALLBACK
     if (ret == 0 && ssl->tlsSecretCb != NULL) {
@@ -1028,6 +1051,12 @@ static int Hmac_HashFinalRaw(Hmac* hmac, unsigned char* hash)
             ret = BAD_FUNC_ARG;
             break;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use of the raw-final service: the constant-time MAC's own
+     * approval accounting governs */
+    WC_FIPS_SERVICE_ABSORB(ret);
+#endif
 
     return ret;
 }
@@ -5032,7 +5061,9 @@ int TLSX_IsGroupSupported(int namedGroup, int side)
         #endif /* WOLFSSL_SM2 */
     #endif
     #endif /* HAVE_ECC */
-    #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256
+    /* With WC_X25519_HYBRID_ONLY X25519 is only offered inside a hybrid. */
+    #if defined(HAVE_CURVE25519) && ECC_MIN_KEY_SZ <= 256 && \
+        !defined(WC_X25519_HYBRID_ONLY)
         case WOLFSSL_ECC_X25519:
             break;
     #endif
@@ -10891,22 +10922,35 @@ static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
     return ret;
 }
 
+#if defined(WC_X25519_HYBRID_ONLY) && \
+    defined(WOLFSSL_HAVE_TLS13_HYBRID_X25519)
+    /* A hybrid's X25519 is computed by the module's join, after ML-KEM. */
+    #define TLSX_X25519_IN_JOIN(group) ((group) == WOLFSSL_ECC_X25519)
+#else
+    #define TLSX_X25519_IN_JOIN(group) 0
+#endif
+
 /* Process the X25519 key share extension on the client side.
  *
  * ssl            The SSL/TLS object.
  * keyShareEntry  The key share entry object to use to calculate shared secret.
  * ssOutput       The destination buffer for the shared secret.
  * ssOutSz        The size of the generated shared secret.
+ * group          The hybrid group, or 0 for X25519 alone.
+ * kemFirst       Whether the ML-KEM secret goes first in the hybrid.
+ * kemSs          The ML-KEM secret the module joins with X25519, or NULL.
+ * kemSsSz        The size of the ML-KEM secret.
  *
  * returns 0 on success and other values indicate failure.
  */
 static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
                                           KeyShareEntry* keyShareEntry,
                                           unsigned char* ssOutput,
-                                          word32* ssOutSz)
+                                          word32* ssOutSz, word16 group,
+                                          int kemFirst, const byte* kemSs,
+                                          word32 kemSsSz)
 {
     int ret = 0;
-
 #ifdef HAVE_CURVE25519
     curve25519_key* key = (curve25519_key*)keyShareEntry->key;
     const byte* peerPub = keyShareEntry->ke;
@@ -10914,6 +10958,12 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
 #ifndef WOLFSSL_X25519_NO_MASK_PEER
     byte maskedPub[CURVE25519_KEYSIZE];
 #endif
+
+    /* Used only when the module joins X25519 with ML-KEM. */
+    (void)group;
+    (void)kemFirst;
+    (void)kemSs;
+    (void)kemSsSz;
 
 #ifdef WOLFSSL_ASYNC_CRYPT
     if (keyShareEntry->lastRet == 0) /* don't enter here if WC_PENDING_E */
@@ -10992,8 +11042,19 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
             if (ret != 0)
                 return ret;
         #endif
+        #if defined(WC_X25519_HYBRID_ONLY) && \
+            defined(WOLFSSL_HAVE_TLS13_HYBRID_X25519)
+            /* The module computes X25519 only joined with the ML-KEM secret;
+             * ssOutput is the start of preMasterSecret here. */
+            PRIVATE_KEY_UNLOCK();
+            ret = wc_Tls13_HybridSharedSecretX25519(group, kemFirst, key,
+                        ssl->peerX25519Key, ssOutput, MAX_PREMASTER_SZ,
+                        ssOutSz, kemSs, kemSsSz);
+            PRIVATE_KEY_LOCK();
+        #else
             ret = wc_curve25519_shared_secret_ex(key, ssl->peerX25519Key,
                         ssOutput, ssOutSz, EC25519_LITTLE_ENDIAN);
+        #endif
         #ifdef WOLFSSL_ASYNC_CRYPT
             if (ret == WC_NO_ERR_TRACE(WC_PENDING_E)) {
                 return wolfSSL_AsyncPush(ssl, &key->asyncDev);
@@ -11033,15 +11094,19 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
     }
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     keyShareEntry->ke = NULL;
-#else
+#else /* !HAVE_CURVE25519 */
     (void)ssl;
     (void)keyShareEntry;
     (void)ssOutput;
     (void)ssOutSz;
+    (void)group;
+    (void)kemFirst;
+    (void)kemSs;
+    (void)kemSsSz;
 
     ret = PEER_KEY_ERROR;
     WOLFSSL_ERROR_VERBOSE(ret);
-#endif /* HAVE_CURVE25519 */
+#endif /* !HAVE_CURVE25519 */
 
     return ret;
 }
@@ -11057,7 +11122,8 @@ static int TLSX_KeyShare_ProcessX25519(WOLFSSL* ssl,
                                        KeyShareEntry* keyShareEntry)
 {
     return TLSX_KeyShare_ProcessX25519_ex(ssl, keyShareEntry,
-                ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz);
+                ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz, 0, 0,
+                NULL, 0);
 }
 
 /* Process the X448 key share extension on the client side.
@@ -11703,9 +11769,19 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
 
     #ifdef HAVE_CURVE25519
         if (ecc_group == WOLFSSL_ECC_X25519) {
-            ret = TLSX_KeyShare_ProcessX25519_ex(ssl, ecc_kse,
-                    ssl->arrays->preMasterSecret + offset,
-                    &ssl->arrays->preMasterSz);
+            if (!TLSX_X25519_IN_JOIN(ecc_group)) {
+                ret = TLSX_KeyShare_ProcessX25519_ex(ssl, ecc_kse,
+                        ssl->arrays->preMasterSecret + offset,
+                        &ssl->arrays->preMasterSz, 0, 0, NULL, 0);
+            }
+            else {
+                /* The module's join computes X25519 after ML-KEM and fills
+                 * preMasterSecret from the start.  Until the join runs,
+                 * preMasterSz still holds the buffer-size sentinel from
+                 * ReinitSSL, which the KEM staging below would otherwise
+                 * read as a fill offset, one full buffer past the start. */
+                ssl->arrays->preMasterSz = 0;
+            }
         }
         else
     #endif
@@ -11750,7 +11826,7 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
         }
     }
 
-    if (ret == 0) {
+    if ((ret == 0) && !TLSX_X25519_IN_JOIN(ecc_group)) {
         if ((ssl->arrays->preMasterSz + ssSzPqc) > MAX_PREMASTER_SZ) {
             WOLFSSL_MSG("shared secret is too long.");
             SendAlert(ssl, alert_fatal, internal_error);
@@ -11792,12 +11868,27 @@ static int TLSX_KeyShare_ProcessPqcHybridClient(WOLFSSL* ssl,
                 ssSzPqc);
         ForceZero(ssl->arrays->preMasterSecret + ssl->arrays->preMasterSz,
                   ssSzPqc);
-        ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
-                ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
-                &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
+        if (TLSX_X25519_IN_JOIN(ecc_group)) {
+            ret = TLSX_KeyShare_ProcessX25519_ex(ssl, ecc_kse,
+                    ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz,
+                    keyShareEntry->group, pqc_first, ssPqc, ssSzPqc);
+            keyShareEntry->key = ecc_kse->key;
+        } else {
+            PRIVATE_KEY_UNLOCK();
+            ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
+                    ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
+                    &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
+            PRIVATE_KEY_LOCK();
+        }
         if (ret != 0) {
             ForceZero(ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ);
-            SendAlert(ssl, alert_fatal, internal_error);
+            /* A bad peer key gets its illegal_parameter alert from the
+             * central TranslateErrorToAlert(); a local internal_error here
+             * would preempt it (the dispatcher defers to an alert already
+             * sent).  Everything else is internal. */
+            if (ret != WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR)) {
+                SendAlert(ssl, alert_fatal, internal_error);
+            }
         }
     #else
         ssl->arrays->preMasterSz += ssSzPqc;
@@ -12596,9 +12687,20 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
 
         #ifdef HAVE_CURVE25519
             if (ecc_group == WOLFSSL_ECC_X25519) {
-                ret = TLSX_KeyShare_ProcessX25519_ex(ssl, ecc_kse,
-                        ssl->arrays->preMasterSecret + ssOffset,
-                        &ssl->arrays->preMasterSz);
+                if (!TLSX_X25519_IN_JOIN(ecc_group)) {
+                    ret = TLSX_KeyShare_ProcessX25519_ex(ssl, ecc_kse,
+                            ssl->arrays->preMasterSecret + ssOffset,
+                            &ssl->arrays->preMasterSz, 0, 0, NULL, 0);
+                }
+                else {
+                    /* The module's join computes X25519 after ML-KEM and
+                     * fills preMasterSecret from the start.  Until the join
+                     * runs, preMasterSz still holds the buffer-size sentinel
+                     * from ReinitSSL, which the KEM staging below would
+                     * otherwise read as a fill offset, one full buffer past
+                     * the start. */
+                    ssl->arrays->preMasterSz = 0;
+                }
             }
             else
         #endif
@@ -12616,7 +12718,7 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                         &ssl->arrays->preMasterSz);
             }
         }
-        if (ret == 0) {
+        if ((ret == 0) && !TLSX_X25519_IN_JOIN(ecc_group)) {
             if (ssl->arrays->preMasterSz != ecc_kse->keyLen) {
                 WOLFSSL_MSG("Data length mismatch.");
                 SendAlert(ssl, alert_fatal, internal_error);
@@ -12636,7 +12738,8 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
     #endif
     }
 
-    if (ret == 0 && ssl->arrays->preMasterSz + ssSzPqc > MAX_PREMASTER_SZ) {
+    if ((ret == 0) && !TLSX_X25519_IN_JOIN(ecc_group) &&
+            (ssl->arrays->preMasterSz + ssSzPqc > MAX_PREMASTER_SZ)) {
         WOLFSSL_MSG("shared secret is too long.");
         SendAlert(ssl, alert_fatal, internal_error);
         ret = LENGTH_ERROR;
@@ -12689,10 +12792,23 @@ int TLSX_KeyShare_HandlePqcHybridKeyServer(WOLFSSL* ssl,
                 ssSzPqc);
         ForceZero(ssl->arrays->preMasterSecret + ssl->arrays->preMasterSz,
                   ssSzPqc);
-        ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
-                ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
-                &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
-        if (ret != 0) {
+        if (TLSX_X25519_IN_JOIN(ecc_group)) {
+            ret = TLSX_KeyShare_ProcessX25519_ex(ssl, ecc_kse,
+                    ssl->arrays->preMasterSecret, &ssl->arrays->preMasterSz,
+                    keyShareEntry->group, pqc_first, ssPqc, ssSzPqc);
+        }
+        else {
+            PRIVATE_KEY_UNLOCK();
+            ret = wc_Tls13_HybridSharedSecret(keyShareEntry->group, pqc_first,
+                    ssl->arrays->preMasterSecret, MAX_PREMASTER_SZ,
+                    &ssl->arrays->preMasterSz, ssPqc, ssSzPqc);
+            PRIVATE_KEY_LOCK();
+        }
+        /* A bad peer key gets its illegal_parameter alert from the central
+         * TranslateErrorToAlert(); a local internal_error here would preempt
+         * it (the dispatcher defers to an alert already sent).  Everything
+         * else is internal. */
+        if ((ret != 0) && (ret != WC_NO_ERR_TRACE(ECC_PEERKEY_ERROR))) {
             SendAlert(ssl, alert_fatal, internal_error);
         }
     }

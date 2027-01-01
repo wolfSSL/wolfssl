@@ -85,6 +85,29 @@ int test_wc_PBKDF1DecisionCoverage(void)
                                    0x5d, 0x63, 0xcb, 0x06 };
     byte derived[16] = {0};
     int  prevMax;
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only): a
+     * valid derivation delivers the non-approved indication. */
+    #define PBKDF1_DERIVE_OK WC_FIPS_SVC_INDICATED_BUT_OK
+#else
+    #define PBKDF1_DERIVE_OK 0
+#endif
+#if !defined(NO_MD5) && defined(WC_FIPS_V7_PAIRING)
+    /* The v7.0 service layer allowlists the inner hash to the algorithms
+     * the module holds (fips.c wc_PBKDF1_ex_fips()): MD5 is refused
+     * outright rather than indicated. */
+    const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#elif !defined(NO_MD5) && defined(HAVE_FIPS) && \
+    defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* The native regime admits MD5 inside PBKDF1: the service is already
+     * non-approved as a whole (see PBKDF1_DERIVE_OK above). */
+    const int md5Ret = PBKDF1_DERIVE_OK;
+#elif !defined(NO_MD5) && defined(HAVE_FIPS) && \
+    FIPS_VERSION3_LT(8,0,0) && !defined(FIPS_NO_WRAPPERS)
+    const int md5Ret = WC_NO_ERR_TRACE(BAD_FUNC_ARG);
+#elif !defined(NO_MD5)
+    const int md5Ret = 0;
+#endif
 
     /* argument-check OR: key==NULL || keyLen<0 || passwdLen<0 || saltLen<0 ||
      * ivLen<0 -- vary each operand alone (others valid). */
@@ -122,10 +145,18 @@ int test_wc_PBKDF1DecisionCoverage(void)
                     passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
                     2, WC_HASH_TYPE_NONE, HEAP_HINT), 0);
 
+#ifndef NO_MD5
+    /* MD5 is outside the FIPS module: refused pre-indicator, admitted
+     * under the v7 indicator (PBKDF1 is non-approved as a whole). */
+    ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
+                    passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
+                    2, WC_MD5, HEAP_HINT), md5Ret);
+#endif
+
     /* valid derivation (keyLen spanning >1 digest block) */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), salt, (int)sizeof(salt),
-                    2, WC_SHA, HEAP_HINT), 0);
+                    2, WC_SHA, HEAP_HINT), PBKDF1_DERIVE_OK);
         /* salt == NULL with saltLen > 0 must be rejected, not treated as no salt */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), NULL, (int)sizeof(salt),
@@ -133,7 +164,7 @@ int test_wc_PBKDF1DecisionCoverage(void)
     /* salt == NULL with saltLen == 0 is still allowed */
     ExpectIntEQ(wc_PBKDF1_ex(derived, (int)sizeof(derived), NULL, 0,
                     passwd, (int)sizeof(passwd), NULL, 0,
-                    2, WC_SHA, HEAP_HINT), 0);
+                    2, WC_SHA, HEAP_HINT), PBKDF1_DERIVE_OK);
 
     /* `if (ivLeft && digestLeft)` independence pairs. keyLen == digestLen
      * (20 for SHA-1) with ivLen > 0: the first D-iteration exactly
@@ -149,8 +180,10 @@ int test_wc_PBKDF1DecisionCoverage(void)
 
         ExpectIntEQ(wc_PBKDF1_ex(key20, (int)sizeof(key20), iv8,
                         (int)sizeof(iv8), passwd, (int)sizeof(passwd),
-                        salt, (int)sizeof(salt), 2, WC_SHA, HEAP_HINT), 0);
+                        salt, (int)sizeof(salt), 2, WC_SHA, HEAP_HINT),
+                    PBKDF1_DERIVE_OK);
     }
+    #undef PBKDF1_DERIVE_OK
 #endif
     return EXPECT_RESULT();
 }
@@ -167,8 +200,7 @@ int test_wc_PBKDF2DecisionCoverage(void)
                                    0x5d, 0x63, 0xcb, 0x06 };
     byte derived[24] = {0};
     int  prevMax;
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     static const byte salt16[16] = { 0x78, 0x57, 0x8E, 0x5a, 0x5d, 0x63,
                                      0xcb, 0x06, 0x78, 0x57, 0x8E, 0x5a,
                                      0x5d, 0x63, 0xcb, 0x06 };
@@ -214,18 +246,19 @@ int test_wc_PBKDF2DecisionCoverage(void)
                 WC_NO_ERR_TRACE(BAD_FUNC_ARG));
 
     /* valid derivation */
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_HAVE_FIPS_INDICATOR) && \
-    !defined(FIPS_NO_WRAPPERS)
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* The 8-byte salt is below the SP 800-132 Section 5.1 minimum of 128
-     * bits, so the v7 module derives the key and flags it not approved. */
+     * bits, so the regime derives the key and flags it not approved. */
     ExpectIntEQ(wc_PBKDF2_ex(derived, passwd, (int)sizeof(passwd),
                     salt, (int)sizeof(salt), 2, (int)sizeof(derived),
-                    WC_SHA256, HEAP_HINT, INVALID_DEVID), WC_FIPS_NOT_APPROVED);
-    /* wc_CryptKey and the EVP PBKDF2 calls clear the indicator only under
-     * 16 bytes, so the module must flag 15 and not 16. */
+                    WC_SHA256, HEAP_HINT, INVALID_DEVID),
+                WC_FIPS_SVC_INDICATED_BUT_OK);
+    /* wc_CryptKey and the EVP PBKDF2 calls clear the indication only under
+     * 16 bytes, so the regime must flag 15 and not 16. */
     ExpectIntEQ(wc_PBKDF2_ex(derived, passwd, (int)sizeof(passwd),
                     salt16, (int)sizeof(salt16) - 1, 2, (int)sizeof(derived),
-                    WC_SHA256, HEAP_HINT, INVALID_DEVID), WC_FIPS_NOT_APPROVED);
+                    WC_SHA256, HEAP_HINT, INVALID_DEVID),
+                WC_FIPS_SVC_INDICATED_BUT_OK);
     ExpectIntEQ(wc_PBKDF2_ex(derived, passwd, (int)sizeof(passwd),
                     salt16, (int)sizeof(salt16), 2, (int)sizeof(derived),
                     WC_SHA256, HEAP_HINT, INVALID_DEVID), 0);

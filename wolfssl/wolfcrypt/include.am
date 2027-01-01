@@ -34,6 +34,7 @@ nobase_include_HEADERS+= \
                          wolfssl/wolfcrypt/eccsi.h \
                          wolfssl/wolfcrypt/sakke.h \
                          wolfssl/wolfcrypt/error-crypt.h \
+                         wolfssl/wolfcrypt/fips_consumer.h \
                          wolfssl/wolfcrypt/fips_test.h \
                          wolfssl/wolfcrypt/hash.h \
                          wolfssl/wolfcrypt/hmac.h \

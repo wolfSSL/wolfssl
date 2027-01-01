@@ -49,7 +49,7 @@ extern "C" {
 
 /* SP code in these FIPS bundles predates sp_ModExp_*_ex(). */
 #if defined(HAVE_FIPS) && (FIPS_VERSION3_EQ(5,2,4) || \
-    (FIPS_VERSION3_GE(6,0,0) && FIPS_VERSION3_LT(7,0,0)))
+    (FIPS_VERSION3_GE(6,0,0) && FIPS_VERSION3_LT(8,0,0)))
     #define WC_SP_FIPS_OLD_MODEXP
 #endif
 

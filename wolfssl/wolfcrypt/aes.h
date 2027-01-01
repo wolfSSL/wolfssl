@@ -413,6 +413,12 @@ struct Aes {
 #endif
 #ifdef HAVE_AESGCM
     Gcm gcm;
+#ifdef WC_AESGCM_IV_LOCK
+    byte gcmIvDet;  /* IV is SP 800-38D 8.2.1 fixed || invocation field */
+    byte gcmIvLock; /* an IV was generated under the current key */
+    byte gcmIvMasked; /* gcmIvMask is XORed into each 8.2.1 IV used */
+    byte gcmIvMask[GCM_NONCE_MID_SZ];
+#endif
 #ifdef WOLFSSL_SE050
     word32 keyId;
     byte   keyIdSet;
@@ -587,6 +593,12 @@ struct Aes {
     /* tag length associated with the key, at the end so offsets do not move.
      * Always present, so the opt-out cannot change the struct size. */
     word32 tagLen;
+#endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    /* set by a non-approved service on this object: nonzero when marked;
+     * under taint tracking the value carries WC_FIPS_TAINT_* cause bits
+     * (types.h). */
+    wc_fipsTainted_t fipsNotApproved;
 #endif
 };
 
@@ -821,6 +833,10 @@ WOLFSSL_API WARN_UNUSED_RESULT int wc_AesGcmDecryptFinal(Aes* aes,
  WOLFSSL_API int  wc_AesGcmSetIV(Aes* aes, word32 ivSz,
                                    const byte* ivFixed, word32 ivFixedSz,
                                    WC_RNG* rng);
+#ifdef WC_AESGCM_IV_LOCK
+ WOLFSSL_API int  wc_AesGcmSetIVCounter(Aes* aes, const byte* iv,
+                                   word32 ivSz, word32 ctrSz, const byte* mask);
+#endif
  WOLFSSL_API int  wc_AesGcmEncrypt_ex(Aes* aes, byte* out,
                                    const byte* in, word32 sz,
                                    byte* ivOut, word32 ivOutSz,

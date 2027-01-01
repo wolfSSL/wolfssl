@@ -82,6 +82,14 @@
     #define WC_TEST_AES_TAG_OFFLOADED
 #endif
 
+/* The per-call length caps are checked in aes.c, so ports with their own GCM
+ * or CCM, and the Freescale LTC arms, skip those tests. */
+#if !defined(WC_TEST_AES_TAG_OFFLOADED) && !defined(FREESCALE_LTC) && \
+    !defined(FREESCALE_LTC_AES_GCM) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    #define TEST_AES_SW_LEN_CHECKS
+#endif
+
 #if defined(HAVE_SELFTEST) || (defined(HAVE_FIPS_VERSION) && \
     (HAVE_FIPS_VERSION <= 2))
     #define GCM_NONCE_MAX_SZ    16
@@ -3589,6 +3597,15 @@ int test_wc_AesGcmEncryptDecrypt(void)
 #else
     (void)longIV;
 #endif /* Old FIPS */
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT) && \
+    (!defined(HAVE_FIPS) || defined(WC_FIPS_AESGCM_ONE_SHOT_EXT_IV_ALLOWED))
+    /* Over the per-call maximum. In FIPS builds this test's call goes to the
+     * wc_compat.h shim, which wipes sz bytes of out on failure. */
+    ExpectIntEQ(wc_AesGcmEncrypt(&aes, enc, vector, WC_MAX_INPUT_SZ + 1, iv,
+        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     /* END wc_AesGcmEncrypt */
 
 #ifdef HAVE_AES_DECRYPT
@@ -3625,6 +3642,18 @@ int test_wc_AesGcmEncryptDecrypt(void)
             iv, 0, resultT, sizeof(resultT), a, sizeof(a)),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     #endif
+#ifdef TEST_AES_SW_LEN_CHECKS
+    /* NULL AAD with a length. */
+    ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte), iv,
+        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), NULL, sizeof(a)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_AesGcmDecrypt(&aes, dec, enc, WC_MAX_INPUT_SZ + 1, iv,
+        sizeof(iv)/sizeof(byte), resultT, sizeof(resultT), a, sizeof(a)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+#endif
 #endif /* HAVE_AES_DECRYPT */
 
     wc_AesFree(&aes);
@@ -4707,11 +4736,22 @@ int test_wc_AesGcmEncrypt_ex_NonceUnique(void)
     }
 
     /* Carry across the low-order boundary: 0x...FFFF must roll into the next
-     * higher byte rather than wrapping back onto a used nonce. */
+     * higher byte rather than wrapping back onto a used nonce.  Use a
+     * genuinely new key first: the one-IV-per-key lock from the rows above
+     * stays until a new key is set (SP 800-38D 8.2). */
+    key[0] ^= 0x5A;
+    ExpectIntEQ(wc_AesGcmSetKey(aes, key, sizeof(key)), 0);
     XMEMSET(extIv, 0x00, sizeof(extIv));
     extIv[GCM_NONCE_MID_SZ - 2] = 0xFF;
     extIv[GCM_NONCE_MID_SZ - 1] = 0xFF;
     ExpectIntEQ(wc_AesGcmSetExtIV(aes, extIv, sizeof(extIv)), 0);
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
+    /* An oversized length is refused before a nonce is used. */
+    ExpectIntEQ(wc_AesGcmEncrypt_ex(aes, cipher, plain, WC_MAX_INPUT_SZ + 1,
+        carryIv[0], GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
 
     ret = wc_AesGcmEncrypt_ex(aes, cipher, plain, TEST_AES_NONCE_SZ,
         carryIv[0], GCM_NONCE_MID_SZ, tag, sizeof(tag), NULL, 0);
@@ -5318,6 +5358,16 @@ int test_wc_AesGcmStream(void)
     ExpectBufEQ(plain, in, sizeof(in));
 #endif
 
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_AesGcmInit(aesEnc, NULL, 0, iv, WC_MAX_INPUT_SZ + 1),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesGcmEncryptUpdate(aesEnc, out, in, WC_MAX_INPUT_SZ + 1,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesGcmDecryptUpdate(aesDec, plain, out, WC_MAX_INPUT_SZ + 1,
+        NULL, 0), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesFree(aesEnc);
     wc_AesFree(aesDec);
     wc_FreeRng(rng);
@@ -6339,6 +6389,18 @@ int test_wc_AesCcmEncryptDecrypt(void)
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     #endif
 
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
+    /* Over the per-call maximum. */
+    ExpectIntEQ(wc_AesCcmEncrypt(&aes, cipherOut, plainT, WC_MAX_INPUT_SZ + 1,
+        iv, sizeof(iv), authTag, sizeof(authTag), authIn, sizeof(authIn)),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#ifdef HAVE_AES_DECRYPT
+    ExpectIntEQ(wc_AesCcmDecrypt(&aes, plainOut, cipherOut,
+        WC_MAX_INPUT_SZ + 1, iv, sizeof(iv), authTag, sizeof(authTag), authIn,
+        sizeof(authIn)), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
+#endif
     wc_AesFree(&aes);
 #endif  /* HAVE_AESCCM */
     return EXPECT_RESULT();
@@ -6618,6 +6680,14 @@ int test_wc_AesCcmEncrypt_ex_NonceUnique(void)
     ExpectIntEQ(wc_AesInit(&aes, NULL, INVALID_DEVID), 0);
     ExpectIntEQ(wc_AesCcmSetKey(&aes, key, sizeof(key)), 0);
     ExpectIntEQ(wc_AesCcmSetNonce(&aes, nonce, sizeof(nonce)), 0);
+#if defined(TEST_AES_SW_LEN_CHECKS) && \
+    (WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT)
+    /* An oversized length is refused before a nonce is used. */
+    ExpectIntEQ(wc_AesCcmEncrypt_ex(&aes, cipher, plain, WC_MAX_INPUT_SZ + 1,
+        ivOut[0], sizeof(nonce), tag, sizeof(tag), NULL, 0),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(aes.invokeCtr[0], 0);
+#endif
 
 #ifdef HAVE_AES_DECRYPT
     ExpectIntEQ(wc_AesInit(&dec, NULL, INVALID_DEVID), 0);
@@ -6939,6 +7009,14 @@ int test_wc_AesXtsEncryptDecrypt(void)
         tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_AesXtsEncrypt(&aes, enc, NULL, sizeof(vector), tweak,
         tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* The tweak must be present and exactly one block. */
+    ExpectIntEQ(wc_AesXtsEncrypt(&aes, enc, vector, sizeof(vector), NULL,
+        tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesXtsEncrypt(&aes, enc, vector, sizeof(vector), vector,
+        tweakLen + 1), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
     /* END wc_AesXtsEncrypt */
 
@@ -6951,6 +7029,11 @@ int test_wc_AesXtsEncryptDecrypt(void)
         tweak, tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
     ExpectIntEQ(wc_AesXtsDecrypt(&aes, dec, NULL, sizeof(enc)/sizeof(byte),
         tweak, tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    ExpectIntEQ(wc_AesXtsDecrypt(&aes, dec, enc, sizeof(enc)/sizeof(byte),
+        NULL, tweakLen), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
 #endif /* HAVE_AES_DECRYPT */
 #endif
@@ -7177,6 +7260,12 @@ int test_wc_AesXtsStream(void)
     ExpectIntEQ(wc_AesXtsEncryptFinal(&aes, enc, vector, sizeof(vector),
         &xtsStream), 0);
     ExpectBufEQ(enc, expEnc, sizeof(expEnc));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* The tweak is exactly one block. */
+    ExpectIntEQ(wc_AesXtsEncryptInit(&aes, vector, tweakLen + 1, &xtsStream),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
 
     /* --- Stream encrypt: Init + Update(2 blocks) + Final(1 block) --- */
@@ -7223,6 +7312,14 @@ int test_wc_AesXtsStream(void)
     ExpectIntEQ(wc_AesXtsDecryptFinal(&aes, dec, expEnc, sizeof(expEnc),
         &xtsStream), 0);
     ExpectBufEQ(dec, vector, sizeof(vector));
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    /* With a decryption key set, a NULL or longer tweak is still rejected. */
+    ExpectIntEQ(wc_AesXtsDecryptInit(&aes, NULL, tweakLen, &xtsStream),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+    ExpectIntEQ(wc_AesXtsDecryptInit(&aes, vector, tweakLen + 1, &xtsStream),
+        WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+#endif
     wc_AesXtsFree(&aes);
 
     /* --- Stream decrypt: Init + Update(2 blocks) + Final(1 block) --- */
@@ -10052,7 +10149,10 @@ int test_wc_AesGcmDecisionCoverage(void)
     /* Zero-length IV branch: should reject. */
     ExpectIntEQ(wc_AesGcmSetExtIV(&aes, iv, 0),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-#if (FIPS_VERSION3_EQ(5,2,4) || FIPS_VERSION3_GE(7,0,0)) && \
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ExpectIntEQ(wc_AesGcmSetExtIV(&aes, iv, GCM_NONCE_MIN_SZ),
+                WC_FIPS_TAINTED_BUT_OK);
+#elif (FIPS_VERSION3_EQ(5,2,4) || FIPS_VERSION3_GE(7,0,0)) && \
         !defined(FIPS_NO_WRAPPERS)
     ExpectIntEQ(wc_AesGcmSetExtIV(&aes, iv, GCM_NONCE_MIN_SZ),
                 WC_FIPS_NOT_APPROVED);
@@ -10945,15 +11045,25 @@ int test_wc_AesGcmArgMcdc(void)
          * self-contained demonstration). */
         ExpectIntEQ(wc_AesGcmSetIV(&aes, 10, NULL, 0, &rng),
             WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-#if (FIPS_VERSION3_EQ(5,2,4) || FIPS_VERSION3_GE(7,0,0)) && \
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MIN_SZ, NULL, 0, &rng),
+            WC_FIPS_TAINTED_BUT_OK);
+#elif (FIPS_VERSION3_EQ(5,2,4) || FIPS_VERSION3_GE(7,0,0)) && \
         !defined(FIPS_NO_WRAPPERS)
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MIN_SZ, NULL, 0, &rng),
             WC_FIPS_NOT_APPROVED);
 #else
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MIN_SZ, NULL, 0, &rng), 0);
 #endif
+        /* A key takes one IV, so each accepted row below has a genuinely
+         * new key: re-setting the same key does not release the
+         * one-IV-per-key lock (SP 800-38D 8.2). */
+        key[0] ^= 0x01;
+        ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MID_SZ, NULL, 0, &rng),
             0);
+        key[0] ^= 0x02;
+        ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MAX_SZ, NULL, 0, &rng),
             0);
 
@@ -10972,7 +11082,10 @@ int test_wc_AesGcmArgMcdc(void)
          * the NULL/0 rows above). */
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MID_SZ, fixedIv, 0,
             &rng), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-        /* Normal fixed-IV usage: both AND terms false -> success. */
+        /* Normal fixed-IV usage: both AND terms false -> success,
+         * on a genuinely new key (one IV per key, SP 800-38D 8.2). */
+        key[0] ^= 0x04;
+        ExpectIntEQ(wc_AesGcmSetKey(&aes, key, sizeof(key)), 0);
         ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MID_SZ, fixedIv,
             AES_IV_FIXED_SZ, &rng), 0);
         /* cond ivFixedSz != AES_IV_FIXED_SZ independence (ivFixed != NULL
@@ -15977,7 +16090,9 @@ int test_wc_AesReworkDecisionCoverage(void)
     ExpectIntEQ(wc_AesGcmSetIV(&aes, GCM_NONCE_MIN_SZ, ivFixed,
                                sizeof(ivFixed), NULL),
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));
-    /* ivFixed == NULL: the whole IV comes from the RNG. */
+    /* ivFixed == NULL: the whole IV comes from the RNG, under a new key
+     * since the 8.2.1 IV above takes the key's one IV. (SP 800-38D 8.2) */
+    ExpectIntEQ(wc_AesGcmSetKey(&aes, key16, sizeof(key16)), 0);
     ExpectIntEQ(wc_AesGcmSetIV(&aes, 12, NULL, 0, &rng), 0);
     /* Invalid IV size: not 8, 12, or 16. */
     ExpectIntEQ(wc_AesGcmSetIV(&aes, 13, ivFixed, 12, &rng),

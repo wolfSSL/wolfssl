@@ -822,6 +822,16 @@ void BlockSha3(word64* s)
  * across it.  With too few registers to hold them, the compiler would otherwise
  * spill copies of the lanes to the stack where they cannot be cleared.  The
  * working data stays in s and n, which the caller owns and clears. */
+#if defined(__GNUC__) && !defined(WOLFSSL_NO_ASM)
+    /* Same as WC_BARRIER(): a compiler-only fence with no run-time cost. */
+    #define SHA3_MEM_BARRIER(p)  WC_BARRIER()
+#else
+    /* No GNU inline asm here (other compilers, or WOLFSSL_NO_ASM):
+     * WC_BARRIER()'s portable fallback is too weak to end lane liveness, so
+     * the just-written state goes through WC_BARRIER_DATA()'s out-of-line
+     * sink, which also pins its stores. */
+    #define SHA3_MEM_BARRIER(p)  WC_BARRIER_DATA(p)
+#endif
 
 /* Theta, first half: the column parities. */
 #define SHA3_COL_PARITY(s, b)                                       \
@@ -870,18 +880,18 @@ static void Sha3Block(word64* s, word64* n)
     for (i = 0; i < 24; i += 2)
     {
         SHA3_COL_PARITY(s, b);
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(s);
         SHA3_COL_APPLY(s, b, t0);
         ROW_MIX(n, s, b, t0, t1);
         n[0] ^= hash_keccak_r[i];
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(n);
 
         SHA3_COL_PARITY(n, b);
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(n);
         SHA3_COL_APPLY(n, b, t0);
         ROW_MIX(s, n, b, t0, t1);
         s[0] ^= hash_keccak_r[i+1];
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(s);
     }
 }
 #else
@@ -890,13 +900,13 @@ static void Sha3Block(word64* s, word64* n)
 #define SHA3_ROW(s2, s1, b, o, k0, k1, k2, k3, k4)                     \
 do {                                                                   \
     (b)[0] = k0; (b)[1] = k1; (b)[2] = k2; (b)[3] = k3; (b)[4] = k4;   \
-    WC_BARRIER();                                                \
+    SHA3_MEM_BARRIER(b);                                               \
     (s2)[(o)+0] = (b)[0] ^ (~(b)[1] & (b)[2]);                         \
     (s2)[(o)+1] = (b)[1] ^ (~(b)[2] & (b)[3]);                         \
     (s2)[(o)+2] = (b)[2] ^ (~(b)[3] & (b)[4]);                         \
     (s2)[(o)+3] = (b)[3] ^ (~(b)[4] & (b)[0]);                         \
     (s2)[(o)+4] = (b)[4] ^ (~(b)[0] & (b)[1]);                         \
-    WC_BARRIER();                                                \
+    SHA3_MEM_BARRIER(s2);                                              \
 } while (0)
 
 #define SHA3_ROW_MIX_MEM(s2, s1, b)                                            \
@@ -927,20 +937,20 @@ static WC_NO_INLINE void Sha3BlockW(word64* s, word64* n, word64* w)
     for (i = 0; i < 24; i += 2)
     {
         SHA3_COL_PARITY(s, w);
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(w);
         SHA3_COL_APPLY(s, w, w[5]);
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(s);
         SHA3_ROW_MIX_MEM(n, s, w);
         n[0] ^= hash_keccak_r[i];
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(n);
 
         SHA3_COL_PARITY(n, w);
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(w);
         SHA3_COL_APPLY(n, w, w[5]);
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(n);
         SHA3_ROW_MIX_MEM(s, n, w);
         s[0] ^= hash_keccak_r[i+1];
-        WC_BARRIER();
+        SHA3_MEM_BARRIER(s);
     }
 }
 
@@ -1098,6 +1108,11 @@ static int InitSha3(wc_Sha3* sha3)
 #ifdef WOLFSSL_HASH_FLAGS
     sha3->flags = 0;
 #endif
+#ifdef WC_HASH_CHECK_VARIANT
+    sha3->count = 0;
+    sha3->absorbed = 0;
+    sha3->pad = 0;
+#endif
 #ifdef WOLF_CRYPTO_CB
     /* Cached hash variant is tied to sponge state; clear it whenever the
      * state is reset so reuse for a different SHA3 variant dispatches
@@ -1232,6 +1247,41 @@ static void Sha3IlOut(wc_Sha3* sha3, byte* out, word32 len)
 }
 #endif
 
+#ifdef WC_HASH_CHECK_VARIANT
+/* Keep one block count from Init to Final: FIPS 202 6.1, 6.2 fix the rate.
+ * No input once Absorb has padded it: FIPS 202 Algorithm 8. */
+static int Sha3CheckState(wc_Sha3* sha3, word32 p)
+{
+    if (sha3->absorbed || ((sha3->count != 0) && (sha3->count != p))) {
+        return BAD_STATE_E;
+    }
+    sha3->count = p;
+    return 0;
+}
+
+/* SHA3-256 and SHAKE256 share a rate, so keep one domain too: FIPS 202 6.1,
+ * 6.2. */
+static int Sha3CheckDomain(wc_Sha3* sha3, byte pad)
+{
+    if ((sha3->pad != 0) && (sha3->pad != pad)) {
+        return BAD_STATE_E;
+    }
+    sha3->pad = pad;
+    return 0;
+}
+
+#if defined(WOLFSSL_SHAKE128) || defined(WOLFSSL_SHAKE256)
+/* Squeeze only from input padded by Absorb at the same rate. */
+static int Sha3CheckSqueeze(const wc_Sha3* sha3, word32 p)
+{
+    if (!sha3->absorbed || (sha3->count != p)) {
+        return BAD_STATE_E;
+    }
+    return 0;
+}
+#endif
+#endif
+
 /* Update the SHA-3 hash state with message data.
  *
  * sha3  wc_Sha3 object holding state.
@@ -1260,6 +1310,15 @@ static int Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
 
     if ((p < WC_SHA3_512_COUNT) || (p > WC_SHA3_128_COUNT))
         return BAD_STATE_E;
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (len > WC_MAX_INPUT_SZ)
+        return BAD_FUNC_ARG;
+#endif
+#ifdef WC_HASH_CHECK_VARIANT
+    ret = Sha3CheckState(sha3, p);
+    if (ret != 0)
+        return ret;
+#endif
 
     blockSz = p * 8U;
 
@@ -1447,6 +1506,10 @@ static int Sha3Final(wc_Sha3* sha3, byte padChar, byte* hash, word32 p, word32 l
         return BAD_STATE_E;
     if (sha3->i >= rate)
         return BAD_STATE_E;
+#ifdef WC_HASH_CHECK_VARIANT
+    if ((Sha3CheckState(sha3, p) != 0) || (Sha3CheckDomain(sha3, padChar) != 0))
+        return BAD_STATE_E;
+#endif
 
 #if defined(USE_INTEL_SPEEDUP) || defined(SHA3_NEEDS_VREG_CLAIM)
     if (SHA3_BLOCK_VREGS(sha3_block)) {
@@ -1837,6 +1900,10 @@ static int wc_Sha3Update(wc_Sha3* sha3, const byte* data, word32 len, word32 p)
     }
 #endif /* WOLFSSL_ASYNC_CRYPT */
 
+#ifdef WC_HASH_CHECK_VARIANT
+    if (Sha3CheckDomain(sha3, 0x06) != 0)
+        return BAD_STATE_E;
+#endif
     ret = Sha3Update(sha3, data, len, p);
 
     return ret;
@@ -1923,6 +1990,11 @@ static void wc_Sha3Wipe(wc_Sha3* sha3)
     ForceZero(&sha3->stmCtx, sizeof(sha3->stmCtx));
 #endif
     sha3->i = 0;
+#ifdef WC_HASH_CHECK_VARIANT
+    sha3->count = 0;
+    sha3->absorbed = 0;
+    sha3->pad = 0;
+#endif
 #endif
 }
 
@@ -2703,6 +2775,10 @@ int wc_Shake128_Update(wc_Shake* shake, const byte* data, word32 len)
     }
 #endif
 
+#ifdef WC_HASH_CHECK_VARIANT
+    if (Sha3CheckDomain(shake, 0x1f) != 0)
+        return BAD_STATE_E;
+#endif
     return Sha3Update(shake, data, len, WC_SHA3_128_COUNT);
 }
 
@@ -2778,13 +2854,23 @@ int wc_Shake128_Absorb(wc_Shake* shake, const byte* data, word32 len)
     }
 #endif
 
+#ifdef WC_HASH_CHECK_VARIANT
+    if (Sha3CheckDomain(shake, 0x1f) != 0)
+        return BAD_STATE_E;
+#endif
     ret = Sha3Update(shake, data, len, WC_SHA3_128_COUNT);
     if (ret == 0) {
         byte hash[1];
         ret = Sha3Final(shake, 0x1f, hash, WC_SHA3_128_COUNT, 0);
     }
-    /* No partial data. */
-    shake->i = 0;
+    /* A refused call leaves buffered input in place. */
+    if (ret == 0) {
+    #ifdef WC_HASH_CHECK_VARIANT
+        shake->absorbed = 1;
+    #endif
+        /* No partial data. */
+        shake->i = 0;
+    }
 
     return ret;
 }
@@ -2823,6 +2909,11 @@ int wc_Shake128_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
         if (cbRet != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return cbRet;
         /* fall-through when unavailable */
+    }
+#endif
+#ifdef WC_HASH_CHECK_VARIANT
+    if (Sha3CheckSqueeze(shake, WC_SHA3_128_COUNT) != 0) {
+        return BAD_STATE_E;
     }
 #endif
 
@@ -3062,6 +3153,10 @@ int wc_Shake256_Update(wc_Shake* shake, const byte* data, word32 len)
     }
 #endif
 
+#ifdef WC_HASH_CHECK_VARIANT
+    if (Sha3CheckDomain(shake, 0x1f) != 0)
+        return BAD_STATE_E;
+#endif
     return Sha3Update(shake, data, len, WC_SHA3_256_COUNT);
 }
 
@@ -3137,13 +3232,23 @@ int wc_Shake256_Absorb(wc_Shake* shake, const byte* data, word32 len)
     }
 #endif
 
+#ifdef WC_HASH_CHECK_VARIANT
+    if (Sha3CheckDomain(shake, 0x1f) != 0)
+        return BAD_STATE_E;
+#endif
     ret = Sha3Update(shake, data, len, WC_SHA3_256_COUNT);
     if (ret == 0) {
         byte hash[1];
         ret = Sha3Final(shake, 0x1f, hash, WC_SHA3_256_COUNT, 0);
     }
-    /* No partial data. */
-    shake->i = 0;
+    /* A refused call leaves buffered input in place. */
+    if (ret == 0) {
+    #ifdef WC_HASH_CHECK_VARIANT
+        shake->absorbed = 1;
+    #endif
+        /* No partial data. */
+        shake->i = 0;
+    }
 
     return ret;
 }
@@ -3175,6 +3280,11 @@ int wc_Shake256_SqueezeBlocks(wc_Shake* shake, byte* out, word32 blockCnt)
         if (cbRet != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return cbRet;
         /* fall-through when unavailable */
+    }
+#endif
+#ifdef WC_HASH_CHECK_VARIANT
+    if (Sha3CheckSqueeze(shake, WC_SHA3_256_COUNT) != 0) {
+        return BAD_STATE_E;
     }
 #endif
 

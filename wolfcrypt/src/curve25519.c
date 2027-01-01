@@ -39,6 +39,13 @@
 
 #ifdef HAVE_CURVE25519
 
+#if FIPS_VERSION3_GE(7,0,0)
+    #if defined(USE_WINDOWS_API) && defined(_MSC_VER)
+        #pragma code_seg(".fipsA$nj")
+        #pragma const_seg(".fipsB$nj")
+    #endif
+#endif
+
 #include <wolfssl/wolfcrypt/curve25519.h>
 #include <wolfssl/wolfcrypt/ge_operations.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
@@ -48,6 +55,15 @@
 #else
     #define WOLFSSL_MISC_INCLUDED
     #include <wolfcrypt/src/misc.c>
+#endif
+
+#if FIPS_VERSION3_GE(7,0,0)
+    const unsigned int wolfCrypt_FIPS_curve25519_ro_sanity[2] =
+                                                     { 0x1a2b3c4d, 0x00000024 };
+    int wolfCrypt_FIPS_CURVE25519_sanity(void)
+    {
+        return 0;
+    }
 #endif
 
 #if defined(FREESCALE_LTC_ECC)
@@ -378,6 +394,7 @@ static int curve25519_make_pub_blind_sw(int public_size, byte* pub,
     return ret;
 }
 
+#ifndef WC_X25519_HYBRID_ONLY
 /* Software half of wc_curve25519_generic_blind; same reason. */
 static int curve25519_generic_blind_sw(byte* pub, const byte* priv,
     const byte* basepoint, WC_RNG* rng)
@@ -386,6 +403,7 @@ static int curve25519_generic_blind_sw(byte* pub, const byte* priv,
 
     return curve25519_smul_blind(pub, priv, basepoint, rng);
 }
+#endif
 #endif /* !WOLF_CRYPTO_CB_ONLY_CURVE25519 */
 #endif
 
@@ -512,7 +530,16 @@ int wc_curve25519_generic(int public_size, byte* pub,
                           int private_size, const byte* priv,
                           int basepoint_size, const byte* basepoint)
 {
-#ifdef FREESCALE_LTC_ECC
+#if defined(WC_X25519_HYBRID_ONLY)
+    /* X25519 runs only inside the ML-KEM hybrid join (IG D.S Scenario 2). */
+    (void)public_size;
+    (void)pub;
+    (void)private_size;
+    (void)priv;
+    (void)basepoint_size;
+    (void)basepoint;
+    return FIPS_WRONG_API_E;
+#elif defined(FREESCALE_LTC_ECC)
     /* unsupported with NXP LTC, only supports single basepoint with
      * nxp_ltc_curve25519_GetBasePoint() */
     return WC_HW_E;
@@ -560,13 +587,21 @@ int wc_curve25519_generic(int public_size, byte* pub,
 #ifdef WOLF_CRYPTO_CB_ONLY_CURVE25519
     return NO_VALID_DEVID;
 #elif !defined(WOLFSSL_CURVE25519_BLINDING)
-    fe_init();
+    {
+        byte bp[CURVE25519_KEYSIZE];
 
-    SAVE_VECTOR_REGISTERS(return _svr_ret;);
+        /* RFC 7748 sec 5: X25519 masks the top bit of the u-coordinate. */
+        XMEMCPY(bp, basepoint, CURVE25519_KEYSIZE);
+        bp[CURVE25519_KEYSIZE - 1] &= 0x7f;
 
-    ret = curve25519(pub, priv, basepoint);
+        fe_init();
 
-    RESTORE_VECTOR_REGISTERS();
+        SAVE_VECTOR_REGISTERS(return _svr_ret;);
+
+        ret = curve25519(pub, priv, bp);
+
+        RESTORE_VECTOR_REGISTERS();
+    }
 
     return ret;
 #else
@@ -598,7 +633,17 @@ int wc_curve25519_generic_blind(int public_size, byte* pub,
                                 int basepoint_size, const byte* basepoint,
                                 WC_RNG* rng)
 {
-#ifdef FREESCALE_LTC_ECC
+#if defined(WC_X25519_HYBRID_ONLY)
+    /* X25519 runs only inside the ML-KEM hybrid join (IG D.S Scenario 2). */
+    (void)public_size;
+    (void)pub;
+    (void)private_size;
+    (void)priv;
+    (void)basepoint_size;
+    (void)basepoint;
+    (void)rng;
+    return FIPS_WRONG_API_E;
+#elif defined(FREESCALE_LTC_ECC)
     /* unsupported with NXP LTC, only supports single basepoint with
      * nxp_ltc_curve25519_GetBasePoint() */
     return WC_HW_E;
@@ -912,9 +957,11 @@ static int wc_curve25519_shared_secret_nb(curve25519_key* privKey,
 
 #endif /* WC_X25519_NONBLOCK */
 
-int wc_curve25519_shared_secret_ex(curve25519_key* private_key,
-                                   curve25519_key* public_key,
-                                   byte* out, word32* outlen, int endian)
+/* The X25519 shared secret.  Under WC_X25519_HYBRID_ONLY only the module's
+ * ML-KEM hybrid join, wc_Tls13_HybridSharedSecretX25519(), calls this. */
+int wc_curve25519_shared_secret_internal(curve25519_key* private_key,
+                                         curve25519_key* public_key,
+                                         byte* out, word32* outlen, int endian)
 {
     int ret = 0;
 
@@ -1061,6 +1108,24 @@ int wc_curve25519_shared_secret_ex(curve25519_key* private_key,
 
     return ret;
 #endif /* WOLF_CRYPTO_CB_ONLY_CURVE25519 */
+}
+
+int wc_curve25519_shared_secret_ex(curve25519_key* private_key,
+                                   curve25519_key* public_key,
+                                   byte* out, word32* outlen, int endian)
+{
+#ifdef WC_X25519_HYBRID_ONLY
+    /* X25519 runs only inside the ML-KEM hybrid join (IG D.S Scenario 2). */
+    (void)private_key;
+    (void)public_key;
+    (void)out;
+    (void)outlen;
+    (void)endian;
+    return FIPS_WRONG_API_E;
+#else
+    return wc_curve25519_shared_secret_internal(private_key, public_key, out,
+                                                outlen, endian);
+#endif
 }
 
 #endif /* HAVE_CURVE25519_SHARED_SECRET */

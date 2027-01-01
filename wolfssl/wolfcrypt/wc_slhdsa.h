@@ -854,6 +854,12 @@ struct SlhDsaKey {
     /* SHA-256 output, cleared after private operations and Free. */
     byte sha2Digest[WC_SHA256_DIGEST_SIZE];
 #endif
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+    /* set by a non-approved service on this object: nonzero when marked;
+     * under taint tracking the value carries WC_FIPS_TAINT_* cause bits
+     * (types.h). */
+    wc_fipsTainted_t fipsNotApproved;
+#endif
 };
 
 #ifndef WC_SLHDSAKEY_TYPE_DEFINED

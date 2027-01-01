@@ -34,6 +34,9 @@
 #endif
 
 #include <wolfssl/wolfcrypt/wc_xmss.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 
 #if FIPS_VERSION3_GE(7,0,0)
     const unsigned int wolfCrypt_FIPS_xmss_ro_sanity[2] =
@@ -2173,6 +2176,10 @@ int wc_XmssKey_Verify(XmssKey* key, const byte* sig, word32 sigLen,
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
             if (ret == 0 && res != 1)
                 ret = SIG_VERIFY_E;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* see the non-approved indication at the software tail */
+            ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
             return ret;
         }
         ret = 0; /* fall through to software path */
@@ -2210,6 +2217,12 @@ int wc_XmssKey_Verify(XmssKey* key, const byte* sig, word32 sigLen,
         }
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_XMSS */
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* XMSS verification is a non-approved service (FIPS 140-3 IG C.N
+     * Additional Comment 5): computed, with the indication. */
+    ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
     return ret;
 }

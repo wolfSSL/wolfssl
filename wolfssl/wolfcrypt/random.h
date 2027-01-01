@@ -215,6 +215,10 @@
 
 #ifdef WOLFSSL_DRBG_SHA512
     #define DRBG_SHA512_SEED_LEN (888/8)  /* 111 bytes per SP 800-90A Table 2 */
+
+    /* Personalization string maximum in bytes; SP 800-90A Rev. 1 sec 10.1
+     * Table 2 allows up to 2^35 bits. */
+    #define WC_DRBG_SHA512_MAX_PERSO_SZ 0x7FFFFFFFU
 #endif
 
 /* CTR_DRBG (SP 800-90A 10.2.1) using AES, with the derivation function.
@@ -315,6 +319,10 @@
     /* seedlen = keylen + outlen (SP 800-90A Table 3) */
     #define WC_DRBG_CTR_SEED_LEN     (WC_DRBG_CTR_KEY_SZ + WC_DRBG_CTR_BLOCK_SZ)
 #endif /* WOLFSSL_DRBG_CTR */
+
+/* Implementation maximum in bytes for entropy, nonce, personalization and
+ * additional input; SP 800-90A Rev. 1 sec 10.1 Table 2 allows 2^35 bits. */
+#define WC_DRBG_MAX_INPUT_SZ 0x7FFFFFFFU
 
 
 #if !defined(CUSTOM_RAND_TYPE)
@@ -659,6 +667,7 @@ enum wc_RngHealthState {
 #define WC_RNG_FLAG_NO_RBGC_PARENT         (1U << 5)
 #define WC_RNG_FLAG_ONLY_PRIMARY_SEED      (1U << 6)
 #define WC_RNG_FLAG_NO_PRIMARY_SEED        (1U << 7)
+#define WC_RNG_FLAG_KAT_SEED               (1U << 8)
 
 /* Bits a caller may change after init, via wc_RNG_{Set,Clear}Flags().  The
  * remainder are structural (set by init or by the module) and refused. */
@@ -667,6 +676,24 @@ enum wc_RngHealthState {
                                  WC_RNG_FLAG_NO_PRIMARY_SEED)
 #define WC_RNG_FLAGS_CLEARABLE  (WC_RNG_FLAG_FAIL_FAST | \
                                  WC_RNG_FLAG_ONLY_PRIMARY_SEED)
+
+/* This random.[ch] enforces the FIPS entropy-source hold in band, at
+ * the DRBG generate path, with in-place recovery.  A FIPS boundary
+ * paired with an older random.[ch] that lacks this macro must enforce
+ * the hold at its own service wrappers instead. */
+#define WC_RNG_ENFORCES_ENTROPY_HOLD
+
+#ifdef WC_RNG_HAVE_RBGC
+    #define WC_FIPS_RNG_IS_USER_SEEDED(rng) \
+        (((rng) != NULL) && \
+         ((rng)->RBGCStratum >= WC_RNG_RBGC_USER_SEED_STRATUM) && \
+         (((rng)->flags & WC_RNG_FLAG_KAT_SEED) == 0))
+#else
+    /* Without lineage tracking, no user-seeded instance exists: the
+     * user-seed instantiation entries are not compiled in, and caller
+     * reseed is refused at the source in native-taint builds (random.c). */
+    #define WC_FIPS_RNG_IS_USER_SEEDED(rng) 0
+#endif
 
 #ifndef WC_RNG_RBGC_USER_SEED_STRATUM
     #define WC_RNG_RBGC_USER_SEED_STRATUM 65536
@@ -940,6 +967,7 @@ WOLFSSL_API int  wc_InitRngNonce(WC_RNG* rng, const byte* nonce, word32 nonceSz)
 #define WC_RNG_INIT_FLAG_DRBG_SHA256     (1U << 10)
 #define WC_RNG_INIT_FLAG_DRBG_SHA512     (1U << 11)
 #define WC_RNG_INIT_FLAG_DRBG_CTR        (1U << 12)
+#define WC_RNG_INIT_FLAG_KAT_SEED        (1U << 13)
 
 /* Codes from the seed source or the instance that mean "not now", not
  * "not ever": a caller that can wait may retry the instantiation, reseed or
@@ -1077,6 +1105,7 @@ WOLFSSL_API int wc_RNG_GetFlags(const WC_RNG* rng, word32 *flags);
     WOLFSSL_LOCAL int wc_RNG_DRBG_GetReseedCtr(const WC_RNG* rng,
                                              wc_drbg_reseed_ctr_t* reseedCtr);
     WOLFSSL_API int wc_RNG_DRBG_ScheduleReseed(WC_RNG* rng);
+    #define WC_RNG_HAVE_SCHEDULE_RESEED
 
 #ifndef NO_SHA256
     /* SHA-256 Hash_DRBG health test entry points. SHA-512-only builds

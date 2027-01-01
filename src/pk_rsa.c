@@ -321,7 +321,7 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
         void* heap = rsa->heap;
 
         if (rsa->internal != NULL) {
-        #if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
+        #if defined(WC_RSA_BLINDING)
             /* Check if RNG is owned before freeing it. */
             if (rsa->ownRng) {
                 WC_RNG* rng = ((RsaKey*)(rsa->internal))->rng;
@@ -382,7 +382,7 @@ void wolfSSL_RSA_free(WOLFSSL_RSA* rsa)
  */
 WC_RNG* wolfssl_rsa_ensure_rng(WOLFSSL_RSA* rsa)
 {
-#if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
+#if defined(WC_RSA_BLINDING)
     RsaKey* key;
     WC_RNG* rng;
     int own = 1;
@@ -422,7 +422,7 @@ WC_RNG* wolfssl_rsa_ensure_rng(WOLFSSL_RSA* rsa)
 #else
     (void)rsa;
     return NULL;
-#endif /* !HAVE_FIPS && WC_RSA_BLINDING */
+#endif /* WC_RSA_BLINDING */
 }
 
 
@@ -2648,7 +2648,7 @@ WC_RNG* WOLFSSL_RSA_GetRNG(WOLFSSL_RSA* rsa, WC_RNG** tmpRng, int* initTmpRng)
         /* Haven't initialized any RNG passed through tmpRng. */
         *initTmpRng = 0;
 
-    #if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
+    #if defined(WC_RSA_BLINDING)
         /* Use wolfCrypt RSA key's RNG, setting it up if needed. */
         rng = wolfssl_rsa_ensure_rng(rsa);
     #endif
@@ -3909,7 +3909,7 @@ int wolfSSL_RSA_private_decrypt(int len, const unsigned char* from,
     }
 
     /* Uses the wolfCrypt key's RNG, so set it up first. */
-#if !defined(HAVE_FIPS) && defined(WC_RSA_BLINDING)
+#if defined(WC_RSA_BLINDING)
     if ((ret == 0) && (wolfssl_rsa_ensure_rng(rsa) == NULL)) {
         WOLFSSL_ERROR_MSG("No RNG for RSA blinding");
         ret = WOLFSSL_FATAL_ERROR;

@@ -35,6 +35,21 @@
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_rsa.h>
 
+/* Encrypted PEM keys use PBKDF1 with MD5.  The v7.0 service layer
+ * allowlists the inner hash to the algorithms the module holds (fips.c
+ * wc_PBKDF1_ex_fips()) and refuses MD5 outright; the v7.1+ taint-layer
+ * module admits it with the non-approved indication (PBKDF1 is
+ * non-approved as a whole), which the compat layer carries as success. */
+#if defined(WC_FIPS_V7_PAIRING) && !defined(NO_MD5)
+    /* The v7.0 pairing: indicator service layer without the taint layer. */
+    #define PEM_ENC_RET 0
+#elif FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(7,1,0) && \
+    !defined(FIPS_NO_WRAPPERS) && !defined(NO_MD5)
+    #define PEM_ENC_RET 0
+#else
+    #define PEM_ENC_RET 1
+#endif
+
 /*******************************************************************************
  * RSA OpenSSL compatibility API Testing
  ******************************************************************************/
@@ -999,7 +1014,11 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_thread(void* arg)
         if (ok && ((i % 16) == 8)) {
             ok = test_RSA_thread_crypt(data->rsa, data->hash);
         }
-    #ifdef WOLFSSL_RSA_KEY_CHECK
+    /* v7.0.0-user-space checks the supplied private exponent against the
+     * canonical range verbatim, refusing legacy phi(n)-based keys like
+     * this one; that line is frozen, so the arm is skipped there. */
+    #if defined(WOLFSSL_RSA_KEY_CHECK) && \
+        !(defined(HAVE_FIPS) && FIPS_VERSION_EQ(7,0))
         if (ok && ((i % 16) == 4)) {
             ok = (RSA_check_key(data->rsa) == 1);
         }
@@ -1880,6 +1899,21 @@ int test_wolfSSL_RSA_threads_set0(void)
     return EXPECT_RESULT();
 }
 
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK)
+/* helgrind reports every failed sem_trywait(), EAGAIN included, and a fork()
+ * while another thread holds a lock is meant to see one. */
+static int test_RSA_under_helgrind(void)
+{
+#ifdef XGETENV
+    const char* preload = XGETENV("LD_PRELOAD");
+    return (preload != NULL) &&
+        (XSTRSTR(preload, "vgpreload_helgrind") != NULL);
+#else
+    return 0;
+#endif
+}
+#endif
+
 #ifndef TEST_RSA_FORK_RESULT
     #define TEST_RSA_FORK_RESULT() EXPECT_RESULT()
 #endif
@@ -1905,6 +1939,8 @@ int test_wolfSSL_RSA_threads_fork(void)
     int joinRet;
     int i;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(data, 0, sizeof(data));
     ExpectNotNull(bio = BIO_new_file(cliKeyFile, "rb"));
@@ -1983,6 +2019,8 @@ int test_wolfSSL_RSA_fork_seed_cb(void)
     int started = 0;
     int joinRet;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&data, 0, sizeof(data));
     XMEMSET(&test_RSA_seedRng, 0, sizeof(test_RSA_seedRng));
@@ -2203,6 +2241,8 @@ int test_wolfSSL_RSA_fork_gate_cb(void)
 {
     EXPECT_DECLS;
 #if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     ExpectIntEQ(test_RSA_fork_gate(0), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
@@ -2212,6 +2252,8 @@ int test_wolfSSL_RSA_fork_gate_rsa_cb(void)
 {
     EXPECT_DECLS;
 #if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     ExpectIntEQ(test_RSA_fork_gate(1), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
@@ -2238,6 +2280,8 @@ int test_wolfSSL_RSA_fork_contended(void)
     int joinRet;
     int i;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(data, 0, sizeof(data));
     WOLFSSL_ATOMIC_STORE(test_RSA_slowHeld, 0);
@@ -2323,6 +2367,8 @@ int test_wolfSSL_RSA_fork_cancel(void)
     int joinRet;
     int i;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&signData, 0, sizeof(signData));
     XMEMSET(&forkData, 0, sizeof(forkData));
@@ -2420,6 +2466,8 @@ int test_wolfSSL_RSA_fork_busy_key(void)
     int joinRet;
     byte ok = 0;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&signData, 0, sizeof(signData));
     WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
@@ -2501,6 +2549,8 @@ int test_wolfSSL_RSA_fork_new_in_cb(void)
     int joinRet;
     byte ok = 0;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&data, 0, sizeof(data));
     WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
@@ -3599,7 +3649,7 @@ int test_wolfSSL_PEM_write_RSAPrivateKey(void)
     ExpectIntEQ(wolfSSL_PEM_write_RSAPrivateKey(stderr, rsa, EVP_aes_128_cbc(),
         NULL, 0, NULL, NULL), 1);
     ExpectIntEQ(wolfSSL_PEM_write_RSAPrivateKey(stderr, rsa, EVP_aes_128_cbc(),
-        passwd, sizeof(passwd) - 1, NULL, NULL), 1);
+        passwd, sizeof(passwd) - 1, NULL, NULL), PEM_ENC_RET);
 #endif
 
     RSA_free(rsa);
@@ -3653,7 +3703,7 @@ int test_wolfSSL_PEM_write_mem_RSAPrivateKey(void)
     XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
     pem = NULL;
     ExpectIntEQ(wolfSSL_PEM_write_mem_RSAPrivateKey(rsa, EVP_aes_128_cbc(),
-        passwd, sizeof(passwd) - 1, &pem, &plen), 1);
+        passwd, sizeof(passwd) - 1, &pem, &plen), PEM_ENC_RET);
     XFREE(pem, NULL, DYNAMIC_TYPE_KEY);
 #endif
 

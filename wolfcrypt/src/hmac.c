@@ -51,6 +51,10 @@
 
 #include <wolfssl/wolfcrypt/hmac.h>
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #include <wolfssl/wolfcrypt/cryptocb.h>
 
@@ -691,9 +695,16 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
         return BAD_FUNC_ARG;
     }
 
-#if !defined(NO_MD5) && defined(HAVE_FIPS)
+#ifdef HAVE_FIPS
+#ifndef NO_MD5
     if (type == WC_MD5)
         return BAD_FUNC_ARG;
+#endif
+#ifdef WOLFSSL_SM3
+    /* SM3 is not an approved hash (FIPS 198-1 Section 3). */
+    if (type == WC_SM3)
+        return BAD_FUNC_ARG;
+#endif
 #endif
 
 #ifdef WOLF_CRYPTO_CB
@@ -1179,6 +1190,21 @@ int wc_HmacSetKey_ex(Hmac* hmac, int type, const byte* key, word32 length,
     }
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        if (length < HMAC_FIPS_MIN_KEY) {
+            /* Sub-strength key admitted by override (allowFlag): the SSP
+             * carries the provenance mark and the admission is indicated;
+             * every later MAC on it is indicated too. */
+            WC_FIPS_KEY_TAINT_SET(hmac, WC_FIPS_TAINT_GENESIS);
+            ret = WC_FIPS_KEY_TAINT_INDICATION;
+        }
+        else {
+            WC_FIPS_KEY_TAINT_CLEAR(hmac); /* approved re-genesis */
+        }
+    }
+#endif
+
     return ret;
 }
 
@@ -1223,6 +1249,12 @@ int wc_HmacUpdate(Hmac* hmac, const byte* msg, word32 length)
     if (hmac == NULL || (msg == NULL && length > 0)) {
         return BAD_FUNC_ARG;
     }
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (length > WC_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+#endif
     if (length == 0) {
         return 0; /* nothing to do, return success */
     }
@@ -1360,6 +1392,10 @@ int wc_HmacUpdate(Hmac* hmac, const byte* msg, word32 length)
             ret = BAD_FUNC_ARG;
             break;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(hmac, ret);
+#endif
 
     return ret;
 }
@@ -1719,6 +1755,10 @@ int wc_HmacFinal(Hmac* hmac, byte* hash)
     if (ret == 0) {
         hmac->innerHashKeyed = 0;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(hmac, ret);
+#endif
 
     return ret;
 }
@@ -2129,9 +2169,23 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         const  byte* localSalt;  /* either points to user input or tmp */
         word32 hashSz;
 
-        if (out == NULL || (inKey == NULL && inKeySz > 0)) {
+        if (out == NULL || (inKey == NULL && inKeySz > 0) ||
+                (salt == NULL && saltSz > 0)) {
             return BAD_FUNC_ARG;
         }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* The HKDF digest roster is SHA-256/384/512, refused rather than
+         * indicated (mirrors fips.c HkdfDigestAllowed()). */
+        switch (type) {
+            case WC_SHA256:
+            case WC_SHA384:
+            case WC_SHA512:
+                break;
+            default:
+                return FIPS_BAD_VALUE_E;
+        }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
         /* Try crypto callback first. Only CRYPTOCB_UNAVAILABLE falls back
@@ -2166,6 +2220,16 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         #if FIPS_VERSION3_GE(6,0,0)
             ret = wc_HmacSetKey_ex(myHmac, type, localSalt, saltSz,
                                    FIPS_ALLOW_SHORT);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* The salt is HKDF's own input, not an HMAC-service SSP: the
+             * extract keying is internal, so the admission is neither
+             * marked nor indicated here (SP 800-56C governs the KDF's own
+             * approval accounting). */
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret)) {
+                WC_FIPS_KEY_TAINT_CLEAR(myHmac);
+                ret = 0;
+            }
+#endif
         #else
             ret = wc_HmacSetKey(myHmac, type, localSalt, saltSz);
         #endif
@@ -2191,6 +2255,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
             INVALID_DEVID);
     }
 
+    /* RFC 5869 sec 2.3: HKDF-Expand outputs at most 255 hash blocks. */
+    #define HKDF_MAX_BLOCKS 255
+
     /* HMAC-KDF-Expand.
      * RFC 5869 - HMAC-based Extract-and-Expand Key Derivation Function (HKDF).
      *
@@ -2212,10 +2279,26 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         word32 outIdx = 0;
         word32 hashSz;
         byte   n = 0x1;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        int    shortPrk = 0;
+#endif
 
         if (out == NULL || (inKey == NULL && inKeySz > 0)) {
             return BAD_FUNC_ARG;
         }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* The HKDF digest roster is SHA-256/384/512, refused rather than
+         * indicated (mirrors fips.c HkdfDigestAllowed()). */
+        switch (type) {
+            case WC_SHA256:
+            case WC_SHA384:
+            case WC_SHA512:
+                break;
+            default:
+                return FIPS_BAD_VALUE_E;
+        }
+#endif
 
         ret = wc_HmacSizeByType(type);
         if (ret < 0) {
@@ -2226,9 +2309,9 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
 
         hashSz = (word32)ret;
 
-        /* RFC 5869 states that the length of output keying material in
-         * octets must be L <= 255*HashLen or N = ceil(L/HashLen) */
-        if (outSz/hashSz + ((outSz % hashSz) != 0) > 255)
+        /* RFC 5869 sec 2.3: L <= 255*HashLen, so N = ceil(L/HashLen) is at
+         * most HKDF_MAX_BLOCKS. */
+        if (outSz/hashSz + ((outSz % hashSz) != 0) > HKDF_MAX_BLOCKS)
             return BAD_FUNC_ARG;
 
 #ifdef WOLF_CRYPTO_CB
@@ -2263,6 +2346,17 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
         #if FIPS_VERSION3_GE(6,0,0)
             ret = wc_HmacSetKey_ex(myHmac, type, inKey, inKeySz,
                                    FIPS_ALLOW_SHORT);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* A PRK under 112 bits is admitted and the expansion computed:
+             * the keying is internal, so fold the admission and retire its
+             * mark, and deliver the indication once, at the tail, with the
+             * completed OKM. */
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret)) {
+                WC_FIPS_KEY_TAINT_CLEAR(myHmac);
+                shortPrk = 1;
+                ret = 0;
+            }
+#endif
         #else
             ret = wc_HmacSetKey(myHmac, type, inKey, inKeySz);
         #endif
@@ -2302,6 +2396,15 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
 #endif
         wc_HmacFree(myHmac);
         WC_FREE_VAR_EX(myHmac, NULL, DYNAMIC_TYPE_HMAC);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* SP 800-56C Rev. 2 sec 5: an expansion keyed below 112 bits of
+         * security strength is computed, with the non-approved indication
+         * (FIPS 140-3 IG 2.4.C).  A failed expansion keeps its own code,
+         * and its wiped output. */
+        if (shortPrk)
+            ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
         return ret;
     }

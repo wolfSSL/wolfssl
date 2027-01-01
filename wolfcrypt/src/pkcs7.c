@@ -44,6 +44,7 @@
 
 #include <wolfssl/wolfcrypt/pkcs7.h>
 #include <wolfssl/wolfcrypt/hash.h>
+#include <wolfssl/wolfcrypt/fips_consumer.h>
 #ifndef NO_HMAC
     #include <wolfssl/wolfcrypt/hmac.h>
 #endif
@@ -2436,7 +2437,10 @@ static int wc_PKCS7_ImportRSA(wc_PKCS7* pkcs7, RsaKey* privKey)
             /* If not using old FIPS or CAVP selftest, or not using FAST,
              * or USER RSA, able to check RSA key. */
             if (ret == 0) {
-        #ifdef WOLFSSL_RSA_KEY_CHECK
+        /* v7 skips wc_CheckRsaKey() here: it refuses d >= LCM(p-1, q-1), but
+         * any d with d * e = 1 mod LCM(p-1, q-1) signs the same. */
+        #if defined(WOLFSSL_RSA_KEY_CHECK) && \
+            !(defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0))
                 /* verify imported private key is a valid key before using it */
                 ret = wc_CheckRsaKey(privKey);
                 if (ret != 0) {
@@ -10123,8 +10127,10 @@ static int wc_PKCS7_KeyWrap(const wc_PKCS7 * pkcs7, const byte * cek,
                 }
                 else {
                 #ifdef HAVE_AES_KEYWRAP
+                    PRIVATE_KEY_UNLOCK();
                     ret = wc_AesKeyUnWrap(kek, kekSz, cek, cekSz,
                                           out, outSz, NULL);
+                    PRIVATE_KEY_LOCK();
                 #else
                     ret = NOT_COMPILED_IN;
                 #endif
@@ -10645,6 +10651,9 @@ static int wc_PKCS7_KariGenerateKEK(WC_PKCS7_KARI* kari, WC_RNG* rng,
 #ifdef HAVE_X963_KDF
     ret = wc_X963_KDF(kdfType, secret, secretSz, kari->sharedInfo,
                       kari->sharedInfoSz, kari->kek, kari->kekSz);
+    /* The module cannot verify the X9.63 KDF's use context (FIPS 140-3
+     * IG 2.4.C): the KEK is derived, with the expected indication. */
+    WC_FIPS_CONSUMER_FOLD(ret);
 #else
     (void)kdfType;
     ret = NOT_COMPILED_IN;
@@ -12398,6 +12407,9 @@ static int wc_PKCS7_GenerateKEK_PWRI(wc_PKCS7* pkcs7, byte* passwd, word32 pLen,
             ret = wc_PBKDF2(out, passwd, (int)pLen, salt, (int)saltSz,
                             iterations, (int)outSz, prfOID);
             PRIVATE_KEY_LOCK();
+            /* Key is derived; a salt under 128 bits is the expected
+             * indication (SP 800-132 sec 5.1). */
+            WC_FIPS_CONSUMER_FOLD_WHEN(ret, saltSz < 16);
             if (ret != 0) {
                 return ret;
             }

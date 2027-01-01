@@ -34,6 +34,10 @@
 #endif
 
 #include <wolfssl/wolfcrypt/pwdbased.h>
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/hmac.h>
 #include <wolfssl/wolfcrypt/hash.h>
 #include <wolfssl/wolfcrypt/wolfmath.h>
@@ -203,6 +207,12 @@ int wc_PBKDF1_ex(byte* key, int keyLen, byte* iv, int ivLen,
     if (keyOutput != (keyLen + ivLen))
         return BUFFER_E;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only):
+     * computed, with the non-approved indication. */
+    err = WC_FIPS_SERVICE_RESULT(err);
+#endif
+
     return err;
 }
 
@@ -316,6 +326,16 @@ int wc_PBKDF2_ex(byte* output, const byte* passwd, int pLen, const byte* salt,
             int allowShortPasswd = 1;
             ret = wc_HmacSetKey_ex(hmac, hashType, passwd, (word32)pLen,
                                    allowShortPasswd);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* The password is this KDF's own input, not an HMAC-service
+             * SSP: the PRF keying is internal, so the admission is neither
+             * marked nor indicated here (SP 800-132 governs the KDF's own
+             * approval accounting). */
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret)) {
+                WC_FIPS_KEY_TAINT_CLEAR(hmac);
+                ret = 0;
+            }
+#endif
         }
     #else
         ret = wc_HmacSetKey(hmac, hashType, passwd, (word32)pLen);
@@ -381,6 +401,14 @@ int wc_PBKDF2_ex(byte* output, const byte* passwd, int pLen, const byte* salt,
 #endif
     WC_FREE_VAR_EX(buffer, heap, DYNAMIC_TYPE_TMP_BUFFER);
     WC_FREE_VAR_EX(hmac, heap, DYNAMIC_TYPE_HMAC);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* SP 800-132 sec 5.1: the salt shall be at least 128 bits: a shorter
+     * salt is computed, with the non-approved indication (FIPS 140-3
+     * IG 2.4.C). */
+    if (sLen < 16)
+        ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
     return ret;
 }
@@ -1131,6 +1159,11 @@ int wc_scrypt(byte* output, const byte* passwd, int passLen,
     /* Step 1. */
     ret = wc_PBKDF2(blocks, passwd, passLen, salt, saltLen, 1, (int)blocksSz,
                     WC_SHA256);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use, not the PBKDF2 service: scrypt's own accounting governs,
+     * and the derivation continues on PBKDF2's completed output. */
+    WC_FIPS_SERVICE_ABSORB(ret);
+#endif
     if (ret != 0)
         goto end;
 
@@ -1142,6 +1175,10 @@ int wc_scrypt(byte* output, const byte* passwd, int passLen,
     /* Step 3. */
     ret = wc_PBKDF2(output, passwd, passLen, blocks, (int)blocksSz, 1, dkLen,
                     WC_SHA256);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use, as in step 1. */
+    WC_FIPS_SERVICE_ABSORB(ret);
+#endif
 end:
     if (blocks != NULL) {
         ForceZero(blocks, blocksSz);
@@ -1156,6 +1193,13 @@ end:
     XFREE(blocks, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(v, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(y, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* scrypt is not an approved KDF (SP 800-132 approves PBKDF2 only): the
+     * key is derived, and this never-approved public service delivers the
+     * indication at return, as wc_PBKDF1_ex() does. */
+    ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
 
     return ret;
 }

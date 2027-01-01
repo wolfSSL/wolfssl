@@ -786,7 +786,7 @@
     #endif
     #include <linux/random.h>
 
-    #if !defined(WC_CONTAINERIZE_THIS) && defined(CONFIG_HAVE_KPROBES)
+    #if !defined(WC_CONTAINERIZE_THIS) && defined(CONFIG_KPROBES)
         #include <linux/kprobes.h>
     #endif
 
@@ -1162,11 +1162,14 @@
             extern int wolfCrypt_FIPS_SHA3_sanity(void);
             extern const unsigned int wolfCrypt_FIPS_sha3_ro_sanity[2];
 #endif
-/* PQ boundary members added in v7.0.0, staged ahead of their consumer:
- * fips_test.c DoInCoreCheck has no PQ sanity calls yet. */
+/* PQ boundary members added in v7.0.0: the v7.0.0+ fips_test.c
+ * DoInCoreCheck() consumes these and the per-TU fenceposts below
+ * (ordinals 0x24-0x27). */
 #if defined(WOLFSSL_HAVE_MLKEM) && FIPS_VERSION3_GE(7,0,0)
             extern int wolfCrypt_FIPS_MLKEM_sanity(void);
             extern const unsigned int wolfCrypt_FIPS_mlkem_ro_sanity[2];
+            extern int wolfCrypt_FIPS_MLKEM_POLY_sanity(void);
+            extern const unsigned int wolfCrypt_FIPS_mlkem_poly_ro_sanity[2];
 #endif
 #if defined(WOLFSSL_HAVE_MLDSA) && FIPS_VERSION3_GE(7,0,0)
             extern int wolfCrypt_FIPS_MLDSA_sanity(void);
@@ -1183,6 +1186,20 @@
 #if defined(WOLFSSL_HAVE_XMSS) && FIPS_VERSION3_GE(7,0,0)
             extern int wolfCrypt_FIPS_XMSS_sanity(void);
             extern const unsigned int wolfCrypt_FIPS_xmss_ro_sanity[2];
+#endif
+#if defined(HAVE_CURVE25519) && FIPS_VERSION3_GE(7,0,0)
+            extern int wolfCrypt_FIPS_CURVE25519_sanity(void);
+            extern const unsigned int wolfCrypt_FIPS_curve25519_ro_sanity[2];
+#endif
+#if defined(WOLFSSL_HAVE_LMS) && !defined(WOLF_CRYPTO_CB_ONLY_LMS) && \
+    FIPS_VERSION3_GE(7,0,0)
+            extern int wolfCrypt_FIPS_LMS_IMPL_sanity(void);
+            extern const unsigned int wolfCrypt_FIPS_lms_impl_ro_sanity[2];
+#endif
+#if defined(WOLFSSL_HAVE_XMSS) && !defined(WOLF_CRYPTO_CB_ONLY_XMSS) && \
+    FIPS_VERSION3_GE(7,0,0)
+            extern int wolfCrypt_FIPS_XMSS_IMPL_sanity(void);
+            extern const unsigned int wolfCrypt_FIPS_xmss_impl_ro_sanity[2];
 #endif
 #ifndef WOLFSSL_FIPS_DEV_NO_POST
             extern int wolfCrypt_FIPS_FT_sanity(void);
@@ -1315,6 +1332,8 @@
     /* asm/string_32.h #defines memcmp, which would rename its slot below. */
     #undef memcmp
 #endif
+
+    struct OS_Seed;
 
     struct wolfssl_linuxkm_pie_redirect_table {
     #ifdef HAVE_FIPS
@@ -1549,11 +1568,14 @@
             typeof(wolfCrypt_FIPS_SHA3_sanity) *wolfCrypt_FIPS_SHA3_sanity;
             typeof(wolfCrypt_FIPS_sha3_ro_sanity) *wolfCrypt_FIPS_sha3_ro_sanity;
 #endif
-/* PQ boundary members added in v7.0.0, staged ahead of their consumer:
- * fips_test.c DoInCoreCheck has no PQ sanity calls yet. */
+/* PQ boundary members added in v7.0.0: the v7.0.0+ fips_test.c
+ * DoInCoreCheck() consumes these and the per-TU fenceposts below
+ * (ordinals 0x24-0x27). */
 #if defined(WOLFSSL_HAVE_MLKEM) && FIPS_VERSION3_GE(7,0,0)
             typeof(wolfCrypt_FIPS_MLKEM_sanity) *wolfCrypt_FIPS_MLKEM_sanity;
             typeof(wolfCrypt_FIPS_mlkem_ro_sanity) *wolfCrypt_FIPS_mlkem_ro_sanity;
+            typeof(wolfCrypt_FIPS_MLKEM_POLY_sanity) *wolfCrypt_FIPS_MLKEM_POLY_sanity;
+            typeof(wolfCrypt_FIPS_mlkem_poly_ro_sanity) *wolfCrypt_FIPS_mlkem_poly_ro_sanity;
 #endif
 #if defined(WOLFSSL_HAVE_MLDSA) && FIPS_VERSION3_GE(7,0,0)
             typeof(wolfCrypt_FIPS_MLDSA_sanity) *wolfCrypt_FIPS_MLDSA_sanity;
@@ -1570,6 +1592,20 @@
 #if defined(WOLFSSL_HAVE_XMSS) && FIPS_VERSION3_GE(7,0,0)
             typeof(wolfCrypt_FIPS_XMSS_sanity) *wolfCrypt_FIPS_XMSS_sanity;
             typeof(wolfCrypt_FIPS_xmss_ro_sanity) *wolfCrypt_FIPS_xmss_ro_sanity;
+#endif
+#if defined(HAVE_CURVE25519) && FIPS_VERSION3_GE(7,0,0)
+            typeof(wolfCrypt_FIPS_CURVE25519_sanity) *wolfCrypt_FIPS_CURVE25519_sanity;
+            typeof(wolfCrypt_FIPS_curve25519_ro_sanity) *wolfCrypt_FIPS_curve25519_ro_sanity;
+#endif
+#if defined(WOLFSSL_HAVE_LMS) && !defined(WOLF_CRYPTO_CB_ONLY_LMS) && \
+    FIPS_VERSION3_GE(7,0,0)
+            typeof(wolfCrypt_FIPS_LMS_IMPL_sanity) *wolfCrypt_FIPS_LMS_IMPL_sanity;
+            typeof(wolfCrypt_FIPS_lms_impl_ro_sanity) *wolfCrypt_FIPS_lms_impl_ro_sanity;
+#endif
+#if defined(WOLFSSL_HAVE_XMSS) && !defined(WOLF_CRYPTO_CB_ONLY_XMSS) && \
+    FIPS_VERSION3_GE(7,0,0)
+            typeof(wolfCrypt_FIPS_XMSS_IMPL_sanity) *wolfCrypt_FIPS_XMSS_IMPL_sanity;
+            typeof(wolfCrypt_FIPS_xmss_impl_ro_sanity) *wolfCrypt_FIPS_xmss_impl_ro_sanity;
 #endif
 #ifndef WOLFSSL_FIPS_DEV_NO_POST
             typeof(wolfCrypt_FIPS_FT_sanity) *wolfCrypt_FIPS_FT_sanity;
@@ -1657,6 +1693,8 @@
             typeof(kasan_disable_current) *kasan_disable_current;
             typeof(kasan_enable_current) *kasan_enable_current;
         #endif
+
+        int (*wc_GenerateSeed)(struct OS_Seed *os, unsigned char* output, unsigned int sz);
 
         const void *_last_slot;
     };

@@ -425,6 +425,8 @@ int EncryptDerKey(byte *der, int *derSz, const WOLFSSL_EVP_CIPHER* cipher,
         /* Encrypt DER buffer. */
         ret = wc_BufferKeyEncrypt(info, der, (word32)*derSz, passwd, passwdSz,
             hashType);
+        /* Compat-layer consumer: fold the legacy-KDF indication. */
+        WC_FIPS_CONSUMER_FOLD(ret);
         if (ret != 0) {
             WOLFSSL_MSG("encrypt key failed");
         }
@@ -7364,8 +7366,11 @@ int wolfSSL_PEM_do_header(EncryptedInfo* cipher, unsigned char* data, long* len,
 
     if (ret == 1) {
         /* Decrypt the data using password and MD5. */
-        if (wc_BufferKeyDecrypt(cipher, data, (word32)*len, (byte*)password,
-                passwordSz, WC_MD5) != 0) {
+        int decRet = wc_BufferKeyDecrypt(cipher, data, (word32)*len,
+            (byte*)password, passwordSz, WC_MD5);
+        /* Compat-layer consumer: fold the legacy-KDF indication. */
+        WC_FIPS_CONSUMER_FOLD(decRet);
+        if (decRet != 0) {
             ret = WOLFSSL_FAILURE;
         }
     }

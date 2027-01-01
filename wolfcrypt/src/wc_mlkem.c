@@ -109,6 +109,10 @@
 
 #include <wolfssl/wolfcrypt/wc_mlkem.h>
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
+
 #include <wolfssl/wolfcrypt/hash.h>
 #include <wolfssl/wolfcrypt/memory.h>
 
@@ -566,6 +570,9 @@ int wc_MlKemKey_Init(MlKemKey* key, int type, void* heap, int devId)
         /* A zeroed object reads as WC_ML_KEM_512, so record the difference
          * here rather than inferring it from the type. */
         key->flags = (type == WC_ML_KEM_TYPE_UNSET) ? 0 : MLKEM_FLAG_TYPE_SET;
+    #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        key->fipsNotApproved = WC_FIPS_TAINT_NONE;
+    #endif
     #ifdef WC_MLKEM_NONBLOCK
         key->nb = NULL;
     #endif
@@ -1021,6 +1028,13 @@ int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng)
         ret = BAD_FUNC_ARG;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
+
 #ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
     if (ret == 0) {
         idKey = WC_CRYPTOCB_HAS_ID(key);
@@ -1108,6 +1122,14 @@ int wc_MlKemKey_MakeKey(MlKemKey* key, WC_RNG* rng)
     ForceZero((void*)rand, (word32)sizeof(rand));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Check((void*)rand, (word32)sizeof(rand));
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The internal wc_MlKemKey_MakeKeyWithRandom() raised the non-approved
+     * establishment indication, but this seed is an approved RNG draw. */
+    WC_FIPS_KEY_TAINT_ABSORB(ret);
+    if (ret == 0)
+        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis (RNG-drawn seed) */
 #endif
 
     /* Step 4: return ret != 0 on falsum or internal key generation failure. */
@@ -1575,6 +1597,12 @@ key-pair test required by ISO/IEC 19790:2012 sec 7.10.3.3"
             0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB
         };
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* The expansion above replaced the old SSP: retire its mark before
+         * the PCT consults it through the encapsulation services. */
+        WC_FIPS_KEY_TAINT_CLEAR(key);
+#endif
+
         WC_ALLOC_VAR_EX(pct_ct, byte, WC_ML_KEM_MAX_CIPHER_TEXT_SIZE,
             key->heap, DYNAMIC_TYPE_TMP_BUFFER, ret = MEMORY_E);
 
@@ -1598,6 +1626,10 @@ key-pair test required by ISO/IEC 19790:2012 sec 7.10.3.3"
             ret = wc_MlKemKey_EncapsulateWithRandom(key, pct_ct, pct_ss1,
                 pct_m, (int)sizeof(pct_m));
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* PCT fixture use, not a service: fold the randomness indication. */
+        WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
         if (ret == 0)
             ret = wc_MlKemKey_Decapsulate(key, pct_ss2, pct_ct, pct_ctSz);
 
@@ -1640,6 +1672,17 @@ key-pair test required by ISO/IEC 19790:2012 sec 7.10.3.3"
         mlkemkey_hash_memzero_check(key);
     #endif
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        /* Caller-supplied seed is a non-approved establishment: the SSP
+         * carries the provenance mark.  wc_MlKemKey_MakeKey() retires it
+         * when the seed came from its approved RNG draw. */
+        WC_FIPS_KEY_TAINT_SET(key, WC_FIPS_TAINT_GENESIS);
+        /* the establishing service itself returns the indication */
+        ret = WC_FIPS_KEY_TAINT_INDICATION;
+    }
+#endif
 
     return ret;
 #endif /* WOLF_CRYPTO_CB_ONLY_MLKEM */
@@ -2278,6 +2321,10 @@ static int wc_mlkemkey_check_h(MlKemKey* key)
     #endif
             /* Encode public key - h is hash of encoded public key. */
             ret = wc_MlKemKey_EncodePublicKey(key, pubKey, pubKeyLen);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* internal use, not a service: the caller's treatment governs */
+            WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
         }
     #ifndef WOLFSSL_NO_MALLOC
         /* Dispose of encoded public key. */
@@ -2332,6 +2379,13 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct, unsigned char* ss,
              !MLKEM_KEY_ON_DEVICE(key)) {
         ret = BAD_STATE_E;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     if (ret == 0) {
@@ -2403,6 +2457,10 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct, unsigned char* ss,
          * Step 5: run internal encapsulation algorithm
          */
         ret = wc_MlKemKey_EncapsulateWithRandom(key, ct, ss, m, sizeof(m));
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* m is an approved RNG draw: fold the randomness indication. */
+        WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
 #ifdef WC_MLKEM_NONBLOCK
         if ((key->nb != NULL) && (ret == WC_NO_ERR_TRACE(MP_WOULDBLOCK))) {
             key->nb->fromRng = 1;
@@ -2415,6 +2473,10 @@ int wc_MlKemKey_Encapsulate(MlKemKey* key, unsigned char* ct, unsigned char* ss,
     ForceZero(m, sizeof(m));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Check(m, sizeof(m));
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
 #endif
 
     /* Step 3: return ret != 0 on falsum or internal key generation failure. */
@@ -2679,6 +2741,17 @@ int wc_MlKemKey_EncapsulateWithRandom(MlKemKey* key, unsigned char* ct,
     ForceZero(kr, sizeof(kr));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Check(kr, sizeof(kr));
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        /* externally supplied encapsulation randomness is a non-approved
+         * service */
+        ret = WC_FIPS_KEY_TAINT_INDICATION;
+    }
+    /* The minted shared secret chains through the recipient pair: a marked
+     * pair carries the indication onto it. */
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
 #endif
 
     return ret;
@@ -3266,6 +3339,10 @@ int wc_MlKemKey_Decapsulate(MlKemKey* key, unsigned char* ss,
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_MLKEM */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
+
     return ret;
 }
 #endif /* WOLFSSL_MLKEM_NO_DECAPSULATE */
@@ -3487,6 +3564,11 @@ int wc_MlKemKey_DecodePrivateKey(MlKemKey* key, const unsigned char* in,
         key->flags |= MLKEM_FLAG_H_SET | MLKEM_FLAG_BOTH_SET;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0)
+        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
+#endif
+
     return ret;
 }
 
@@ -3624,6 +3706,11 @@ int wc_MlKemKey_DecodePublicKey(MlKemKey* key, const unsigned char* in,
         key->flags |= MLKEM_FLAG_PUB_SET | MLKEM_FLAG_H_SET;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* A public-half establishment consults and preserves the mark: the
+     * private half persists (fips-459fb79a010 UsedKeyResult()). */
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 
@@ -3865,6 +3952,10 @@ int wc_MlKemKey_EncodePrivateKey(MlKemKey* key, unsigned char* out, word32 len)
 
         /* Encode public key - calculates hash of public key. */
         ret = wc_MlKemKey_EncodePublicKey(key, p, pubLen);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* internal use, not a service: this function's treatment governs */
+        WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
         p += pubLen;
         if (ret != 0) {
             /* s_hat is already in the buffer. */
@@ -3878,6 +3969,10 @@ int wc_MlKemKey_EncodePrivateKey(MlKemKey* key, unsigned char* out, word32 len)
         /* Append z (randomizer). */
         XMEMCPY(p, key->z, sizeof(key->z));
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
 
     return ret;
 }
@@ -3998,6 +4093,10 @@ int wc_MlKemKey_EncodePublicKey(MlKemKey* key, unsigned char* out, word32 len)
         key->flags |= MLKEM_FLAG_H_SET;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
+
     return ret;
 }
 
@@ -4096,6 +4195,13 @@ int wc_MlKemKey_PublicKeyToDer(MlKemKey* key, byte* output, word32 len,
     if (key == NULL)
         return BAD_FUNC_ARG;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* a marked key leaves only as a raw public key carrying the indication,
+     * never in a certifiable DER form */
+    if (WC_FIPS_KEY_EXPORT_REFUSED(key))
+        return FIPS_BAD_VALUE_E;
+#endif
+
     if (ret == 0) {
         ret = mlkem_type_to_oid_sum(key->type, &oidSum);
     }
@@ -4121,6 +4227,10 @@ int wc_MlKemKey_PublicKeyToDer(MlKemKey* key, byte* output, word32 len,
              * in a WOLFSSL_NO_MALLOC build. */
             ret = wc_MlKemKey_EncodePublicKey(key,
                 output + ((word32)sz - pubLen), pubLen);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* internal use, not a service: the caller's treatment governs */
+            WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
         }
     }
     if ((ret == 0) && (output != NULL)) {
@@ -4158,6 +4268,12 @@ int wc_MlKemKey_PrivateKeyToDer(MlKemKey* key, byte* output, word32 len)
     if (key == NULL)
         return BAD_FUNC_ARG;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* a marked key never enters a certifiable DER form */
+    if (WC_FIPS_KEY_EXPORT_REFUSED(key))
+        return FIPS_BAD_VALUE_E;
+#endif
+
     if (ret == 0) {
         ret = mlkem_type_to_oid_sum(key->type, &oidSum);
     }
@@ -4182,6 +4298,10 @@ int wc_MlKemKey_PrivateKeyToDer(MlKemKey* key, byte* output, word32 len)
              * and no temporary is needed. See wc_MlKemKey_PublicKeyToDer. */
             ret = wc_MlKemKey_EncodePrivateKey(key,
                 output + ((word32)sz - privLen), privLen);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* internal use, not a service: the caller's treatment governs */
+            WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
         }
     }
     if ((ret == 0) && (output != NULL)) {
@@ -4381,8 +4501,18 @@ int wc_MlKemKey_PrivateKeyDecode(MlKemKey* key, const byte* input, word32 inSz,
         #ifdef WC_MLKEM_NONBLOCK
             key->nb = nb;
         #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* The seed is the encoded key's own (RFC 9935), so this is key
+             * entry, not a caller-chosen establishment: fold the expansion's
+             * indication. */
+            WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
             if (ret == 0) {
                 keyExpanded = 1;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+                /* ... and retire its provenance mark. */
+                WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
+#endif
             }
         }
     }
@@ -4405,6 +4535,10 @@ int wc_MlKemKey_PrivateKeyDecode(MlKemKey* key, const byte* input, word32 inSz,
         }
         if (ret == 0) {
             ret = wc_MlKemKey_EncodePrivateKey(key, expanded, expandedLen);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* internal roundtrip check, not a service */
+            WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
         }
         if (ret == 0) {
             if (XMEMCMP(expanded, privKey, expandedLen) != 0) {

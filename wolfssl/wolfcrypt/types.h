@@ -121,6 +121,18 @@ library files.
 
 typedef const char wcchar[];
 
+#if defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0)
+/* The type of the key objects' fipsNotApproved member.  The v7.x service
+ * layer (fips.c) hard-codes byte accessors for it, so the member widens to
+ * carry the WC_FIPS_TAINT_* cause bits only at FIPS >= 8.0.0, whose
+ * service layer can follow. */
+#if FIPS_VERSION3_GE(8,0,0)
+typedef word32 wc_fipsTainted_t;
+#else
+typedef byte wc_fipsTainted_t;
+#endif
+#endif /* HAVE_FIPS && FIPS_VERSION3_GE(7,0,0) */
+
 #ifndef WC_BITFIELD
     #ifdef WOLF_C89
         #define WC_BITFIELD unsigned
@@ -536,6 +548,28 @@ enum {
 #define WOLFSSL_MAX_8BIT  0xffU
 #define WOLFSSL_MAX_16BIT 0xffffU
 #define WOLFSSL_MAX_32BIT 0xffffffffU
+
+/* Signature context string maximum in bytes: FIPS 204 Algorithm 2, FIPS 205
+ * Algorithm 22, FIPS 186-5 sec 7.6 and RFC 8032 sec 5.1. */
+#define WC_MAX_SIG_CTX_SZ 255U
+
+/* Most input bytes the module takes in one call.  Larger inputs are rejected by
+ * wolfCrypt APIs or (more often) not representable to them, and are split
+ * across calls by aware callers. */
+#if FIPS_VERSION3_GE(7,0,0) && FIPS_VERSION3_LT(8,0,0)
+    /* the largest value a word32 length can exceed -- as validated in the FIPS
+     * v7.x line. */
+    #define WC_MAX_INPUT_SZ 0xFFFFFFFEU
+#elif defined(WC_MAX_INPUT_SZ)
+    /* User-supplied value */
+#else
+    /* wolfCrypt uses word32 for length args by convention, structurally
+     * precluding values that exceed the FIPS-designated per-call maxima.
+     * Unrelated tighter limits (e.g. SP 800-38C A.1 CCM payload size, FIPS
+     * 180-4 total-message limit) are enforced algorithm-specifically in the
+     * implementations themselves. */
+    #define WC_MAX_INPUT_SZ WOLFSSL_MAX_32BIT
+#endif
 
 #ifndef WC_STATIC_STRUCT_INITIALIZER
     /* Note, don't use this to dynamically initialize structs on the stack.
@@ -2951,6 +2985,33 @@ WOLFSSL_API word32 CheckRunTimeSettings(void);
     #define PRIVATE_KEY_LOCK() WC_DO_NOTHING
     #define PRIVATE_KEY_UNLOCK() WC_DO_NOTHING
 #endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+/* WC_FIPS_TAINT_* bit flags for the key objects' fipsNotApproved member: why
+ * the object's SSP is outside the approved envelope.  Causes only -- provenance
+ * and exposure classes -- never an event log: a bit is set at non-approved
+ * establishment or by an enumerated exposure-class operation (one that may have
+ * compromised the SSP's secrecy), is consulted by the SSP-bearing service
+ * wrappers (which succeed with the WC_FIPS_NOT_APPROVED or FIPS_UNAPPROVED_E
+ * indication -- never a refusal) -- encapsulation included, since the shared
+ * secret it mints chains through the recipient pair -- is never consulted by
+ * services whose own approval status does not depend on the SSP (verification,
+ * public-key export), and is cleared only at re-genesis (init, or key
+ * generation by an approved method).  Every new bit must name a provenance or
+ * exposure class with its own written justification, and must fit the narrowest
+ * wc_fipsTainted_t (byte). */
+#define WC_FIPS_TAINT_NONE     0x00U /* no recorded cause: the
+                                            * initializer, the cleared state,
+                                            * and the no-taint comparand */
+#define WC_FIPS_TAINT_GENESIS  0x01U /* established by a non-approved
+                                            * method (caller-supplied seed or
+                                            * randomness, sub-strength key
+                                            * admitted by override) */
+#define WC_FIPS_TAINT_EXPOSURE 0x02U /* secrecy possibly compromised by
+                                            * a caller-controlled secret
+                                            * intermediate (e.g. a staged
+                                            * ECDSA k) */
+#endif /* WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
 
 #ifdef _MSC_VER
     /* disable buggy MSC warning (incompatible with clang-tidy

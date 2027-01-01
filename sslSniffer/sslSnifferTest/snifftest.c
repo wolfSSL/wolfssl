@@ -462,6 +462,9 @@ static void show_appinfo(void)
     #ifdef HAVE_EXTENDED_MASTER
         "extended_master "
     #endif
+    #ifdef WOLFSSL_EMS_ALWAYS_REQUIRED
+        "ems_required "
+    #endif
     #if defined(HAVE_ENCRYPT_THEN_MAC) && !defined(WOLFSSL_AEAD_ONLY)
         "encrypt_then_mac "
     #endif
@@ -485,6 +488,9 @@ static void show_appinfo(void)
     #endif
     #ifdef HAVE_CURVE25519
         "x22519 "
+    #endif
+    #ifdef WOLFSSL_X25519_X448_LEGACY_DER
+        "x25519_x448_legacy_der "
     #endif
     #ifdef WOLFSSL_STATIC_RSA
         "rsa_static "

@@ -314,7 +314,7 @@ static int ed25519_check_pub_y(const byte pub[ED25519_PUB_KEY_SIZE])
  * @param [in] key  Ed25519 key to test.
  * @param [in] rng  Random number generator to use to create random digest.
  * @return  0 on success.
- * @return  ECC_PCT_E when signing or verification fail.
+ * @return  ECC_PCT_E when the signature does not verify.
  * @return  Other -ve when random number generation fails.
  */
 static int ed25519_pairwise_consistency_test(ed25519_key* key, WC_RNG* rng)
@@ -332,21 +332,18 @@ static int ed25519_pairwise_consistency_test(ed25519_key* key, WC_RNG* rng)
         /* Sign digest without context. */
         err = wc_ed25519_sign_msg_ex(digest, digestLen, sig, &sigLen, key,
             (byte)Ed25519, NULL, 0);
-        if (err != 0) {
-            /* Any sign failure means test failed. */
-            err = ECC_PCT_E;
-        }
     }
     if (err == 0) {
         /* Verify digest without context. */
         err = wc_ed25519_verify_msg_ex(sig, sigLen, digest, digestLen, &res,
             key, (byte)Ed25519, NULL, 0);
-        if (err != 0) {
-            /* Any verification operation failure means test failed. */
-            err = ECC_PCT_E;
-        }
-        /* Check whether the signature verified. */
-        else if (res == 0) {
+        /* Only the verify's verdicts map to ECC_PCT_E: a non-verifying
+         * signature reports SIG_VERIFY_E (the res == 0 arm is belt and
+         * braces).  An operational failure in the sign or the verify
+         * propagates raw: it is not evidence against the key pair, and
+         * the FIPS wrapper's PCT latch keys on ECC_PCT_E. */
+        if ((err == WC_NO_ERR_TRACE(SIG_VERIFY_E)) ||
+                ((err == 0) && (res == 0))) {
             /* Test failed. */
             err = ECC_PCT_E;
         }
@@ -508,6 +505,12 @@ int wc_ed25519_make_key(WC_RNG* rng, int keySz, ed25519_key* key)
     if (keySz != ED25519_KEY_SIZE)
         return BAD_FUNC_ARG;
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if (WC_FIPS_RNG_IS_USER_SEEDED(rng))
+        return FIPS_BAD_VALUE_E;
+#endif
+
     key->privKeySet = 0;
     key->pubKeySet = 0;
 
@@ -592,6 +595,12 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
      * non-empty context, cannot be honored here -- reject it rather than
      * producing a signature for the wrong algorithm (cf. the
      * WOLFSSL_SE050_ONLY_KEY_ID rejection on the software path). */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 secs 7.6 and 7.8 approve Ed25519 and Ed25519ph, not
+     * Ed25519ctx (mirrors fips.c Ed25519TypeAllowed()). */
+    if ((type != (byte)Ed25519) && (type != (byte)Ed25519ph))
+        return FIPS_BAD_VALUE_E;
+#endif
     if ((type == Ed25519ctx) || (type == Ed25519ph) || (contextLen != 0)) {
         return BAD_FUNC_ARG;
     }
@@ -599,6 +608,12 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
     ret = se050_ed25519_sign_msg(in, inLen, out, outLen, key);
 #elif defined(WOLF_CRYPTO_CB_ONLY_ED25519)
     (void)ed25519Ctx;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 secs 7.6 and 7.8 approve Ed25519 and Ed25519ph, not
+     * Ed25519ctx (mirrors fips.c Ed25519TypeAllowed()). */
+    if ((type != (byte)Ed25519) && (type != (byte)Ed25519ph))
+        return FIPS_BAD_VALUE_E;
+#endif
     ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
 
     if (((in == NULL) && (inLen != 0)) || out == NULL || outLen == NULL ||
@@ -647,6 +662,13 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
     byte orig_k[ED25519_KEY_SIZE];
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 secs 7.6 and 7.8 approve Ed25519 and Ed25519ph, not
+     * Ed25519ctx (mirrors fips.c Ed25519TypeAllowed()). */
+    if ((type != (byte)Ed25519) && (type != (byte)Ed25519ph))
+        return FIPS_BAD_VALUE_E;
+#endif
+
     /* sanity check on arguments */
     if (((in == NULL) && (inLen != 0)) || out == NULL || outLen == NULL ||
             key == NULL || (context == NULL && contextLen != 0)) {
@@ -661,6 +683,10 @@ int wc_ed25519_sign_msg_ex(const byte* in, word32 inLen, byte* out,
      * Ed25519 enumerator, -1, is not directly representable in it). */
     if ((type != Ed25519ctx) && (type != Ed25519ph) && (contextLen != 0)) {
         return BAD_FUNC_ARG;
+    }
+    ret = CheckSigCtxLen(contextLen);
+    if (ret != 0) {
+        return ret;
     }
     /* An empty message may be passed as (NULL, 0); canonicalize it to a
      * readable stand-in so that downstream consumers -- hash updates and
@@ -1028,6 +1054,10 @@ static int ed25519_verify_msg_init_with_sha(const byte* sig, word32 sigLen,
         (context == NULL && contextLen != 0)) {
         return BAD_FUNC_ARG;
     }
+    ret = CheckSigCtxLen(contextLen);
+    if (ret != 0) {
+        return ret;
+    }
 
     /* check on basics needed to verify signature */
     if (sigLen != ED25519_SIG_SIZE || (sig[ED25519_SIG_SIZE-1] & 224))
@@ -1227,6 +1257,12 @@ int wc_ed25519_verify_msg_init(const byte* sig, word32 sigLen, ed25519_key* key,
 
     if (key == NULL)
         return BAD_FUNC_ARG;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 secs 7.6 and 7.8 approve Ed25519 and Ed25519ph, not
+     * Ed25519ctx (mirrors fips.c Ed25519TypeAllowed()). */
+    if ((type != (byte)Ed25519) && (type != (byte)Ed25519ph))
+        return FIPS_BAD_VALUE_E;
+#endif
     key->sha_stream_open = 0;
     /* see wc_ed25519_sign_msg_ex(): RFC 8032 defines no context for
      * pure Ed25519. */
@@ -1293,6 +1329,12 @@ int wc_ed25519_verify_msg_ex(const byte* sig, word32 sigLen, const byte* msg,
 #if defined(WOLFSSL_SE050) && !defined(WOLFSSL_SE050_ONLY_KEY_ID)
     /* see wc_ed25519_sign_msg_ex(): this path verifies pure Ed25519
      * only. */
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 secs 7.6 and 7.8 approve Ed25519 and Ed25519ph, not
+     * Ed25519ctx (mirrors fips.c Ed25519TypeAllowed()). */
+    if ((type != (byte)Ed25519) && (type != (byte)Ed25519ph))
+        return FIPS_BAD_VALUE_E;
+#endif
     if ((type == Ed25519ctx) || (type == Ed25519ph) || (contextLen != 0)) {
         return BAD_FUNC_ARG;
     }
@@ -1301,6 +1343,12 @@ int wc_ed25519_verify_msg_ex(const byte* sig, word32 sigLen, const byte* msg,
     ret = se050_ed25519_verify_msg(sig, sigLen, msg, msgLen, key, res);
 #elif defined(WOLF_CRYPTO_CB_ONLY_ED25519)
     (void)ed25519Ctx;
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 secs 7.6 and 7.8 approve Ed25519 and Ed25519ph, not
+     * Ed25519ctx (mirrors fips.c Ed25519TypeAllowed()). */
+    if ((type != (byte)Ed25519) && (type != (byte)Ed25519ph))
+        return FIPS_BAD_VALUE_E;
+#endif
     ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
 
     if (sig == NULL || ((msg == NULL) && (msgLen != 0)) || res == NULL ||
@@ -1338,6 +1386,13 @@ int wc_ed25519_verify_msg_ex(const byte* sig, word32 sigLen, const byte* msg,
     wc_Sha512 *sha;
 #else
     WC_DECLARE_VAR(sha, wc_Sha512, 1, key ? key->heap : NULL);
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 186-5 secs 7.6 and 7.8 approve Ed25519 and Ed25519ph, not
+     * Ed25519ctx (mirrors fips.c Ed25519TypeAllowed()). */
+    if ((type != (byte)Ed25519) && (type != (byte)Ed25519ph))
+        return FIPS_BAD_VALUE_E;
 #endif
 
 #if defined(WOLFSSL_SE050) && defined(WOLFSSL_SE050_ONLY_KEY_ID)
@@ -1774,7 +1829,7 @@ int wc_ed25519_import_public_ex(const byte* in, word32 inLen, ed25519_key* key,
 #endif
     }
     /* importing uncompressed public key */
-    else if (in[0] == 0x04 && inLen > 2*ED25519_PUB_KEY_SIZE) {
+    else if (in[0] == 0x04 && inLen == 2*ED25519_PUB_KEY_SIZE + 1) {
         /* x and y are big-endian and must be canonical (less than p): a
          * value reduced during compression would encode a different
          * ordinate. */

@@ -20,6 +20,27 @@
  */
 
 
+/* Builds that hash in software, so the update length checks and the byte
+ * counters (hiLen, loLen) are the ones the tests look at. */
+#if !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    !defined(WOLFSSL_NO_HASH_RAW) && !defined(WOLFSSL_DEVCRYPTO_HASH) && \
+    !defined(FREESCALE_LTC_SHA) && !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_IMXRT_DCP) && !defined(PSOC6_HASH_SHA1) && \
+    !defined(PSOC6_HASH_SHA2) && !defined(PSOC6_HASH_SHA3) && \
+    !defined(STM32_HASH) && !defined(MAX3266X_SHA) && \
+    !defined(WOLFSSL_TI_HASH) && !defined(WOLFSSL_PIC32MZ_HASH) && \
+    !defined(WOLFSSL_IMX6_CAAM) && !defined(WOLFSSL_SE050_HASH) && \
+    !defined(WOLFSSL_KCAPI_HASH) && !defined(WOLFSSL_AFALG_HASH) && \
+    !defined(WOLFSSL_SCE) && !defined(WOLFSSL_RENESAS_TSIP_TLS) && \
+    !defined(WOLFSSL_RENESAS_TSIP_CRYPTONLY) && \
+    !defined(WOLFSSL_RENESAS_RSIP) && !defined(WOLFSSL_RENESAS_SCEPROTECT) && \
+    !defined(WOLFSSL_RENESAS_RX64_HASH) && \
+    !defined(WOLFSSL_NXP_HASHCRYPT_SHA) && !defined(WOLFSSL_HAVE_PSA) && \
+    !defined(WOLFSSL_XILINX_CRYPT)
+    #define TEST_DIGEST_SW_LEN_CHECKS
+#endif
+
 #define DIGEST_INIT_TEST(type, name)                                           \
 do {                                                                           \
     type dgst;                                                                 \
@@ -193,6 +214,24 @@ do {                                                                           \
     /* Test good args. */                                                      \
     wc_##name##Final(&dgst, hash);                                             \
 
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+/* FIPS 180-4: the chaining value without padding is not a digest, so the
+ * regime computes it and delivers the non-approved indication. */
+#define DIGEST_FINAL_RAW_EXPECT WC_FIPS_SVC_INDICATED_BUT_OK
+#else
+#define DIGEST_FINAL_RAW_EXPECT 0
+#endif
+
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+/* FIPS 180-4 sec 6: one raw compression of one caller-supplied block is
+ * not a digest of anything, so the regime computes it and delivers the
+ * non-approved indication (RawCompressionResult() in the v7.x fips.c, the
+ * in-tree WC_FIPS_SERVICE_RESULT() under native tracking). */
+#define DIGEST_TRANSFORM_EXPECT WC_FIPS_SVC_INDICATED_BUT_OK
+#else
+#define DIGEST_TRANSFORM_EXPECT 0
+#endif
+
 #define DIGEST_FINAL_RAW_TEST(type, name, upper, hashStr)                      \
     type dgst;                                                                 \
     byte hash[WC_##upper##_DIGEST_SIZE];                                       \
@@ -210,7 +249,8 @@ do {                                                                           \
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));                                        \
                                                                                \
     /* Test good args. */                                                      \
-    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash), 0);                          \
+    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash),                              \
+        DIGEST_FINAL_RAW_EXPECT);                                              \
     ExpectBufEQ(hash, expHash, WC_##upper##_DIGEST_SIZE);                      \
                                                                                \
     wc_##name##Free(&dgst)
@@ -685,7 +725,8 @@ do {                                                                           \
     ExpectIntEQ(wc_##name##Transform(NULL, (byte*)abc##name##Data),            \
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));                                        \
                                                                                \
-    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abc##name##Data), 0);       \
+    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abc##name##Data),           \
+        DIGEST_TRANSFORM_EXPECT);       \
     ExpectBufEQ((byte*)dgst.digest, (byte*)abcHash, WC_##upper##_DIGEST_SIZE); \
                                                                                \
     wc_##name##Free(&dgst)
@@ -710,8 +751,10 @@ do {                                                                           \
     ExpectIntEQ(wc_##name##Transform(NULL, (byte*)abc##name##Data),            \
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));                                        \
                                                                                \
-    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abcData), 0);               \
-    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash), 0);                          \
+    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abcData),                   \
+        DIGEST_TRANSFORM_EXPECT);               \
+    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash),                              \
+        DIGEST_FINAL_RAW_EXPECT);                                              \
     ExpectBufEQ(hash, (byte*)abcHash, WC_##upper##_DIGEST_SIZE);               \
                                                                                \
     wc_##name##Free(&dgst)
@@ -739,7 +782,8 @@ do {                                                                           \
         WC_##upper##_BLOCK_SIZE);                                              \
     ByteReverseWords((word32*)abcHashBE, (word32*)abcHash,                     \
         WC_##upper##_DIGEST_SIZE);                                             \
-    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abc##name##DataBE), 0);     \
+    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abc##name##DataBE),         \
+        DIGEST_TRANSFORM_EXPECT);     \
     ExpectBufEQ((byte*)dgst.digest, (byte*)abcHashBE,                          \
         WC_##upper##_DIGEST_SIZE);                                             \
                                                                                \
@@ -765,8 +809,10 @@ do {                                                                           \
                                                                                \
     ByteReverseWords((word32*)abc##name##DataBE, (word32*)abc##name##Data,     \
         WC_##upper##_BLOCK_SIZE);                                              \
-    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abc##name##DataBE), 0);     \
-    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash), 0);                          \
+    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abc##name##DataBE),         \
+        DIGEST_TRANSFORM_EXPECT);     \
+    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash),                              \
+        DIGEST_FINAL_RAW_EXPECT);                                              \
     ExpectBufEQ(hash, (byte*)abcHash, WC_##upper##_DIGEST_SIZE);               \
                                                                                \
     wc_##name##Free(&dgst)
@@ -793,8 +839,10 @@ do {                                                                           \
     ExpectIntEQ(wc_##name##Transform(NULL, (byte*)abc##name##Data),            \
         WC_NO_ERR_TRACE(BAD_FUNC_ARG));                                        \
                                                                                \
-    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abcData), 0);               \
-    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash), 0);                          \
+    ExpectIntEQ(wc_##name##Transform(&dgst, (byte*)abcData),                   \
+        DIGEST_TRANSFORM_EXPECT);               \
+    ExpectIntEQ(wc_##name##FinalRaw(&dgst, hash),                              \
+        DIGEST_FINAL_RAW_EXPECT);                                              \
     ExpectBufEQ(hash, (byte*)abcHash, WC_##upper##_DIGEST_SIZE);               \
                                                                                \
     wc_##name##Free(&dgst)

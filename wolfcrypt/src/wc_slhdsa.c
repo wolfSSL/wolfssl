@@ -54,6 +54,10 @@
 #endif
 #include <wolfssl/wolfcrypt/cpuid.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/memory.h>
 #ifdef NO_INLINE
     #include <wolfssl/wolfcrypt/misc.h>
@@ -1011,6 +1015,9 @@ static int slhdsakey_sha2_api_hash(SlhDsaKey* key, int sha512,
     if (ret == 0) {
         XMEMCPY(hash, digest, hash_len);
     }
+#ifdef WC_SLHDSA_NEED_SHA512
+    ForceZero(digest512, sizeof(digest512));
+#endif
 
     return ret;
 }
@@ -1278,6 +1285,7 @@ static int slhdsakey_hash_final_sha2(SlhDsaKey* key, byte* hash, word32 len)
         if (ret == 0) {
             XMEMCPY(hash, digest, (len < n) ? len : n);
         }
+        ForceZero(digest, sizeof(digest));
     }
 #ifdef WC_SLHDSA_NEED_SHA512
     else {
@@ -1286,6 +1294,7 @@ static int slhdsakey_hash_final_sha2(SlhDsaKey* key, byte* hash, word32 len)
         if (ret == 0) {
             XMEMCPY(hash, digest, (len < n) ? len : n);
         }
+        ForceZero(digest, sizeof(digest));
     }
 #endif
 
@@ -1411,6 +1420,7 @@ static int slhdsakey_mgf1_sha2(SlhDsaKey* key, const byte* seed,
                 XMEMCPY(out + done, digest, cpLen);
                 done += cpLen;
             }
+            ForceZero(digest, sizeof(digest));
         }
     #ifdef WC_SLHDSA_NEED_SHA512
         else {
@@ -1433,6 +1443,7 @@ static int slhdsakey_mgf1_sha2(SlhDsaKey* key, const byte* seed,
                 XMEMCPY(out + done, digest, cpLen);
                 done += cpLen;
             }
+            ForceZero(digest, sizeof(digest));
         }
     #endif
         counter++;
@@ -1582,6 +1593,8 @@ static int slhdsakey_h_msg_sha2(SlhDsaKey* key, const byte* r,
             ret = slhdsakey_mgf1_sha2(key, mgfSeed,
                 2U * n + WC_SHA256_DIGEST_SIZE, md, mdLen);
         }
+        ForceZero(innerHash, sizeof(innerHash));
+        ForceZero(mgfSeed, sizeof(mgfSeed));
     }
 #ifdef WC_SLHDSA_NEED_SHA512
     else {
@@ -1622,6 +1635,8 @@ static int slhdsakey_h_msg_sha2(SlhDsaKey* key, const byte* r,
             ret = slhdsakey_mgf1_sha2(key, mgfSeed,
                 2U * n + WC_SHA512_DIGEST_SIZE, md, mdLen);
         }
+        ForceZero(innerHash, sizeof(innerHash));
+        ForceZero(mgfSeed, sizeof(mgfSeed));
     }
 #endif
 
@@ -5931,6 +5946,9 @@ static int slhdsakey_wots_pk_from_sig_c(SlhDsaKey* key, const byte* sig,
         HASH_T_FREE(key);
     }
 
+    if (WC_VAR_OK(nodes)) {
+        ForceZero(nodes, SLHDSA_MAX_MSG_SZ * SLHDSA_MAX_N);
+    }
     WC_FREE_VAR_EX(nodes, key->heap, DYNAMIC_TYPE_SLHDSA);
     return ret;
 }
@@ -6096,6 +6114,7 @@ static int slhdsakey_wots_pk_from_sig(SlhDsaKey* key, const byte* sig,
             pk_sig);
     }
 
+    ForceZero(msg, sizeof(msg));
     return ret;
 }
 
@@ -6647,6 +6666,8 @@ static int slhdsakey_ht_verify(SlhDsaKey* key, const byte* m,
         ret = SIG_VERIFY_E;
     }
 
+    ForceZero(node, sizeof(node));
+    ForceZero(adrs, sizeof(adrs));
     return ret;
 }
 
@@ -8621,6 +8642,9 @@ static int slhdsakey_fors_pk_from_sig_c(SlhDsaKey* key, const byte* sig_fors,
         ret = HASH_T_UPDATE(key, node, (word32)i * n);
     }
 
+    if (WC_VAR_OK(node)) {
+        ForceZero(node, SLHDSA_MAX_INDICES_SZ * SLHDSA_MAX_N);
+    }
     WC_FREE_VAR_EX(node, key->heap, DYNAMIC_TYPE_SLHDSA);
     return ret;
 }
@@ -8813,6 +8837,7 @@ static int slhdsakey_fors_pk_from_sig(SlhDsaKey* key, const byte* sig_fors,
         HASH_T_FREE(key);
     }
 
+    ForceZero(indices, sizeof(indices));
     return ret;
 }
 
@@ -8996,6 +9021,31 @@ int wc_SlhDsaKey_Init_label(SlhDsaKey* key, enum SlhDsaParam param,
 }
 #endif /* WOLF_PRIVATE_KEY_ID */
 
+#ifdef WOLFSSL_SLHDSA_SHA2
+/* Free the SHA-2 working hash objects; the PK.seed midstates are kept. */
+static void slhdsakey_free_sha2_work(SlhDsaKey* key)
+{
+    if (key->hash.sha2.sha256_inited) {
+        wc_Sha256Free(&key->hash.sha2.sha256);
+        key->hash.sha2.sha256_inited = 0;
+    }
+    if (key->hash.sha2.sha256_2_inited) {
+        wc_Sha256Free(&key->hash.sha2.sha256_2);
+        key->hash.sha2.sha256_2_inited = 0;
+    }
+#ifdef WC_SLHDSA_NEED_SHA512
+    if (key->hash.sha2.sha512_inited) {
+        wc_Sha512Free(&key->hash.sha2.sha512);
+        key->hash.sha2.sha512_inited = 0;
+    }
+    if (key->hash.sha2.sha512_2_inited) {
+        wc_Sha512Free(&key->hash.sha2.sha512_2);
+        key->hash.sha2.sha512_2_inited = 0;
+    }
+#endif
+}
+#endif /* WOLFSSL_SLHDSA_SHA2 */
+
 /* Free the SLH-DSA key.
  *
  * @param [in] key  SLH-DSA key. Cannot be used after this call.
@@ -9020,27 +9070,12 @@ void wc_SlhDsaKey_Free(SlhDsaKey* key)
 #ifdef WOLFSSL_SLHDSA_SHA2
         if (SLHDSA_IS_SHA2(key->params->param)) {
             /* Dispose of the SHA2 hash objects. */
-            if (key->hash.sha2.sha256_inited) {
-                wc_Sha256Free(&key->hash.sha2.sha256);
-                key->hash.sha2.sha256_inited = 0;
-            }
-            if (key->hash.sha2.sha256_2_inited) {
-                wc_Sha256Free(&key->hash.sha2.sha256_2);
-                key->hash.sha2.sha256_2_inited = 0;
-            }
+            slhdsakey_free_sha2_work(key);
             if (key->hash.sha2.sha256_mid_inited) {
                 wc_Sha256Free(&key->hash.sha2.sha256_mid);
                 key->hash.sha2.sha256_mid_inited = 0;
             }
         #ifdef WC_SLHDSA_NEED_SHA512
-            if (key->hash.sha2.sha512_inited) {
-                wc_Sha512Free(&key->hash.sha2.sha512);
-                key->hash.sha2.sha512_inited = 0;
-            }
-            if (key->hash.sha2.sha512_2_inited) {
-                wc_Sha512Free(&key->hash.sha2.sha512_2);
-                key->hash.sha2.sha512_2_inited = 0;
-            }
             if (key->hash.sha2.sha512_mid_inited) {
                 wc_Sha512Free(&key->hash.sha2.sha512_mid);
                 key->hash.sha2.sha512_mid_inited = 0;
@@ -9156,6 +9191,33 @@ static void slhdsakey_set_ha_from_md(SlhDsaKey* key, const byte* md,
     /* Step 13/16: Set key pair address. */
     HA_SetKeyPairAddress(adrs, *l);
 }
+
+/* Wipe the key's hash objects once per operation (ISO/IEC 19790:2012 7.9.7,
+ * FIPS 205 sec 3.1). */
+static void slhdsakey_wipe_secret_hash(SlhDsaKey* key)
+{
+#ifdef WOLFSSL_SLHDSA_SHA2
+    if (SLHDSA_IS_SHA2(key->params->param)) {
+        ForceZero(key->sha2Digest, sizeof(key->sha2Digest));
+        slhdsakey_free_sha2_work(key);
+    }
+    #ifndef WOLFSSL_SLHDSA_NO_SHAKE
+    else
+    #endif
+#endif
+#ifndef WOLFSSL_SLHDSA_NO_SHAKE
+    {
+        wc_Shake* shake = &key->hash.shk.shake;
+
+        ForceZero(shake->s, sizeof(shake->s));
+        ForceZero(shake->t, sizeof(shake->t));
+    #ifdef WC_SHA3_HAVE_N
+        ForceZero(shake->n, sizeof(shake->n));
+    #endif
+        shake->i = 0;
+    }
+#endif
+}
 #endif /* !WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
 #ifndef WOLFSSL_SLHDSA_VERIFY_ONLY
@@ -9191,6 +9253,13 @@ int wc_SlhDsaKey_MakeKey(SlhDsaKey* key, WC_RNG* rng)
     if ((key == NULL) || (key->params == NULL) || (rng == NULL)) {
         ret = BAD_FUNC_ARG;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
 #ifdef WC_CRYPTOCB_KEYGEN_ID_CHECK
     if (ret == 0) {
@@ -9239,6 +9308,11 @@ int wc_SlhDsaKey_MakeKey(SlhDsaKey* key, WC_RNG* rng)
              * key, and MakeKeyWithRandom zeroizes it before replacement. */
             ret = wc_SlhDsaKey_MakeKeyWithRandom(key, seeds, n, seeds + n, n,
                 seeds + 2 * n, n);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+            /* the seeds are an approved RNG draw: fold the establishment
+             * indication */
+            WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
         }
         ForceZero(seeds, sizeof(seeds));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
@@ -9247,39 +9321,16 @@ int wc_SlhDsaKey_MakeKey(SlhDsaKey* key, WC_RNG* rng)
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0)
+        /* approved re-genesis (RNG-drawn seeds) */
+        WC_FIPS_KEY_TAINT_CLEAR(key);
+#endif
+
     return ret;
 }
 
 #ifndef WOLF_CRYPTO_CB_ONLY_SLHDSA
-/* Wipe the hash object that absorbed SK.seed or SK.prf, once per operation
- * (ISO/IEC 19790:2012 7.9.7). */
-static void slhdsakey_wipe_secret_hash(SlhDsaKey* key)
-{
-#ifdef WOLFSSL_SLHDSA_SHA2
-    if (SLHDSA_IS_SHA2(key->params->param)) {
-        ForceZero(key->sha2Digest, sizeof(key->sha2Digest));
-        if (key->hash.sha2.sha256_inited) {
-            wc_Sha256Free(&key->hash.sha2.sha256);
-            key->hash.sha2.sha256_inited = 0;
-        }
-    }
-    #ifndef WOLFSSL_SLHDSA_NO_SHAKE
-    else
-    #endif
-#endif
-#ifndef WOLFSSL_SLHDSA_NO_SHAKE
-    {
-        wc_Shake* shake = &key->hash.shk.shake;
-
-        ForceZero(shake->s, sizeof(shake->s));
-        ForceZero(shake->t, sizeof(shake->t));
-    #ifdef WC_SHA3_HAVE_N
-        ForceZero(shake->n, sizeof(shake->n));
-    #endif
-        shake->i = 0;
-    }
-#endif
-}
 
 #ifdef WOLFSSL_CHECK_MEM_ZERO
 /* Register the hash state that slhdsakey_wipe_secret_hash must clear. */
@@ -9556,6 +9607,11 @@ int wc_SlhDsaKey_MakeKeyWithRandom(SlhDsaKey* key, const byte* sk_seed,
 #ifdef WOLFSSL_CHECK_MEM_ZERO
         slhdsakey_memzero_add_hash(key);
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        /* The seeds above replaced the old SSP: retire its mark before the
+         * PCT consults it through the public services. */
+        WC_FIPS_KEY_TAINT_CLEAR(key);
+#endif
         /* The key identifier the IG names. */
         ret = wc_SlhDsaKey_ExportPublic(key, pct_pub, &pct_pubLen);
         if ((ret == 0) && (XMEMCMP(pct_pub, key->sk + 2 * n, n) != 0)) {
@@ -9584,6 +9640,17 @@ int wc_SlhDsaKey_MakeKeyWithRandom(SlhDsaKey* key, const byte* sk_seed,
         }
     }
 #endif /* FIPS v7 or WOLFSSL_VALIDATE_SLHDSA_KEYGEN */
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        /* Caller-supplied seeds are a non-approved establishment: the SSP
+         * carries the provenance mark.  wc_SlhDsaKey_MakeKey() retires it
+         * when the seeds came from its approved RNG draw. */
+        WC_FIPS_KEY_TAINT_SET(key, WC_FIPS_TAINT_GENESIS);
+        /* the establishing service itself returns the indication */
+        ret = WC_FIPS_KEY_TAINT_INDICATION;
+    }
+#endif
 
     return ret;
 }
@@ -9856,6 +9923,9 @@ static int slhdsakey_sign_external(SlhDsaKey* key, const byte* ctx, byte ctxSz,
         ret = MISSING_KEY;
     }
     if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
+    }
+    if (ret == 0) {
         byte md[SLHDSA_MAX_MD];
         byte hdr[2];
         byte n = key->params->n;
@@ -9988,9 +10058,24 @@ int wc_SlhDsaKey_SignDeterministic(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     }
     else {
         /* Alg 22, Step 3: addrnd is the public key seed. */
+        #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        {
+            /* internal deterministic/fixture use of the raising
+             * service: neither indicates nor marks */
+            WC_FIPS_KEY_TAINT_FIXTURE_PRE(key, taint_mark);
+            ret = wc_SlhDsaKey_SignWithRandom(key, ctx, ctxSz, msg, msgSz, sig,
+                sigSz, key->sk + 2 * key->params->n);
+            WC_FIPS_KEY_TAINT_FIXTURE_POST(key, taint_mark, ret);
+        }
+        #else
         ret = wc_SlhDsaKey_SignWithRandom(key, ctx, ctxSz, msg, msgSz, sig,
             sigSz, key->sk + 2 * key->params->n);
+        #endif
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
 
     return ret;
 }
@@ -10078,6 +10163,15 @@ int wc_SlhDsaKey_SignWithRandom(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        /* externally supplied signing randomness is a non-approved service
+         * and a key-extraction vector: the service returns the indication
+         * and the key carries the exposure mark */
+        ret = WC_FIPS_KEY_TAINT_INDICATION;
+    }
+    WC_FIPS_KEY_TAINT_USED(key, ret, WC_FIPS_TAINT_EXPOSURE);
+#endif
     return ret;
 }
 
@@ -10118,6 +10212,13 @@ int wc_SlhDsaKey_Sign(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     else if (*sigSz < key->params->sigLen) {
         ret = BAD_LENGTH_E;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
     /* An empty message may be passed as (NULL, 0); canonicalize it to a
      * readable stand-in so that downstream consumers -- hash updates and
@@ -10176,6 +10277,10 @@ int wc_SlhDsaKey_Sign(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     wc_MemZero_Check(addRnd, sizeof(addRnd));
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
+
     return ret;
 }
 
@@ -10213,9 +10318,24 @@ int wc_SlhDsaKey_SignMsgDeterministic(SlhDsaKey* key, const byte* mprime,
     }
     else {
         /* opt_rand is the public key seed. */
+        #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        {
+            /* internal deterministic/fixture use of the raising
+             * service: neither indicates nor marks */
+            WC_FIPS_KEY_TAINT_FIXTURE_PRE(key, taint_mark);
+            ret = wc_SlhDsaKey_SignMsgWithRandom(key, mprime, mprimeSz, sig,
+                sigSz, key->sk + 2 * key->params->n);
+            WC_FIPS_KEY_TAINT_FIXTURE_POST(key, taint_mark, ret);
+        }
+        #else
         ret = wc_SlhDsaKey_SignMsgWithRandom(key, mprime, mprimeSz, sig, sigSz,
             key->sk + 2 * key->params->n);
+        #endif
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
 
     return ret;
 }
@@ -10286,6 +10406,15 @@ int wc_SlhDsaKey_SignMsgWithRandom(SlhDsaKey* key, const byte* mprime,
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        /* externally supplied signing randomness is a non-approved service
+         * and a key-extraction vector: the service returns the indication
+         * and the key carries the exposure mark */
+        ret = WC_FIPS_KEY_TAINT_INDICATION;
+    }
+    WC_FIPS_KEY_TAINT_USED(key, ret, WC_FIPS_TAINT_EXPOSURE);
+#endif
     return ret;
 }
 
@@ -10336,6 +10465,10 @@ static int slhdsakey_verify(SlhDsaKey* key, byte* md, const byte* sig)
             key->sk + 3 * n);
     }
 
+    ForceZero(adrs, sizeof(adrs));
+    ForceZero(t, sizeof(t));
+    ForceZero(&l, sizeof(l));
+    ForceZero(pk_fors, sizeof(pk_fors));
     return ret;
 }
 #endif /* !WOLF_CRYPTO_CB_ONLY_SLHDSA */
@@ -10396,6 +10529,9 @@ int wc_SlhDsaKey_Verify(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     else if (sigSz != key->params->sigLen) {
         /* Alg 20, Step 2: Return error  */
         ret = BAD_LENGTH_E;
+    }
+    if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
     }
 
     /* An empty message may be passed as (NULL, 0); canonicalize it to a
@@ -10489,9 +10625,15 @@ int wc_SlhDsaKey_Verify(SlhDsaKey* key, const byte* ctx, byte ctxSz,
              * Alg 20, Steps 4,6-18: Verify digest. */
             ret = slhdsakey_verify(key, md, sig);
         }
+        /* FIPS 205 sec 3.1: destroy verify intermediates. */
+        ForceZero(md, sizeof(md));
+        slhdsakey_wipe_secret_hash(key);
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 
@@ -10594,9 +10736,15 @@ int wc_SlhDsaKey_VerifyMsg(SlhDsaKey* key, const byte* mprime,
         if (ret == 0) {
             ret = slhdsakey_verify(key, md, sig);
         }
+        /* FIPS 205 sec 3.1: destroy verify intermediates. */
+        ForceZero(md, sizeof(md));
+        slhdsakey_wipe_secret_hash(key);
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 
@@ -10964,6 +11112,9 @@ static int slhdsakey_signhash_external(SlhDsaKey* key, const byte* ctx,
         /* Alg 23, Step 6: Return error. */
         ret = BAD_FUNC_ARG;
     }
+    if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
+    }
     /* Covers SignHashDeterministic and SignHashWithRandom, which reach here
      * without passing the check in wc_SlhDsaKey_SignHash. */
     if (ret == 0) {
@@ -11122,9 +11273,24 @@ int wc_SlhDsaKey_SignHashDeterministic(SlhDsaKey* key, const byte* ctx,
     }
     else {
         /* Alg 23, Step 3: addrnd is the public key seed. */
+        #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        {
+            /* internal deterministic/fixture use of the raising
+             * service: neither indicates nor marks */
+            WC_FIPS_KEY_TAINT_FIXTURE_PRE(key, taint_mark);
+            ret = wc_SlhDsaKey_SignHashWithRandom(key, ctx, ctxSz, hash, hashSz,
+                hashType, sig, sigSz, key->sk + 2 * key->params->n);
+            WC_FIPS_KEY_TAINT_FIXTURE_POST(key, taint_mark, ret);
+        }
+        #else
         ret = wc_SlhDsaKey_SignHashWithRandom(key, ctx, ctxSz, hash, hashSz,
             hashType, sig, sigSz, key->sk + 2 * key->params->n);
+        #endif
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
 
     return ret;
 }
@@ -11223,6 +11389,15 @@ int wc_SlhDsaKey_SignHashWithRandom(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0) {
+        /* externally supplied signing randomness is a non-approved service
+         * and a key-extraction vector: the service returns the indication
+         * and the key carries the exposure mark */
+        ret = WC_FIPS_KEY_TAINT_INDICATION;
+    }
+    WC_FIPS_KEY_TAINT_USED(key, ret, WC_FIPS_TAINT_EXPOSURE);
+#endif
     return ret;
 }
 
@@ -11276,6 +11451,13 @@ int wc_SlhDsaKey_SignHash(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     else if (hashType == WC_HASH_TYPE_NONE) {
         ret = BAD_FUNC_ARG;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* mirrors fips.c RngSourceAllowed() */
+    if ((ret == 0) && WC_FIPS_RNG_IS_USER_SEEDED(rng)) {
+        ret = FIPS_BAD_VALUE_E;
+    }
+#endif
 
 #ifdef WOLF_CRYPTO_CB
     if (ret == 0) {
@@ -11338,6 +11520,10 @@ int wc_SlhDsaKey_SignHash(SlhDsaKey* key, const byte* ctx, byte ctxSz,
     ForceZero(addRnd, sizeof(addRnd));
 #ifdef WOLFSSL_CHECK_MEM_ZERO
     wc_MemZero_Check(addRnd, sizeof(addRnd));
+#endif
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
 #endif
 
     return ret;
@@ -11433,6 +11619,9 @@ int wc_SlhDsaKey_VerifyHash(SlhDsaKey* key, const byte* ctx, byte ctxSz,
      * reach a device as a pure signature. */
     else if (hashType == WC_HASH_TYPE_NONE) {
         ret = BAD_FUNC_ARG;
+    }
+    if (ret == 0) {
+        ret = CheckSigCtxLen(ctxSz);
     }
 
 #ifdef WOLF_CRYPTO_CB
@@ -11538,9 +11727,15 @@ int wc_SlhDsaKey_VerifyHash(SlhDsaKey* key, const byte* ctx, byte ctxSz,
              * Alg 20, Steps 4,6-18: Verify digest. */
             ret = slhdsakey_verify(key, md, sig);
         }
+        /* FIPS 205 sec 3.1: destroy verify intermediates. */
+        ForceZero(md, sizeof(md));
+        slhdsakey_wipe_secret_hash(key);
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 
@@ -11605,6 +11800,10 @@ int wc_SlhDsaKey_ImportPrivate(SlhDsaKey* key, const byte* priv, word32 privLen)
         }
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0)
+        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
+#endif
     return ret;
 }
 #endif /* !WOLFSSL_SLHDSA_VERIFY_ONLY */
@@ -11643,6 +11842,11 @@ int wc_SlhDsaKey_ImportPublic(SlhDsaKey* key, const byte* pub, word32 pubLen)
 #endif
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* A public-half establishment consults and preserves the mark: the
+     * private half persists (fips-459fb79a010 UsedKeyResult()). */
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 
@@ -11726,6 +11930,10 @@ int wc_SlhDsaKey_CheckKey(SlhDsaKey* key)
     }
 #endif /* WOLF_CRYPTO_CB_ONLY_SLHDSA */
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
+
     return ret;
 }
 
@@ -11767,6 +11975,9 @@ int wc_SlhDsaKey_ExportPrivate(SlhDsaKey* key, byte* priv, word32* privLen)
         *privLen = n * 4U;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 #endif /* !WOLFSSL_SLHDSA_VERIFY_ONLY */
@@ -11807,6 +12018,9 @@ int wc_SlhDsaKey_ExportPublic(SlhDsaKey* key, byte* pub, word32* pubLen)
         *pubLen = n * 2U;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ret = WC_FIPS_KEY_TAINT_RESULT(key, ret);
+#endif
     return ret;
 }
 
@@ -12290,6 +12504,11 @@ int wc_SlhDsaKey_PrivateKeyDecode(const byte* input, word32* inOutIdx,
         }
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    if (ret == 0)
+        WC_FIPS_KEY_TAINT_CLEAR(key); /* approved re-genesis */
+#endif
+
     return ret;
 }
 #endif /* !WOLFSSL_SLHDSA_VERIFY_ONLY */
@@ -12479,7 +12698,18 @@ int wc_SlhDsaKey_PublicKeyToDer(SlhDsaKey* key, byte* output, word32 inLen,
         return keytype;
     }
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* a marked key leaves only as a raw public key carrying the indication,
+     * never in a certifiable DER form */
+    if (WC_FIPS_KEY_EXPORT_REFUSED(key))
+        return FIPS_BAD_VALUE_E;
+#endif
+
     ret = wc_SlhDsaKey_ExportPublic(key, pubKey, &pubKeyLen);
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* internal use, not a service: this function's treatment governs */
+    WC_FIPS_KEY_TAINT_ABSORB(ret);
+#endif
     if (ret == 0) {
         ret = SetAsymKeyDerPublic(pubKey, pubKeyLen, output, inLen, keytype,
                                   withAlg);
@@ -12523,6 +12753,12 @@ int wc_SlhDsaKey_KeyToDer(SlhDsaKey* key, byte* output, word32 inLen)
     if ((key->flags & WC_SLHDSA_FLAG_PRIVATE) == 0) {
         return MISSING_KEY;
     }
+
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* a marked key never enters a certifiable DER form */
+    if (WC_FIPS_KEY_EXPORT_REFUSED(key))
+        return FIPS_BAD_VALUE_E;
+#endif
 
     keytype = wc_SlhDsaParamToOid(key->params->param);
     if (keytype < 0) {

@@ -30,6 +30,7 @@
     defined(OPENSSL_EXTRA_X509_SMALL)
 
 #include <wolfssl/internal.h>
+#include <wolfssl/wolfcrypt/fips_consumer.h>
 #include <wolfssl/error-ssl.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
 #include <wolfssl/wolfcrypt/coding.h>

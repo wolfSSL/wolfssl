@@ -41,11 +41,118 @@
 
 /* A successful PQ seed-input call returns WC_FIPS_NOT_APPROVED from v7 module
  * wrappers whose fips.h defines WC_HAVE_FIPS_INDICATOR, and 0 otherwise. */
-#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    /* the in-tree establishing services themselves return the indication */
+    #define WC_FIPS_SEED_TAINTED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
+#elif defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
     FIPS_VERSION3_GE(7,0,0) && !defined(FIPS_NO_WRAPPERS)
-    #define SEED_OK  WC_FIPS_NOT_APPROVED
+    #define WC_FIPS_SEED_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
 #else
-    #define SEED_OK  0
+    #define WC_FIPS_SEED_TAINTED_BUT_OK  0
+#endif
+
+/* Success on a key whose SSP carries the mark (fipsNotApproved;
+ * provenance/exposure cause bits under taint tracking,
+ * wolfssl/wolfcrypt/types.h): consulting services -- verification and
+ * public-side exports included, per the fips-459fb79a010 census -- succeed
+ * with the indication, and DER/private exports are refused.  The treatments
+ * live in wolfCrypt proper (fips_test.h, WC_FIPS_KEY_TAINT_*): through the
+ * fips.c service layer the indication is WC_FIPS_NOT_APPROVED, and without
+ * one (fips=dev-no-post) it is FIPS_UNAPPROVED_E. */
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #ifdef WOLFSSL_FIPS_DEV_NO_POST
+        #define WC_FIPS_TAINTED_BUT_OK  WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E)
+    #else
+        #define WC_FIPS_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+    #endif
+#else
+    #define WC_FIPS_TAINTED_BUT_OK  0
+#endif
+
+/* Success on a key-object service, symmetric included, that consults the
+ * key's taint mark: the in-tree taint-tracking layer attests itself
+ * (WC_FIPS_HAVE_NATIVE_TAINT_TRACKING), and the v7.0-lineage service layer
+ * delivers the same indicator by its own accounting (fips.c
+ * UsedKeyResult()). */
+#if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
+#elif defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    defined(WC_HAVE_FIPS_INDICATOR) && FIPS_VERSION3_GE(7,0,0)
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
+#else
+    #define WC_FIPS_KEY_TAINTED_BUT_OK  0
+#endif
+
+/* The v7.0-lineage pairing (v7.1.0 included): the indicator service layer
+ * without the in-tree taint-tracking layer. */
+#if defined(HAVE_FIPS) && defined(WC_HAVE_FIPS_INDICATOR) && \
+    FIPS_VERSION3_GE(7,0,0) && !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING) && \
+    !defined(FIPS_NO_WRAPPERS)
+    #define WC_FIPS_V7_PAIRING
+#endif
+
+/* Success from a stateless non-approved (or non-approved-as-called)
+ * service: both regimes compute and deliver the indication -- the v7.x
+ * service layer by wrapper point checks (fips.c NotApprovedResult()), the
+ * native layer in-tree (fips_test.h WC_FIPS_SERVICE_RESULT()). */
+#if defined(WC_FIPS_V7_PAIRING)
+    #define WC_FIPS_SVC_INDICATED_BUT_OK  WC_FIPS_NOT_APPROVED
+#elif defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_SVC_INDICATED_BUT_OK  WC_FIPS_TAINTED_BUT_OK
+#else
+    #define WC_FIPS_SVC_INDICATED_BUT_OK  0
+#endif
+
+/* Public-side services (public-key export/import, verify) on a marked
+ * key deliver the indication in both regimes: the v7.0-lineage
+ * per-wrapper accounting and the in-tree consults adopted from it.
+ * Fold it: these
+ * sites assert functional results. */
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_V7_PUB_FOLD(x) \
+        do { if ((x) == WC_FIPS_KEY_TAINTED_BUT_OK) (x) = 0; } while (0)
+#else
+    #define WC_FIPS_V7_PUB_FOLD(x) WC_DO_NOTHING
+#endif
+
+/* Expected result of a public-side service (verify, public-key export)
+ * on a marked key: the v7.0-lineage per-wrapper accounting delivers the
+ * indicator, and the in-tree layer consults the same way (adopted
+ * census). */
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_V7_PUB_INDICATED  WC_FIPS_KEY_TAINTED_BUT_OK
+#else
+    #define WC_FIPS_V7_PUB_INDICATED  0
+#endif
+
+/* Success on a service that marks the key it used: any indicated
+ * service marks (fips.c UsedKeyResult()), a caller-randomness signature
+ * included; the in-tree layer adopted the same marking, recording the
+ * cause. */
+#if defined(WC_FIPS_V7_PAIRING) || defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+    #define WC_FIPS_V7_MARKED_BUT_OK  WC_FIPS_KEY_TAINTED_BUT_OK
+#else
+    #define WC_FIPS_V7_MARKED_BUT_OK  0
+#endif
+
+/* Raw private-key export of a marked key: the frozen v7.0.0 module
+ * refuses it (fips-459fb79a010 KeyExportRefused()); v7.1.0+ and the
+ * in-tree layer compute and deliver it with the indication (MarkedResult()
+ * / the WC_FIPS_KEY_TAINT_RESULT() tails).  All regimes refuse the
+ * certifiable DER forms (FIPS_BAD_VALUE_E). */
+#if defined(WC_FIPS_V7_PAIRING) && FIPS_VERSION3_LT(7,1,0)
+    #define WC_FIPS_TAINTED_PRIV_EXPORT_REFUSED
+    #define WC_FIPS_TAINTED_PRIV_EXPORT  WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E)
+#else
+    #define WC_FIPS_TAINTED_PRIV_EXPORT  WC_FIPS_KEY_TAINTED_BUT_OK
+#endif
+
+/* The v7.x modules refuse FIPS 186-5 verification with RSA keys under
+ * 2048 bits (IG C.F).  SP 800-131Ar2 sec 3 lists shorter-key
+ * verification as legacy-use, so the master line admits it; the module
+ * difference is pinned here, not advertised by fips.h. */
+#ifdef WC_FIPS_V7_PAIRING
+    #define WC_FIPS_RSA_VERIFY_MIN_2048
 #endif
 
 /* Old FIPS headers don't allow comparisons with WC_MIN_DIGEST_SIZE_FOR_SIGN by

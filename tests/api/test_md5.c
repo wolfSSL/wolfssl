@@ -144,6 +144,10 @@ int test_wc_Md5Transform(void)
     EXPECT_DECLS;
 #if !defined(NO_MD5) && (defined(OPENSSL_EXTRA) || defined(HAVE_CURL)) && \
     !defined(HAVE_MD5_CUST_API)
+    /* MD5 is outside the FIPS module: no wrapper, so no raw-compression
+     * indicator. */
+    #undef DIGEST_TRANSFORM_EXPECT
+    #define DIGEST_TRANSFORM_EXPECT 0
     DIGEST_TRANSFORM_TEST(wc_Md5, Md5, MD5,
         "\x61\x62\x63\x80\x00\x00\x00\x00"
         "\x00\x00\x00\x00\x00\x00\x00\x00"

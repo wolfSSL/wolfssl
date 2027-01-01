@@ -70,6 +70,9 @@
 #endif
 
 #include <wolfssl/wolfcrypt/sha.h>
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    #include <wolfssl/wolfcrypt/fips_test.h>
+#endif
 #include <wolfssl/wolfcrypt/hash.h>
 
 #if defined(WOLFSSL_ARMASM) && defined(__aarch64__)
@@ -487,11 +490,26 @@
 /* Software implementation */
 #ifdef USE_SHA_SOFTWARE_IMPL
 
-static WC_INLINE void AddLength(wc_Sha* sha, word32 len)
+/* FIPS 180-4 Figure 1: a message is under 2^64 bits, so under 2^61 bytes and
+ * the high word of the byte count stays under 2^29. */
+#define SHA_MSG_HI_LIMIT ((word32)1 << 29)
+
+static WC_INLINE int AddLength(wc_Sha* sha, word32 len)
 {
-    word32 tmp = sha->loLen;
-    if ((sha->loLen += len) < tmp)
-        sha->hiLen++;                       /* carry low to high */
+    word32 lo = sha->loLen + len;
+    word32 hi = sha->hiLen + ((lo < sha->loLen) ? 1 : 0);
+
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (len > WC_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+#endif
+    if (hi >= SHA_MSG_HI_LIMIT) {
+        return BAD_FUNC_ARG;
+    }
+    sha->loLen = lo;
+    sha->hiLen = hi;
+    return 0;
 }
 
 /* AArch64 assembly block transforms - wolfcrypt/src/port/arm/armv8-sha1-asm.S,
@@ -952,7 +970,6 @@ int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
         ret = wc_CryptoCb_ShaHash(sha, data, len, NULL);
         if (ret != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE))
             return ret;
-        ret = 0; /* reset ret */
         /* fall-through when unavailable */
     }
 #endif
@@ -970,7 +987,10 @@ int wc_ShaUpdate(wc_Sha* sha, const byte* data, word32 len)
     }
 
     /* add length for final */
-    AddLength(sha, len);
+    ret = AddLength(sha, len);
+    if (ret != 0) {
+        return ret;
+    }
 
     local = (byte*)sha->buffer;
 
@@ -1180,7 +1200,13 @@ int wc_ShaFinalRaw(wc_Sha* sha, byte* hash)
     XMEMCPY(hash, sha->digest, WC_SHA_DIGEST_SIZE);
 #endif
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 180-4 sec 6: the chaining value without padding is not a digest:
+     * computed, with the non-approved indication. */
+    return WC_FIPS_SERVICE_INDICATION;
+#else
     return 0;
+#endif
 }
 
 /*
@@ -1451,10 +1477,27 @@ int wc_ShaTransform(wc_Sha* sha, const unsigned char* data)
     #ifdef LITTLE_ENDIAN_ORDER
         ByteReverseWords(buffer, buffer, WC_SHA_BLOCK_SIZE);
     #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+        {
+            int tr_ret = Transform_Sha_aarch64(sha, (const byte*)buffer);
+            return WC_FIPS_SERVICE_RESULT(tr_ret);
+        }
+#else
         return Transform_Sha_aarch64(sha, (const byte*)buffer);
+#endif
     }
 #endif
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* FIPS 180-4 sec 6: one raw compression of one caller-supplied block is
+     * not a digest of anything: computed, with the non-approved
+     * indication. */
+    {
+        int tr_ret = Transform(sha, data);
+        return WC_FIPS_SERVICE_RESULT(tr_ret);
+    }
+#else
     return (Transform(sha, data));
+#endif
 }
 #endif
 

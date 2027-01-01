@@ -461,6 +461,36 @@ static int km_mldsa_set_pub(struct mldsa_tfm_type *tfm, const void *key,
  * keylen  key length
  */
 #ifdef LINUXKM_MLDSA_SIGN
+/* Module-internal stash of the expanded private key.  In FIPS v7.1+ the
+ * raw private export service delivers the key with the indicator, which
+ * the call site absorbs, so the stash uses the fips.h service mapping
+ * like any other caller.  The frozen v7.0 line refuses the export
+ * outright, so an experimental bypass of the mapping, calling the
+ * primitive directly, preserves the stash there. */
+#if defined(HAVE_FIPS) && !defined(FIPS_NO_WRAPPERS) && \
+    defined(wc_MlDsaKey_ExportPrivRaw) && FIPS_VERSION_EQ(7,0) && \
+    defined(WOLFSSL_EXPERIMENTAL_SETTINGS)
+#define wc_MlDsaKey_ExportPrivRaw_HAS_WRAPPER
+#pragma push_macro("wc_MlDsaKey_ExportPrivRaw")
+#undef wc_MlDsaKey_ExportPrivRaw
+/* The alg header's prototype was captured by the service mapping, so the
+ * primitive needs restating. */
+WOLFSSL_API
+int wc_MlDsaKey_ExportPrivRaw(wc_MlDsaKey* key, byte* out, word32* outLen);
+#endif
+static int km_mldsa_stash_priv(wc_MlDsaKey* key, byte* out, word32* outLen)
+{
+    int ret;
+    PRIVATE_KEY_UNLOCK();
+    ret = wc_MlDsaKey_ExportPrivRaw(key, out, outLen);
+    PRIVATE_KEY_LOCK();
+    return ret;
+}
+#ifdef wc_MlDsaKey_ExportPrivRaw_HAS_WRAPPER
+#pragma pop_macro("wc_MlDsaKey_ExportPrivRaw")
+#undef wc_MlDsaKey_ExportPrivRaw_HAS_WRAPPER
+#endif
+
 static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
                              unsigned int keylen)
 {
@@ -494,17 +524,25 @@ static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
         /* Seed form: expand, then normalize the context to the raw
          * private key, and install the derived public key too. */
         err = wc_MlDsaKey_MakeKeyFromSeed(tmp_key, (const byte *)key);
+        LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         if (err == 0) {
             out_len = priv_len;
-            PRIVATE_KEY_UNLOCK();
-            err = wc_MlDsaKey_ExportPrivRaw(tmp_key, ctx->priv, &out_len);
-            PRIVATE_KEY_LOCK();
+            err = km_mldsa_stash_priv(tmp_key, ctx->priv, &out_len);
+            /* Under taint tracking (FIPS v7.1+) the establishment indication
+             * is delivered at wc_MlDsaKey_MakeKeyFromSeed() and again at
+             * each private-material consult -- here the stash's
+             * wc_MlDsaKey_ExportPrivRaw() -- so absorb here as well. */
+            LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         }
         if ((err == 0) && (out_len != priv_len))
             err = WC_NO_ERR_TRACE(WC_FAILURE);
         if (err == 0) {
             out_len = pub_len;
             err = wc_MlDsaKey_ExportPubRaw(tmp_key, ctx->pub, &out_len);
+            /* The v7.0 service layer delivers the indicator even on
+             * public export of the seeded key; v7.1+ doesn't consult
+             * there, so this absorb is inert on that pairing. */
+            LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         }
         if ((err == 0) && (out_len != pub_len))
             err = WC_NO_ERR_TRACE(WC_FAILURE);
@@ -543,7 +581,10 @@ static int km_mldsa_set_priv(struct mldsa_tfm_type *tfm, const void *key,
         ctx->priv_set = 0;
         if (keylen == MLDSA_SEED_SZ)
             ctx->pub_set = 0;
-        return -EINVAL;
+        if (err == WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E))
+            return -EOPNOTSUPP;
+        else
+            return lkcapi_wc_errno(err, -EINVAL);
     }
 
     #ifdef WOLFKM_DEBUG_MLDSA
@@ -656,7 +697,7 @@ static int km_mldsa_verify_common(struct km_mldsa_ctx *ctx,
         #ifdef WOLFKM_DEBUG_MLDSA
         pr_err("error: mldsa verify: VerifyCtx returned: %d\n", err);
         #endif
-        return -EBADMSG;
+        return lkcapi_wc_errno(err, -EBADMSG);
     }
     if (result != 1) {
         #ifdef WOLFKM_DEBUG_MLDSA
@@ -724,7 +765,7 @@ static int km_mldsa_sign_common(struct km_mldsa_ctx *ctx,
         pr_err("error: mldsa sign: SignCtx returned: %d, out_len %u\n",
                err, *out_len);
         #endif
-        return -EINVAL;
+        return lkcapi_wc_errno(err, -EINVAL);
     }
     return 0;
 }

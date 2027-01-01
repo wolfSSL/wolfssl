@@ -38,6 +38,9 @@
 #ifdef HAVE_CMAC_KDF
     #include <wolfssl/wolfcrypt/cmac.h>
 #endif /* HAVE_CMAC_KDF */
+#ifdef HAVE_CURVE25519
+    #include <wolfssl/wolfcrypt/curve25519.h>
+#endif
 
 #ifdef __cplusplus
     extern "C" {
@@ -115,16 +118,37 @@ WOLFSSL_API int wc_Tls13_HKDF_Expand_Label_Alloc(byte* okm, word32 okmLen,
 
 #endif /* HAVE_HKDF */
 
+/* TLS NamedGroup code points of the ML-KEM hybrid groups (RFC 10024 sec 4.3),
+ * the group argument of wc_Tls13_HybridSharedSecret*(). Same values as the
+ * WOLFSSL_* names in ssl.h.  Unconditional: wolfcrypt/test/test.c is compiled
+ * with WOLFSSL_NO_OPTIONS_H in kernel builds, where the config-derived macro
+ * landscape can differ from the library objects', so these constants must not
+ * sit behind config-derived gates. */
+enum {
+    WC_SECP256R1MLKEM768  = 4587,
+    WC_X25519MLKEM768     = 4588,
+    WC_SECP384R1MLKEM1024 = 4589
+};
+
 #ifdef WOLFSSL_HAVE_MLKEM
-/* Set when wc_Tls13_HybridSharedSecret() is available. */
-#define WOLFSSL_HAVE_TLS13_HYBRID_SECRET
+/* WOLFSSL_HAVE_TLS13_HYBRID_SECRET marks this API's availability; it
+ * lives in settings.h so fips.h sees it in every inclusion order. */
 WOLFSSL_API int wc_Tls13_HybridSharedSecret(word16 group, int kemFirst,
     byte* ss, word32 ssMax, word32* ssSz, const byte* kemSs, word32 kemSsSz);
+#if defined(HAVE_CURVE25519) && defined(HAVE_CURVE25519_SHARED_SECRET)
+/* Set when wc_Tls13_HybridSharedSecretX25519() is available. */
+#define WOLFSSL_HAVE_TLS13_HYBRID_X25519
+WOLFSSL_API int wc_Tls13_HybridSharedSecretX25519(word16 group, int kemFirst,
+    curve25519_key* privKey, curve25519_key* peerKey, byte* ss, word32 ssMax,
+    word32* ssSz, const byte* kemSs, word32 kemSsSz);
+#endif
 #endif
 
 #ifdef WOLFSSL_WOLFSSH
 
-/* How wc_SSH_KDF_ex() encodes K: RFC 4251 sec 5 mpint or string. */
+/* How wc_SSH_KDF_ex() encodes K: RFC 4251 sec 5 mpint or string.
+ * (WOLFSSL_HAVE_SSH_KDF_EX marks this API's availability; it lives in
+ * settings.h so fips.h sees it in every inclusion order.) */
 enum {
     WC_SSH_KDF_K_MPINT  = 0,
     WC_SSH_KDF_K_STRING = 1

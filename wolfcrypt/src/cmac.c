@@ -324,6 +324,12 @@ int wc_CmacUpdate(Cmac* cmac, const byte* in, word32 inSz)
         return BAD_FUNC_ARG;
     }
 
+#if WC_MAX_INPUT_SZ < WOLFSSL_MAX_32BIT
+    if (inSz > WC_MAX_INPUT_SZ) {
+        return BAD_FUNC_ARG;
+    }
+#endif
+
 #ifdef WOLF_CRYPTO_CB
     #ifndef WOLF_CRYPTO_CB_FIND
     if (cmac->devId != INVALID_DEVID)

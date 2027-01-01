@@ -296,7 +296,8 @@ int test_wc_BufferKeyEncryptDecryptDecisionCoverage(void)
         XMEMSET(info.iv, 0x24, 16);
         XMEMSET(der, 0x33, 16);
         ExpectIntEQ(wc_BufferKeyEncrypt(&info, der, 16,
-                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA), 0);
+                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA),
+                    WC_FIPS_SVC_INDICATED_BUT_OK);
     }
 #endif
     /* ---- cipherType dispatch: 3DES and DES encrypt (8-byte block) ---- */
@@ -309,7 +310,8 @@ int test_wc_BufferKeyEncryptDecryptDecisionCoverage(void)
         XMEMSET(info.iv, 0x25, PKCS5_SALT_SZ);
         XMEMSET(der, 0x33, 24);
         ExpectIntEQ(wc_BufferKeyEncrypt(&info, der, 24,
-                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA), 0);
+                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA),
+                    WC_FIPS_SVC_INDICATED_BUT_OK);
 
         XMEMSET(&info, 0, sizeof(info));
         info.cipherType = WC_CIPHER_DES;
@@ -318,7 +320,8 @@ int test_wc_BufferKeyEncryptDecryptDecisionCoverage(void)
         XMEMSET(info.iv, 0x26, PKCS5_SALT_SZ);
         XMEMSET(der, 0x33, 24);
         ExpectIntEQ(wc_BufferKeyEncrypt(&info, der, 24,
-                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA), 0);
+                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA),
+                    WC_FIPS_SVC_INDICATED_BUT_OK);
     }
 #else
     {
@@ -359,7 +362,8 @@ int test_wc_BufferKeyEncryptDecryptDecisionCoverage(void)
         XMEMCPY(info.iv, hexIv, 16);
         XMEMSET(der, 0x33, 16);
         ExpectIntEQ(wc_BufferKeyDecrypt(&info, der, 16,
-                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA), 0);
+                        pw, (int)sizeof(pw), WC_HASH_TYPE_SHA),
+                    WC_FIPS_SVC_INDICATED_BUT_OK);
 
         /* ivSz that decodes below PKCS5_SALT_SZ -> BUFFER_E */
         XMEMSET(&info, 0, sizeof(info));

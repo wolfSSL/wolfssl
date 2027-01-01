@@ -163,8 +163,15 @@ if [ "$RUN_TEST" = "Y" ]; then
     do_test
 
     # Check the client for the extended master secret disable option. If
-    # present we need to run the test twice.
+    # present we need to run the test twice.  An EMS-only FIPS module
+    # (WC_FIPS_TLS12_EMS_ONLY, IG D.Q) refuses the non-EMS derivation,
+    # so the repeat is skipped there.
     options_check=`./examples/client/client -?`
+    if grep -q 'define WC_FIPS_TLS12_EMS_ONLY' \
+            ./wolfssl/wolfcrypt/fips.h 2>/dev/null; then
+        options_check=""
+        echo -e "\nEMS-only FIPS module: skipping the non-EMS resume leg."
+    fi
     case "$options_check" in
     *$ems_string*)
         echo -e "\nRepeating resume test without extended master secret..."
