@@ -44277,7 +44277,7 @@ static wc_test_ret_t rsa_nb_test(RsaKey* key, const byte* in, word32 inLen, byte
      * builds do not expose this entry point. */
     ret = wc_RsaSetNonBlockTime(key, 8, 3100);
     if (ret != 0)
-        return ret;
+        goto done;
 #endif
 
     count = 0;
@@ -44289,7 +44289,7 @@ static wc_test_ret_t rsa_nb_test(RsaKey* key, const byte* in, word32 inLen, byte
         }
     } while (ret == FP_WOULDBLOCK);
     if (ret < 0) {
-        return ret;
+        goto done;
     }
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
     printf("RSA non-block sign: %d times\n", count);
@@ -44307,14 +44307,15 @@ static wc_test_ret_t rsa_nb_test(RsaKey* key, const byte* in, word32 inLen, byte
         }
     } while (ret == FP_WOULDBLOCK);
     if (ret < 0) {
-        return ret;
+        goto done;
     }
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
     printf("RSA non-block verify: %d times\n", count);
 #endif
 
     if (signSz == ret && XMEMCMP(plain, in, (size_t)ret)) {
-        return SIG_VERIFY_E;
+        ret = SIG_VERIFY_E;
+        goto done;
     }
 
     /* Test inline non-blocking verify */
@@ -44327,22 +44328,26 @@ static wc_test_ret_t rsa_nb_test(RsaKey* key, const byte* in, word32 inLen, byte
         }
     } while (ret == FP_WOULDBLOCK);
     if (ret < 0) {
-        return ret;
+        goto done;
     }
 #if defined(DEBUG_WOLFSSL) || defined(WOLFSSL_DEBUG_NONBLOCK)
     printf("RSA non-block inline verify: %d times\n", count);
 #endif
 
     if (signSz == ret && XMEMCMP(inlinePlain, in, (size_t)ret)) {
-        return SIG_VERIFY_E;
+        ret = SIG_VERIFY_E;
+        goto done;
     }
 
-    /* Disabling non-block RSA mode */
-    ret = wc_RsaSetNonBlock(key, NULL);
+    ret = 0;
+
+done:
+    /* Disabling non-block RSA mode - nb is on this stack frame */
+    (void)wc_RsaSetNonBlock(key, NULL);
 
     (void)count;
 
-    return 0;
+    return ret;
 }
 #endif
 
