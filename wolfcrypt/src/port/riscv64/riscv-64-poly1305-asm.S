@@ -4375,8 +4375,92 @@ poly1305_final_riscv64:
 	srli	a5, t1, 20
 	slli	a7, t2, 24
 	or	t1, a5, a7
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t0, 0(a1)
+#else
+	andi	a4, a1, 7
+	bnez	a4, L_ualn_sd35_w
+	sd	t0, 0(a1)
+	j	L_ualn_sd35_e
+L_ualn_sd35_w:
+	andi	a4, a4, 3
+	bnez	a4, L_ualn_sd35_h
+	sw	t0, 0(a1)
+	srli	a4, t0, 32
+	sw	a4, 4(a1)
+	j	L_ualn_sd35_e
+L_ualn_sd35_h:
+	andi	a4, a4, 1
+	bnez	a4, L_ualn_sd35_b
+	sh	t0, 0(a1)
+	srli	a4, t0, 16
+	sh	a4, 2(a1)
+	srli	a4, t0, 32
+	sh	a4, 4(a1)
+	srli	a4, t0, 48
+	sh	a4, 6(a1)
+	j	L_ualn_sd35_e
+L_ualn_sd35_b:
+	sb	t0, 0(a1)
+	srli	a4, t0, 8
+	sb	a4, 1(a1)
+	srli	a4, t0, 16
+	sb	a4, 2(a1)
+	srli	a4, t0, 24
+	sb	a4, 3(a1)
+	srli	a4, t0, 32
+	sb	a4, 4(a1)
+	srli	a4, t0, 40
+	sb	a4, 5(a1)
+	srli	a4, t0, 48
+	sb	a4, 6(a1)
+	srli	a4, t0, 56
+	sb	a4, 7(a1)
+L_ualn_sd35_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
+#if !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED)
 	sd	t1, 8(a1)
+#else
+	andi	a4, a1, 7
+	bnez	a4, L_ualn_sd36_w
+	sd	t1, 8(a1)
+	j	L_ualn_sd36_e
+L_ualn_sd36_w:
+	andi	a4, a4, 3
+	bnez	a4, L_ualn_sd36_h
+	sw	t1, 8(a1)
+	srli	a4, t1, 32
+	sw	a4, 12(a1)
+	j	L_ualn_sd36_e
+L_ualn_sd36_h:
+	andi	a4, a4, 1
+	bnez	a4, L_ualn_sd36_b
+	sh	t1, 8(a1)
+	srli	a4, t1, 16
+	sh	a4, 10(a1)
+	srli	a4, t1, 32
+	sh	a4, 12(a1)
+	srli	a4, t1, 48
+	sh	a4, 14(a1)
+	j	L_ualn_sd36_e
+L_ualn_sd36_b:
+	sb	t1, 8(a1)
+	srli	a4, t1, 8
+	sb	a4, 9(a1)
+	srli	a4, t1, 16
+	sb	a4, 10(a1)
+	srli	a4, t1, 24
+	sb	a4, 11(a1)
+	srli	a4, t1, 32
+	sb	a4, 12(a1)
+	srli	a4, t1, 40
+	sb	a4, 13(a1)
+	srli	a4, t1, 48
+	sb	a4, 14(a1)
+	srli	a4, t1, 56
+	sb	a4, 15(a1)
+L_ualn_sd36_e:
+#endif /* !defined(WOLFSSL_RISCV_ASM_NO_UNALIGNED) */
 	# Zero out the state
 	sd	zero, 24(a0)
 	sd	zero, 32(a0)
@@ -4386,6 +4470,34 @@ poly1305_final_riscv64:
 	sd	zero, 16(a0)
 	sd	zero, 48(a0)
 	sd	zero, 56(a0)
+#ifdef WOLFSSL_RISCV_VECTOR
+	# Zero the powers of r (r2[] holds a copy of r) and the level
+	sd	zero, 96(a0)
+	sd	zero, 104(a0)
+	sd	zero, 112(a0)
+	sd	zero, 120(a0)
+	sd	zero, 128(a0)
+	sd	zero, 136(a0)
+	sd	zero, 144(a0)
+	sd	zero, 152(a0)
+	sd	zero, 160(a0)
+	sd	zero, 168(a0)
+	sd	zero, 176(a0)
+	sd	zero, 184(a0)
+	sd	zero, 192(a0)
+	sd	zero, 200(a0)
+	sd	zero, 208(a0)
+	sd	zero, 216(a0)
+	sd	zero, 224(a0)
+	sd	zero, 232(a0)
+	sd	zero, 240(a0)
+	sd	zero, 248(a0)
+	sd	zero, 256(a0)
+	sd	zero, 264(a0)
+	sd	zero, 272(a0)
+	sd	zero, 280(a0)
+	sb	zero, 288(a0)
+#endif /* WOLFSSL_RISCV_VECTOR */
 	ret
 	.size	poly1305_final_riscv64,.-poly1305_final_riscv64
 #endif /* HAVE_POLY1305 */

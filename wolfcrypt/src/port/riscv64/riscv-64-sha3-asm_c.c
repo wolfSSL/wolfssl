@@ -550,7 +550,7 @@ void BlockSha3(word64* s)
         "vxor.vv v24, v25, v24\n\t"
 #endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
         /* IOTA (round constant) */
-        "vl1re64.v       v25, (t1)\n\t"
+        "vle64.v v25, (t1)\n\t"
         "addi    t1, t1, 8\n\t"
         "addi    t3, t3, -1\n\t"
         "vxor.vv v0, v0, v25\n\t"

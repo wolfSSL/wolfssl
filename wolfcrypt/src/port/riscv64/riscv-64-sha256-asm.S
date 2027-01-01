@@ -63,8 +63,8 @@ Transform_Sha256_Len_riscv_vector:
 	addi	sp, sp, -32
 	la	t0, L_SHA256_transform_riscv_vector_len_k
 	.option arch, +v, +zvkb, +zvknha
-	# VLEN == 128: 4 x 32-bit elements per vector register
-	vsetivli	zero, 4, e32, m1, ta, ma
+	# vl = 4 x 32-bit elements per vector register (any VLEN)
+	vsetivli	zero, 4, e32, m1, tu, ma
 	# Permute standard digest a..h into {f,e,b,a},{h,g,d,c} order
 	lw	t2, 20(a0)
 	sw	t2, 0(sp)
@@ -82,21 +82,31 @@ Transform_Sha256_Len_riscv_vector:
 	sw	t2, 24(sp)
 	lw	t2, 8(a0)
 	sw	t2, 28(sp)
+	# VLEN == 128: whole-register loads/stores; else per register
+	# csrr t1, vlenb
+	.word	0xc2202373
+	addi	t1, t1, -16
+	bnez	t1, L_SHA256_transform_riscv_vector_len_vany
 	vl2re32.v	v4, (sp)
 	# Load K into vector registers
-	mv	t1, t0
-	vl8re32.v	v8, (t1)
-	addi	t1, t0, 128
+	mv	t2, t0
+	vl8re32.v	v8, (t2)
+	addi	t1, t2, 128
 	vl8re32.v	v16, (t1)
-	srli	a2, a2, 6
+	srliw	a2, a2, 6
 	# Start of loop processing a block
-L_SHA256_transform_riscv_vector_len_begin:
+L_SHA256_transform_riscv_vector_len_begin_v128:
 	# Save state to add back after compression
 	vmv.v.v	v30, v4
 	vmv.v.v	v31, v5
 	# Load 16 W into 4 vectors of 4 32-bit words
+#ifdef WOLFSSL_RISCV_ASM_NO_UNALIGNED
+	mv	t1, a1
+	vl4re8.v	v0, (t1)
+#else
 	mv	t1, a1
 	vl4re32.v	v0, (t1)
+#endif /* WOLFSSL_RISCV_ASM_NO_UNALIGNED */
 	vrev8.v	v0, v0
 	vrev8.v	v1, v1
 	vrev8.v	v2, v2
@@ -201,9 +211,185 @@ L_SHA256_transform_riscv_vector_len_begin:
 	vadd.vv	v5, v5, v31
 	addi	a2, a2, -1
 	addi	a1, a1, 64
-	bnez	a2, L_SHA256_transform_riscv_vector_len_begin
+	bnez	a2, L_SHA256_transform_riscv_vector_len_begin_v128
 	# Store state back in standard digest order a..h
 	vs2r.v	v4, (sp)
+	j	L_SHA256_transform_riscv_vector_len_vdone
+L_SHA256_transform_riscv_vector_len_vany:
+	vle32.v	v4, (sp)
+	addi	t1, sp, 16
+	vle32.v	v5, (t1)
+	# Load K into vector registers
+	mv	t2, t0
+	vle32.v	v8, (t2)
+	addi	t1, t2, 16
+	vle32.v	v9, (t1)
+	addi	t1, t2, 32
+	vle32.v	v10, (t1)
+	addi	t1, t2, 48
+	vle32.v	v11, (t1)
+	addi	t1, t2, 64
+	vle32.v	v12, (t1)
+	addi	t1, t2, 80
+	vle32.v	v13, (t1)
+	addi	t1, t2, 96
+	vle32.v	v14, (t1)
+	addi	t1, t2, 112
+	vle32.v	v15, (t1)
+	addi	t1, t2, 128
+	vle32.v	v16, (t1)
+	addi	t1, t2, 144
+	vle32.v	v17, (t1)
+	addi	t1, t2, 160
+	vle32.v	v18, (t1)
+	addi	t1, t2, 176
+	vle32.v	v19, (t1)
+	addi	t1, t2, 192
+	vle32.v	v20, (t1)
+	addi	t1, t2, 208
+	vle32.v	v21, (t1)
+	addi	t1, t2, 224
+	vle32.v	v22, (t1)
+	addi	t1, t2, 240
+	vle32.v	v23, (t1)
+	srliw	a2, a2, 6
+	# Start of loop processing a block
+L_SHA256_transform_riscv_vector_len_begin_vany:
+	# Save state to add back after compression
+	vmv.v.v	v30, v4
+	vmv.v.v	v31, v5
+	# Load 16 W into 4 vectors of 4 32-bit words
+#ifdef WOLFSSL_RISCV_ASM_NO_UNALIGNED
+	vsetivli	zero, 16, e8, m1, ta, ma
+	mv	t1, a1
+	vle8.v	v0, (t1)
+	addi	t1, a1, 16
+	vle8.v	v1, (t1)
+	addi	t1, a1, 32
+	vle8.v	v2, (t1)
+	addi	t1, a1, 48
+	vle8.v	v3, (t1)
+	vsetivli	zero, 4, e32, m1, tu, ma
+#else
+	mv	t1, a1
+	vle32.v	v0, (t1)
+	addi	t1, a1, 16
+	vle32.v	v1, (t1)
+	addi	t1, a1, 32
+	vle32.v	v2, (t1)
+	addi	t1, a1, 48
+	vle32.v	v3, (t1)
+#endif /* WOLFSSL_RISCV_ASM_NO_UNALIGNED */
+	vrev8.v	v0, v0
+	vrev8.v	v1, v1
+	vrev8.v	v2, v2
+	vrev8.v	v3, v3
+	vadd.vv	v7, v0, v8
+	vmv.x.s	t2, v1
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v2
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v0, v6, v3
+	vadd.vv	v7, v1, v9
+	vmv.x.s	t2, v2
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v3
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v1, v6, v0
+	vadd.vv	v7, v2, v10
+	vmv.x.s	t2, v3
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v0
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v2, v6, v1
+	vadd.vv	v7, v3, v11
+	vmv.x.s	t2, v0
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v1
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v3, v6, v2
+	vadd.vv	v7, v0, v12
+	vmv.x.s	t2, v1
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v2
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v0, v6, v3
+	vadd.vv	v7, v1, v13
+	vmv.x.s	t2, v2
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v3
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v1, v6, v0
+	vadd.vv	v7, v2, v14
+	vmv.x.s	t2, v3
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v0
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v2, v6, v1
+	vadd.vv	v7, v3, v15
+	vmv.x.s	t2, v0
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v1
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v3, v6, v2
+	vadd.vv	v7, v0, v16
+	vmv.x.s	t2, v1
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v2
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v0, v6, v3
+	vadd.vv	v7, v1, v17
+	vmv.x.s	t2, v2
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v3
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v1, v6, v0
+	vadd.vv	v7, v2, v18
+	vmv.x.s	t2, v3
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v0
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v2, v6, v1
+	vadd.vv	v7, v3, v19
+	vmv.x.s	t2, v0
+	vsha2cl.vv	v5, v4, v7
+	vmv.v.v	v6, v1
+	vsha2ch.vv	v4, v5, v7
+	vmv.s.x	v6, t2
+	vsha2ms.vv	v3, v6, v2
+	vadd.vv	v7, v0, v20
+	vsha2cl.vv	v5, v4, v7
+	vsha2ch.vv	v4, v5, v7
+	vadd.vv	v7, v1, v21
+	vsha2cl.vv	v5, v4, v7
+	vsha2ch.vv	v4, v5, v7
+	vadd.vv	v7, v2, v22
+	vsha2cl.vv	v5, v4, v7
+	vsha2ch.vv	v4, v5, v7
+	vadd.vv	v7, v3, v23
+	vsha2cl.vv	v5, v4, v7
+	vsha2ch.vv	v4, v5, v7
+	vadd.vv	v4, v4, v30
+	vadd.vv	v5, v5, v31
+	addi	a2, a2, -1
+	addi	a1, a1, 64
+	bnez	a2, L_SHA256_transform_riscv_vector_len_begin_vany
+	# Store state back in standard digest order a..h
+	vse32.v	v4, (sp)
+	addi	t1, sp, 16
+	vse32.v	v5, (t1)
+L_SHA256_transform_riscv_vector_len_vdone:
 	lw	t2, 12(sp)
 	sw	t2, 0(a0)
 	lw	t2, 8(sp)
@@ -276,7 +462,7 @@ Transform_Sha256_Len_riscv_crypto:
 	srli	t4, t3, 32
 	srli	t6, t5, 32
 	srli	a4, a3, 32
-	srli	a2, a2, 4
+	srliw	a2, a2, 4
 	# Start of loop processing a block
 L_SHA256_transform_riscv_crypto_len_begin:
 	# Load W - big endian into two-words-per-register
@@ -1361,7 +1547,7 @@ Transform_Sha256_Len_riscv:
 	srli	t4, t3, 32
 	srli	t6, t5, 32
 	srli	a4, a3, 32
-	srli	a2, a2, 4
+	srliw	a2, a2, 4
 	# Start of loop processing a block
 L_SHA256_transform_riscv_len_begin:
 	# Load W - big endian into two-words-per-register

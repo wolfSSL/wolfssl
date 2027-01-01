@@ -551,7 +551,7 @@ L_riscv_64_block_sha3_vector_loop:
 	vxor.vv	v24, v25, v24
 #endif /* !defined(WOLFSSL_RISCV_VECTOR_BASE_BIT_MANIPULATION) */
 	# IOTA (round constant)
-	vl1re64.v	v25, (t1)
+	vle64.v	v25, (t1)
 	addi	t1, t1, 8
 	addi	t3, t3, -1
 	vxor.vv	v0, v0, v25

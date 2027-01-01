@@ -1,7 +1,8 @@
 # Cross-compilation apt packages for ubuntu-24.04 (the '-cross' bundle:
-# ghcr.io/<owner>/wolfssl-ci-debs:ubuntu-24.04-cross), used by pq-all (ARM)
-# and sec-qoriq (PowerPC). Separate from -minimal because the toolchains are
-# ~160 MB and the 19 workflows on -minimal do not cross-compile. Keep sorted.
+# ghcr.io/<owner>/wolfssl-ci-debs:ubuntu-24.04-cross), used by pq-all (ARM),
+# sec-qoriq (PowerPC) and riscv64-vector (RISC-V). Separate from -minimal
+# because the toolchains are large and the 19 workflows on -minimal do not
+# cross-compile. Keep sorted.
 autoconf
 automake
 bubblewrap
@@ -9,6 +10,8 @@ build-essential
 ccache
 crossbuild-essential-arm64
 crossbuild-essential-armhf
+gcc-14-riscv64-linux-gnu
 gcc-powerpc-linux-gnu
+libc6-dev-riscv64-cross
 libtool
 qemu-user
