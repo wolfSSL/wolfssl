@@ -10380,11 +10380,7 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
              * again and do not release a verdict made on a refused
              * curve. */
             if (err == 0) {
-            #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-                int curveRet = ecc_fips_curve_allowed(key);
-            #else
                 int curveRet = ecc_fips_sig_curve_allowed(key);
-            #endif
                 if (curveRet != 0) {
                     *res = 0;
                     err = curveRet;
@@ -11153,14 +11149,7 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
     if (ConstantIsZero(hash, hashlen))
         return ECC_BAD_ARG_E;
 #endif
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* mirrors fips.c wc_ecc_verify_hash_ex_fips() (EccCurveAllowed()) */
-    {
-        int rosterRet = ecc_fips_curve_allowed(key);
-        if (rosterRet != 0)
-            return rosterRet;
-    }
-#elif FIPS_VERSION3_GE(7,0,0)
+#if FIPS_VERSION3_GE(7,0,0)
     {
         int sigCurveRet = ecc_fips_sig_curve_allowed(key);
         if (sigCurveRet != 0)
@@ -11219,13 +11208,7 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
       return ECC_BAD_ARG_E;
    }
 
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-   /* mirrors fips.c wc_ecc_verify_hash_ex_fips() (EccCurveAllowed()) */
-   err = ecc_fips_curve_allowed(key);
-   if (err != 0) {
-      return err;
-   }
-#elif FIPS_VERSION3_GE(7,0,0)
+#if FIPS_VERSION3_GE(7,0,0)
    err = ecc_fips_sig_curve_allowed(key);
    if (err != 0) {
       return err;
