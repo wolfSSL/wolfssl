@@ -210,8 +210,11 @@ config WOLFSSL_ELS_PKC
 	  Not selectable in a TF-M build, where els_pkc does not create its
 	  McuxElsPkc CMake target.
 
-	  Restricted to RW6XX because els_pkc exports src/platforms/<soc>, where
-	  mcux_els.h lives, only under CONFIG_SOC_SERIES_RW6XX.
+	  Restricted to RW6XX because the standalone els_pkc module exports
+	  src/platforms/<soc>, where mcux_els.h lives, only under
+	  CONFIG_SOC_SERIES_RW6XX. The els_pkc copy in hal_nxp also has an MCX N
+	  branch. The port runs on MCX N as well; build it there through the
+	  MCUXpresso SDK, see IDE/MCUEXPRESSO/MCXN947.
 
 config WOLFSSL_CRYPTO_ONLY
 	bool "Build wolfCrypt only (no TLS layer)"

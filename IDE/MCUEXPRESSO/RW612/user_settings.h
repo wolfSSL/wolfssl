@@ -48,6 +48,11 @@ extern "C" {
  * if certificate validity has to be checked. */
 #define NO_ASN_TIME
 
+/* main() and current_time() provided by the app (see README.md). */
+#define NO_MAIN_DRIVER
+#define BENCH_EMBEDDED
+#define WOLFSSL_USER_CURRTIME
+
 #define WOLFSSL_ELS_PKC
 
 #define WOLF_CRYPTO_CB
