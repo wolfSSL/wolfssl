@@ -103,11 +103,30 @@ int wc_S32_CryptoCb(int devIdArg, wc_CryptoInfo* infoArg, void* ctx)
                 "Crypto CB CMAC (%d)\r\n", infoArg->cmac.type);
             return WC_S32_CRYPTOCB_CMAC(infoArg);
 #endif
+#ifdef WC_S32_CRYPTOCB_PK
+        case WC_ALGO_TYPE_PK:
+            WOLFSSL_S32K3_DEBUG_PRINTF(
+                "Crypto CB PK (%d)\r\n", infoArg->pk.type);
+            return WC_S32_CRYPTOCB_PK(infoArg);
+#endif
+#ifdef WC_S32_CRYPTOCB_SHE
+        case WC_ALGO_TYPE_SHE:
+            WOLFSSL_S32K3_DEBUG_PRINTF(
+                "Crypto CB SHE (%d)\r\n", infoArg->she.type);
+            return WC_S32_CRYPTOCB_SHE(infoArg);
+#endif
 #ifdef WC_S32_CRYPTOCB_SETKEY
         case WC_ALGO_TYPE_SETKEY:
             WOLFSSL_S32K3_DEBUG_PRINTF(
                 "Crypto CB SETKEY (type=%d)\r\n", infoArg->setkey.type);
             return WC_S32_CRYPTOCB_SETKEY(devIdArg, infoArg);
+#endif
+#ifdef WC_S32_CRYPTOCB_EXPORT_KEY
+        case WC_ALGO_TYPE_EXPORT_KEY:
+            WOLFSSL_S32K3_DEBUG_PRINTF(
+                "Crypto CB EXPORT_KEY (type=%d)\r\n",
+                infoArg->export_key.type);
+            return WC_S32_CRYPTOCB_EXPORT_KEY(infoArg);
 #endif
 #ifdef WC_S32_CRYPTOCB_KEYSTORE
         case WC_ALGO_TYPE_KEYSTORE:
@@ -202,6 +221,18 @@ int wc_S32K3_CryptoCb_Free(wc_CryptoInfo* info)
     if (info->free.algo == WC_ALGO_TYPE_CMAC &&
         info->free.type == WC_CMAC_AES) {
         (void)wc_s32k3_cmac_free((Cmac*)info->free.obj);
+    }
+#endif
+#if defined(HAVE_ECC) && defined(WOLFSSL_S32K3_ECC)
+    if (info->free.algo == WC_ALGO_TYPE_PK &&
+        info->free.type == WC_PK_TYPE_EC_KEYGEN) {
+        (void)wc_s32k3_ecc_free_ctx((ecc_key*)info->free.obj);
+    }
+#endif
+#if !defined(NO_RSA) && defined(WOLFSSL_S32K3_RSA)
+    if (info->free.algo == WC_ALGO_TYPE_PK &&
+        info->free.type == WC_PK_TYPE_RSA) {
+        (void)wc_s32k3_rsa_free_ctx((RsaKey*)info->free.obj);
     }
 #endif
     return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
