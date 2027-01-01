@@ -155,7 +155,8 @@ void wait_tcp_ready(func_args* args)
 #if !defined(SINGLE_THREADED) && defined(WOLFSSL_COND)
     tcp_ready* ready = args->signal;
     THREAD_CHECK_RET(wolfSSL_CondStart(&ready->cond));
-    if (!ready->ready) {
+    /* On macOS a wait can return for an earlier signal nobody waited on. */
+    while (!ready->ready) {
         THREAD_CHECK_RET(wolfSSL_CondWait(&ready->cond));
     }
     ready->ready = 0; /* reset */
