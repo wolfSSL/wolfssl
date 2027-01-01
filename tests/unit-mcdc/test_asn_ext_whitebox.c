@@ -858,7 +858,8 @@ static void wb_permitted_excluded_lists(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS
  *   :19264  signer==NULL || cert==NULL
  *   :19267-:19268  no restrictions at all -> early accept
  *   :19272-:19273  uriConstraintsApply (permitted OR excluded has URI type)
- *   :19291  subjectCN fallback: cert->subjectCN!=NULL && !cert->isCA
+ *   :19291  subjectCN fallback: cert->subjectCN!=NULL &&
+ *           (!cert->isCA || !cert->isChainCert)
  *   :19366-:19368  URI-without-DNS-host rejection under uriConstraintsApply
  *   :19392  subjectDnsName fallback len>0 && name!=NULL
  *   :19414-:19415  critical + unsupported GeneralName form -> fail closed
@@ -926,13 +927,29 @@ static void wb_confirm_name_constraints(void)
     cert.isCA = 0;
     WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 1,
             "subjectCN present, not CA (both true), not excluded");
-    /* isCA true -> 2nd operand false, subjectCN fallback skipped. */
+    /* isCA and isChainCert -> 2nd operand false, subjectCN fallback
+     * skipped. */
     XMEMSET(&cert, 0, sizeof(cert));
     cert.subjectCN = "www.evil.com";
     cert.subjectCNLen = 12;
     cert.isCA = 1;
+    cert.isChainCert = 1;
     WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 1,
-            "subjectCN present but isCA (2nd operand false, fallback skipped)");
+            "subjectCN present, chain CA (2nd operand false, skipped)");
+    /* isCA but the end entity of its chain -> fallback applies. */
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectCN = "www.evil.com";
+    cert.subjectCNLen = 12;
+    cert.isCA = 1;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 0,
+            "subjectCN present, end-entity CA, excluded");
+    /* isChainCert without isCA -> fallback applies. */
+    XMEMSET(&cert, 0, sizeof(cert));
+    cert.subjectCN = "www.evil.com";
+    cert.subjectCNLen = 12;
+    cert.isChainCert = 1;
+    WB_CHECK(ConfirmNameConstraints(&signer, &cert) == 0,
+            "subjectCN present, chain cert that is not a CA, excluded");
     /* subjectCN==NULL -> 1st operand false, short-circuits. */
     XMEMSET(&cert, 0, sizeof(cert));
     cert.isCA = 0;
