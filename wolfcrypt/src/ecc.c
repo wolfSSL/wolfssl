@@ -11885,8 +11885,8 @@ int wc_ecc_is_point(ecc_point* ecp, mp_int* a, mp_int* b, mp_int* prime)
     (((FIPS_VERSION_GE(5,0) || defined(WOLFSSL_VALIDATE_ECC_KEYGEN)) && \
       !defined(WOLFSSL_KCAPI_ECC)) || \
      (defined(HAVE_ECC_CHECK_PUBKEY_ORDER) && \
-      ((defined(WOLFSSL_VALIDATE_ECC_IMPORT) && !defined(WOLFSSL_SP_MATH) && \
-        !defined(WOLFSSL_KCAPI_ECC)) || defined(WOLFSSL_CAAM))))
+      ((!defined(WOLFSSL_SP_MATH) && !defined(WOLFSSL_KCAPI_ECC)) || \
+       defined(WOLFSSL_CAAM))))
 /* validate privkey * generator == pubkey, 0 on success */
 static int ecc_check_privkey_gen(ecc_key* key, mp_int* a, mp_int* prime)
 {
@@ -12023,7 +12023,7 @@ static int ecc_check_privkey_gen(ecc_key* key, mp_int* a, mp_int* prime)
     return err;
 }
 #endif /* FIPS_VERSION_GE(5,0) || WOLFSSL_VALIDATE_ECC_KEYGEN ||
-        * (!WOLFSSL_SP_MATH && WOLFSSL_VALIDATE_ECC_IMPORT) */
+        * (HAVE_ECC_CHECK_PUBKEY_ORDER && !WOLFSSL_SP_MATH) */
 
 #if (FIPS_VERSION_GE(5,0) || defined(WOLFSSL_VALIDATE_ECC_KEYGEN)) && \
     !defined(WOLFSSL_KCAPI_ECC)
@@ -12480,7 +12480,7 @@ static int _ecc_validate_public_key(ecc_key* key, int partial, int priv)
             err = ECC_PRIV_KEY_E;
         }
 
-    #if defined(WOLFSSL_VALIDATE_ECC_IMPORT) || defined(WOLFSSL_CAAM)
+    #if !defined(WOLFSSL_KCAPI_ECC) || defined(WOLFSSL_CAAM)
         /* SP 800-56Ar3, section 5.6.2.1.4, method (b) for ECC */
         /* private * base generator must equal pubkey */
         if (err == MP_OKAY && key->type == ECC_PRIVATEKEY)
@@ -14169,8 +14169,13 @@ int wc_ecc_import_raw(ecc_key* key, const char* qx, const char* qy,
 
     /* set curve type and index */
     for (x = 0; ecc_sets[x].size != 0; x++) {
-        if (XSTRNCMP(ecc_sets[x].name, curveName,
-                     XSTRLEN(curveName)) == 0) {
+        if (
+        #if defined(WOLFSSL_CUSTOM_CURVES) && defined(ECC_CACHE_CURVE)
+            /* the cache placeholder has no name */
+            ecc_sets[x].id != ECC_CURVE_CUSTOM &&
+        #endif
+                XSTRNCMP(ecc_sets[x].name, curveName,
+                         XSTRLEN(ecc_sets[x].name) + 1) == 0) {
             break;
         }
     }
