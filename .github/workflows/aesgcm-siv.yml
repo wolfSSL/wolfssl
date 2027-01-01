@@ -26,9 +26,13 @@ jobs:
   # RFC 8452 KATs) - but not the TLS-only tests/unit.test (the tests/api group,
   # test_wc_AesGcmSivEncryptDecrypt, needs a non-cryptonly build). One runner
   # per config:
-  #  - siv-c-only : no asm, software word64-table POLYVAL + C CTR.
-  #  - siv-word32 : GCM_WORD32 forces the word32-table software POLYVAL multiply.
+  #  - siv-c-only : no asm, default software POLYVAL (word64 integer multiply)
+  #                 + C CTR.
+  #  - siv-word32 : GCM_WORD32 selects the word32 bit-serial POLYVAL multiply.
   #  - siv-small  : GCM_SMALL forces the table-free software POLYVAL multiply.
+  #  - WC_POLYVAL_* : each software POLYVAL multiply chosen explicitly (word64
+  #                   table/bit-serial; word32 table/integer multiply, also
+  #                   32x32->32 only/masked table/bit-serial).
   #  - siv-intelasm : PCLMUL/AVX/VAES/AVX512 POLYVAL + pipelined CTR, whichever
   #                   the runner CPU selects at runtime.
   #  - siv-all : SIV alongside --enable-all to catch integration regressions.
@@ -41,6 +45,13 @@ jobs:
           - '--enable-cryptonly --enable-aesgcm-siv'
           - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DGCM_WORD32'
           - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DGCM_SMALL'
+          - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DWC_POLYVAL_W64_TABLE'
+          - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DWC_POLYVAL_W64_BIT'
+          - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DWC_POLYVAL_W32_TABLE'
+          - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DWC_POLYVAL_W32_INT_MUL'
+          - '--enable-cryptonly --enable-aesgcm-siv "CPPFLAGS=-DWC_POLYVAL_W32_INT_MUL -DGCM_INT_MUL_32_ONLY"'
+          - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DWC_POLYVAL_W32_MASKED'
+          - '--enable-cryptonly --enable-aesgcm-siv CPPFLAGS=-DWC_POLYVAL_W32_BIT'
           - '--enable-cryptonly --enable-intelasm --enable-sp-asm --enable-aesgcm-siv'
           - '--enable-cryptonly --enable-all-crypto --enable-intelasm --enable-sp-asm --enable-aesgcm-siv'
           - '--enable-cryptonly --enable-aesgcm-siv --enable-smallstack'
@@ -74,17 +85,18 @@ jobs:
   # Cross-compiled AES-GCM-SIV asm paths, built out-of-tree in parallel and run
   # under qemu-user (binfmt). Covers:
   #  - arm64-pmull        : AArch64 PMULL POLYVAL (gcm_siv_arm64_crypto).
-  #  - arm64-no-hw-crypto : AArch64 NEON 8-bit-pmul + table POLYVAL
-  #                         (gcm_siv_arm64_neon / _base) via WOLFSSL_ARMASM_NO_HW_CRYPTO.
+  #  - arm64-no-hw-crypto : AArch64 NEON 8-bit-pmul POLYVAL (gcm_siv_arm64_neon)
+  #                         via WOLFSSL_ARMASM_NO_HW_CRYPTO.
+  #  - arm64-base         : AArch64 scalar integer-multiply POLYVAL
+  #                         (gcm_siv_arm64_base): no-crypto and NO_NEON.
   #  - armhf-crypto       : ARMv8-A 32-bit vmull.p64 POLYVAL (gcm_siv_arm32_crypto);
   #                         QEMU_CPU=max enables the crypto extensions.
-  #  - armhf-base         : AArch32 software-table POLYVAL/CTR (gcm_siv_arm32_base)
-  #                         via NO_HW_CRYPTO, run under the default (non-crypto) CPU.
-  # Known gaps (a defect here would not be caught): the AArch64 base variant
-  # (AES_GCMSIV_polyval_base) is compiled in every aarch64 armasm build but only
-  # selected at runtime with NEON+HW-crypto both disabled, a config unsupported
-  # upstream on aarch64 (no base SHA/ChaCha armasm); and Thumb-2 (gcm_siv_thumb2,
-  # armv7-m) which qemu-user cannot run. Both are noted for release notes.
+  #  - armhf-base         : AArch32 integer-multiply POLYVAL + table CTR
+  #                         (gcm_siv_arm32_base) via NO_HW_CRYPTO, run under the
+  #                         default (non-crypto) CPU.
+  #  - thumb2, thumb2-7m  : Thumb-2 integer-multiply POLYVAL (gcm_siv_thumb2),
+  #                         UMULL and MUL-only (WOLFSSL_ARM_ARCH_7M) paths, run
+  #                         as Thumb-2 code on an A-profile qemu CPU.
   cross_check:
     name: Cross-arch test
     if: ${{ (github.repository_owner == 'wolfssl') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
@@ -97,7 +109,7 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/install-apt-deps
         with:
-          packages: autoconf automake libtool build-essential crossbuild-essential-arm64 crossbuild-essential-armhf qemu-user
+          packages: autoconf automake libtool build-essential crossbuild-essential-arm64 crossbuild-essential-armhf crossbuild-essential-armel qemu-user
           ghcr-debs-tag: ubuntu-22.04-minimal
 
       - name: Set up ccache
@@ -128,6 +140,31 @@ jobs:
            "check": false,
            "run": [["env", "QEMU_LD_PREFIX=/usr/aarch64-linux-gnu", "QEMU_CPU=max",
                     "./wolfcrypt/test/testwolfcrypt"]]},
+          {"name": "arm64-base", "minutes": 6,
+           "cc": "ccache aarch64-linux-gnu-gcc",
+           "configure": ["--host=aarch64-linux-gnu", "--enable-cryptonly",
+            "--disable-examples", "--enable-armasm=no-crypto",
+            "--enable-aesgcm-siv", "CPPFLAGS=-DWOLFSSL_ARMASM_NO_NEON",
+            "CFLAGS=-O2"],
+           "check": false,
+           "run": [["env", "QEMU_LD_PREFIX=/usr/aarch64-linux-gnu",
+                    "./wolfcrypt/test/testwolfcrypt"]]},
+          {"name": "thumb2", "minutes": 6,
+           "cc": "ccache arm-linux-gnueabi-gcc",
+           "configure": ["--host=armv7m-linux-gnueabi", "--enable-cryptonly",
+            "--disable-examples", "--enable-armasm", "--enable-aesgcm-siv",
+            "CFLAGS=-O2"],
+           "check": false,
+           "run": [["env", "QEMU_LD_PREFIX=/usr/arm-linux-gnueabi", "QEMU_CPU=max",
+                    "./wolfcrypt/test/testwolfcrypt"]]},
+          {"name": "thumb2-7m", "minutes": 6,
+           "cc": "ccache arm-linux-gnueabi-gcc",
+           "configure": ["--host=armv7m-linux-gnueabi", "--enable-cryptonly",
+            "--disable-examples", "--enable-armasm", "--enable-aesgcm-siv",
+            "CPPFLAGS=-DWOLFSSL_ARM_ARCH_7M", "CFLAGS=-O2"],
+           "check": false,
+           "run": [["env", "QEMU_LD_PREFIX=/usr/arm-linux-gnueabi", "QEMU_CPU=max",
+                    "./wolfcrypt/test/testwolfcrypt"]]},
           {"name": "armhf-crypto", "minutes": 6,
            "cc": "ccache arm-linux-gnueabihf-gcc",
            "comment": "AES-GCM streaming is left enabled: its software GHASH now builds for 32-bit __arm__ armasm as well as __aarch64__, so this job also covers the AArch32 GcmReflectH round trip.",
@@ -139,7 +176,7 @@ jobs:
                     "./wolfcrypt/test/testwolfcrypt"]]},
           {"name": "armhf-base", "minutes": 6,
            "cc": "ccache arm-linux-gnueabihf-gcc",
-           "comment": "WOLFSSL_ARMASM_NO_HW_CRYPTO selects the AArch32 software-table POLYVAL/CTR (AES_GCMSIV_polyval_base/ctr_base). Run under the DEFAULT qemu CPU (no QEMU_CPU=max) so the crypto path is not taken - this is the only job exercising the base variant at runtime.",
+           "comment": "WOLFSSL_ARMASM_NO_HW_CRYPTO selects the AArch32 integer-multiply POLYVAL and table CTR (AES_GCMSIV_polyval_base/ctr_base). Run under the DEFAULT qemu CPU (no QEMU_CPU=max) so the crypto path is not taken - this is the only job exercising the base variant at runtime.",
            "configure": ["--host=arm-linux-gnueabihf", "--enable-cryptonly",
             "--enable-all-crypto", "--disable-examples", "--enable-armasm",
             "--enable-aesgcm-siv",
