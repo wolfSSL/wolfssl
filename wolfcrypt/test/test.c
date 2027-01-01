@@ -54331,7 +54331,8 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
 #if defined(HAVE_FIPS) && !defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     /* RFC 7914 test vector keys and salts are too short for the FIPS service
      * layers; under in-tree taint tracking, scrypt consumes PBKDF2 internally
-     * and the vectors run. */
+     * and the vectors run, each delivering scrypt's own never-approved
+     * indication. */
 #else
     wc_test_ret_t ret;
     byte  derived[64];
@@ -54388,7 +54389,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
     WOLFSSL_ENTER("scrypt_test");
 
     ret = wc_scrypt(derived, NULL, 0, NULL, 0, 4, 1, 1, sizeof(verify1));
-    if (ret != 0)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     if (XMEMCMP(derived, verify1, sizeof(verify1)) != 0)
         return WC_TEST_RET_ENC_NC;
@@ -54396,7 +54397,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
 #if !defined(BENCH_EMBEDDED)
     ret = wc_scrypt(derived, (byte*)"password", 8, (byte*)"NaCl", 4, 10, 8, 16,
                     sizeof(verify2));
-    if (ret != 0)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     if (XMEMCMP(derived, verify2, sizeof(verify2)) != 0)
         return WC_TEST_RET_ENC_NC;
@@ -54412,7 +54413,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
 #if !defined(BENCH_EMBEDDED) && !defined(WOLFSSL_KERNEL_MODE) && !defined(HAVE_INTEL_QA)
     ret = wc_scrypt(derived, (byte*)"pleaseletmein", 13,
                     (byte*)"SodiumChloride", 14, 14, 8, 1, sizeof(verify3));
-    if (ret != 0)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     if (XMEMCMP(derived, verify3, sizeof(verify3)) != 0)
         return WC_TEST_RET_ENC_NC;
@@ -54420,7 +54421,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
 #ifdef SCRYPT_TEST_ALL
     ret = wc_scrypt(derived, (byte*)"pleaseletmein", 13,
                     (byte*)"SodiumChloride", 14, 20, 8, 1, sizeof(verify4));
-    if (ret != 0)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     if (XMEMCMP(derived, verify4, sizeof(verify4)) != 0)
         return WC_TEST_RET_ENC_NC;
@@ -54439,7 +54440,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t scrypt_test(void)
 #if !defined(BENCH_EMBEDDED)
     ret = wc_scrypt_ex(derived, (byte*)"password", 8, (byte*)"NaCl", 4, 1<<10,
                        8, 16, sizeof(verify2));
-    if (ret != 0)
+    if (ret != WC_FIPS_SVC_INDICATED_BUT_OK)
         return WC_TEST_RET_ENC_EC(ret);
     if (XMEMCMP(derived, verify2, sizeof(verify2)) != 0)
         return WC_TEST_RET_ENC_NC;

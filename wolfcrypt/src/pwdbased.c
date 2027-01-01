@@ -1194,6 +1194,13 @@ end:
     XFREE(v, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(y, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* scrypt is not an approved KDF (SP 800-132 approves PBKDF2 only): the
+     * key is derived, and this never-approved public service delivers the
+     * indication at return, as wc_PBKDF1_ex() does. */
+    ret = WC_FIPS_SERVICE_RESULT(ret);
+#endif
+
     return ret;
 }
 
