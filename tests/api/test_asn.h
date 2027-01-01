@@ -83,6 +83,8 @@ int test_wc_SignCert_buffer_bounds(void);
 int test_wc_MakeCert_generalizedTimeValidity(void);
 int test_wc_MakeCert_validityDays(void);
 int test_wc_MakeCert_serial_encoding(void);
+int test_wc_SignCert_ecdsa_no_params(void);
+int test_wc_ParseCert_ecdsa_legacy_null_params(void);
 int test_wc_DecodeKeyUsage_decipherOnly(void);
 int test_wc_DecodeExtKeyUsage_ssh(void);
 int test_wc_DecodeExtKeyUsage_ssh_oid_collision(void);
@@ -167,6 +169,8 @@ int test_wc_MakeCRL_ex2(void);
     TEST_DECL_GROUP("asn", test_wc_MakeCert_generalizedTimeValidity), \
     TEST_DECL_GROUP("asn", test_wc_MakeCert_validityDays), \
     TEST_DECL_GROUP("asn", test_wc_MakeCert_serial_encoding),       \
+    TEST_DECL_GROUP("asn", test_wc_SignCert_ecdsa_no_params),       \
+    TEST_DECL_GROUP("asn", test_wc_ParseCert_ecdsa_legacy_null_params), \
     TEST_DECL_GROUP("asn", test_wc_DecodeKeyUsage_decipherOnly),    \
     TEST_DECL_GROUP("asn", test_wc_DecodeExtKeyUsage_ssh),          \
     TEST_DECL_GROUP("asn", test_wc_DecodeExtKeyUsage_ssh_oid_collision), \
