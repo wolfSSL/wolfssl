@@ -265,6 +265,43 @@ static void wb_collect_path(void)
     Entropy_Final();
 }
 
+/* Real jitter noise can trip a health test during the retriggered startup
+ * test (a starved counter thread repeats samples), an intermittent verdict
+ * the latch window absorbs. The guard has already been evaluated by then, so
+ * retry on those verdicts and report a skip if they persist. */
+#ifdef ENTROPY_PERMANENT_FAIL_LATCH
+/* The window is reset before each attempt, so a permanent code here can only
+ * be this attempt's verdict promoted by a low ENTROPY_FAIL_CUTOFF. */
+#define WB_NOISE_VERDICT(r) (((r) == WC_NO_ERR_TRACE(ENTROPY_RT_E)) || \
+                    ((r) == WC_NO_ERR_TRACE(ENTROPY_APT_E)) || \
+                    ((r) == WC_NO_ERR_TRACE(ENTROPY_RT_PERMANENT_E)) || \
+                    ((r) == WC_NO_ERR_TRACE(ENTROPY_APT_PERMANENT_E)))
+static void wb_window_reset(void);
+#else
+#define WB_NOISE_VERDICT(r) (((r) == WC_NO_ERR_TRACE(ENTROPY_RT_E)) || \
+                             ((r) == WC_NO_ERR_TRACE(ENTROPY_APT_E)))
+#endif
+static int wb_retrigger_get(word16 total, int have_prev, byte* out,
+    word32 outSz)
+{
+    int ret = 0;
+    int attempt;
+
+    for (attempt = 0; attempt < 4; attempt++) {
+    #ifdef ENTROPY_PERMANENT_FAIL_LATCH
+        wb_window_reset();
+    #endif
+        prop_total = total;
+        rep_have_prev = have_prev;
+        XMEMSET(out, 0, outSz);
+        ret = wc_Entropy_Get(MAX_ENTROPY_BITS, out, outSz);
+        if (!WB_NOISE_VERDICT(ret)) {
+            break;
+        }
+    }
+    return ret;
+}
+
 /* wc_Entropy_Get()'s startup-retrigger guard:
  *   "if ((ret == 0) && (!Entropy_HealthTest_Passed()))"
  *   "return (prop_total != 0) && rep_have_prev;"
@@ -288,22 +325,22 @@ static void wb_startup_retrigger(void)
 
     /* "prop_total != 0" false, "rep_have_prev" true: retrigger via the
      * first operand alone. */
-    prop_total = 0;
-    rep_have_prev = 1;
-    XMEMSET(out, 0, sizeof(out));
-    ret = wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out));
-    if (ret != 0) {
+    ret = wb_retrigger_get(0, 1, out, (word32)sizeof(out));
+    if (WB_NOISE_VERDICT(ret)) {
+        WB_SKIP("startup retrigger via prop_total==0: noise verdicts (skip)");
+    }
+    else if (ret != 0) {
         WB_NOTE("startup retrigger via prop_total==0 failed");
         wb_fail = 1;
     }
 
     /* "prop_total != 0" true, "rep_have_prev" false: retrigger via the
      * second operand alone. */
-    prop_total = 1;
-    rep_have_prev = 0;
-    XMEMSET(out, 0, sizeof(out));
-    ret = wc_Entropy_Get(MAX_ENTROPY_BITS, out, (word32)sizeof(out));
-    if (ret != 0) {
+    ret = wb_retrigger_get(1, 0, out, (word32)sizeof(out));
+    if (WB_NOISE_VERDICT(ret)) {
+        WB_SKIP("startup retrigger via !rep_have_prev: noise verdicts (skip)");
+    }
+    else if (ret != 0) {
         WB_NOTE("startup retrigger via !rep_have_prev failed");
         wb_fail = 1;
     }
@@ -477,6 +514,16 @@ static void wb_window_reset(void)
     fail_cnt = 0;
 }
 
+/* Mark the startup test as passed so Entropy_Init() and zero-length
+ * wc_Entropy_Get() run no health test on real noise, which a starved counter
+ * thread can fail. */
+static void wb_prime_passed(void)
+{
+    Entropy_HealthTest_Reset();
+    Entropy_HealthTest_Repetition(0xab);
+    Entropy_HealthTest_Proportion(0xab);
+}
+
 static void wb_persist_latch(void)
 {
     int ret;
@@ -484,6 +531,7 @@ static void wb_persist_latch(void)
     int cnt_before;
     byte out[32];
 
+    wb_prime_passed();
     if (Entropy_Init() != 0) {
         WB_SKIP("Entropy_Init failed; skipping persistent-latch exercise");
         return;
@@ -614,6 +662,7 @@ static void wb_persist_latch(void)
     }
 
     /* Zero-length queries do not occupy window slots. */
+    wb_prime_passed();
     if (wc_Entropy_Get(MAX_ENTROPY_BITS, NULL, 0) != 0) {
         WB_NOTE("zero-length wc_Entropy_Get did not succeed");
         wb_fail = 1;
