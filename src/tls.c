@@ -7181,6 +7181,54 @@ static word16 TLSX_SessionTicket_Write(SessionTicket* ticket, byte* output,
 }
 
 
+#ifndef NO_WOLFSSL_SERVER
+/* Can this connection make TLS 1.2 tickets? The SNI callback can have moved it
+ * to a context without them, whose setting the connection does not copy. */
+static int TLSX_SessionTicket_CanMake(const WOLFSSL* ssl)
+{
+    return ssl->ctx->ticketEncCb != NULL && !ssl->ctx->noTicketTls12 &&
+           !ssl->options.noTicketTls12;
+}
+
+/* Answer the client's TLS 1.2 ticket, which is not used, with a new one.
+ *
+ * returns 0 on success, including when the context has no tickets. */
+int wolfssl_local_TLSX_ReplaceSessionTicket(WOLFSSL* ssl)
+{
+    int ret = 0;
+
+    if (TLSX_SessionTicket_CanMake(ssl)) {
+        ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions, NULL,
+                                                  ssl->heap);
+        if (ret == WOLFSSL_SUCCESS) {
+            ret = 0;
+            TLSX_SetResponse(ssl, TLSX_SESSION_TICKET);
+            ssl->options.createTicket = 1;
+            ssl->options.useTicket    = 1;
+        }
+    }
+
+    return ret;
+}
+
+#ifndef WOLFSSL_NO_TLS12
+/* Take back the TLS 1.2 ticket to be sent when the connection can no longer
+ * make one: a callback moved it to a context without tickets, or turned them
+ * off, after the client's extension was read. */
+void wolfssl_local_TLSX_CheckNewTicket(WOLFSSL* ssl)
+{
+    if (ssl->options.useTicket && !TLSX_SessionTicket_CanMake(ssl)) {
+        WOLFSSL_MSG("No tickets for this connection, not sending one");
+        TLSX_Remove(&ssl->extensions, TLSX_SESSION_TICKET, ssl->heap);
+        ssl->options.createTicket = 0;
+        /* A full handshake makes a session with an ID instead. */
+        if (!ssl->options.resuming)
+            ssl->options.useTicket = 0;
+    }
+}
+#endif
+#endif
+
 static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
                                     word16 length, byte isRequest)
 {
@@ -7273,16 +7321,8 @@ static int TLSX_SessionTicket_Parse(WOLFSSL* ssl, const byte* input,
 
                 ssl->options.rejectTicket = 1;
                 /* If we have session tickets enabled then send a new ticket */
-                if (!TLSX_CheckUnsupportedExtension(ssl, TLSX_SESSION_TICKET)) {
-                    ret = wolfssl_local_TLSX_UseSessionTicket(&ssl->extensions,
-                                                              NULL, ssl->heap);
-                    if (ret == WOLFSSL_SUCCESS) {
-                        ret = 0;
-                        TLSX_SetResponse(ssl, TLSX_SESSION_TICKET);
-                        ssl->options.createTicket = 1;
-                        ssl->options.useTicket    = 1;
-                    }
-                }
+                if (!TLSX_CheckUnsupportedExtension(ssl, TLSX_SESSION_TICKET))
+                    ret = wolfssl_local_TLSX_ReplaceSessionTicket(ssl);
             } else if (ret == WOLFSSL_TICKET_RET_FATAL) {
                 WOLFSSL_MSG("Process client ticket fatal error, not using");
             } else if (ret < 0) {

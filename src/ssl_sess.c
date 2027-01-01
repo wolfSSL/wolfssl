@@ -1375,7 +1375,7 @@ static int CheckSessionMatch(const WOLFSSL* ssl, const WOLFSSL_SESSION* sess)
 {
     if (ssl == NULL || sess == NULL)
         return 0;
-#ifdef OPENSSL_EXTRA
+#ifdef WOLFSSL_SESSION_ID_CTX
     if (ssl->sessionCtxSz > 0 && (ssl->sessionCtxSz != sess->sessionCtxSz ||
            XMEMCMP(ssl->sessionCtx, sess->sessionCtx, sess->sessionCtxSz) != 0))
         return 0;
@@ -3033,6 +3033,12 @@ void wolfSSL_CTX_sess_set_remove_cb(WOLFSSL_CTX* ctx, void (*f)(WOLFSSL_CTX*,
 }
 
 
+#if defined(HAVE_EXT_CACHE) && !defined(NO_WOLFSSL_SERVER)
+/* In the flags byte of a serialized session that ends with an authOwner. The
+ * other bits are peerAuthOk, 0x01, and isPSK, 0x02. */
+#define SESSION_HAS_AUTH_OWNER  0x04
+#endif
+
 /*
  *
  * Note: It is expected that the importing and exporting function have been
@@ -3130,6 +3136,10 @@ int wolfSSL_i2d_SSL_SESSION(WOLFSSL_SESSION* sess, unsigned char** p)
     /* scrPeerCertState | scrPeerCertHash */
     size += OPAQUE8_LEN + KEYID_SIZE;
 #endif
+#ifndef NO_WOLFSSL_SERVER
+    /* authOwner */
+    size += SESSION_AUTH_OWNER_SZ;
+#endif
 
     if (p != NULL) {
         unsigned char *data;
@@ -3226,12 +3236,17 @@ int wolfSSL_i2d_SSL_SESSION(WOLFSSL_SESSION* sess, unsigned char** p)
 #endif /* HAVE_ALPN */
 #endif /* !NO_WOLFSSL_SERVER && !NO_TLS */
 #ifndef NO_WOLFSSL_SERVER
-        data[idx++] = (byte)(sess->peerAuthOk | (sess->isPSK << 1));
+        data[idx++] = (byte)(sess->peerAuthOk | (sess->isPSK << 1) |
+                             SESSION_HAS_AUTH_OWNER);
 #endif
 #ifdef HAVE_SECURE_RENEGOTIATION
         data[idx++] = sess->scrPeerCertState;
         XMEMCPY(data + idx, sess->scrPeerCertHash, KEYID_SIZE);
         idx += KEYID_SIZE;
+#endif
+#ifndef NO_WOLFSSL_SERVER
+        XMEMCPY(data + idx, sess->authOwner, SESSION_AUTH_OWNER_SZ);
+        idx += SESSION_AUTH_OWNER_SZ;
 #endif
     }
 #endif /* HAVE_EXT_CACHE */
@@ -3270,6 +3285,9 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
 #ifdef SESSION_CERTS
     int j;
     word16 length;
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    int hasAuthOwner;
 #endif
 #endif /* HAVE_EXT_CACHE */
 
@@ -3551,6 +3569,7 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
     }
     s->peerAuthOk = (data[idx] & 0x01) != 0;
     s->isPSK = (data[idx] & 0x02) != 0;
+    hasAuthOwner = (data[idx] & SESSION_HAS_AUTH_OWNER) != 0;
     idx++;
 #endif
 #ifdef HAVE_SECURE_RENEGOTIATION
@@ -3561,6 +3580,21 @@ WOLFSSL_SESSION* wolfSSL_d2i_SSL_SESSION(WOLFSSL_SESSION** sess,
     s->scrPeerCertState = data[idx++];
     XMEMCPY(s->scrPeerCertHash, data + idx, KEYID_SIZE);
     idx += KEYID_SIZE;
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    /* An older version's session has none, and no context trusts its client
+     * auth. What follows it is not part of it. */
+    if (hasAuthOwner) {
+        if (i - idx < SESSION_AUTH_OWNER_SZ) {
+            ret = BUFFER_ERROR;
+            goto end;
+        }
+        XMEMCPY(s->authOwner, data + idx, SESSION_AUTH_OWNER_SZ);
+        idx += SESSION_AUTH_OWNER_SZ;
+    }
+    else {
+        XMEMSET(s->authOwner, 0, SESSION_AUTH_OWNER_SZ);
+    }
 #endif
 
     if (sess != NULL) {
@@ -4161,9 +4195,15 @@ void SetupSession(WOLFSSL* ssl)
         if (!ssl->options.resuming) {
             session->peerAuthOk = 0;
             session->isPSK = (byte)ssl->options.usingPSK_cipher;
+        #ifdef WOLFSSL_SESSION_ID_CTX
+            /* A declined session can have left its own here. */
+            session->sessionCtxSz = 0;
+        #endif
         }
-        if (SSL_PEER_CERT_VERIFIED(ssl))
+        if (SSL_PEER_CERT_VERIFIED(ssl)) {
+            wolfssl_local_GetSessionAuthOwner(ssl, session->authOwner);
             session->peerAuthOk = 1;
+        }
     }
     else {
         session->peerAuthOk = 0;
@@ -4177,7 +4217,7 @@ void SetupSession(WOLFSSL* ssl)
 #ifdef WOLFSSL_SESSION_ID_CTX
     /* If using compatibility layer then check for and copy over session context
      * id. */
-    if (ssl->sessionCtxSz > 0 && ssl->sessionCtxSz < ID_LEN) {
+    if (ssl->sessionCtxSz > 0 && ssl->sessionCtxSz <= ID_LEN) {
         XMEMCPY(ssl->session->sessionCtx, ssl->sessionCtx, ssl->sessionCtxSz);
         session->sessionCtxSz = ssl->sessionCtxSz;
     }
@@ -4212,6 +4252,10 @@ void SetupSession(WOLFSSL* ssl)
      * objects created from WOLFSSL_CTX. Any session that is imported with a
      * different session context id will be rejected.
      *
+     * Contexts given the same id accept each other's client authentication, so
+     * share one only between contexts that trust the same clients. Set it
+     * before the client is verified.
+     *
      * ctx         structure to set context in
      * sid_ctx     value of context to set
      * sid_ctx_len length of sid_ctx buffer
@@ -4238,6 +4282,10 @@ void SetupSession(WOLFSSL* ssl)
 
     /* Storing app session context id. Any session that is imported with a
      * different session context id will be rejected.
+     *
+     * Contexts given the same id accept each other's client authentication, so
+     * share one only between contexts that trust the same clients. Set it
+     * before the client is verified.
      *
      * ssl  structure to set context in
      * id   value of context to set

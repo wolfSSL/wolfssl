@@ -2510,6 +2510,21 @@ WOLFSSL_LOCAL int CheckCookieState(WOLFSSL* ssl);
       !(ssl)->options.verifyNone) || \
      ((ssl)->options.resuming && (ssl)->session->peerAuthOk))
 WOLFSSL_LOCAL int ClientAuthRequired(const WOLFSSL* ssl, int usingPsk);
+#ifndef NO_WOLFSSL_SERVER
+WOLFSSL_LOCAL void wolfssl_local_StartAuthOwner(WOLFSSL* ssl, byte* started);
+WOLFSSL_LOCAL void wolfssl_local_RecordAuthOwner(WOLFSSL* ssl,
+    const byte* started);
+WOLFSSL_LOCAL void wolfssl_local_GetSessionAuthOwner(const WOLFSSL* ssl,
+    byte* owner);
+WOLFSSL_LOCAL void wolfssl_local_SetAuthOwner(WOLFSSL* ssl, const byte* owner);
+#ifndef NO_TLS
+WOLFSSL_LOCAL int wolfssl_local_ResumeAccepted(const WOLFSSL* ssl,
+    int isPSK, int peerAuthOk, const byte* owner,
+    const byte* sessionCtx, byte sessionCtxSz);
+WOLFSSL_LOCAL int wolfssl_local_SessionAccepted(const WOLFSSL* ssl,
+    const WOLFSSL_SESSION* session);
+#endif
+#endif
 WOLFSSL_LOCAL int  DoClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                              word32 helloSz);
 #ifdef WOLFSSL_TLS13
@@ -3096,6 +3111,9 @@ WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      int prev_err, int* crlErr, byte caSide);
 
 
+/* Length of the random ID naming the context that verified a client */
+#define SESSION_AUTH_OWNER_SZ   8
+
 #ifndef NO_CERTS
 WOLFSSL_LOCAL Signer* SslWaivedCAsJoin(WOLFSSL* ssl, Signer* base,
         Signer** pTail);
@@ -3150,6 +3168,9 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    byte   authOwner[SESSION_AUTH_OWNER_SZ]; /* context verifying the client */
 #endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
@@ -4270,6 +4291,11 @@ WOLFSSL_LOCAL int SetupClientSecureRenegotiation(WOLFSSL* ssl);
     #endif
 #endif
 
+/* Marks the InternalTicket layout, which has no version of its own. Before it
+ * was added, the high byte of a certificate's length was in its place, so keep
+ * it above that. Change it when the layout changes. */
+#define INTERNAL_TICKET_FORMAT  0xA1
+
 /* Our ticket format. All members need to be a byte or array of byte to
  * avoid alignment issues */
 typedef struct InternalTicket {
@@ -4301,14 +4327,17 @@ typedef struct InternalTicket {
     byte            alpnHash[TICKET_BINDING_HASH_SZ]; /* digest of negotiated
                                                        * ALPN at issue */
 #endif
-#ifdef OPENSSL_EXTRA
+#ifdef WOLFSSL_SESSION_ID_CTX
     byte            sessionCtxSz;          /* sessionCtx length        */
     byte            sessionCtx[ID_LEN];    /* app specific context id */
-#endif /* OPENSSL_EXTRA */
+#endif /* WOLFSSL_SESSION_ID_CTX */
 #ifdef HAVE_SECURE_RENEGOTIATION
     byte            scrPeerCertState;      /* enum ScrPeerCertState */
     byte            scrPeerCertHash[KEYID_SIZE]; /* peer cert hash */
 #endif
+    byte            format;                /* INTERNAL_TICKET_FORMAT */
+    byte            authOwner[SESSION_AUTH_OWNER_SZ]; /* context that verified
+                                                       * the client cert */
 #if defined(OPENSSL_ALL) && defined(KEEP_PEER_CERT) && \
     !defined(NO_CERT_IN_TICKET)
     byte            peerCertLen[OPAQUE16_LEN]; /* peer cert length */
@@ -4411,6 +4440,12 @@ typedef struct TicketEncCbCtx {
 
 #endif /* !WOLFSSL_NO_DEF_TICKET_ENC_CB && !NO_WOLFSSL_SERVER */
 
+#ifndef NO_WOLFSSL_SERVER
+WOLFSSL_LOCAL int wolfssl_local_TLSX_ReplaceSessionTicket(WOLFSSL* ssl);
+#ifndef WOLFSSL_NO_TLS12
+WOLFSSL_LOCAL void wolfssl_local_TLSX_CheckNewTicket(WOLFSSL* ssl);
+#endif
+#endif
 WOLFSSL_TEST_VIS int  wolfssl_local_TLSX_UseSessionTicket(TLSX** extensions,
                                              SessionTicket* ticket, void* heap);
 WOLFSSL_TEST_VIS SessionTicket* wolfssl_local_TLSX_SessionTicket_Create(
@@ -5258,6 +5293,12 @@ struct WOLFSSL_CTX {
 #ifdef WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION
     CFMutableArrayRef testTrustedCAs;
 #endif /* WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION */
+#ifndef NO_WOLFSSL_SERVER
+    /* Random ID put in sessions of clients verified here. Made on first use,
+     * under the ref mutex. */
+    byte authOwner[SESSION_AUTH_OWNER_SZ];
+    byte authOwnerSet:1;
+#endif
 };
 
 WOLFSSL_LOCAL
@@ -5782,6 +5823,10 @@ struct WOLFSSL_SESSION {
     /* Peer certificate to hold a renegotiation of a resumption to. */
     byte               scrPeerCertState;  /* enum ScrPeerCertState */
     byte               scrPeerCertHash[KEYID_SIZE];
+#endif
+#ifndef NO_WOLFSSL_SERVER
+    /* Context that verified the client when peerAuthOk is set */
+    byte               authOwner[SESSION_AUTH_OWNER_SZ];
 #endif
 };
 
@@ -8011,6 +8056,14 @@ struct WOLFSSL {
     byte* hsHmacOut;
     byte  hsHmacStep;
 #endif
+#ifndef NO_WOLFSSL_SERVER
+    /* Context that verified the client, and the session ID context then. */
+    byte authOwner[SESSION_AUTH_OWNER_SZ];
+#ifdef WOLFSSL_SESSION_ID_CTX
+    byte authSessionCtxSz;
+    byte authSessionCtx[ID_LEN];
+#endif
+#endif
 };
 
 #if defined(WOLFSSL_SYS_CRYPTO_POLICY)
@@ -8225,6 +8278,9 @@ WOLFSSL_LOCAL void DoClientTicketFinalize(WOLFSSL* ssl, InternalTicket* it,
 WOLFSSL_LOCAL int DoClientTicketCheck(const WOLFSSL* ssl,
         const PreSharedKey* psk, sword64 timeout, const byte* suite);
 WOLFSSL_LOCAL void CleanupClientTickets(PreSharedKey* psk);
+WOLFSSL_LOCAL int wolfssl_local_TicketAuthAccepted(const WOLFSSL* ssl,
+    const InternalTicket* it);
+WOLFSSL_LOCAL int wolfssl_local_ResumedAuthAccepted(const WOLFSSL* ssl);
 WOLFSSL_LOCAL int DoClientTicket_ex(const WOLFSSL* ssl, PreSharedKey* psk,
                                     int retainSess);
 #endif

@@ -7320,6 +7320,21 @@ static int DoTls13CertificateRequest(WOLFSSL* ssl, const byte* input,
 #endif /* !NO_WOLFSSL_CLIENT */
 
 #ifndef NO_WOLFSSL_SERVER
+/* Was a HelloRetryRequest sent for a suite other than this one?
+ * got_client_hello == 2 covers the stateful path.
+ * cookieGood covers the stateless DTLS path. */
+static int HrrSuiteDiffers(const WOLFSSL* ssl, const byte* suite)
+{
+    int sent = ssl->msgsReceived.got_client_hello == 2;
+
+#ifdef WOLFSSL_SEND_HRR_COOKIE
+    if (ssl->options.cookieGood)
+        sent = 1;
+#endif
+    return sent && (suite[0] != ssl->options.hrrCipherSuite0 ||
+                    suite[1] != ssl->options.hrrCipherSuite);
+}
+
 #if defined(HAVE_SESSION_TICKET) || !defined(NO_PSK)
 #ifndef NO_PSK
 int FindPskSuite(const WOLFSSL* ssl, PreSharedKey* psk, byte* psk_key,
@@ -7612,17 +7627,23 @@ static int DoPreSharedKeys(WOLFSSL* ssl, const byte* input, word32 inputSz,
             #endif
             }
         #endif
-            /* failNoCertxPSK excuses only a ticket from a PSK session. Before
-             * Finalize, so a declined ticket leaves nothing on the session. */
-            if (ret == 0 && ClientAuthRequired(ssl, current->it->isPSK) &&
-            #ifdef WOLFSSL_POST_HANDSHAKE_AUTH
-                    /* Deferred, so this handshake asks for nothing. */
-                    !ssl->options.verifyPostHandshake &&
-            #endif
-                    !current->it->peerAuthOk) {
-                WOLFSSL_MSG("Ticket session lacks client auth, skipping PSK");
+            /* A callback can have moved to a context that accepts a ticket the
+             * HelloRetryRequest was not made for. Its suite is settled. */
+            if (ret == 0 && HrrSuiteDiffers(ssl, current->it->suite)) {
+                WOLFSSL_MSG("Ticket not for HelloRetryRequest suite, "
+                            "skipping PSK");
                 ret = WOLFSSL_FATAL_ERROR;
             }
+            /* failNoCertxPSK excuses only a ticket from a PSK session. Before
+             * Finalize, so a declined ticket leaves nothing on the session. */
+            if (ret == 0 && !wolfssl_local_TicketAuthAccepted(ssl,
+                    current->it)) {
+                WOLFSSL_MSG("Client auth missing or from another context, "
+                            "skipping PSK");
+                ret = WOLFSSL_FATAL_ERROR;
+            }
+            if (ret == 0)
+                wolfssl_local_SetAuthOwner(ssl, current->it->authOwner);
             if (ret == 0)
                 DoClientTicketFinalize(ssl, current->it, current->sess);
             if (current->sess_free_cb != NULL) {
@@ -8658,6 +8679,37 @@ static void FreeDch13Args(WOLFSSL* ssl, void* pArgs)
 
 }
 
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE) && \
+    !defined(NO_CERTS)
+/* MatchSuite() held to the suite of the HelloRetryRequest, when both sides
+ * still allow it. The stateless reply takes a ticket's suite, and the ticket
+ * can be declined after that. */
+static int MatchHrrSuite(WOLFSSL* ssl, Suites* clSuites)
+{
+    int ret;
+    word16 suiteSz = clSuites->suiteSz;
+    byte first[SUITE_LEN];
+    const Suites* suites = WOLFSSL_SUITES(ssl);
+
+    if (FindSuite(suites, ssl->options.hrrCipherSuite0,
+                  ssl->options.hrrCipherSuite) < 0 ||
+            FindSuite(clSuites, ssl->options.hrrCipherSuite0,
+                      ssl->options.hrrCipherSuite) < 0) {
+        return MatchSuite(ssl, clSuites);
+    }
+
+    XMEMCPY(first, clSuites->suites, SUITE_LEN);
+    clSuites->suites[0] = ssl->options.hrrCipherSuite0;
+    clSuites->suites[1] = ssl->options.hrrCipherSuite;
+    clSuites->suiteSz = SUITE_LEN;
+    ret = MatchSuite(ssl, clSuites);
+    XMEMCPY(clSuites->suites, first, SUITE_LEN);
+    clSuites->suiteSz = suiteSz;
+
+    return ret;
+}
+#endif
+
 int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
                        word32 helloSz)
 {
@@ -8668,6 +8720,7 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #else
     Dch13Args  args[1];
 #endif
+    byte suite[SUITE_LEN];
 #if defined(HAVE_ECH)
     TLSX* echX = NULL;
     WOLFSSL_ECH* ech = NULL;
@@ -9188,6 +9241,16 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #ifdef WOLFSSL_CERT_SETUP_CB
     if ((ret = CertSetupCbWrapper(ssl)) != 0)
         goto exit_dch;
+#ifdef HAVE_SESSION_TICKET
+    /* The callback can have changed the context or verify mode that the ticket
+     * was accepted under. Its keys are in use, so it is too late to decline. */
+    if (args->usingPSK && ssl->options.resuming &&
+            !wolfssl_local_ResumedAuthAccepted(ssl)) {
+        WOLFSSL_MSG("Resumed client auth not accepted after cert callback");
+        SendAlert(ssl, alert_fatal, handshake_failure);
+        ERROR_OUT(NO_PEER_CERT, exit_dch);
+    }
+#endif
 #endif
 #ifdef WOLFSSL_DUAL_ALG_CERTS
     if ((ret = TLSX_CKS_Choose(ssl)) != 0)
@@ -9195,7 +9258,13 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
 #endif
 #ifndef NO_CERTS
     if (!args->usingPSK) {
-        if ((ret = MatchSuite(ssl, ssl->clSuites)) < 0) {
+    #if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
+        if (ssl->options.dtls && ssl->options.cookieGood)
+            ret = MatchHrrSuite(ssl, ssl->clSuites);
+        else
+    #endif
+            ret = MatchSuite(ssl, ssl->clSuites);
+        if (ret < 0) {
         #ifdef WOLFSSL_ASYNC_CRYPT
             if (ret != WC_NO_ERR_TRACE(WC_PENDING_E))
         #endif
@@ -9222,16 +9291,10 @@ int DoTls13ClientHello(WOLFSSL* ssl, const byte* input, word32* inOutIdx,
     }
 #endif
 
-    /* Verify the cipher suite is the same as what was chosen in HRR.
-     * got_client_hello == 2 covers the stateful path.
-     * cookieGood covers the stateless DTLS path. */
-    if ((ssl->msgsReceived.got_client_hello == 2
-#ifdef WOLFSSL_SEND_HRR_COOKIE
-            || ssl->options.cookieGood
-#endif
-        ) &&
-            (ssl->options.cipherSuite0 != ssl->options.hrrCipherSuite0 ||
-             ssl->options.cipherSuite  != ssl->options.hrrCipherSuite)) {
+    /* Verify the cipher suite is the same as what was chosen in HRR. */
+    suite[0] = ssl->options.cipherSuite0;
+    suite[1] = ssl->options.cipherSuite;
+    if (HrrSuiteDiffers(ssl, suite)) {
         WOLFSSL_MSG("Cipher suite in second ClientHello does not match "
                     "HelloRetryRequest");
         ERROR_OUT(INVALID_PARAMETER, exit_dch);

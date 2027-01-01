@@ -2984,6 +2984,8 @@ int test_TLSX_SecureRenegotiation_Write_bounds(void)
  * a real, protocol-level row, not a callee postcondition that collapses it into
  * REJECT. So: covered, not excluded. */
 #ifdef TEST_TLS_BOUNDS_SESSION_TICKET_FF
+static int test_TLSX_SessionTicket_ff_short = 0;
+
 TEST_TLS_BOUNDS_UNUSED
 static int test_TLSX_SessionTicket_ff_enc_cb(WOLFSSL* ssl,
         byte key_name[WOLFSSL_TICKET_NAME_SZ], byte iv[WOLFSSL_TICKET_IV_SZ],
@@ -3005,10 +3007,10 @@ static int test_TLSX_SessionTicket_ff_enc_cb(WOLFSSL* ssl,
         *outLen = inLen;
     }
     else {
-        /* Report success with an out-of-range outLen: DoDecryptTicket()'s
-         * own "outLen > inLen || outLen < WOLFSSL_INTERNAL_TICKET_LEN"
-         * guard turns this into BAD_TICKET_KEY_CB_SZ. */
-        *outLen = 0;
+        /* Report success with an outLen that is out of range, which
+         * DoDecryptTicket() turns into BAD_TICKET_KEY_CB_SZ, or too short for
+         * a ticket of this version, which it rejects. */
+        *outLen = test_TLSX_SessionTicket_ff_short ? 0 : inLen + 1;
     }
     return WOLFSSL_TICKET_RET_OK;
 }
@@ -3030,6 +3032,7 @@ int test_TLSX_SessionTicket_Parse_falsefalse_bounds(void)
     EXPECT_DECLS;
     test_ssl_memio_ctx test_ctx;
     WOLFSSL_SESSION* sess = NULL;
+    int isShort;
 
     /* First connection: issue a ticket (enc == 1 path only). */
     XMEMSET(&test_ctx, 0, sizeof(test_ctx));
@@ -3043,9 +3046,10 @@ int test_TLSX_SessionTicket_Parse_falsefalse_bounds(void)
     ExpectNotNull(sess = wolfSSL_get1_session(test_ctx.c_ssl));
     test_ssl_memio_cleanup(&test_ctx);
 
-    /* Second connection: present that ticket back (enc == 0 path), which
-     * the callback now deliberately corrupts. */
-    if (sess != NULL) {
+    /* Then present that ticket back (enc == 0 path), which the callback now
+     * deliberately corrupts. Only a short one ends in a full handshake. */
+    for (isShort = 0; sess != NULL && isShort <= 1; isShort++) {
+        test_TLSX_SessionTicket_ff_short = isShort;
         XMEMSET(&test_ctx, 0, sizeof(test_ctx));
         test_ctx.c_cb.method = wolfTLSv1_2_client_method;
         test_ctx.s_cb.method = wolfTLSv1_2_server_method;
@@ -3054,9 +3058,11 @@ int test_TLSX_SessionTicket_Parse_falsefalse_bounds(void)
         ExpectIntEQ(wolfSSL_set_session(test_ctx.c_ssl, sess),
                     WOLFSSL_SUCCESS);
         ExpectIntEQ(test_ssl_memio_do_handshake(&test_ctx, 10, NULL),
-                    TEST_FAIL);
+                    isShort ? TEST_SUCCESS : TEST_FAIL);
+        ExpectIntEQ(wolfSSL_session_reused(test_ctx.s_ssl), 0);
         test_ssl_memio_cleanup(&test_ctx);
     }
+    test_TLSX_SessionTicket_ff_short = 0;
     wolfSSL_SESSION_free(sess);
 
     return EXPECT_RESULT();

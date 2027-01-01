@@ -283,9 +283,12 @@ static int wb_session_tickets(void)
             goto done;
         for (i = WB_TICKET_SHORT; i <= WB_TICKET_LONG; i++) {
             wbTicketReply = (enum wbTicketReply)i;
+            /* A short plaintext is an older version's, and is wiped. */
             if (DoDecryptTicket(peer, wire, len, &it) !=
-                    WC_NO_ERR_TRACE(BAD_TICKET_KEY_CB_SZ))
+                    (i == WB_TICKET_SHORT ? WOLFSSL_TICKET_RET_REJECT :
+                     WC_NO_ERR_TRACE(BAD_TICKET_KEY_CB_SZ)))
                 goto done;
+            XMEMCPY(wire, issuer->session->ticket, len);
         }
         wbTicketReply = WB_TICKET_NORMAL;
         if (DoClientTicket(peer, wire, ID_LEN) != WOLFSSL_TICKET_RET_REJECT)

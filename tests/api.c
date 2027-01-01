@@ -24603,8 +24603,8 @@ static int test_wolfSSL_sigalg_info(void)
     return EXPECT_RESULT();
 }
 
-/* peerAuthOk is the last field, so a blob written before it existed is simply
- * short and an older reader ignores the trailing byte. */
+/* The client auth record round trips, with the context that did it. A blob from
+ * before that context was kept is read without one, and no further. */
 static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
 {
     EXPECT_DECLS;
@@ -24616,10 +24616,15 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     const unsigned char* ptr = NULL;
     unsigned char* pp = NULL;
     int sz = 0;
+    int oldSz = 0;
+    int flags = 0;
+    int i;
+    static const byte none[SESSION_AUTH_OWNER_SZ] = { 0 };
 
     ExpectNotNull(sess = wolfSSL_SESSION_new());
     if (sess != NULL) {
         sess->peerAuthOk = 1;
+        XMEMSET(sess->authOwner, 0x5a, SESSION_AUTH_OWNER_SZ);
         sess->isSetup = 1;
     }
     ExpectIntGT((sz = wolfSSL_i2d_SSL_SESSION(sess, NULL)), 0);
@@ -24641,6 +24646,8 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     if (restored != NULL) {
         ExpectIntEQ(restored->peerAuthOk, 1);
         ExpectIntEQ(restored->isPSK, 0);
+        ExpectBufEQ(restored->authOwner, sess->authOwner,
+            SESSION_AUTH_OWNER_SZ);
     }
     ExpectPtrEq(ptr, der + sz);
     wolfSSL_SESSION_free(restored);
@@ -24649,6 +24656,9 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     /* Too few bytes is an error, not a partial import. */
     ptr = der;
     ExpectNull(wolfSSL_d2i_SSL_SESSION(NULL, &ptr, (long)sz - 1));
+    ptr = der;
+    ExpectNull(wolfSSL_d2i_SSL_SESSION(NULL, &ptr,
+        (long)sz - SESSION_AUTH_OWNER_SZ));
 
     /* More bytes than the session is allowed: the extra is ignored, the field
      * survives and *p stops at the end of the session. */
@@ -24669,6 +24679,30 @@ static int test_wolfSSL_i2d_SSL_SESSION_peer_auth(void)
     ExpectPtrEq(ptr, der + (2 * sz));
     wolfSSL_SESSION_free(restored);
     restored = NULL;
+
+    /* Two from before the owner was added, back to back. */
+    oldSz = sz - SESSION_AUTH_OWNER_SZ;
+    flags = oldSz - 1;
+#ifdef HAVE_SECURE_RENEGOTIATION
+    flags -= OPAQUE8_LEN + KEYID_SIZE;
+#endif
+    if (EXPECT_SUCCESS()) {
+        ExpectIntEQ(der[flags], 0x05);
+        der[flags] = 0x01;
+        XMEMCPY(der + oldSz, der, (size_t)oldSz);
+    }
+    ptr = der;
+    for (i = 1; i <= 2; i++) {
+        ExpectNotNull(restored = wolfSSL_d2i_SSL_SESSION(NULL, &ptr,
+            (long)(der + (2 * oldSz) - ptr)));
+        if (restored != NULL) {
+            ExpectIntEQ(restored->peerAuthOk, 1);
+            ExpectBufEQ(restored->authOwner, none, SESSION_AUTH_OWNER_SZ);
+        }
+        ExpectPtrEq(ptr, der + (i * oldSz));
+        wolfSSL_SESSION_free(restored);
+        restored = NULL;
+    }
 
     /* isPSK shares the byte, and each flag decodes on its own. */
     if (sess != NULL) {
