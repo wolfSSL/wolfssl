@@ -1263,6 +1263,53 @@ int test_wolfSSL_BIO_up_ref(void)
 #endif
     return EXPECT_RESULT();
 }
+
+#if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
+/* Count the times the BIO holding the counter is freed. */
+static int test_bio_free_all_destroy_cb(WOLFSSL_BIO* bio)
+{
+    int* freed = (int*)BIO_get_data(bio);
+
+    if (freed != NULL) {
+        (*freed)++;
+    }
+    return WOLFSSL_SUCCESS;
+}
+#endif
+
+/* BIO_free_all on a chain whose first BIO has another reference only releases
+ * one reference to it: the BIOs behind stay until the last one is released. */
+int test_wolfSSL_BIO_free_all_up_ref(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
+    BIO_METHOD* method = NULL;
+    BIO* head = NULL;
+    BIO* tail = NULL;
+    int freed = 0;
+
+    ExpectNotNull(method = BIO_meth_new(WOLFSSL_BIO_UNDEF, "free_all_test"));
+    ExpectIntEQ(BIO_meth_set_destroy(method, test_bio_free_all_destroy_cb),
+        WOLFSSL_SUCCESS);
+    ExpectNotNull(head = BIO_new(BIO_s_mem()));
+    ExpectNotNull(tail = BIO_new(method));
+    if (tail != NULL) {
+        BIO_set_data(tail, &freed);
+    }
+    ExpectPtrEq(BIO_push(head, tail), head);
+    ExpectIntEQ(BIO_up_ref(head), 1);
+
+    BIO_free_all(head);
+    ExpectIntEQ(freed, 0);
+    ExpectPtrEq(BIO_next(head), tail);
+
+    BIO_free_all(head);
+    ExpectIntEQ(freed, 1);
+    BIO_meth_free(method);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_BIO_reset(void)
 {
     EXPECT_DECLS;

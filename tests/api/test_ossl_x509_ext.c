@@ -1705,6 +1705,156 @@ int test_wolfSSL_X509V3_EXT_aia(void)
     return EXPECT_RESULT();
 }
 
+#if !defined(NO_FILESYSTEM) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)) && !defined(NO_RSA)
+/* Assert one ACCESS_DESCRIPTION entry carries the expected method and a URI
+ * GENERAL_NAME location with the expected value. */
+static int check_aia_entry(WOLFSSL_AUTHORITY_INFO_ACCESS* aia, int idx,
+    int expNid, const char* expUri)
+{
+    EXPECT_DECLS;
+    WOLFSSL_ACCESS_DESCRIPTION* ad = NULL;
+
+    ExpectNotNull(ad = wolfSSL_sk_ACCESS_DESCRIPTION_value(aia, idx));
+    if (ad != NULL) {
+        ExpectIntEQ(wolfSSL_OBJ_obj2nid(ad->method), expNid);
+        ExpectNotNull(ad->location);
+        /* Before the fix location aliased the raw URI bytes, so type was those
+         * bytes rather than a GENERAL_NAME type. */
+        ExpectIntEQ(ad->location->type, WOLFSSL_GEN_URI);
+        ExpectNotNull(ad->location->d.uniformResourceIdentifier);
+        ExpectIntEQ(wolfSSL_ASN1_STRING_type(
+            ad->location->d.uniformResourceIdentifier),
+            WOLFSSL_V_ASN1_IA5STRING);
+        ExpectStrEQ((const char*)wolfSSL_ASN1_STRING_data(
+            ad->location->d.uniformResourceIdentifier), expUri);
+    }
+    return EXPECT_RESULT();
+}
+#endif
+
+#if !defined(NO_FILESYSTEM) && defined(OPENSSL_EXTRA) && !defined(NO_RSA) && \
+    defined(WOLFSSL_CERT_GEN) && !defined(NO_SHA256) && !defined(WC_NO_RNG) && \
+    !defined(WOLFSSL_RSA_PUBLIC_ONLY) && !defined(WOLFSSL_RSA_VERIFY_ONLY)
+    #define TEST_AIA_RESIGN
+#endif
+
+/* wolfSSL_X509_get_ext_d2i(NID_info_access) must return a stack of owned
+ * ACCESS_DESCRIPTION entries so each location reads as a GENERAL_NAME and the
+ * stack frees with ACCESS_DESCRIPTION_free without double freeing the
+ * certificate's AIA buffer; every access method is kept in encoded order. */
+int test_wolfSSL_X509_get_ext_d2i_info_access(void)
+{
+    EXPECT_DECLS;
+#if !defined(NO_FILESYSTEM) && \
+    (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)) && !defined(NO_RSA)
+    WOLFSSL_X509* x509 = NULL;
+    WOLFSSL_AUTHORITY_INFO_ACCESS* aia = NULL;
+#ifdef OPENSSL_ALL
+    WOLFSSL_AUTHORITY_INFO_ACCESS* aia2 = NULL;
+    WOLFSSL_X509_EXTENSION* ext = NULL;
+#endif
+#ifdef TEST_AIA_RESIGN
+    WOLFSSL_EVP_PKEY* priv = NULL;
+    const unsigned char* pt = NULL;
+    byte* key = NULL;
+    size_t keySz = 0;
+#endif
+
+    /* Single OCSP responder. */
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/intermediate1-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(aia = (WOLFSSL_AUTHORITY_INFO_ACCESS*)
+        wolfSSL_X509_get_ext_d2i(x509, WC_NID_info_access, NULL, NULL));
+    ExpectIntEQ(wolfSSL_sk_ACCESS_DESCRIPTION_num(aia), 1);
+    ExpectIntEQ(check_aia_entry(aia, 0, WC_NID_ad_OCSP,
+        "http://127.0.0.1:22220"), 1);
+    wolfSSL_sk_ACCESS_DESCRIPTION_pop_free(aia,
+        wolfSSL_ACCESS_DESCRIPTION_free);
+    aia = NULL;
+    wolfSSL_X509_free(x509);
+    x509 = NULL;
+
+    /* caIssuers only: the decoder must not require an OCSP entry. */
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+        "./certs/aia/ca-issuers-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(aia = (WOLFSSL_AUTHORITY_INFO_ACCESS*)
+        wolfSSL_X509_get_ext_d2i(x509, WC_NID_info_access, NULL, NULL));
+    ExpectIntEQ(wolfSSL_sk_ACCESS_DESCRIPTION_num(aia), 1);
+    ExpectIntEQ(check_aia_entry(aia, 0, WC_NID_ad_ca_issuers,
+        "http://example.com/ca.pem"), 1);
+    wolfSSL_sk_ACCESS_DESCRIPTION_pop_free(aia,
+        wolfSSL_ACCESS_DESCRIPTION_free);
+    aia = NULL;
+    wolfSSL_X509_free(x509);
+    x509 = NULL;
+
+    /* Two locations for each method: all four, in the encoded order. */
+    ExpectNotNull(x509 = wolfSSL_X509_load_certificate_file(
+        "./certs/aia/multi-aia-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(aia = (WOLFSSL_AUTHORITY_INFO_ACCESS*)
+        wolfSSL_X509_get_ext_d2i(x509, WC_NID_info_access, NULL, NULL));
+    ExpectIntEQ(wolfSSL_sk_ACCESS_DESCRIPTION_num(aia), 4);
+    ExpectIntEQ(check_aia_entry(aia, 0, WC_NID_ad_OCSP,
+        "http://127.0.0.1:22221"), 1);
+    ExpectIntEQ(check_aia_entry(aia, 1, WC_NID_ad_OCSP,
+        "http://127.0.0.1:22222"), 1);
+    ExpectIntEQ(check_aia_entry(aia, 2, WC_NID_ad_ca_issuers,
+        "http://www.wolfssl.com/ca.pem"), 1);
+    ExpectIntEQ(check_aia_entry(aia, 3, WC_NID_ad_ca_issuers,
+        "https://www.wolfssl.com/ca2.pem"), 1);
+#ifdef OPENSSL_ALL
+    /* The stack goes into an extension and comes back out the same. */
+    ExpectNotNull(ext = wolfSSL_X509V3_EXT_i2d(WC_NID_info_access, 0, aia));
+    ExpectNotNull(aia2 = (WOLFSSL_AUTHORITY_INFO_ACCESS*)
+        wolfSSL_X509V3_EXT_d2i(ext));
+    ExpectIntEQ(wolfSSL_sk_ACCESS_DESCRIPTION_num(aia2), 4);
+    ExpectIntEQ(check_aia_entry(aia2, 0, WC_NID_ad_OCSP,
+        "http://127.0.0.1:22221"), 1);
+    ExpectIntEQ(check_aia_entry(aia2, 1, WC_NID_ad_OCSP,
+        "http://127.0.0.1:22222"), 1);
+    ExpectIntEQ(check_aia_entry(aia2, 2, WC_NID_ad_ca_issuers,
+        "http://www.wolfssl.com/ca.pem"), 1);
+    ExpectIntEQ(check_aia_entry(aia2, 3, WC_NID_ad_ca_issuers,
+        "https://www.wolfssl.com/ca2.pem"), 1);
+    wolfSSL_sk_ACCESS_DESCRIPTION_pop_free(aia2,
+        wolfSSL_ACCESS_DESCRIPTION_free);
+    aia2 = NULL;
+    wolfSSL_X509_EXTENSION_free(ext);
+    ext = NULL;
+    /* Only as the access information extension, not as another one. */
+    ExpectNull(wolfSSL_X509V3_EXT_i2d(WC_NID_subject_alt_name, 0, aia));
+#endif
+    wolfSSL_sk_ACCESS_DESCRIPTION_pop_free(aia,
+        wolfSSL_ACCESS_DESCRIPTION_free);
+    aia = NULL;
+#ifdef TEST_AIA_RESIGN
+    /* Signing replaces the encoding the list of locations was read from,
+     * leaving the first location of each method the certificate kept. */
+    ExpectIntEQ(load_file("./certs/server-key.der", &key, &keySz), 0);
+    pt = key;
+    ExpectNotNull(priv = wolfSSL_d2i_PrivateKey(WC_EVP_PKEY_RSA, NULL, &pt,
+        (long)keySz));
+    ExpectIntGT(wolfSSL_X509_sign(x509, priv, wolfSSL_EVP_sha256()), 0);
+    ExpectNotNull(aia = (WOLFSSL_AUTHORITY_INFO_ACCESS*)
+        wolfSSL_X509_get_ext_d2i(x509, WC_NID_info_access, NULL, NULL));
+    ExpectIntEQ(wolfSSL_sk_ACCESS_DESCRIPTION_num(aia), 2);
+    ExpectIntEQ(check_aia_entry(aia, 0, WC_NID_ad_OCSP,
+        "http://127.0.0.1:22221"), 1);
+    ExpectIntEQ(check_aia_entry(aia, 1, WC_NID_ad_ca_issuers,
+        "http://www.wolfssl.com/ca.pem"), 1);
+    wolfSSL_sk_ACCESS_DESCRIPTION_pop_free(aia,
+        wolfSSL_ACCESS_DESCRIPTION_free);
+    aia = NULL;
+    wolfSSL_EVP_PKEY_free(priv);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    wolfSSL_X509_free(x509);
+    x509 = NULL;
+#endif
+    return EXPECT_RESULT();
+}
+
 #if (defined(OPENSSL_EXTRA) || defined(OPENSSL_ALL)) && \
     !defined(WOLFSSL_X509_TINY)
 static int test_X509V3_EXT_d2i_keyid(int nid, const byte* der, int derSz,

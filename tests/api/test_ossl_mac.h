@@ -27,6 +27,7 @@
 int test_wolfSSL_hmac_includes_evp(void);
 int test_wolfSSL_HMAC_CTX(void);
 int test_wolfSSL_HMAC_CTX_cleanup_zeroize(void);
+int test_wolfSSL_HMAC_CTX_copy_device(void);
 int test_wolfSSL_HMAC(void);
 int test_wolfSSL_CMAC(void);
 
@@ -34,6 +35,7 @@ int test_wolfSSL_CMAC(void);
     TEST_DECL_GROUP("ossl_mac", test_wolfSSL_hmac_includes_evp), \
     TEST_DECL_GROUP("ossl_mac", test_wolfSSL_HMAC_CTX), \
     TEST_DECL_GROUP("ossl_mac", test_wolfSSL_HMAC_CTX_cleanup_zeroize), \
+    TEST_DECL_GROUP("ossl_mac", test_wolfSSL_HMAC_CTX_copy_device), \
     TEST_DECL_GROUP("ossl_mac", test_wolfSSL_HMAC),     \
     TEST_DECL_GROUP("ossl_mac", test_wolfSSL_CMAC)
 

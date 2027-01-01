@@ -34,6 +34,9 @@
 #include <wolfssl/openssl/hmac.h>
 #include <wolfssl/openssl/cmac.h>
 #include <wolfssl/wolfcrypt/types.h>
+#ifdef WOLF_CRYPTO_CB
+    #include <wolfssl/wolfcrypt/cryptocb.h>
+#endif
 #include <tests/api/api.h>
 #include <tests/api/test_ossl_mac.h>
 
@@ -219,6 +222,133 @@ int test_wolfSSL_HMAC_CTX_cleanup_zeroize(void)
     ExpectIntEQ(HMAC_Init_ex(&ctx, NULL, 0, NULL, NULL), 0);
 
     HMAC_CTX_cleanup(&ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(OPENSSL_EXTRA) && !defined(NO_HMAC) && !defined(NO_SHA256) && \
+    defined(WOLF_CRYPTO_CB) && !defined(HAVE_SELFTEST) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GT(7,0,0)) && \
+    !defined(WOLFSSL_KCAPI_HMAC) && !defined(WOLFSSL_DEVCRYPTO_HMAC)
+#define TEST_HMAC_COPY_DEVICE
+#define TEST_HMAC_COPY_DEVID 0x484d
+
+/* Count the requests to finish an HMAC and leave the work to software. */
+static int test_hmac_copy_dev_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    int* finals = (int*)ctx;
+
+    (void)devId;
+    if (info->algo_type == WC_ALGO_TYPE_HMAC) {
+        if (info->hmac.digest != NULL) {
+            (*finals)++;
+        }
+    }
+    return WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+}
+
+/* Keep the state of an HMAC on its context, with no way to copy it. */
+static int test_hmac_copy_state_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    int* finals = (int*)ctx;
+    int ret = WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE);
+
+    (void)devId;
+    if (info->algo_type == WC_ALGO_TYPE_HMAC) {
+        if (info->hmac.hmac != NULL) {
+            ret = 0;
+            if (info->hmac.digest != NULL) {
+                (*finals)++;
+                XMEMSET(info->hmac.digest, 0, WC_SHA256_DIGEST_SIZE);
+                info->hmac.hmac->devCtx = NULL;
+            }
+            else {
+                info->hmac.hmac->devCtx = ctx;
+            }
+        }
+    }
+    return ret;
+}
+#endif
+
+/* A copy of an HMAC context is finished by the device of the original, and by
+ * no device when the original has none. State a device keeps for the original
+ * and cannot copy is not shared. */
+int test_wolfSSL_HMAC_CTX_copy_device(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_HMAC_COPY_DEVICE
+    HMAC_CTX ctx;
+    HMAC_CTX copy;
+    unsigned char key[] = "0123456789abcdef0123456789abcdef";
+    unsigned char msg[] = "message to hash";
+    unsigned char exp[WC_SHA256_DIGEST_SIZE];
+    unsigned char mac[WC_SHA256_DIGEST_SIZE];
+    unsigned int macSz = 0;
+    int finals = 0;
+
+    ExpectNotNull(HMAC(EVP_sha256(), key, (int)sizeof(key), msg, sizeof(msg),
+        exp, &macSz));
+    ExpectIntEQ(macSz, WC_SHA256_DIGEST_SIZE);
+
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_HMAC_COPY_DEVID,
+        test_hmac_copy_dev_cb, &finals), 0);
+    HMAC_CTX_init(&ctx);
+    HMAC_CTX_init(&copy);
+    ExpectIntEQ(HMAC_Init_ex(&ctx, key, (int)sizeof(key), EVP_sha256(), NULL),
+        1);
+    /* Give the original a device: the compatibility API has no way to. */
+    ctx.hmac.devId = TEST_HMAC_COPY_DEVID;
+    ExpectIntEQ(HMAC_Update(&ctx, msg, sizeof(msg)), 1);
+    ExpectIntEQ(HMAC_CTX_copy(&copy, &ctx), 1);
+    ExpectIntEQ(copy.hmac.devId, TEST_HMAC_COPY_DEVID);
+    XMEMSET(mac, 0, sizeof(mac));
+    ExpectIntEQ(HMAC_Final(&copy, mac, &macSz), 1);
+    ExpectIntEQ(finals, 1);
+    ExpectBufEQ(mac, exp, sizeof(exp));
+    HMAC_CTX_cleanup(&copy);
+    HMAC_CTX_cleanup(&ctx);
+    wc_CryptoCb_UnRegisterDevice(TEST_HMAC_COPY_DEVID);
+
+    /* A device with id 0 is not asked to finish a copy that has no device. */
+    finals = 0;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(0, test_hmac_copy_dev_cb, &finals),
+        0);
+    HMAC_CTX_init(&ctx);
+    HMAC_CTX_init(&copy);
+    ExpectIntEQ(HMAC_Init_ex(&ctx, key, (int)sizeof(key), EVP_sha256(), NULL),
+        1);
+    ExpectIntEQ(HMAC_Update(&ctx, msg, sizeof(msg)), 1);
+    ExpectIntEQ(HMAC_CTX_copy(&copy, &ctx), 1);
+    ExpectIntEQ(copy.hmac.devId, INVALID_DEVID);
+    XMEMSET(mac, 0, sizeof(mac));
+    ExpectIntEQ(HMAC_Final(&copy, mac, &macSz), 1);
+    ExpectIntEQ(finals, 0);
+    ExpectBufEQ(mac, exp, sizeof(exp));
+    HMAC_CTX_cleanup(&copy);
+    HMAC_CTX_cleanup(&ctx);
+    wc_CryptoCb_UnRegisterDevice(0);
+
+    /* No copy when the device holds the state of the original, which goes on
+     * to finish on the device. */
+    finals = 0;
+    ExpectIntEQ(wc_CryptoCb_RegisterDevice(TEST_HMAC_COPY_DEVID,
+        test_hmac_copy_state_cb, &finals), 0);
+    HMAC_CTX_init(&ctx);
+    HMAC_CTX_init(&copy);
+    ExpectIntEQ(HMAC_Init_ex(&ctx, key, (int)sizeof(key), EVP_sha256(), NULL),
+        1);
+    ctx.hmac.devId = TEST_HMAC_COPY_DEVID;
+    ExpectIntEQ(HMAC_Update(&ctx, msg, sizeof(msg)), 1);
+    ExpectPtrEq(ctx.hmac.devCtx, &finals);
+    ExpectIntEQ(HMAC_CTX_copy(&copy, &ctx), 0);
+    HMAC_CTX_cleanup(&copy);
+    ExpectIntEQ(finals, 0);
+    ExpectPtrEq(ctx.hmac.devCtx, &finals);
+    ExpectIntEQ(HMAC_Final(&ctx, mac, &macSz), 1);
+    ExpectIntEQ(finals, 1);
+    HMAC_CTX_cleanup(&ctx);
+    wc_CryptoCb_UnRegisterDevice(TEST_HMAC_COPY_DEVID);
 #endif
     return EXPECT_RESULT();
 }
