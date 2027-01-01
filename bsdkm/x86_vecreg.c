@@ -138,6 +138,65 @@ void wolfkmod_vecreg_exit(void)
     } while (0)
 #endif /* WOLFSSL_BSDKM_FPU_DEBUG */
 
+/* Self-test mode.
+ *
+ * FPU_KERN_NOCTX keeps a critical section open until fpu_kern_leave(), and
+ * malloc() and free() must not be called inside one. Some wolfCrypt self-tests
+ * can allocate while the vector registers are in use. For example, with an
+ * aes.c that sets up an AES-NI decryption key in a temporary Aes in
+ * small-stack builds, the AES-CBC known-answer test does, and the aes.c of a
+ * validated FIPS module cannot be changed.
+ *
+ * While a self-test runs, the thread that loads the module uses its own FPU
+ * context instead. fpu_kern_enter() with a context returns with no critical
+ * section held, so the thread may allocate, and its vector state is saved in
+ * the context if it is switched out. All other threads keep FPU_KERN_NOCTX.
+ */
+static struct thread *       wolfkmod_selftest_td = NULL;
+static struct fpu_kern_ctx * wolfkmod_selftest_ctx = NULL;
+static u_int                 wolfkmod_selftest_nest = 0;
+
+static int wolfkmod_vecreg_selftest_begin(void)
+{
+    if (wolfkmod_selftest_td != NULL) {
+        printf("error: wolfkmod_vecreg_selftest_begin: already active\n");
+        return (EBUSY);
+    }
+
+    wolfkmod_selftest_ctx = fpu_kern_alloc_ctx(FPU_KERN_NORMAL);
+    if (wolfkmod_selftest_ctx == NULL) {
+        printf("error: wolfkmod_vecreg_selftest_begin: no fpu ctx\n");
+        return (ENOMEM);
+    }
+
+    wolfkmod_selftest_nest = 0;
+    atomic_store_rel_ptr((volatile uintptr_t *)&wolfkmod_selftest_td,
+                         (uintptr_t)curthread);
+
+    return (0);
+}
+
+static void wolfkmod_vecreg_selftest_end(void)
+{
+    if (wolfkmod_selftest_td != curthread) {
+        return;
+    }
+
+    if (__predict_false(wolfkmod_selftest_nest != 0)) {
+        printf("error: wolfkmod_vecreg_selftest_end: nest = %u\n",
+               wolfkmod_selftest_nest);
+        wolfkmod_selftest_nest = 0;
+        fpu_kern_leave(curthread, wolfkmod_selftest_ctx);
+    }
+
+    atomic_store_rel_ptr((volatile uintptr_t *)&wolfkmod_selftest_td,
+                         (uintptr_t)NULL);
+    fpu_kern_free_ctx(wolfkmod_selftest_ctx);
+    wolfkmod_selftest_ctx = NULL;
+
+    return;
+}
+
 int wolfkmod_vecreg_save(int flags_unused)
 {
     (void)flags_unused;
@@ -145,6 +204,19 @@ int wolfkmod_vecreg_save(int flags_unused)
     #if defined(WOLFSSL_BSDKM_FPU_DEBUG)
     wolfkmod_print_curthread("wolfkmod_vecreg_save");
     #endif
+
+    if (wolfkmod_selftest_td == curthread) {
+        if (__predict_false(wolfkmod_selftest_nest >= WOLFKMOD_FPU_MAX_NEST)) {
+            printf("error: wolfkmod_vecreg_save: excessive fpu nesting (%u)\n",
+                   WOLFKMOD_FPU_MAX_NEST);
+            return (EINVAL);
+        }
+        if (wolfkmod_selftest_nest == 0) {
+            fpu_kern_enter(curthread, wolfkmod_selftest_ctx, FPU_KERN_NORMAL);
+        }
+        wolfkmod_selftest_nest++;
+        return (0);
+    }
 
     if (__predict_false(fpu_states == NULL)) {
         printf("error: wolfkmod_vecreg_save: fpu_states null\n");
@@ -211,6 +283,17 @@ void wolfkmod_vecreg_restore(void)
     #if defined(WOLFSSL_BSDKM_FPU_DEBUG)
     wolfkmod_print_curthread("wolfkmod_vecreg_restore");
     #endif
+
+    if (wolfkmod_selftest_td == curthread) {
+        if (__predict_false(wolfkmod_selftest_nest == 0)) {
+            printf("error: wolfkmod_vecreg_restore: selftest nest 0\n");
+            return;
+        }
+        if (--wolfkmod_selftest_nest == 0) {
+            fpu_kern_leave(curthread, wolfkmod_selftest_ctx);
+        }
+        return;
+    }
 
     if (__predict_false(fpu_states == NULL)) {
         printf("error: wolfkmod_vecreg_restore: fpu_states null\n");

@@ -11,6 +11,7 @@ wolfkdriv_test_crp_callback(struct cryptop * crp)
     return (0);
 }
 
+#ifndef WOLFKDRIV_NO_AES_CBC
 /* Test aes-cbc with a buffer larger than aes block size.
  * Verify direct wolfcrypt API and opencrypto framework return
  * same result. */
@@ -152,6 +153,8 @@ test_aes_cbc_big_out:
 
     return (error);
 }
+
+#endif /* !WOLFKDRIV_NO_AES_CBC */
 
 /* Test aes-gcm encrypt and decrypt a small buffer with opencrypto
  * framework and wolfcrypt.
@@ -355,9 +358,11 @@ static int wolfkdriv_test_aes(device_t dev, int crid)
 {
     int error = 0;
 
+#ifndef WOLFKDRIV_NO_AES_CBC
     if (error == 0) {
         error = wolfkdriv_test_aes_cbc_big(dev, crid);
     }
+#endif /* !WOLFKDRIV_NO_AES_CBC */
 
     if (error == 0) {
         error = wolfkdriv_test_aes_gcm(dev, crid);
