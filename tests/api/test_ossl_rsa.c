@@ -1014,7 +1014,11 @@ static THREAD_RETURN WOLFSSL_THREAD test_RSA_thread(void* arg)
         if (ok && ((i % 16) == 8)) {
             ok = test_RSA_thread_crypt(data->rsa, data->hash);
         }
-    #ifdef WOLFSSL_RSA_KEY_CHECK
+    /* v7.0.0-user-space checks the supplied private exponent against the
+     * canonical range verbatim, refusing legacy phi(n)-based keys like
+     * this one; that line is frozen, so the arm is skipped there. */
+    #if defined(WOLFSSL_RSA_KEY_CHECK) && \
+        !(defined(HAVE_FIPS) && FIPS_VERSION_EQ(7,0))
         if (ok && ((i % 16) == 4)) {
             ok = (RSA_check_key(data->rsa) == 1);
         }

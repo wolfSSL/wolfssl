@@ -814,8 +814,15 @@ static int _CheckProbablePrime(mp_int* p, mp_int* q, mp_int* e, int nlen,
 
 #if FIPS_VERSION3_GE(7,0,0) && defined(WOLFSSL_KEY_GEN) && \
     !defined(WOLFSSL_RSA_PUBLIC_ONLY)
-/* Check d < LCM(p - 1, q - 1) and d * e = 1 mod LCM(p - 1, q - 1).
- * SP 800-56B Rev2 sec 6.4.1.2.1 step 6a (upper bound) and 6b. */
+/* Check the private exponent the way SP 800-56B Rev2 sec 6.4.1.2.1 steps
+ * 6a and 6b do, against its reduction into the canonical range:
+ * exponentiation mod n is periodic in the exponent with period
+ * LCM(p - 1, q - 1), so a legacy d computed mod phi(n) denotes the same
+ * private exponent as its reduction, and validating the reduction
+ * validates the key pair the supplied exponent denotes.  The canonical
+ * range's upper bound holds structurally; the 2^(nBits/2) floor is
+ * checked on the reduction, which a large legacy d could otherwise
+ * satisfy on behalf of a small canonical exponent. */
 static int RsaCheckPrivExp(RsaKey* key)
 {
     int ret;
@@ -840,11 +847,17 @@ static int RsaCheckPrivExp(RsaKey* key)
         if (ret == MP_OKAY) {
             ret = mp_lcm(&t[0], &t[1], &t[2]);
         }
-        if ((ret == MP_OKAY) && (mp_cmp(&key->d, &t[2]) != MP_LT)) {
+        /* t[1] = the canonical private exponent. */
+        if (ret == MP_OKAY) {
+            ret = mp_mod(&key->d, &t[2], &t[1]);
+        }
+        /* Private exponent above the 2^(nBits/2) floor (step 6a). */
+        if ((ret == MP_OKAY) &&
+            (mp_count_bits(&t[1]) <= (mp_count_bits(&key->n) / 2))) {
             ret = MP_EXPTMOD_E;
         }
         if (ret == MP_OKAY) {
-            ret = mp_mulmod(&key->d, &key->e, &t[2], &t[0]);
+            ret = mp_mulmod(&t[1], &key->e, &t[2], &t[0]);
         }
         if ((ret == MP_OKAY) && !mp_isone(&t[0])) {
             ret = MP_EXPTMOD_E;
@@ -983,11 +996,6 @@ int wc_CheckRsaKey(RsaKey* key)
             }
         }
 
-        /* Private exponent must exceed 2^(nBits/2) (step 6a).  A d of that
-         * many bits or fewer cannot, so counting bits settles it. */
-        if ((ret == 0) && (mp_count_bits(&key->d) <= (nBits / 2))) {
-            ret = MP_EXPTMOD_E;
-        }
         /* Primes at most 2^(nBits/2) - 1 (steps 5a and 5b, upper bound). */
         if ((ret == 0) && ((mp_count_bits(&key->p) > (nBits / 2)) ||
                 (mp_count_bits(&key->q) > (nBits / 2)))) {

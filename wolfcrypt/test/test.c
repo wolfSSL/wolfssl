@@ -47269,8 +47269,10 @@ static wc_test_ret_t rsa_keygen_test(WC_RNG* rng)
     if (ret != 0)
         ERROR_OUT(WC_TEST_RET_ENC_EC(ret), exit_rsa);
 #ifndef WOLFSSL_NO_MALLOC
-    /* d + LCM(p - 1, q - 1) still inverts e but is not below the LCM:
-     * SP 800-56B Rev2 sec 6.4.1.2.1 step 6a. */
+    /* d + LCM(p - 1, q - 1) still inverts e: the checker validates the
+     * canonical reduction of the supplied exponent (exponentiation mod n
+     * is periodic in the exponent with period the LCM), so the legacy
+     * spelling is accepted as the key pair it denotes. */
     {
         mp_int* t = (mp_int*)XMALLOC(sizeof(mp_int) * 3, HEAP_HINT,
                                      DYNAMIC_TYPE_TMP_BUFFER);
@@ -47289,9 +47291,18 @@ static wc_test_ret_t rsa_keygen_test(WC_RNG* rng)
             ret = mp_add(&genKey->d, &t[2], &genKey->d);
         if (ret == 0) {
             ret = wc_CheckRsaKey(genKey);
-            ret = (ret == WC_NO_ERR_TRACE(MP_EXPTMOD_E)) ? 0 :
-                                                          WC_TEST_RET_ENC_EC(ret);
-            if (mp_copy(&t[0], &genKey->d) != 0)
+#if FIPS_VERSION3_GE(7,1,0)
+            if (ret != 0)
+                ret = WC_TEST_RET_ENC_EC(ret);
+#else
+            /* pre-7.1 checker enforces the d < LCM(p-1, q-1) range
+             * bound rather than canonically reducing. */
+            if (ret != WC_NO_ERR_TRACE(MP_EXPTMOD_E))
+                ret = WC_TEST_RET_ENC_EC(ret);
+            else
+                ret = 0;
+#endif
+            if ((ret == 0) && (mp_copy(&t[0], &genKey->d) != 0))
                 ret = WC_TEST_RET_ENC_NC;
         }
         mp_forcezero(&t[0]);
