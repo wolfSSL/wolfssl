@@ -1714,7 +1714,7 @@ static int wolfssl_init(void)
         if (ret != 0) {
             pr_info("post-optest restart needed: "
                     "wolfCrypt_IntegrityTest_fips() in %s returned %d: %s\n",
-                    __FUNCTION__, ret, wc_GetErrorString(ret));
+                    __func__, ret, wc_GetErrorString(ret));
         }
     }
     else
@@ -3254,7 +3254,7 @@ out:
         if (ret != 0) {
             pr_info("post-optest restart needed: "
                     "wolfCrypt_IntegrityTest_fips() in %s returned %d: %s\n",
-                    __FUNCTION__, ret, wc_GetErrorString(ret));
+                    __func__, ret, wc_GetErrorString(ret));
         }
     }
     else

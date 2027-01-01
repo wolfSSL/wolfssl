@@ -398,9 +398,9 @@ static int km_mlkem_set_secret(struct crypto_kpp *tfm, const void *buffer,
         if (err == 0) {
             err = km_mlkem_stash_dk(wc_key, ctx->dk, dk_len);
             /* Under taint tracking (FIPS v7.1+) the establishment indication
-             * is delivered at the first private-material consult -- the
-             * stash's wc_MlKemKey_EncodePrivateKey() -- rather than at
-             * wc_MlKemKey_MakeKeyWithRandom(), so absorb here as well. */
+             * is delivered at wc_MlKemKey_MakeKeyWithRandom() and again at
+             * each private-material consult -- here the stash's
+             * wc_MlKemKey_EncodePrivateKey() -- so absorb here as well. */
             LKCAPI_ABSORB_INDICATOR_TFM(err, &tfm->base);
         }
         if (err == 0)
