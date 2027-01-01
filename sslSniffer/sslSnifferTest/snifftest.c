@@ -486,6 +486,9 @@ static void show_appinfo(void)
     #ifdef HAVE_CURVE25519
         "x22519 "
     #endif
+    #ifdef WOLFSSL_X25519_X448_LEGACY_DER
+        "x25519_x448_legacy_der "
+    #endif
     #ifdef WOLFSSL_STATIC_RSA
         "rsa_static "
     #endif
