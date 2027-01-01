@@ -19,6 +19,8 @@ The asynchronous crypto system is modeled after epoll. The implementation uses `
 
 A `WOLFSSL` object holds one pending async operation at a time, shared by reads and writes. While a `wolfSSL_write()` is pending, `wolfSSL_read()` fails with `wolfSSL_get_error()` reporting `WC_PENDING_E` without starting and queues no event, and the same holds for a write while a read is pending. Retry the pending call until it completes, then make the other call.
 
+A `wolfSSL_write()` that returns `WC_PENDING_E` after building its record leaves that record suspended in the output buffer, and only retrying the same write sends it. Until then `wolfSSL_read()` keeps reporting `WC_PENDING_E` even after the async event completes, so polling and retrying the read never makes progress on its own. `wolfSSL_shutdown()`, `wolfSSL_update_keys()` and other calls that send a message fail with `BAD_STATE_E`. With `WOLFSSL_RW_THREADED` a reader thread gets `WC_PENDING_E` until the writer thread retries its write. An application that drops a pending write and goes on to read will wait forever.
+
 ## Hardware Backends
 
 Supported hardware backends:

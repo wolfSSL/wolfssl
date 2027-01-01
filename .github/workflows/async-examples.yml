@@ -231,6 +231,20 @@ jobs:
               -DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLF_CRYPTO_CB_FIND
               -DWC_ASYNC_NO_CRYPT
             expect: test_wc_CryptoCb_AsyncPollTlsFindRoutes
+          # A write record suspended on its encrypt, under DTLS 1.3 and the
+          # threaded read and write split.
+          - name: dtls13
+            configure: --enable-dtls --enable-dtls13
+            cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL
+            expect: test_wc_CryptoCb_AsyncPollTlsSuspendedRecord
+          - name: dtls13-rw-threaded
+            configure: --enable-dtls --enable-dtls13
+            cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL -DWOLFSSL_RW_THREADED
+            expect: test_wc_CryptoCb_AsyncPollTlsSuspendedRecord
+          - name: dtls13-opensslextra
+            configure: --enable-dtls --enable-dtls13 --enable-opensslextra
+            cppflags: -DWOLF_CRYPTO_CB_ASYNC_POLL
+            expect: test_wc_CryptoCb_AsyncPollTlsSuspendedRecord
     steps:
       - uses: actions/checkout@v5
         name: Checkout wolfSSL
