@@ -219,6 +219,16 @@ This library provides single precision (SP) integer math functions.
     #include <wolfcrypt/src/misc.c>
 #endif
 
+/* WC_NO_MATH_TEMP_ZEROIZE skips wiping working values for speed: values
+ * derived from private keys are then left in freed memory. */
+#ifdef WC_NO_MATH_TEMP_ZEROIZE
+    #define SP_TEMP_FORCEZERO(mem, len) (void)(mem)
+    #define SP_TEMP_CLEAR(a)            (void)(a)
+#else
+    #define SP_TEMP_FORCEZERO(mem, len) ForceZero((mem), (len))
+    #define SP_TEMP_CLEAR(a)            sp_clear(a)
+#endif
+
 /* DECL_SP_INT: Declare one variable of type 'sp_int'. */
 #if (defined(WOLFSSL_SMALL_STACK) || defined(SP_ALLOC)) && \
     !defined(WOLFSSL_SP_NO_MALLOC)
@@ -9533,15 +9543,17 @@ static int _sp_mod(const sp_int* a, const sp_int* m, sp_int* r)
         _sp_init_size(t, (sp_size_t)(a->used + 1));
         /* Use divide to calculate remainder and don't get quotient. */
         err = sp_div(a, m, NULL, t);
-    }
-    if (err == MP_OKAY) {
-        /* Make remainder positive and copy into result. */
-        if ((!sp_iszero(t)) && (t->sign != m->sign)) {
-            err = sp_add(t, m, r);
+        if (err == MP_OKAY) {
+            /* Make remainder positive and copy into result. */
+            if ((!sp_iszero(t)) && (t->sign != m->sign)) {
+                err = sp_add(t, m, r);
+            }
+            else {
+                _sp_copy(t, r);
+            }
         }
-        else {
-            _sp_copy(t, r);
-        }
+        /* Zeroize the copy of the remainder. */
+        SP_TEMP_CLEAR(t);
     }
     FREE_SP_INT(t, NULL);
 
@@ -9684,6 +9696,7 @@ static int _sp_mul_nxn(const sp_int* a, const sp_int* b, sp_int* r)
         }
         r->dp[k] = l;
         XMEMCPY(r->dp, t, a->used * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, (word32)a->used * (word32)sizeof(sp_int_digit));
         r->used = (sp_size_t)(k + 1);
     }
 
@@ -9765,6 +9778,7 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
         t[k] = l;
         r->used = (sp_size_t)(k + 1);
         XMEMCPY(r->dp, t, r->used * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, (word32)r->used * (word32)sizeof(sp_int_digit));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -9852,6 +9866,7 @@ static int _sp_mul(const sp_int* a, const sp_int* b, sp_int* r)
         t[k] = (sp_int_digit)l;
         r->used = (sp_size_t)(k + 1);
         XMEMCPY(r->dp, t, r->used * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, (word32)r->used * (word32)sizeof(sp_int_digit));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -9980,6 +9995,7 @@ static int _sp_mul_4(const sp_int* a, const sp_int* b, sp_int* r)
         r->dp[7] = (sp_int_digit)w[0];
 
         r->used = 8;
+        SP_TEMP_FORCEZERO(w, 16 * (word32)sizeof(sp_int_word));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -10050,6 +10066,7 @@ static int _sp_mul_4(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[6] = l;
     r->dp[7] = h;
     XMEMCPY(r->dp, t, 4 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 4 * (word32)sizeof(sp_int_digit));
     r->used = 8;
 
     return MP_OKAY;
@@ -10152,6 +10169,7 @@ static int _sp_mul_6(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[10] = l;
     r->dp[11] = h;
     XMEMCPY(r->dp, t, 6 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 6 * (word32)sizeof(sp_int_digit));
     r->used = 12;
 
     return MP_OKAY;
@@ -10298,6 +10316,7 @@ static int _sp_mul_8(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[14] = l;
     r->dp[15] = h;
     XMEMCPY(r->dp, t, 8 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 8 * (word32)sizeof(sp_int_digit));
     r->used = 16;
 
     return MP_OKAY;
@@ -10556,6 +10575,7 @@ static int _sp_mul_12(const sp_int* a, const sp_int* b, sp_int* r)
     r->dp[22] = l;
     r->dp[23] = h;
     XMEMCPY(r->dp, t, 12 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 12 * (word32)sizeof(sp_int_digit));
     r->used = 24;
 
     return MP_OKAY;
@@ -10975,6 +10995,7 @@ static int _sp_mul_16(const sp_int* a, const sp_int* b, sp_int* r)
         r->dp[30] = l;
         r->dp[31] = h;
         XMEMCPY(r->dp, t, 16 * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, 16 * (word32)sizeof(sp_int_digit));
         r->used = 32;
     }
 
@@ -11784,6 +11805,7 @@ static int _sp_mul_24(const sp_int* a, const sp_int* b, sp_int* r)
         r->dp[46] = l;
         r->dp[47] = h;
         XMEMCPY(r->dp, t, 24 * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, 24 * (word32)sizeof(sp_int_digit));
         r->used = 48;
     }
 
@@ -12715,9 +12737,11 @@ static int _sp_mulmod_tmp(const sp_int* a, const sp_int* b, const sp_int* m,
         /* Multiply and reduce. */
         if (err == MP_OKAY) {
             err = sp_mul(a, b, t);
-        }
-        if (err == MP_OKAY) {
-            err = sp_mod(t, m, r);
+            if (err == MP_OKAY) {
+                err = sp_mod(t, m, r);
+            }
+            /* Zeroize the unreduced product. */
+            SP_TEMP_CLEAR(t);
         }
 
         /* Dispose of an allocated SP int. */
@@ -16021,6 +16045,12 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
         r->dp[k * 2 - 1] = l;
         XMEMCPY(r->dp, t, (size_t)(((a->used + 1) / 2) * 2 + 1) *
             sizeof(sp_int_digit));
+    #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
+        SP_TEMP_FORCEZERO(t, (word32)(((a->used + 1) / 2) * 2 + 1) *
+            (word32)sizeof(sp_int_digit));
+    #else
+        SP_TEMP_FORCEZERO(t, (word32)sizeof(t));
+    #endif
     }
 
     if (err == MP_OKAY) {
@@ -16134,6 +16164,7 @@ static int _sp_sqr(const sp_int* a, sp_int* r)
         t[k] = (sp_int_digit)l;
         r->used = (sp_size_t)(k + 1);
         XMEMCPY(r->dp, t, r->used * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, (word32)r->used * (word32)sizeof(sp_int_digit));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -16250,6 +16281,7 @@ static int _sp_sqr_4(const sp_int* a, sp_int* r)
         r->dp[7] = (sp_int_digit)w[0];
 
         r->used = 8;
+        SP_TEMP_FORCEZERO(w, 10 * (word32)sizeof(sp_int_word));
     }
 
 #if defined(WOLFSSL_SMALL_STACK) && !defined(WOLFSSL_SP_NO_MALLOC)
@@ -16313,6 +16345,7 @@ static int _sp_sqr_4(const sp_int* a, sp_int* r)
     r->dp[6] = l;
     r->dp[7] = h;
     XMEMCPY(r->dp, t, 4 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 4 * (word32)sizeof(sp_int_digit));
     r->used = 8;
 
     return MP_OKAY;
@@ -16407,6 +16440,7 @@ static int _sp_sqr_6(const sp_int* a, sp_int* r)
     r->dp[10] = l;
     r->dp[11] = h;
     XMEMCPY(r->dp, t, 6 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 6 * (word32)sizeof(sp_int_digit));
     r->used = 12;
 
     return MP_OKAY;
@@ -16536,6 +16570,7 @@ static int _sp_sqr_8(const sp_int* a, sp_int* r)
     r->dp[14] = l;
     r->dp[15] = h;
     XMEMCPY(r->dp, t, 8 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 8 * (word32)sizeof(sp_int_digit));
     r->used = 16;
 
     return MP_OKAY;
@@ -16747,6 +16782,7 @@ static int _sp_sqr_12(const sp_int* a, sp_int* r)
     r->dp[22] = l;
     r->dp[23] = h;
     XMEMCPY(r->dp, t, 12 * sizeof(sp_int_digit));
+    SP_TEMP_FORCEZERO(t, 12 * (word32)sizeof(sp_int_digit));
     r->used = 24;
 
     return MP_OKAY;
@@ -17073,6 +17109,7 @@ static int _sp_sqr_16(const sp_int* a, sp_int* r)
         r->dp[30] = l;
         r->dp[31] = h;
         XMEMCPY(r->dp, t, 16 * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, 16 * (word32)sizeof(sp_int_digit));
         r->used = 32;
     }
 
@@ -17649,6 +17686,7 @@ static int _sp_sqr_24(const sp_int* a, sp_int* r)
         r->dp[46] = l;
         r->dp[47] = h;
         XMEMCPY(r->dp, t, 24 * sizeof(sp_int_digit));
+        SP_TEMP_FORCEZERO(t, 24 * (word32)sizeof(sp_int_digit));
         r->used = 48;
     }
 
@@ -18432,9 +18470,11 @@ static int _sp_sqrmod(const sp_int* a, const sp_int* m, sp_int* r)
         /* Square and reduce. */
         if (err == MP_OKAY) {
             err = sp_sqr(a, t);
-        }
-        if (err == MP_OKAY) {
-            err = sp_mod(t, m, r);
+            if (err == MP_OKAY) {
+                err = sp_mod(t, m, r);
+            }
+            /* Zeroize the unreduced square. */
+            SP_TEMP_CLEAR(t);
         }
 
         /* Dispose of an allocated SP int. */

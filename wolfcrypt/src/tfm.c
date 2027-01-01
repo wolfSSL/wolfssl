@@ -40,6 +40,16 @@
     #include <wolfcrypt/src/misc.c>
 #endif
 
+/* WC_NO_MATH_TEMP_ZEROIZE skips wiping working values for speed: values
+ * derived from private keys are then left in freed memory. */
+#ifdef WC_NO_MATH_TEMP_ZEROIZE
+    #define TFM_TEMP_FORCEZERO(mem, len) (void)(mem)
+    #define TFM_TEMP_CLEAR(a)            (void)(a)
+#else
+    #define TFM_TEMP_FORCEZERO(mem, len) ForceZero((mem), (len))
+    #define TFM_TEMP_CLEAR(a)            fp_forcezero(a)
+#endif
+
 #include <wolfssl/wolfcrypt/random.h>
 #include <wolfssl/wolfcrypt/tfm.h>
 #include <wolfcrypt/src/asm.c>  /* will define asm MACROS or C ones */
@@ -615,6 +625,7 @@ WC_INLINE static int fp_mul_comba_mulx(fp_int *A, fp_int *B, fp_int *C,
     fp_clamp(dst);
   }
   fp_copy(dst, C);
+  TFM_TEMP_FORCEZERO(tmp->dp, sizeof(fp_digit) * (size_t)pa);
 
   WC_FREE_VAR_EX(tmp, NULL, DYNAMIC_TYPE_BIGINT);
 
@@ -698,6 +709,7 @@ static WC_INLINE int _fp_mul_comba(fp_int *A, fp_int *B, fp_int *C, int clamp)
     fp_clamp(dst);
   }
   fp_copy(dst, C);
+  TFM_TEMP_FORCEZERO(tmp->dp, sizeof(fp_digit) * (size_t)pa);
 
   /* Variables used but not seen by cppcheck. */
   (void)c0; (void)c1; (void)c2;
@@ -820,6 +832,18 @@ int fp_mul_comba(fp_int *A, fp_int *B, fp_int *C)
   return _fp_mul_comba(A, B, C, 1);
 }
 
+/* Zeroize the working values of fp_div() and free them. */
+static void fp_div_free(fp_int *q, fp_int *x, fp_int *y, fp_int *t1,
+                        fp_int *t2)
+{
+  TFM_TEMP_CLEAR(q);
+  TFM_TEMP_CLEAR(x);
+  TFM_TEMP_CLEAR(y);
+  TFM_TEMP_CLEAR(t1);
+  TFM_TEMP_CLEAR(t2);
+  WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+}
+
 /* a/b => cb + d == a */
 int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
 {
@@ -888,12 +912,12 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     norm = (DIGIT_BIT-1) - norm;
     ret = fp_mul_2d (x, norm, x);
     if (ret != FP_OKAY) {
-      WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+      fp_div_free(q, x, y, t1, t2);
       return ret;
     }
     ret = fp_mul_2d (y, norm, y);
     if (ret != FP_OKAY) {
-      WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+      fp_div_free(q, x, y, t1, t2);
       return ret;
     }
   } else {
@@ -907,7 +931,7 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
   /* while (x >= y*b**n-t) do { q[n-t] += 1; x -= y*b**{n-t} } */
   ret = fp_lshd (y, n - t); /* y = y*b**{n-t} */
   if (ret != FP_OKAY) {
-    WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+    fp_div_free(q, x, y, t1, t2);
     return ret;
   }
 
@@ -915,7 +939,7 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     ++(q->dp[n - t]);
     ret = fp_sub (x, y, x);
     if (ret != FP_OKAY) {
-      WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+      fp_div_free(q, x, y, t1, t2);
       return ret;
     }
   }
@@ -962,7 +986,7 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
       t1->used = 2;
       ret = fp_mul_d (t1, q->dp[i - t - 1], t1);
       if (ret != FP_OKAY) {
-        WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+        fp_div_free(q, x, y, t1, t2);
         return ret;
       }
 
@@ -976,17 +1000,17 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     /* step 3.3 x = x - q{i-t-1} * y * b**{i-t-1} */
     ret = fp_mul_d (y, q->dp[i - t - 1], t1);
     if (ret != FP_OKAY) {
-      WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+      fp_div_free(q, x, y, t1, t2);
       return ret;
     }
     ret = fp_lshd  (t1, i - t - 1);
     if (ret != FP_OKAY) {
-      WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+      fp_div_free(q, x, y, t1, t2);
       return ret;
     }
     ret = fp_sub   (x, t1, x);
     if (ret != FP_OKAY) {
-      WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+      fp_div_free(q, x, y, t1, t2);
       return ret;
     }
 
@@ -995,12 +1019,12 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
       fp_copy (y, t1);
       ret = fp_lshd (t1, i - t - 1);
       if (ret != FP_OKAY) {
-        WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+        fp_div_free(q, x, y, t1, t2);
         return ret;
       }
       ret = fp_add (x, t1, x);
       if (ret != FP_OKAY) {
-        WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+        fp_div_free(q, x, y, t1, t2);
         return ret;
       }
       q->dp[i - t - 1] = q->dp[i - t - 1] - 1;
@@ -1031,7 +1055,7 @@ int fp_div(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     fp_copy (x, d);
   }
 
-  WC_FREE_VAR_EX(q, NULL, DYNAMIC_TYPE_BIGINT);
+  fp_div_free(q, x, y, t1, t2);
   return FP_OKAY;
 }
 
@@ -1195,6 +1219,7 @@ int fp_mod(fp_int *a, fp_int *b, fp_int *c)
      }
   }
 
+  TFM_TEMP_CLEAR(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -1690,6 +1715,7 @@ int fp_mulmod(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     }
   }
 
+  TFM_TEMP_CLEAR(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -1716,6 +1742,7 @@ int fp_submod(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     }
   }
 
+  TFM_TEMP_CLEAR(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -1742,6 +1769,7 @@ int fp_addmod(fp_int *a, fp_int *b, fp_int *c, fp_int *d)
     }
   }
 
+  TFM_TEMP_CLEAR(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
@@ -3831,6 +3859,7 @@ static WC_INLINE int _fp_sqr_comba(fp_int *A, fp_int *B, int clamp)
   }
   if (dst != B) {
      fp_copy(dst, B);
+     TFM_TEMP_FORCEZERO(tmp->dp, sizeof(fp_digit) * (size_t)pa);
   }
 
   /* Variables used but not seen by cppcheck. */
@@ -5528,6 +5557,7 @@ int fp_sqrmod(fp_int *a, fp_int *b, fp_int *c)
     }
   }
 
+  TFM_TEMP_CLEAR(t);
   WC_FREE_VAR_EX(t, NULL, DYNAMIC_TYPE_BIGINT);
   return err;
 }
