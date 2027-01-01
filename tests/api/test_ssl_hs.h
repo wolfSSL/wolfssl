@@ -58,6 +58,7 @@ int test_wolfSSL_hs_send_buffered_advance(void);
 int test_wolfSSL_hs_send_buffered_isr(void);
 int test_wolfSSL_hs_retry_alert_fail(void);
 int test_wolfSSL_connect_ex_no_side(void);
+int test_wolfSSL_connect_ex_timeout(void);
 int test_wolfSSL_hs_done_cb_error(void);
 int test_wolfSSL_hs_info_cb(void);
 int test_wolfSSL_CTX_new_oom(void);
@@ -94,6 +95,7 @@ int test_wolfSSL_CTX_new_oom(void);
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_hs_send_buffered_isr),          \
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_hs_retry_alert_fail),           \
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_connect_ex_no_side),            \
+        TEST_DECL_GROUP("ssl_hs", test_wolfSSL_connect_ex_timeout),            \
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_hs_done_cb_error),              \
         TEST_DECL_GROUP("ssl_hs", test_wolfSSL_hs_info_cb),                    \
         TEST_DECL_GROUP("ssl_hs", test_tls_wire_mangle),                       \

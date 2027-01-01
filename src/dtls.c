@@ -29,8 +29,15 @@
  *     will consume less bandwidth (one ClientHello and one
  *     HelloVerifyRequest/HelloRetryRequest less). On the other hand, if a valid
  *     SessionID/ticket/psk is collected, forged clientHello messages will
- *     consume resources on the server. For DTLS 1.3, using this option also
- *     allows for the server to process Early Data/0-RTT Data. Without this, the
+ *     consume resources on the server. In DTLS 1.2 the exchange is skipped
+ *     once the ClientHello carries a ticket the server accepts or, with no
+ *     ticket extension the server acts on, names a session ID it has cached,
+ *     before the server knows it will resume that session. When it does not,
+ *     because the version, cipher suite or extensions differ or the session
+ *     has expired, the handshake goes on in full, or fails on a resumption
+ *     error, without a cookie exchange.
+ *     For DTLS 1.3, using this option also allows for the server to process
+ *     Early Data/0-RTT Data. Without this, the
  *     Early Data would be dropped since the server doesn't enter stateful
  *     processing until receiving a verified ClientHello with the cookie.
  *     Skipping the cookie exchange means that the address of the peer is not

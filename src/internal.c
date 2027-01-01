@@ -994,6 +994,32 @@ int IsDtlsNotSctpMode(WOLFSSL* ssl)
     return ssl->options.dtls;
 #endif
 }
+
+/* Returns 1 for a DTLS 1.2 record in epoch 0 of a type that must be
+ * protected, over UDP and SCTP (RFC 6083) alike. */
+static int DtlsEpoch0RecordDropped(const WOLFSSL* ssl, byte type)
+{
+    int drop = 0;
+
+    if (ssl->options.dtls && !IsAtLeastTLSv1_3(ssl->version) &&
+            ssl->keys.curEpoch == 0) {
+        if (type == application_data) {
+            drop = 1;
+        }
+    #ifdef WOLFSSL_DTLS_CID
+        else if (type == dtls12_cid) {
+            drop = 1;
+        }
+    #endif
+        else if (type == alert) {
+            if (ssl->options.handShakeDone && ssl->keys.dtls_epoch != 0) {
+                drop = 1;
+            }
+        }
+    }
+
+    return drop;
+}
 #endif /* WOLFSSL_DTLS */
 
 
@@ -14449,6 +14475,55 @@ int SendHandshakeMsgSplit(WOLFSSL* ssl, const byte* msg, word32 msgSz,
 }
 
 
+#ifdef WOLFSSL_CALLBACKS
+/* Whether the handshake has a time limit and it has passed. Compares the time
+ * elapsed, as a deadline can overflow time_t. */
+static int CallbacksHandShakeLimitPassed(const WOLFSSL* ssl)
+{
+    struct timeval now;
+    struct timeval elapsed;
+
+    if ((ssl->toLimit.tv_sec | ssl->toLimit.tv_usec) == 0)
+        return 0;
+    if (gettimeofday(&now, 0) != 0)
+        return 0;
+    elapsed.tv_sec  = now.tv_sec - ssl->toStart.tv_sec;
+    elapsed.tv_usec = now.tv_usec - ssl->toStart.tv_usec;
+    if (elapsed.tv_usec < 0) {
+        elapsed.tv_sec--;
+        elapsed.tv_usec += 1000000;
+    }
+    if (elapsed.tv_sec != ssl->toLimit.tv_sec)
+        return elapsed.tv_sec > ssl->toLimit.tv_sec;
+    return elapsed.tv_usec >= ssl->toLimit.tv_usec;
+}
+
+/* Returns 1, and names the timeout, when the handshake timer has expired.
+ * waiting is set when a send or receive was interrupted. Otherwise the limit
+ * must have passed too: another handshake can have turned the timer off. */
+static int CallbacksHandShakeTimedOut(WOLFSSL* ssl, const char* name,
+    int waiting)
+{
+    struct itimerval timeout;
+
+    if (!ssl->toInfoOn)
+        return 0;
+    if (!waiting) {
+        if (!CallbacksHandShakeLimitPassed(ssl))
+            return 0;
+    }
+    if (getitimer(ITIMER_REAL, &timeout) != 0)
+        return 0;
+    if ((timeout.it_value.tv_sec | timeout.it_value.tv_usec) != 0)
+        return 0;
+
+    XSTRNCPY(ssl->timeoutInfo.timeoutName, name, MAX_TIMEOUT_NAME_SZ);
+    ssl->timeoutInfo.timeoutName[MAX_TIMEOUT_NAME_SZ] = '\0';
+    WOLFSSL_MSG("Got our timeout");
+    return 1;
+}
+#endif /* WOLFSSL_CALLBACKS */
+
 /* return bytes received, WANT_READ or WANT_WRITE to call again,
  * WOLFSSL_FATAL_ERROR on error, or BAD_FUNC_ARG if ssl is null */
 static int wolfSSLReceive(WOLFSSL* ssl, byte* buf, word32 sz)
@@ -14474,6 +14549,12 @@ static int wolfSSLReceive(WOLFSSL* ssl, byte* buf, word32 sz)
     }
 
 retry:
+#ifdef WOLFSSL_CALLBACKS
+    /* The timer's signal is lost unless a receive is waiting when it comes. */
+    if (CallbacksHandShakeTimedOut(ssl, "recv() timeout", 0)) {
+        return WANT_READ;
+    }
+#endif
     recvd = ssl->CBIORecv(ssl, (char *)buf, (int)sz, ssl->IOCB_ReadCtx);
     if (recvd < 0) {
         switch (recvd) {
@@ -14511,19 +14592,8 @@ retry:
             case WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR): /* interrupt */
                 /* see if we got our timeout */
                 #ifdef WOLFSSL_CALLBACKS
-                    if (ssl->toInfoOn) {
-                        struct itimerval timeout;
-                        getitimer(ITIMER_REAL, &timeout);
-                        if (timeout.it_value.tv_sec == 0 &&
-                                                timeout.it_value.tv_usec == 0) {
-                            XSTRNCPY(ssl->timeoutInfo.timeoutName,
-                                    "recv() timeout", MAX_TIMEOUT_NAME_SZ);
-                            ssl->timeoutInfo.timeoutName[
-                                MAX_TIMEOUT_NAME_SZ] = '\0';
-
-                            WOLFSSL_MSG("Got our timeout");
-                            return WANT_READ;
-                        }
+                    if (CallbacksHandShakeTimedOut(ssl, "recv() timeout", 1)) {
+                        return WANT_READ;
                     }
                 #endif
                 return WOLFSSL_FATAL_ERROR;
@@ -14701,6 +14771,12 @@ int SendBuffered(WOLFSSL* ssl)
     while (ssl->buffers.outputBuffer.length > 0) {
         int sent = 0;
 retry:
+#ifdef WOLFSSL_CALLBACKS
+        /* The timer's signal is lost unless a send is waiting when it comes. */
+        if (CallbacksHandShakeTimedOut(ssl, "send() timeout", 0)) {
+            return WANT_WRITE;
+        }
+#endif
         sent = ssl->CBIOSend(ssl,
                              (char*)ssl->buffers.outputBuffer.buffer +
                              ssl->buffers.outputBuffer.idx,
@@ -14724,19 +14800,9 @@ retry:
                 case WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_ISR): /* interrupt */
                     /* see if we got our timeout */
                     #ifdef WOLFSSL_CALLBACKS
-                        if (ssl->toInfoOn) {
-                            struct itimerval timeout;
-                            getitimer(ITIMER_REAL, &timeout);
-                            if (timeout.it_value.tv_sec == 0 &&
-                                                timeout.it_value.tv_usec == 0) {
-                                XSTRNCPY(ssl->timeoutInfo.timeoutName,
-                                        "send() timeout", MAX_TIMEOUT_NAME_SZ);
-                                ssl->timeoutInfo.timeoutName[
-                                    MAX_TIMEOUT_NAME_SZ] = '\0';
-
-                                WOLFSSL_MSG("Got our timeout");
-                                return WANT_WRITE;
-                            }
+                        if (CallbacksHandShakeTimedOut(ssl, "send() timeout",
+                                1)) {
+                            return WANT_WRITE;
                         }
                     #endif
                     /* Bound retries so a persistent interrupt cannot spin
@@ -15771,17 +15837,10 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
     /* DTLSv1.3 MUST check window after deprotecting to avoid timing channel
        (RFC9147 Section 4.5.1) */
     if (IsDtlsNotSctpMode(ssl) && !IsAtLeastTLSv1_3(ssl->version)) {
-        byte needsEnc = rh->type == application_data; /* can't be epoch 0 */
-#ifdef WOLFSSL_DTLS_CID
-        needsEnc = needsEnc || rh->type == dtls12_cid;
-#endif
         /* Epoch 0 records are not protected, so they are neither checked
          * against nor counted in the replay window (RFC 9147 Section 4.5.1).
          * Duplicate handshake messages are caught by their message_seq. */
-        if ((ssl->keys.curEpoch != 0 && !_DtlsCheckWindow(ssl)) ||
-                (needsEnc && ssl->keys.curEpoch == 0) ||
-                (rh->type == alert && ssl->options.handShakeDone &&
-                        ssl->keys.curEpoch == 0 && ssl->keys.dtls_epoch != 0)) {
+        if (ssl->keys.curEpoch != 0 && !_DtlsCheckWindow(ssl)) {
             WOLFSSL_LEAVE("GetRecordHeader()", SEQUENCE_ERROR);
             return SEQUENCE_ERROR;
         }
@@ -15816,6 +15875,9 @@ static int GetRecordHeader(WOLFSSL* ssl, word32* inOutIdx,
                  !ssl->options.handShakeDone &&
                  rh->pvMajor == ssl->version.major)
             WOLFSSL_MSG("DTLS alert during handshake, skip RH version check");
+        /* Dropped once read, so it must not end the handshake instead. */
+        else if (DtlsEpoch0RecordDropped(ssl, rh->type))
+            WOLFSSL_MSG("DTLS epoch 0 record to drop, skip RH version check");
 #endif
         /* Don't care about protocol version being lower than expected on alerts
          * sent back before version negotiation. */
@@ -17139,6 +17201,33 @@ int wolfssl_local_MatchDomainName(const char* pattern, int patternLen,
 }
 
 
+#ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
+/* Returns 1 when the subject CN matches the host name. Only string types whose
+ * octets are the characters of an ASCII host name can match: T61String stays
+ * for older certificates, and any other type is rejected. */
+static int MatchSubjectCN(const DecodedCert* dCert, const char* name,
+    word32 nameLen, unsigned int flags)
+{
+    int ret = 0;
+
+    switch (dCert->subjectCNEnc) {
+        case ASN_PRINTABLE_STRING:
+        case ASN_UTF8STRING:
+        case ASN_IA5_STRING:
+        case ASN_T61STRING:
+            ret = wolfssl_local_MatchDomainName(dCert->subjectCN,
+                dCert->subjectCNLen, name, nameLen, flags);
+            break;
+        default:
+            WOLFSSL_MSG("Subject CN string type can't hold a host name");
+            break;
+    }
+
+    return ret;
+}
+#endif /* !WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY */
+
+
 /* Check that alternative names, if they exists, match the domain.
  * Fail if there are wild patterns and they didn't match.
  * Check the common name if no alternative names matched.
@@ -17273,9 +17362,8 @@ int CheckHostName(DecodedCert* dCert, const char *domainName,
      * must never be matched against the Subject Common Name. Skip the CN
      * fallback when verifying an IP address. */
     if (checkCN == 1 && !isIP) {
-        if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
-                                          domainName, (word32)domainNameLen,
-                                          flags) == 1) {
+        if (MatchSubjectCN(dCert, domainName, (word32)domainNameLen,
+                           flags) == 1) {
             ret = 0;
         }
         else {
@@ -21440,8 +21528,7 @@ static int CheckPeerHostName(DecodedCert* dCert, const char* name,
         return 0;
     }
 #ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-    if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
-            name, nameLen, flags) == 0)
+    if (MatchSubjectCN(dCert, name, nameLen, flags) == 0)
 #endif
     {
         return DOMAIN_NAME_MISMATCH;
@@ -21449,8 +21536,7 @@ static int CheckPeerHostName(DecodedCert* dCert, const char* name,
     return 0;
 #else /* WOLFSSL_ALLOW_NO_CN_IN_SAN */
 #ifndef WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-    if (wolfssl_local_MatchDomainName(dCert->subjectCN, dCert->subjectCNLen,
-            name, nameLen, flags) == 0)
+    if (MatchSubjectCN(dCert, name, nameLen, flags) == 0)
 #endif
     {
         if (CheckForAltNames(dCert, name, nameLen, NULL, flags, 0) != 1) {
@@ -23107,10 +23193,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                     }
                     else {
                     #ifndef  WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-                        if (wolfssl_local_MatchDomainName(
-                                args->dCert->subjectCN,
-                                args->dCert->subjectCNLen,
-                                domainName,
+                        if (MatchSubjectCN(args->dCert, domainName,
                                 (word32)XSTRLEN((const char *)domainName),
                                 hostFlags) == 0)
                     #endif
@@ -23123,10 +23206,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
                 #else /* WOLFSSL_ALL_NO_CN_IN_SAN */
                     /* Old behavior. */
                 #ifndef  WOLFSSL_HOSTNAME_VERIFY_ALT_NAME_ONLY
-                    if (wolfssl_local_MatchDomainName(
-                                args->dCert->subjectCN,
-                                args->dCert->subjectCNLen,
-                                domainName,
+                    if (MatchSubjectCN(args->dCert, domainName,
                                 (word32)XSTRLEN((const char *)domainName),
                                 hostFlags) == 0)
                 #endif
@@ -29904,6 +29984,23 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                     }
                     if ((ret = GetInputData(ssl, ssl->curSize)) < 0)
                         return ret;
+                }
+                /* Dropped only now that its body is read too: SCTP hands over
+                 * a record in parts, and the next read must not start inside
+                 * it. */
+                if (DtlsEpoch0RecordDropped(ssl, ssl->curRL.type)) {
+                    WOLFSSL_MSG("Dropping unprotected DTLS epoch 0 record");
+                    if (IsDtlsNotSctpMode(ssl)) {
+                        DropAndRestartProcessReply(ssl);
+                        continue;
+                    }
+                    /* SCTP keeps the records queued after this one. */
+                    ssl->buffers.inputBuffer.idx += ssl->curSize;
+                    ssl->options.processReply = doProcessInit;
+#ifdef WOLFSSL_DTLS_DROP_STATS
+                    ssl->replayDropCount++;
+#endif
+                    continue;
                 }
 #endif
             }
