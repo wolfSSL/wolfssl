@@ -84,6 +84,7 @@ typedef enum {
  */
 typedef struct {
     byte type;
+    byte ready; /* transcript is complete and not yet finalized */
     union {
         #ifndef NO_SHA
             wc_Sha sha;
@@ -283,7 +284,9 @@ WOLFSSL_API int wc_SrpComputeKey(Srp* srp,
 /**
  * Gets the proof.
  *
- * This function MUST be called after wc_SrpComputeKey.
+ * This function MUST be called after wc_SrpComputeKey. On the server side it
+ * MUST also be called after wc_SrpVerifyPeersProof succeeds. The proof can be
+ * read only once, further calls return SRP_CALL_ORDER_E.
  *
  * @param[in,out] srp   the Srp structure.
  * @param[out]    proof the buffer to write the proof.
@@ -297,7 +300,10 @@ WOLFSSL_API int wc_SrpGetProof(Srp* srp, byte* proof, word32* size);
 /**
  * Verifies the peers proof.
  *
- * This function MUST be called before wc_SrpGetSessionKey.
+ * This function MUST be called after wc_SrpComputeKey. On the client side it
+ * MUST also be called after wc_SrpGetProof. Only one proof can be checked,
+ * further calls return SRP_CALL_ORDER_E. After a failed check, start over with
+ * a newly initialized Srp structure.
  *
  * @param[in,out] srp   the Srp structure.
  * @param[in]     proof the peers proof.
