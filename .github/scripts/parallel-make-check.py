@@ -491,7 +491,9 @@ def run_config(cfg: Config, opts: argparse.Namespace) -> tuple[str | None,
                                           bdir / "user_settings.h")))
     steps += [(" ".join(cmd), cmd) for cmd in cfg.prepare]
     if cfg.build:
-        steps += [("configure", configure), ("make", make)]
+        steps.append(("configure", configure))
+        if not opts.configure_only:
+            steps.append(("make", make))
         if cfg.check:
             # Prebuild the check programs without running any tests so
             # "make check" below is pure test execution.
@@ -690,7 +692,7 @@ def shard_instances(cfg: Config) -> list[Config]:
             for k in range(1, cfg.shards + 1)]
 
 
-def main() -> int:
+def arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Build and make check every configuration from a JSON "
                     "file in its own out-of-tree build directory, in "
@@ -752,6 +754,19 @@ def main() -> int:
                         "and any post-build \"run\" commands: the compile "
                         "still populates ccache, which is the point when "
                         "seeding a shared cache on a schedule")
+    p.add_argument("--configure-only", action="store_true",
+                   help="stop each config after configure: no make, make "
+                        "check or \"run\" commands. The build dirs keep "
+                        "what configure wrote")
+    p.add_argument("--results", metavar="FILE",
+                   help="write a JSON object to FILE that maps the name of "
+                        "each config run to its failure, or null if it "
+                        "passed")
+    return p
+
+
+def main() -> int:
+    p = arg_parser()
     opts = p.parse_args()
     if opts.timeout < 0:
         p.error("--timeout must be a non-negative number of minutes")
@@ -761,7 +776,7 @@ def main() -> int:
                          if opts.deadline else None)
 
     all_configs = load_configs(opts, p.error)
-    if opts.build_only:
+    if opts.build_only or opts.configure_only:
         # Pure build: drop the check phase (and post-build "run" steps) for
         # every config. The compile alone fully populates ccache, so a
         # scheduled --build-only pass on the default branch warms the
@@ -769,6 +784,9 @@ def main() -> int:
         for cfg in all_configs:
             cfg.check = False
             cfg.run = []
+            if opts.configure_only:
+                # Configure time says nothing about a full run's "minutes".
+                cfg.minutes_provided = False
     selected = all_configs
     if opts.configs:
         by_name = {cfg.name: cfg for cfg in all_configs}
@@ -865,6 +883,9 @@ def main() -> int:
     cpu_min = (cpu_end.children_user - cpu_start.children_user
                + cpu_end.children_system - cpu_start.children_system) / 60
     summarize(results, wall_min, cpu_min, nthreads)
+    if opts.results:
+        Path(opts.results).write_text(json.dumps(
+            {cfg.name: failure for cfg, failure, _ in results}) + "\n")
     failed = [cfg.name for cfg, failure, _ in results
               if failure and failure != "aborted"]
     aborted = sum(1 for _, failure, _ in results if failure == "aborted")

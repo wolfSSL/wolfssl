@@ -27,6 +27,8 @@
 #     parallel-make-check.py call has a --deadline that fits after it
 #   * a parallel-make-check.py call on a .github/configs file runs on the
 #     file's "runs_on" and leaves the build options to the file's "base"
+#   * a find-duplicate-configs.py --runs-on call runs on that runner, and
+#     a file with such calls has one for every .github/configs runner
 #
 # Findings are emitted as GitHub workflow commands (::error / ::warning)
 # so they surface as annotations on the run, and as plain text so the log
@@ -69,6 +71,7 @@ CONFIGS = pathlib.PurePosixPath(".github/configs")
 BUILD_OPTIONS = ("--cc", "--cflags", "--extra-cflags", "--ldflags")
 EXPR = re.compile(r"\$\{\{.*?\}\}")
 PMC_OPTION = re.compile(r"--(timeout|deadline)[= ]\s*['\"]?([^\s'\"\\]+)")
+RUNS_ON_OPTION = re.compile(r"--runs-on[= ]\s*['\"]?([^\s'\"\\]+)")
 APT_OPTION = re.compile(r"--(tries|budget|delay|update-timeout|"
                         r"install-timeout)[= ]\s*['\"]?([^\s'\"\\]+)")
 
@@ -313,6 +316,42 @@ def check_configs(path: pathlib.Path, doc: object,
     return errors
 
 
+def check_dedup(path: pathlib.Path, doc: object, root: pathlib.Path) -> int:
+    """Check the find-duplicate-configs.py --runs-on calls: each runs on its
+    runner, and together they cover every .github/configs runner."""
+    errors = 0
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    if not isinstance(jobs, dict):
+        return 0
+    covered = set()
+    for job_id, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        for where, run in iter_run_steps({"jobs": {job_id: job}}):
+            for cmd in invocations(run, "find-duplicate-configs.py"):
+                m = RUNS_ON_OPTION.search(cmd)
+                if not m:
+                    continue
+                covered.add(m.group(1))
+                if m.group(1) != job.get("runs-on"):
+                    print(f"::error file={path}::{where}: --runs-on "
+                          f"{m.group(1)} but the job runs on "
+                          f"{job.get('runs-on')}")
+                    errors += 1
+    if not covered:
+        return errors
+    for name in sorted((root / CONFIGS).glob("*.json")):
+        try:
+            runner = config_runner(name)
+        except (OSError, ValueError):
+            continue
+        if runner and runner not in covered:
+            print(f"::error file={path}::no find-duplicate-configs.py job "
+                  f"runs on {runner}, so {name.name} is never checked")
+            errors += 1
+    return errors
+
+
 def check_file(path: pathlib.Path) -> tuple[int, int, int]:
     """Lint one file. Returns (errors, warnings, largest run: step)."""
     errors = 0
@@ -348,6 +387,7 @@ def check_file(path: pathlib.Path) -> tuple[int, int, int]:
 
     errors += check_timeouts(path, doc, apt_defaults())
     errors += check_configs(path, doc, ROOT)
+    errors += check_dedup(path, doc, ROOT)
 
     return (errors, warnings, biggest)
 
