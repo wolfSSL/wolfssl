@@ -804,6 +804,136 @@ int test_mldsa_sign_pubonly_fails(void)
     return EXPECT_RESULT();
 } /* END test_mldsa_sign_pubonly_fails */
 
+/* With WOLFSSL_CHECK_SIG_FAULTS, a private-only key signs once its public key
+ * is derived, and a signature made with a corrupted rho does not verify and is
+ * cleared, through each signing entry point. */
+int test_mldsa_sign_fault_check(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_CHECK_SIG_FAULTS) && defined(WC_MLDSA_HAVE_NATIVE) && \
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && !defined(WOLFSSL_MLDSA_NO_VERIFY) && \
+    defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY) && \
+    !defined(WOLFSSL_MLDSA_NO_CTX) && \
+    defined(WOLFSSL_MLDSA_PRIVATE_KEY) && !defined(WC_MLDSA_NONBLOCK) && \
+    !defined(WC_MLDSA_CACHE_MATRIX_A) && defined(WOLFSSL_SHA512) && \
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    wc_MlDsaKey* key = NULL;
+    wc_MlDsaKey* privKey = NULL;
+    WC_RNG rng;
+    byte msg[32];
+    byte hash[WC_SHA512_DIGEST_SIZE];
+    byte seed[MLDSA_RND_SZ];
+    byte mu[MLDSA_MU_SZ];
+    byte* sig = NULL;
+    byte* priv = NULL;
+    word32 privLen = MLDSA_MAX_PRV_KEY_SIZE;
+    word32 sigLen;
+    word32 i;
+    int res = 0;
+    int which;
+    int ret;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(msg, 0x5a, sizeof(msg));
+    XMEMSET(hash, 0x48, sizeof(hash));
+    XMEMSET(seed, 0x53, sizeof(seed));
+    XMEMSET(mu, 0x4d, sizeof(mu));
+    ExpectNotNull(key = (wc_MlDsaKey*)XMALLOC(sizeof(*key), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(privKey = (wc_MlDsaKey*)XMALLOC(sizeof(*privKey), NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(sig = (byte*)XMALLOC(MLDSA_MAX_SIG_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectNotNull(priv = (byte*)XMALLOC(MLDSA_MAX_PRV_KEY_SIZE, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+    ExpectIntEQ(wc_MlDsaKey_Init(key, NULL, INVALID_DEVID), 0);
+    ExpectIntEQ(wc_MlDsaKey_Init(privKey, NULL, INVALID_DEVID), 0);
+#ifndef WOLFSSL_NO_ML_DSA_44
+    ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_44), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(privKey, WC_ML_DSA_44), 0);
+#elif !defined(WOLFSSL_NO_ML_DSA_65)
+    ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_65), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(privKey, WC_ML_DSA_65), 0);
+#else
+    ExpectIntEQ(wc_MlDsaKey_SetParams(key, WC_ML_DSA_87), 0);
+    ExpectIntEQ(wc_MlDsaKey_SetParams(privKey, WC_ML_DSA_87), 0);
+#endif
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(key, &rng), 0);
+
+    /* A private key with no public key: derived for the check. */
+    PRIVATE_KEY_UNLOCK();
+    ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(key, priv, &privLen), 0);
+    PRIVATE_KEY_LOCK();
+    ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(privKey, priv, privLen), 0);
+    sigLen = MLDSA_MAX_SIG_SIZE;
+    ExpectIntEQ(wc_MlDsaKey_SignCtx(privKey, NULL, 0, sig, &sigLen, msg,
+        sizeof(msg), &rng), 0);
+    ExpectIntEQ(wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
+        sizeof(msg), &res), 0);
+    ExpectIntEQ(res, 1);
+
+    /* The derived public key is not kept for a private key imported next. */
+    ExpectIntEQ(wc_MlDsaKey_MakeKey(key, &rng), 0);
+    privLen = MLDSA_MAX_PRV_KEY_SIZE;
+    PRIVATE_KEY_UNLOCK();
+    ExpectIntEQ(wc_MlDsaKey_ExportPrivRaw(key, priv, &privLen), 0);
+    PRIVATE_KEY_LOCK();
+    ExpectIntEQ(wc_MlDsaKey_ImportPrivRaw(privKey, priv, privLen), 0);
+    sigLen = MLDSA_MAX_SIG_SIZE;
+    ExpectIntEQ(wc_MlDsaKey_SignCtx(privKey, NULL, 0, sig, &sigLen, msg,
+        sizeof(msg), &rng), 0);
+    res = 0;
+    ExpectIntEQ(wc_MlDsaKey_VerifyCtx(key, sig, sigLen, NULL, 0, msg,
+        sizeof(msg), &res), 0);
+    ExpectIntEQ(res, 1);
+
+    if (EXPECT_SUCCESS()) {
+        key->k[0] ^= 0x01;
+    }
+    for (which = 0; (which < 5) && EXPECT_SUCCESS(); which++) {
+        XMEMSET(sig, 0xa5, MLDSA_MAX_SIG_SIZE);
+        sigLen = MLDSA_MAX_SIG_SIZE;
+        if (which == 0) {
+            ret = wc_MlDsaKey_SignCtx(key, NULL, 0, sig, &sigLen, msg,
+                sizeof(msg), &rng);
+        }
+        else if (which == 1) {
+            ret = wc_MlDsaKey_SignCtxHash(key, NULL, 0, sig, &sigLen, hash,
+                sizeof(hash), WC_HASH_TYPE_SHA512, &rng);
+        }
+        else if (which == 2) {
+            ret = wc_MlDsaKey_SignCtxWithSeed(key, NULL, 0, sig, &sigLen, msg,
+                sizeof(msg), seed);
+        }
+        else if (which == 3) {
+            ret = wc_MlDsaKey_SignCtxHashWithSeed(key, NULL, 0, sig, &sigLen,
+                hash, sizeof(hash), WC_HASH_TYPE_SHA512, seed);
+        }
+        else {
+            ret = wc_MlDsaKey_SignMuWithSeed(key, sig, &sigLen, mu,
+                sizeof(mu), seed);
+        }
+        ExpectIntEQ(ret, WC_NO_ERR_TRACE(SIG_VERIFY_E));
+        for (i = 0; i < MLDSA_MAX_SIG_SIZE; i++) {
+            if (sig[i] != 0) {
+                break;
+            }
+        }
+        ExpectIntGE(i, sigLen);
+    }
+
+    wc_MlDsaKey_Free(privKey);
+    wc_MlDsaKey_Free(key);
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    XFREE(priv, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(privKey, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(key, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_mldsa_make_key(void)
 {
     EXPECT_DECLS;
@@ -15187,9 +15317,12 @@ int test_mldsa_sig_kats(void)
 int test_mldsa_sign_ctx_kats(void)
 {
     EXPECT_DECLS;
+/* A private-only key cannot sign when the fault check has no public key. */
 #if defined(WOLFSSL_HAVE_MLDSA) && \
     defined(WC_MLDSA_HAVE_NATIVE) && \
-    !defined(WOLFSSL_MLDSA_NO_SIGN)
+    !defined(WOLFSSL_MLDSA_NO_SIGN) && \
+    (!defined(WOLFSSL_CHECK_SIG_FAULTS) || \
+     defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY))
     wc_MlDsaKey* key;
     word32 sigLen;
     byte* sig = NULL;
@@ -27222,7 +27355,9 @@ int test_mldsa_sign_mu_kats(void)
     EXPECT_DECLS;
 #if defined(WOLFSSL_HAVE_MLDSA) && !defined(WOLFSSL_MLDSA_NO_SIGN) && \
     defined(WC_MLDSA_HAVE_NATIVE) && \
-    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0))
+    (!defined(HAVE_FIPS) || FIPS_VERSION3_GE(7,0,0)) && \
+    (!defined(WOLFSSL_CHECK_SIG_FAULTS) || \
+     defined(WC_MLDSA_HAVE_MAKE_PUBLIC_KEY))
     wc_MlDsaKey* key = NULL;
     word32 sigLen;
     byte* sig = NULL;

@@ -38,6 +38,11 @@
  *   enabled level, instead of allocating it per call (or of the stack under
  *   WOLFSSL_NO_MALLOC). A key then verifies one signature at a time.
  *
+ * WOLFSSL_CHECK_SIG_FAULTS                               Default: OFF
+ *   Verify each software signature with the public key before returning it.
+ *   When the public key is not set, it is derived from the private key for
+ *   each signature and not kept. Set by --enable-faultharden.
+ *
  * WC_FALCON_CACHE_PRIV_BASIS                             Default: OFF
  *   Cache the secret basis (f, g, F, G) in the key on first sign, skipping
  *   the private-key decode and the G recomputation later. 4*n bytes per key.
@@ -10748,6 +10753,65 @@ int wc_falcon_make_key(falcon_key* key, WC_RNG* rng)
 }
 #endif /* !WOLFSSL_FALCON_VERIFY_ONLY */
 
+#if defined(WOLFSSL_CHECK_SIG_FAULTS) && !defined(WOLF_CRYPTO_CB_ONLY_FALCON) \
+    && !defined(WOLFSSL_FALCON_VERIFY_ONLY)
+/* Derive the public key h = g/f mod q from the private key.
+ *
+ * key  [in, out]  Falcon key with the private key set.
+ * returns 0 on success, MEMORY_E on allocation failure and a negative value
+ *         when the private key does not decode.
+ */
+static int falcon_make_pub(falcon_key* key)
+{
+    int ret = 0;
+    unsigned logn = 0;
+    int n = 0;
+    word32 pubSz = 0;
+    word32 keySz;
+    size_t arenaSz = 0;
+    byte* arena = NULL;
+    sword8* f = NULL;
+    word16* h = NULL;
+
+    if (falcon_level_params(key, &logn, &n, &pubSz) != 0) {
+        return BAD_FUNC_ARG;
+    }
+    keySz = (key->level == FALCON_LEVEL1) ? FALCON_LEVEL1_KEY_SIZE
+                                            : FALCON_LEVEL5_KEY_SIZE;
+
+    /* f | g | F, then h and the inversion scratch of falcon_compute_public. */
+    arenaSz = 3 * (size_t)n + 3 * (size_t)n * sizeof(word16);
+    arena = (byte*)XMALLOC(arenaSz, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    if (arena == NULL) {
+        ret = MEMORY_E;
+    }
+    if (ret == 0) {
+        f = (sword8*)arena;
+        h = (word16*)(arena + 3 * (size_t)n);
+        ret = falcon_privkey_decode(key->k, keySz, f, f + n, f + 2 * n, logn);
+    }
+    if ((ret == 0) && (falcon_compute_public(h, f, f + n, logn, h + n) == 0)) {
+        ret = BAD_FUNC_ARG;
+    }
+    if (ret == 0) {
+        key->p[0] = (byte)(FALCON_PUB_HEAD | logn);
+        if (falcon_modq_encode(key->p + 1, (size_t)(pubSz - 1), h,
+                logn) == 0) {
+            ret = BAD_FUNC_ARG;
+        }
+    }
+    if (ret == 0) {
+        key->pubKeySet = 1;
+    }
+
+    if (arena != NULL) {
+        ForceZero(arena, (word32)arenaSz);
+        XFREE(arena, key->heap, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    return ret;
+}
+#endif
+
 /* Sign the message using the falcon private key.
  *
  *  in          [in]      Message to sign.
@@ -10762,13 +10826,21 @@ int wc_falcon_make_key(falcon_key* key, WC_RNG* rng)
  *          or (software path) rng is NULL,
  *          BUFFER_E when outLen is less than the active level's signature size
  *          (FALCON_LEVEL1_SIG_SIZE or FALCON_LEVEL5_SIG_SIZE),
+ *          SIG_VERIFY_E with WOLFSSL_CHECK_SIG_FAULTS when the signature does
+ *          not verify,
  *          0 otherwise.
  */
+
 int wc_falcon_sign_msg(const byte* in, word32 inLen,
                               byte* out, word32 *outLen,
                               falcon_key* key, WC_RNG* rng)
 {
     int ret = 0;
+#if defined(WOLFSSL_CHECK_SIG_FAULTS) && !defined(WOLF_CRYPTO_CB_ONLY_FALCON) \
+    && !defined(WOLFSSL_FALCON_VERIFY_ONLY)
+    int res = 0;
+    int derived = 0;
+#endif
 
     /* sanity check on arguments */
     if (((in == NULL) && (inLen != 0)) || (out == NULL) || (outLen == NULL) ||
@@ -10815,10 +10887,33 @@ int wc_falcon_sign_msg(const byte* in, word32 inLen,
     if ((ret == 0) && (rng == NULL)) {
         ret = BAD_FUNC_ARG;
     }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+    /* The signature is verified before it is released. A derived public key
+     * is not kept: a private key imported later would be checked against
+     * it. */
+    if ((ret == 0) && (!key->pubKeySet)) {
+        ret = falcon_make_pub(key);
+        derived = (ret == 0);
+    }
+#endif
 
     if (ret == 0) {
         ret = falcon_native_sign_msg(in, inLen, out, outLen, key, rng);
     }
+#ifdef WOLFSSL_CHECK_SIG_FAULTS
+    if (ret == 0) {
+        ret = falcon_native_verify_msg(out, *outLen, in, inLen, &res, key);
+        if ((ret == 0) && (res != 1)) {
+            ret = SIG_VERIFY_E;
+        }
+        if (ret != 0) {
+            ForceZero(out, *outLen);
+        }
+    }
+    if (derived) {
+        key->pubKeySet = 0;
+    }
+#endif
 #endif
     return ret;
 }

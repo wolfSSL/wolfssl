@@ -864,6 +864,82 @@ int test_wc_slhdsa_sign_refused_save_clears_sig(void)
     return EXPECT_RESULT();
 }
 
+/* With WOLFSSL_CHECK_SIG_FAULTS, a signature made with a corrupted SK.seed
+ * does not verify and is cleared, through each signing entry point. */
+int test_wc_slhdsa_sign_fault_check(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_HAVE_SLHDSA) && !defined(WOLFSSL_SLHDSA_VERIFY_ONLY) && \
+    defined(WOLFSSL_CHECK_SIG_FAULTS) && \
+    !defined(WOLF_CRYPTO_CB_ONLY_SLHDSA) && defined(TEST_SLHDSA_DEFAULT_PARAM)
+    static const enum SlhDsaParam params[] = {
+        TEST_SLHDSA_DEFAULT_PARAM,
+    #if defined(WOLFSSL_SLHDSA_SHA2) && defined(WOLFSSL_SLHDSA_PARAM_SHA2_128F)
+        SLHDSA_SHA2_128F,
+    #endif
+    };
+    SlhDsaKey key;
+    WC_RNG rng;
+    byte msg[32];
+    byte* sig = NULL;
+    word32 sigLen;
+    word32 i;
+    int p;
+    int which;
+    int ret;
+
+    XMEMSET(&rng, 0, sizeof(rng));
+    XMEMSET(msg, 0x5a, sizeof(msg));
+    ExpectNotNull(sig = (byte*)XMALLOC(WC_SLHDSA_MAX_SIG_LEN, NULL,
+        DYNAMIC_TYPE_TMP_BUFFER));
+    ExpectIntEQ(wc_InitRng(&rng), 0);
+
+    for (p = 0; (p < (int)(sizeof(params) / sizeof(params[0]))) &&
+            EXPECT_SUCCESS(); p++) {
+        ExpectIntEQ(wc_SlhDsaKey_Init(&key, params[p], NULL, INVALID_DEVID),
+            0);
+        ExpectIntEQ(wc_SlhDsaKey_MakeKey(&key, &rng), 0);
+        sigLen = WC_SLHDSA_MAX_SIG_LEN;
+        ExpectIntEQ(wc_SlhDsaKey_Sign(&key, NULL, 0, msg, sizeof(msg), sig,
+            &sigLen, &rng), 0);
+        if (EXPECT_SUCCESS()) {
+            key.sk[0] ^= 0x01;
+        }
+
+        for (which = 0; (which < 3) && EXPECT_SUCCESS(); which++) {
+            XMEMSET(sig, 0xa5, WC_SLHDSA_MAX_SIG_LEN);
+            sigLen = WC_SLHDSA_MAX_SIG_LEN;
+            if (which == 0) {
+                ret = wc_SlhDsaKey_Sign(&key, NULL, 0, msg, sizeof(msg), sig,
+                    &sigLen, &rng);
+            }
+#ifndef NO_SHA256
+            else if (which == 1) {
+                ret = wc_SlhDsaKey_SignHash(&key, NULL, 0, msg, sizeof(msg),
+                    WC_HASH_TYPE_SHA256, sig, &sigLen, &rng);
+            }
+#endif
+            else {
+                ret = wc_SlhDsaKey_SignMsgDeterministic(&key, msg,
+                    sizeof(msg), sig, &sigLen);
+            }
+            ExpectIntEQ(ret, WC_NO_ERR_TRACE(SIG_VERIFY_E));
+            for (i = 0; i < (word32)wc_SlhDsaKey_SigSize(&key); i++) {
+                if (sig[i] != 0) {
+                    break;
+                }
+            }
+            ExpectIntEQ(i, wc_SlhDsaKey_SigSize(&key));
+        }
+        wc_SlhDsaKey_Free(&key);
+    }
+
+    DoExpectIntEQ(wc_FreeRng(&rng), 0);
+    XFREE(sig, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+    return EXPECT_RESULT();
+}
+
 /*
  * Test verification for SLH-DSA.
  */

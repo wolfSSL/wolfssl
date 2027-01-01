@@ -70,7 +70,9 @@
  * Security:
  * WOLFSSL_BLIND_PRIVATE_KEY: Blind private key during signing     default: off
  * WOLFSSL_CHECK_SIG_FAULTS: Verify signature after ECC signing    default: off
- *                            to detect fault injection attacks
+ *                            to detect fault injection attacks. ML-DSA,
+ *                            SLH-DSA and Falcon signatures are verified
+ *                            in wolfCrypt
  * WOLFSSL_CIPHER_TEXT_CHECK: Verify ciphertext integrity          default: off
  * WOLFSSL_TLS13_NULL_CIPHER_IN_DEFAULT: Include RFC 9150 suites   default: off
  *                            in the default cipher suite list (requires

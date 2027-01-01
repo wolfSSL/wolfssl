@@ -86,6 +86,7 @@ test_sha512_whitebox
 test_she_whitebox
 test_signature_whitebox
 test_slhdsa_hash_fault_whitebox
+test_slhdsa_sign_fault_whitebox
 test_slhdsa_whitebox
 test_sp_arm32_fault_whitebox
 test_sp_arm64_fault_whitebox
