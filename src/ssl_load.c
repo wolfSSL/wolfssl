@@ -445,8 +445,11 @@ static int ProcessBufferTryDecodeRsa(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
             ret = RSA_KEY_SIZE_E;
         }
          /* No static ECC key possible. */
-        if ((ssl != NULL) && (ssl->options.side == WOLFSSL_SERVER_END)) {
+        if ((ssl != NULL) && (ssl->options.side != WOLFSSL_CLIENT_END)) {
              ssl->options.haveStaticECC = 0;
+        }
+        else if ((ssl == NULL) && (ctx->method->side != WOLFSSL_CLIENT_END)) {
+             ctx->haveStaticECC = 0;
         }
     }
     /* Not an RSA key but check whether we know what it is. */
@@ -521,8 +524,12 @@ static int ProcessBufferTryDecodeRsa(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
                 ret = RSA_KEY_SIZE_E;
             }
             /* No static ECC key possible. */
-            if ((ssl != NULL) && (ssl->options.side == WOLFSSL_SERVER_END)) {
+            if ((ssl != NULL) && (ssl->options.side != WOLFSSL_CLIENT_END)) {
                  ssl->options.haveStaticECC = 0;
+            }
+            else if ((ssl == NULL) &&
+                     (ctx->method->side != WOLFSSL_CLIENT_END)) {
+                 ctx->haveStaticECC = 0;
             }
         }
         /* Not an RSA key but check whether we know what it is. */
@@ -1610,11 +1617,18 @@ static void wolfssl_set_have_from_key_oid(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
     #ifdef HAVE_ED448
         case ED448k:
     #endif
+            /* A server with an ECC key cannot sign ECDHE-RSA. */
             if (ssl != NULL) {
                 ssl->options.haveECC = 1;
+                if (ssl->options.side != WOLFSSL_CLIENT_END) {
+                    ssl->options.haveRSA = 0;
+                }
             }
             else {
                 ctx->haveECC = 1;
+                if (ctx->method->side != WOLFSSL_CLIENT_END) {
+                    ctx->haveRSA = 0;
+                }
             }
             break;
     #ifndef NO_RSA
@@ -1622,11 +1636,21 @@ static void wolfssl_set_have_from_key_oid(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         #ifdef WC_RSA_PSS
         case RSAPSSk:
         #endif
+            /* A server with an RSA key cannot sign ECDHE-ECDSA or use
+             * static ECDH. */
             if (ssl != NULL) {
                 ssl->options.haveRSA = 1;
+                if (ssl->options.side != WOLFSSL_CLIENT_END) {
+                    ssl->options.haveECC = 0;
+                    ssl->options.haveStaticECC = 0;
+                }
             }
             else {
                 ctx->haveRSA = 1;
+                if (ctx->method->side != WOLFSSL_CLIENT_END) {
+                    ctx->haveECC = 0;
+                    ctx->haveStaticECC = 0;
+                }
             }
             break;
     #endif
@@ -1702,6 +1726,13 @@ static void ProcessBufferCertSetHave(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         ssl->options.haveFalconSig = 0;
         ssl->options.haveMlDsaSig = 0;
         ssl->options.haveSlhDsaSig = 0;
+    }
+    else if ((ctx != NULL) && (ctx->method->side != WOLFSSL_CLIENT_END)) {
+        /* Reset signatures a server context had from a previous cert. */
+        ctx->haveECDSAsig = 0;
+        ctx->haveFalconSig = 0;
+        ctx->haveMlDsaSig = 0;
+        ctx->haveSlhDsaSig = 0;
     }
 
     /* Set which signature we have based on the type in the cert. */
@@ -1798,19 +1829,22 @@ static void ProcessBufferCertSetHave(WOLFSSL_CTX* ctx, WOLFSSL* ssl,
         ctx->pkCurveOID = cert->pkCurveOID;
     }
     #endif
-#ifndef WC_STRICT_SIG
     if ((ctx != NULL) || (ssl != NULL)) {
         wolfssl_set_have_from_key_oid(ctx, ssl, (int)cert->keyOID);
     }
-#else
-    /* Set whether ECC is available based on signature available. */
+#ifdef WC_STRICT_SIG
+    /* No ECC unless the certificate has an ECDSA signature. */
     if (ssl != NULL) {
-        ssl->options.haveECC = ssl->options.haveECDSAsig;
+        if (!ssl->options.haveECDSAsig) {
+            ssl->options.haveECC = 0;
+        }
     }
     else if (ctx) {
-        ctx->haveECC = ctx->haveECDSAsig;
+        if (!ctx->haveECDSAsig) {
+            ctx->haveECC = 0;
+        }
     }
-#endif /* !WC_STRICT_SIG */
+#endif /* WC_STRICT_SIG */
 #endif
 }
 
