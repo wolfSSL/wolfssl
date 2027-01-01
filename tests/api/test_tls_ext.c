@@ -2330,6 +2330,16 @@ int test_certificate_authorities_certificate_request(void) {
             "/C=US/ST=Montana/L=Bozeman/O=Sawtooth/OU=Consulting"
                 "/CN=www.wolfssl.com/emailAddress=facts@wolfssl.com"
         };
+        /* CN=svc and 2.5.4.97=AAA, an attribute the parser doesn't know. */
+        byte unknownAttr[] = {
+            0x30, 0x1C,
+            0x31, 0x0C, 0x30, 0x0A, 0x06, 0x03, 0x55, 0x04, 0x03,
+            0x0C, 0x03, 0x73, 0x76, 0x63,
+            0x31, 0x0C, 0x30, 0x0A, 0x06, 0x03, 0x55, 0x04, 0x61,
+            0x0C, 0x03, 0x41, 0x41, 0x41
+        };
+        unsigned char *unknownPtr = unknownAttr;
+        X509_NAME *unknownName = NULL;
 
         if (EXPECT_FAIL())
             break;
@@ -2389,6 +2399,13 @@ int test_certificate_authorities_certificate_request(void) {
             wolfSSL_X509_NAME_free(name);
             name = NULL;
         }
+        ExpectNotNull(unknownName = wolfSSL_d2i_X509_NAME(NULL, &unknownPtr,
+                    (long)sizeof(unknownAttr)));
+        ExpectIntEQ(3, wolfSSL_sk_X509_NAME_push(names1, unknownName));
+        if (EXPECT_FAIL()) {
+            wolfSSL_X509_NAME_free(unknownName);
+            unknownName = NULL;
+        }
         wolfSSL_sk_X509_NAME_free(names2);
         names2 = wolfSSL_load_client_CA_file(caCertFile);
         ExpectNotNull(names2);
@@ -2397,7 +2414,7 @@ int test_certificate_authorities_certificate_request(void) {
         wolfSSL_set0_CA_list(ssl_srv, names2);
         ExpectNotNull(names1 = wolfSSL_get_client_CA_list(ssl_srv));
         ExpectNotNull(names2 = wolfSSL_get0_CA_list(ssl_srv));
-        ExpectIntEQ(2, wolfSSL_sk_X509_NAME_num(names1));
+        ExpectIntEQ(3, wolfSSL_sk_X509_NAME_num(names1));
         ExpectIntEQ(1, wolfSSL_sk_X509_NAME_num(names2));
 
 #if !defined(NO_DH)
@@ -2412,14 +2429,18 @@ int test_certificate_authorities_certificate_request(void) {
 
         ExpectNotNull(cb_arg.names1);
         ExpectNotNull(cb_arg.names2);
-        ExpectIntEQ(2, wolfSSL_sk_X509_NAME_num(cb_arg.names1));
-        ExpectIntEQ(2, wolfSSL_sk_X509_NAME_num(cb_arg.names2));
+        ExpectIntEQ(3, wolfSSL_sk_X509_NAME_num(cb_arg.names1));
+        ExpectIntEQ(3, wolfSSL_sk_X509_NAME_num(cb_arg.names2));
 
         if (EXPECT_SUCCESS()) {
             ExpectStrEQ(wolfSSL_sk_X509_NAME_value(cb_arg.names1, 0)->name,
                     expected_names[0]);
             ExpectStrEQ(wolfSSL_sk_X509_NAME_value(cb_arg.names1, 1)->name,
                     expected_names[1]);
+            /* The whole name is compared, as when looking for the issuer. */
+            ExpectIntEQ(X509_NAME_cmp(
+                    wolfSSL_sk_X509_NAME_value(cb_arg.names1, 2),
+                    unknownName), 0);
         }
 
         wolfSSL_shutdown(ssl_cli);
@@ -2760,6 +2781,83 @@ int test_certificate_authorities_short_parse(void) {
 
     wolfSSL_free(ssl);
     wolfSSL_CTX_free(ctx);
+#endif
+    return EXPECT_RESULT();
+}
+
+/* An empty DN in a TLS 1.2 CertificateRequest is an empty string, not a name
+ * without one. TLS 1.3 rejects an empty DN. */
+int test_certificate_authorities_empty_dn(void) {
+    EXPECT_DECLS;
+#if !defined(NO_WOLFSSL_CLIENT) && !defined(NO_WOLFSSL_SERVER) && \
+    !defined(WOLFSSL_NO_CA_NAMES) && !defined(NO_CERTS) && \
+    !defined(NO_TLS) && defined(OPENSSL_EXTRA) && (defined(OPENSSL_ALL) || \
+    defined(WOLFSSL_NGINX) || defined(HAVE_LIGHTY)) && \
+    !defined(WOLFSSL_NO_TLS12) && defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES)
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX* ctx_c = NULL;
+    WOLFSSL_CTX* ctx_s = NULL;
+    WOLFSSL* ssl_c = NULL;
+    WOLFSSL* ssl_s = NULL;
+    WOLF_STACK_OF(X509_NAME)* caNames = NULL;
+    X509_NAME* name = NULL;
+    char line[8];
+    int i;
+    int pos = -1;
+    /* CN=svc and O=AAA: 32 bytes with the length of the DN, which is the
+     * size of eight empty DNs. */
+    const byte dn[] = {
+        0x00, 0x1E, 0x30, 0x1C,
+        0x31, 0x0C, 0x30, 0x0A, 0x06, 0x03, 0x55, 0x04, 0x03,
+        0x0C, 0x03, 0x73, 0x76, 0x63,
+        0x31, 0x0C, 0x30, 0x0A, 0x06, 0x03, 0x55, 0x04, 0x0A,
+        0x0C, 0x03, 0x41, 0x41, 0x41
+    };
+    const byte emptyEntry[] = { 0x00, 0x02, 0x30, 0x00 };
+    const unsigned char* p = dn + 2;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    XMEMSET(line, 'x', sizeof(line));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_set_verify(ssl_s, WOLFSSL_VERIFY_PEER, NULL);
+    ExpectNotNull(caNames = wolfSSL_sk_X509_NAME_new(NULL));
+    ExpectNotNull(name = wolfSSL_d2i_X509_NAME(NULL, (unsigned char**)&p,
+        (long)sizeof(dn) - 2));
+    ExpectIntEQ(wolfSSL_sk_X509_NAME_push(caNames, name), 1);
+    if (EXPECT_FAIL()) {
+        wolfSSL_X509_NAME_free(name);
+    }
+    wolfSSL_set_client_CA_list(ssl_s, caNames);
+
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntNE(wolfSSL_accept(ssl_s), WOLFSSL_SUCCESS);
+    /* Replace the DN in the server's CertificateRequest. */
+    for (i = 0; i + (int)sizeof(dn) <= test_ctx.c_len; i++) {
+        if (XMEMCMP(test_ctx.c_buff + i, dn, sizeof(dn)) == 0) {
+            pos = i;
+            break;
+        }
+    }
+    ExpectIntGE(pos, 0);
+    if (EXPECT_SUCCESS()) {
+        for (i = 0; i < (int)sizeof(dn); i += (int)sizeof(emptyEntry)) {
+            XMEMCPY(test_ctx.c_buff + pos + i, emptyEntry,
+                sizeof(emptyEntry));
+        }
+    }
+    ExpectIntNE(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+
+    ExpectNotNull(caNames = wolfSSL_get0_peer_CA_list(ssl_c));
+    ExpectIntEQ(wolfSSL_sk_X509_NAME_num(caNames), 8);
+    ExpectNotNull(wolfSSL_X509_NAME_oneline(
+        wolfSSL_sk_X509_NAME_value(caNames, 0), line, (int)sizeof(line)));
+    ExpectIntEQ(line[0], '\0');
+
+    wolfSSL_free(ssl_c);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_s);
 #endif
     return EXPECT_RESULT();
 }

@@ -2057,6 +2057,8 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
                 && !defined(WOLFCRYPT_ONLY)
          int        nid = WC_NID_undef;
          int        enc;
+         int        skip = 0;
+         word32     oidIdx;
     #endif /* OPENSSL_EXTRA */
 
         if (GetSet(input, &srcIdx, &dummy, maxIdx) < 0) {
@@ -2079,6 +2081,11 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
         #endif /* OPENSSL_EXTRA */
             return ret;
         }
+
+    #if (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) && \
+        !defined(WOLFCRYPT_ONLY)
+        oidIdx = srcIdx;
+    #endif /* OPENSSL_EXTRA */
 
         /* make sure there is room for joint */
         if ((srcIdx + sizeof(joint)) > (word32)maxIdx) {
@@ -2207,6 +2214,18 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
                 #endif /* OPENSSL_EXTRA */
             }
         #endif /* WOLFSSL_CERT_NAME_ALL */
+        #if defined(OPENSSL_EXTRA) && !defined(WOLFCRYPT_ONLY)
+            /* Not stored or in the full string but have a NID. */
+            else if (id == ASN_TITLE) {
+                nid = WC_NID_title;
+            }
+            else if (id == ASN_DESCRIPTION) {
+                nid = WC_NID_description;
+            }
+            else if (id == ASN_X500_UNIQUE_ID) {
+                nid = WC_NID_x500UniqueIdentifier;
+            }
+        #endif /* OPENSSL_EXTRA */
             else if (id == ASN_SUR_NAME) {
                 copy = WOLFSSL_SUR_NAME;
                 copyLen = sizeof(WOLFSSL_SUR_NAME) - 1;
@@ -2644,6 +2663,8 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
         }
         #if (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) && \
             !defined(WOLFCRYPT_ONLY)
+        /* Encoding isn't kept above for every attribute. */
+        b = input[oidIdx + (word32)oidSz];
         switch (b) {
             case CTC_UTF8:
                 enc = WOLFSSL_MBSTRING_UTF8;
@@ -2651,14 +2672,40 @@ static int GetCertName(DecodedCert* cert, char* full, byte* hash, int nameType,
             case CTC_PRINTABLE:
                 enc = WOLFSSL_V_ASN1_PRINTABLESTRING;
                 break;
+        #ifdef OPENSSL_EXTRA
+            case ASN_BIT_STRING:
+                /* Only for x500UniqueIdentifier and byte aligned, as the count
+                 * of unused bits isn't stored. */
+                if ((id != ASN_X500_UNIQUE_ID) || (strLen < 1) ||
+                        (input[srcIdx] != 0)) {
+                    WOLFSSL_MSG("BIT STRING RDN value not supported");
+                    wolfSSL_X509_NAME_free(dName);
+                    return ASN_PARSE_E;
+                }
+            #ifndef WOLFSSL_NO_ASN_STRICT
+                if (strLen == 1) {
+                    WOLFSSL_MSG("Empty BIT STRING RDN value");
+                    wolfSSL_X509_NAME_free(dName);
+                    return ASN_PARSE_E;
+                }
+            #endif
+                enc = WOLFSSL_V_ASN1_BIT_STRING;
+                skip = 1;
+                break;
+        #endif
             default:
                 WOLFSSL_MSG("Unknown encoding type, using UTF8 by default");
                 enc = WOLFSSL_MBSTRING_UTF8;
         }
 
-        if (nid != WC_NID_undef) {
-            if (X509NameAddDecodedEntry(dName, nid, enc, &input[srcIdx],
-                            strLen) != WOLFSSL_SUCCESS) {
+    #ifndef OPENSSL_EXTRA
+        /* The small X509 API doesn't keep attributes without a NID. */
+        if (nid != WC_NID_undef)
+    #endif
+        {
+            if (X509NameAddDecodedEntry(dName, nid, &input[oidIdx],
+                            (word32)oidSz, enc, &input[srcIdx + (word32)skip],
+                            strLen - skip) != WOLFSSL_SUCCESS) {
                 wolfSSL_X509_NAME_free(dName);
                 return ASN_PARSE_E;
             }
@@ -5891,7 +5938,8 @@ static int SetAltNames(byte *output, word32 outSz,
 #endif
 #if defined(WOLFSSL_CERT_GEN) || defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)
 static int EncodeName(EncodedName* name, const char* nameStr,
-                    byte nameTag, byte type, byte emailTag, CertName* cname)
+                    word32 nameSz, byte nameTag, byte type, byte emailTag,
+                    CertName* cname)
 {
     word32 idx = 0;
     /* bottom up */
@@ -5909,7 +5957,7 @@ static int EncodeName(EncodedName* name, const char* nameStr,
         return 0;
     }
 
-    thisLen = strLen = (word32)XSTRLEN(nameStr);
+    thisLen = strLen = nameSz;
 #ifdef WOLFSSL_CUSTOM_OID
     if (type == ASN_CUSTOM_NAME) {
         if (cname == NULL || cname->custom.oidSz == 0) {
@@ -6095,7 +6143,8 @@ int SetNameEx(byte* output, word32 outputSz, CertName* name, void* heap)
     for (i = 0; i < NAME_ENTRIES; i++) {
         const char* nameStr = GetOneCertName(name, i);
 
-        ret = EncodeName(&names[i], nameStr, (byte)GetNameType(name, i),
+        ret = EncodeName(&names[i], nameStr, GetOneCertNameLen(name, i),
+                          (byte)GetNameType(name, i),
                           GetCertNameId(i), ASN_IA5_STRING, name);
         if (ret < 0) {
             WC_FREE_VAR_EX(names, NULL, DYNAMIC_TYPE_TMP_BUFFER);
@@ -6108,6 +6157,7 @@ int SetNameEx(byte* output, word32 outputSz, CertName* name, void* heap)
     for (i = 0; i < CTC_MAX_ATTRIB; i++) {
         if (name->name[i].sz > 0) {
             ret = EncodeName(&addNames[i], name->name[i].value,
+                             (word32)name->name[i].sz,
                              (byte)name->name[i].type, (byte)name->name[i].id,
                         ASN_IA5_STRING, NULL);
             if (ret < 0) {

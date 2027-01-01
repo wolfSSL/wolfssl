@@ -8721,6 +8721,7 @@ WOLFSSL_LOCAL enum wc_HashType HashAlgoToType(int hashAlgo);
 #if (defined(OPENSSL_EXTRA) || defined(OPENSSL_EXTRA_X509_SMALL)) && \
     !defined(X509NameAddDecodedEntry)
     WOLFSSL_LOCAL int X509NameAddDecodedEntry(WOLFSSL_X509_NAME* name, int nid,
+                                              const byte* oid, word32 oidSz,
                                               int type, const byte* data,
                                               int dataSz);
 #endif

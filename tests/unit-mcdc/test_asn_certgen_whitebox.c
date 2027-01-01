@@ -331,30 +331,35 @@ static void wb_encode_name(void)
     longStr[sizeof(longStr) - 1] = '\0';
 
     /* name==NULL -> 1st operand true. */
-    ret = EncodeName(NULL, "test", CTC_UTF8, ASN_COMMON_NAME, ASN_UTF8STRING, NULL);
+    ret = EncodeName(NULL, "test", 4, CTC_UTF8, ASN_COMMON_NAME,
+            ASN_UTF8STRING, NULL);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), ":27894 1st operand true (name==NULL)");
 
     /* nameStr==NULL -> 2nd operand true (1st false). */
     XMEMSET(&name, 0, sizeof(name));
-    ret = EncodeName(&name, NULL, CTC_UTF8, ASN_COMMON_NAME, ASN_UTF8STRING, NULL);
+    ret = EncodeName(&name, NULL, 0, CTC_UTF8, ASN_COMMON_NAME,
+            ASN_UTF8STRING, NULL);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BAD_FUNC_ARG), ":27894 2nd operand true (nameStr==NULL)");
 
     /* Both valid, short string -> :27894 both false; :27983 false (fits). */
     XMEMSET(&name, 0, sizeof(name));
-    ret = EncodeName(&name, "Test", CTC_UTF8, ASN_COMMON_NAME, ASN_UTF8STRING, NULL);
+    ret = EncodeName(&name, "Test", 4, CTC_UTF8, ASN_COMMON_NAME,
+            ASN_UTF8STRING, NULL);
     WB_CHECK(ret > 0 && name.used == 1, ":27894 both false, :27983 false (fits)");
 
     /* Both valid, oversized string -> :27983 true (encoding exceeds
      * name->encoded[CTC_NAME_SIZE*2]). */
     XMEMSET(&name, 0, sizeof(name));
-    ret = EncodeName(&name, longStr, CTC_UTF8, ASN_COMMON_NAME, ASN_UTF8STRING, NULL);
+    ret = EncodeName(&name, longStr, (word32)sizeof(longStr) - 1, CTC_UTF8,
+            ASN_COMMON_NAME, ASN_UTF8STRING, NULL);
     WB_CHECK(ret == WC_NO_ERR_TRACE(BUFFER_E), ":27983 true (encoding too big for buffer)");
 
 #ifdef WOLFSSL_CUSTOM_OID
     WB_NOTE("EncodeName(): ASN_CUSTOM_NAME cname-or-oidSz==0 short-circuit [~27901]");
     /* type==ASN_CUSTOM_NAME, cname==NULL -> 1st operand true, early return 0. */
     XMEMSET(&name, 0, sizeof(name));
-    ret = EncodeName(&name, "unused", CTC_UTF8, ASN_CUSTOM_NAME, ASN_UTF8STRING, NULL);
+    ret = EncodeName(&name, "unused", 6, CTC_UTF8, ASN_CUSTOM_NAME,
+            ASN_UTF8STRING, NULL);
     WB_CHECK(ret == 0 && name.used == 0, ":27901 1st operand true (cname==NULL)");
 
     /* type==ASN_CUSTOM_NAME, cname!=NULL but custom.oidSz==0 -> 2nd operand
@@ -363,7 +368,7 @@ static void wb_encode_name(void)
         CertName cn;
         XMEMSET(&cn, 0, sizeof(cn));
         XMEMSET(&name, 0, sizeof(name));
-        ret = EncodeName(&name, "unused", CTC_UTF8, ASN_CUSTOM_NAME,
+        ret = EncodeName(&name, "unused", 6, CTC_UTF8, ASN_CUSTOM_NAME,
                 ASN_UTF8STRING, &cn);
         WB_CHECK(ret == 0 && name.used == 0,
                 ":27901 2nd operand true (custom.oidSz==0)");
@@ -386,8 +391,9 @@ static void wb_encode_name(void)
         cn.custom.enc   = CTC_UTF8;
 
         XMEMSET(&name, 0, sizeof(name));
-        ret = EncodeName(&name, (const char*)customVal, CTC_UTF8,
-                ASN_CUSTOM_NAME, ASN_UTF8STRING, &cn);
+        ret = EncodeName(&name, (const char*)customVal,
+                (word32)sizeof(customVal) - 1, CTC_UTF8, ASN_CUSTOM_NAME,
+                ASN_UTF8STRING, &cn);
         WB_CHECK(ret > 0 && name.used == 1,
                 ":27901 both operands false (custom OID present)");
     }

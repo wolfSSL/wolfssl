@@ -841,6 +841,8 @@ enum DN_Tags {
     ASN_STREET_ADDR   = 0x09,   /* street */
     ASN_ORG_NAME      = 0x0a,   /* O  */
     ASN_ORGUNIT_NAME  = 0x0b,   /* OU */
+    ASN_TITLE         = 0x0c,   /* title */
+    ASN_DESCRIPTION   = 0x0d,   /* description */
     ASN_BUS_CAT       = 0x0f,   /* businessCategory */
     ASN_POSTAL_CODE   = 0x11,   /* postalCode */
     ASN_USER_ID       = 0x12,   /* UserID */
@@ -2955,9 +2957,13 @@ WOLFSSL_ASN_API int wc_SetAltNamesFromList(Cert* cert, const DNS_entry* names);
 #endif
 
 WOLFSSL_LOCAL int wc_EncodeName(EncodedName* name, const char* nameStr,
-        char nameType, byte type);
+        word32 nameSz, char nameType, byte type);
 WOLFSSL_LOCAL int wc_EncodeNameCanonical(EncodedName* name, const char* nameStr,
-                                char nameType, byte type);
+                                word32 nameSz, char nameType, byte type);
+#ifdef OPENSSL_EXTRA
+WOLFSSL_LOCAL int wc_EncodeNameOid(EncodedName* name, const byte* oid,
+        word32 oidSz, byte tag, const byte* val, word32 valSz);
+#endif
 
 #if defined(HAVE_ECC) || !defined(NO_DSA)
     /* ASN sig helpers */

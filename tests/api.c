@@ -50686,6 +50686,7 @@ TEST_CASE testCases[] = {
     TEST_DECL(test_certificate_authorities_empty_client_hello),
     TEST_DECL(test_certificate_authorities_empty_cert_request),
     TEST_DECL(test_certificate_authorities_short_parse),
+    TEST_DECL_GROUP("tls", test_certificate_authorities_empty_dn),
     TEST_DECL(test_wolfSSL_UseCertificateAuthority_args),
     TEST_DECL(test_wolfSSL_UseCertificateAuthority_size_limits),
     TEST_DECL(test_wolfSSL_UseCertificateAuthority_counts),

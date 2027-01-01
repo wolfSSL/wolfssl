@@ -1229,7 +1229,9 @@
             extern void wolfSSL_X509_NAME_free(struct WOLFSSL_X509_NAME* name);
             extern struct WOLFSSL_X509_NAME* wolfSSL_X509_NAME_new_ex(void *heap);
             extern int X509NameAddDecodedEntry(struct WOLFSSL_X509_NAME* name,
-                                               int nid, int type,
+                                               int nid,
+                                               const unsigned char* oid,
+                                               unsigned int oidSz, int type,
                                                const unsigned char* data,
                                                int dataSz);
         #endif /* OPENSSL_EXTRA || OPENSSL_EXTRA_X509_SMALL */

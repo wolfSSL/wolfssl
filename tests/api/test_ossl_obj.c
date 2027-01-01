@@ -326,6 +326,54 @@ int test_wolfSSL_OBJ_txt2nid(void)
     return EXPECT_RESULT();
 }
 
+/* A name attribute's object has a NID however it was made. */
+int test_wolfSSL_OBJ_obj2nid_name_attr(void)
+{
+    EXPECT_DECLS;
+#if defined(OPENSSL_EXTRA) && !defined(NO_CERTS)
+    static const struct {
+        const char* oid;
+        byte der[5];
+        int nid;
+    } attr[] = {
+        { "2.5.4.3",  { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x03 }, NID_commonName },
+        { "2.5.4.10", { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x0A },
+          NID_organizationName },
+        { "2.5.4.12", { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x0C }, NID_title },
+        { "2.5.4.13", { ASN_OBJECT_ID, 3, 0x55, 0x04, 0x0D }, NID_description }
+    };
+    ASN1_OBJECT* obj = NULL;
+    ASN1_OBJECT* copy = NULL;
+    const unsigned char* p;
+    int i;
+
+    for (i = 0; i < (int)XELEM_CNT(attr); i++) {
+        ExpectNotNull(obj = OBJ_nid2obj(attr[i].nid));
+        ExpectIntEQ(OBJ_obj2nid(obj), attr[i].nid);
+        ExpectNotNull(copy = OBJ_dup(obj));
+        ExpectIntEQ(OBJ_obj2nid(copy), attr[i].nid);
+        ASN1_OBJECT_free(copy);
+        copy = NULL;
+        ASN1_OBJECT_free(obj);
+        obj = NULL;
+
+        p = attr[i].der;
+        ExpectNotNull(obj = d2i_ASN1_OBJECT(NULL, &p,
+            (long)sizeof(attr[i].der)));
+        ExpectIntEQ(OBJ_obj2nid(obj), attr[i].nid);
+        ASN1_OBJECT_free(obj);
+        obj = NULL;
+    #if defined(WOLFSSL_CERT_EXT) && defined(WOLFSSL_CERT_GEN)
+        ExpectNotNull(obj = OBJ_txt2obj(attr[i].oid, 1));
+        ExpectIntEQ(OBJ_obj2nid(obj), attr[i].nid);
+        ASN1_OBJECT_free(obj);
+        obj = NULL;
+    #endif
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
 int test_wolfSSL_OBJ_txt2obj(void)
 {
     EXPECT_DECLS;
