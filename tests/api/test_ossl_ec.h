@@ -27,6 +27,7 @@
 #if defined(HAVE_ECC) && !defined(OPENSSL_NO_PK)
 
 int test_wolfSSL_EC_GROUP(void);
+int test_wolfSSL_EC_explicit_curve_cmp(void);
 int test_wolfSSL_PEM_read_bio_ECPKParameters(void);
 int test_wolfSSL_i2d_ECPKParameters(void);
 int test_wolfSSL_EC_POINT(void);
@@ -56,6 +57,7 @@ int test_EC_POINT_oom(void);
 
 #define TEST_OSSL_EC_DECLS                                                  \
     TEST_DECL_GROUP("ossl_ec", test_wolfSSL_EC_GROUP),                      \
+    TEST_DECL_GROUP("ossl_ec", test_wolfSSL_EC_explicit_curve_cmp),         \
     TEST_DECL_GROUP("ossl_ec", test_wolfSSL_PEM_read_bio_ECPKParameters),   \
     TEST_DECL_GROUP("ossl_ec", test_wolfSSL_i2d_ECPKParameters),            \
     TEST_DECL_GROUP("ossl_ec", test_wolfSSL_EC_POINT),                      \
