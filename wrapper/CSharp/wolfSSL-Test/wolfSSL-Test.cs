@@ -424,6 +424,41 @@ public class wolfSSL_Test_CSharp
         return failures + serverErr;
     }
 
+#if !WindowsCE
+    /* WindowsCE only provides the string overload of get_ciphers */
+    private static int CheckGetCiphers(StringBuilder list, int sz,
+        bool expectSuccess, string name)
+    {
+        int ret = wolfssl.get_ciphers(list, sz);
+        if ((ret == wolfssl.SUCCESS) != expectSuccess ||
+            (expectSuccess && list.Length == 0))
+        {
+            Console.Error.WriteLine(name + ": unexpected return " + ret);
+            return 1;
+        }
+        return 0;
+    }
+
+    private static int RunGetCiphersTests()
+    {
+        int failures = 0;
+
+        failures += CheckGetCiphers(new StringBuilder(4096), 4096, true,
+            "get_ciphers valid");
+        failures += CheckGetCiphers(new StringBuilder(1), 4096, false,
+            "get_ciphers size above capacity");
+        failures += CheckGetCiphers(new StringBuilder(16), 17, false,
+            "get_ciphers size one above capacity");
+        failures += CheckGetCiphers(new StringBuilder(16), 16, false,
+            "get_ciphers list too small for ciphers");
+        failures += CheckGetCiphers(new StringBuilder(1), -1, false,
+            "get_ciphers negative size");
+        failures += CheckGetCiphers(null, 1, false, "get_ciphers null list");
+
+        return failures;
+    }
+#endif
+
     public static int Main(string[] args)
     {
         try
@@ -431,6 +466,9 @@ public class wolfSSL_Test_CSharp
             bool serverStopped;
             wolfssl.Init();
             int failures = RunLoopbackReadWriteTests(out serverStopped);
+#if !WindowsCE
+            failures += RunGetCiphersTests();
+#endif
             if (serverStopped)
                 wolfssl.Cleanup();
 

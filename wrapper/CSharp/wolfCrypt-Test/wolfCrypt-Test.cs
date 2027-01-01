@@ -1381,6 +1381,208 @@ public class wolfCrypt_Test_CSharp
         }
     } /* END hpke_test */
 
+    private static void check(bool ok, string what)
+    {
+        if (!ok)
+        {
+            throw new Exception(what + " failed");
+        }
+    }
+
+    private static void ecies_own_salt_test()
+    {
+        IntPtr rng = IntPtr.Zero;
+        IntPtr ctx = IntPtr.Zero;
+
+        Console.WriteLine("\nStarting ECIES own salt test...");
+
+        try
+        {
+            rng = wolfcrypt.RandomNew();
+            check(rng != IntPtr.Zero, "RandomNew");
+            ctx = wolfcrypt.EciesNewCtx((int)wolfcrypt.ecFlags.REQ_RESP_CLIENT,
+                rng, IntPtr.Zero);
+            check(ctx != IntPtr.Zero, "EciesNewCtx");
+
+            /* Salt belongs to ctx: ctx must still be valid and freeable */
+            byte[] salt = wolfcrypt.EciesGetOwnSalt(ctx);
+            check(salt != null &&
+                salt.Length == (int)wolfcrypt.ecKeySize.EXCHANGE_SALT_SZ,
+                "EciesGetOwnSalt");
+            check(wolfcrypt.EciesCtxReset(ctx, rng) == 0, "EciesCtxReset");
+            check(wolfcrypt.EciesGetOwnSalt(ctx) != null,
+                "EciesGetOwnSalt after reset");
+        }
+        finally
+        {
+            if (ctx != IntPtr.Zero) wolfcrypt.EciesFreeCtx(ctx);
+            if (rng != IntPtr.Zero) wolfcrypt.RandomFree(rng);
+        }
+        Console.WriteLine("ECIES own salt test passed.");
+    } /* END ecies_own_salt_test */
+
+    private static void ed25519_init_test()
+    {
+        Console.WriteLine("\nStarting ED25519 init key test...");
+
+        for (int i = 0; i < 100; i++)
+        {
+            IntPtr key;
+            int ret = wolfcrypt.Ed25519InitKey(out key);
+            check(ret == 0 && key != IntPtr.Zero, "Ed25519InitKey");
+            wolfcrypt.Ed25519FreeKey(key);
+        }
+        Console.WriteLine("ED25519 init key test passed.");
+    } /* END ed25519_init_test */
+
+    private static void curve25519_raw_test()
+    {
+        IntPtr keyA = IntPtr.Zero;
+        IntPtr keyB = IntPtr.Zero;
+        IntPtr privA = IntPtr.Zero;
+        IntPtr pubB = IntPtr.Zero;
+        IntPtr derA = IntPtr.Zero;
+        IntPtr edKey = IntPtr.Zero;
+        byte[] rawPriv, rawPub, der;
+        byte[] expected = new byte[wolfcrypt.CURVE25519_KEYSIZE];
+        byte[] secret = new byte[wolfcrypt.CURVE25519_KEYSIZE];
+
+        Console.WriteLine("\nStarting Curve25519 raw import/export test...");
+
+        try
+        {
+            keyA = wolfcrypt.Curve25519MakeKey(IntPtr.Zero,
+                wolfcrypt.INVALID_DEVID);
+            keyB = wolfcrypt.Curve25519MakeKey(IntPtr.Zero,
+                wolfcrypt.INVALID_DEVID);
+            check(keyA != IntPtr.Zero && keyB != IntPtr.Zero,
+                "Curve25519MakeKey");
+            check(wolfcrypt.Curve25519SharedSecret(keyA, keyB, expected) == 0,
+                "Curve25519SharedSecret");
+
+            /* Private export must return the private key, not the public */
+            wolfcrypt.Curve25519ExportKeyRaw(keyA, out rawPriv, out rawPub);
+            check(wolfcrypt.Curve25519ExportPrivateKey(keyA)
+                .SequenceEqual(rawPriv), "Curve25519ExportPrivateKey");
+            check(wolfcrypt.Curve25519ExportPublicKey(keyA)
+                .SequenceEqual(rawPub), "Curve25519ExportPublicKey");
+
+            /* Raw imports must give the same shared secret as the originals */
+            privA = wolfcrypt.Curve25519ImportPrivateKey(rawPriv);
+            check(privA != IntPtr.Zero, "Curve25519ImportPrivateKey");
+            rawPub = wolfcrypt.Curve25519ExportPublicKey(keyB);
+            pubB = wolfcrypt.Curve25519ImportPublicKey(rawPub);
+            check(pubB != IntPtr.Zero, "Curve25519ImportPublicKey");
+            check(wolfcrypt.Curve25519ExportPublicKey(pubB)
+                .SequenceEqual(rawPub), "Raw public key round trip");
+            check(wolfcrypt.Curve25519SharedSecret(privA, pubB, secret) == 0 &&
+                secret.SequenceEqual(expected),
+                "Shared secret with raw imported keys");
+
+            /* DER private key round trip */
+            check(wolfcrypt.Curve25519ExportPrivateKeyToDer(keyA, out der) >= 0,
+                "Curve25519ExportPrivateKeyToDer");
+            derA = wolfcrypt.Curve25519PrivateKeyDecode(der);
+            check(derA != IntPtr.Zero, "Curve25519PrivateKeyDecode");
+            Array.Clear(secret, 0, secret.Length);
+            check(wolfcrypt.Curve25519SharedSecret(derA, pubB, secret) == 0 &&
+                secret.SequenceEqual(expected),
+                "Shared secret with DER decoded key");
+
+            /* An Ed25519 key is not a Curve25519 key */
+            edKey = wolfcrypt.Ed25519MakeKey(IntPtr.Zero,
+                wolfcrypt.INVALID_DEVID);
+            check(edKey != IntPtr.Zero, "Ed25519MakeKey");
+            check(wolfcrypt.Ed25519ExportKeyToDer(edKey, out der) >= 0,
+                "Ed25519ExportKeyToDer");
+            check(wolfcrypt.Curve25519PrivateKeyDecode(der) == IntPtr.Zero,
+                "Reject Ed25519 DER as Curve25519");
+
+            /* Bad lengths */
+            int[] badSizes = { 0, 31, 33 };
+            foreach (int sz in badSizes)
+            {
+                check(wolfcrypt.Curve25519ImportPrivateKey(new byte[sz]) ==
+                    IntPtr.Zero, "Reject private key length " + sz);
+                check(wolfcrypt.Curve25519ImportPublicKey(new byte[sz]) ==
+                    IntPtr.Zero, "Reject public key length " + sz);
+            }
+            check(wolfcrypt.Curve25519ImportPrivateKey(null) == IntPtr.Zero,
+                "Reject null private key");
+            check(wolfcrypt.Curve25519ImportPublicKey(null) == IntPtr.Zero,
+                "Reject null public key");
+        }
+        finally
+        {
+            if (keyA != IntPtr.Zero) wolfcrypt.Curve25519FreeKey(keyA);
+            if (keyB != IntPtr.Zero) wolfcrypt.Curve25519FreeKey(keyB);
+            if (privA != IntPtr.Zero) wolfcrypt.Curve25519FreeKey(privA);
+            if (pubB != IntPtr.Zero) wolfcrypt.Curve25519FreeKey(pubB);
+            if (derA != IntPtr.Zero) wolfcrypt.Curve25519FreeKey(derA);
+            if (edKey != IntPtr.Zero) wolfcrypt.Ed25519FreeKey(edKey);
+        }
+        Console.WriteLine("Curve25519 raw import/export test passed.");
+    } /* END curve25519_raw_test */
+
+    private static void aes_gcm_bounds_test()
+    {
+        IntPtr aes = IntPtr.Zero;
+        byte[] iv = new byte[12];
+        byte[] tag = new byte[16];
+        byte[] plain = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
+        byte[] cipher = new byte[32];
+        byte[] output = new byte[32];
+        byte[] big;
+
+        Console.WriteLine("\nStarting AES-GCM bounds test...");
+
+        try
+        {
+            aes = wolfcrypt.AesNew(IntPtr.Zero, wolfcrypt.INVALID_DEVID);
+            check(aes != IntPtr.Zero, "AesNew");
+            check(wolfcrypt.AesGcmSetKey(aes, new byte[32]) == 0,
+                "AesGcmSetKey");
+
+            /* Overloads without additional authentication data */
+            check(wolfcrypt.AesGcmEncrypt(aes, iv, plain, cipher, tag) == 0,
+                "AesGcmEncrypt without AAD");
+            check(wolfcrypt.AesGcmDecrypt(aes, iv, cipher, output, tag) == 0 &&
+                output.SequenceEqual(plain), "AesGcmDecrypt without AAD");
+
+            /* Output shorter than input */
+            int[] shortSizes = { 0, 1, 31 };
+            foreach (int sz in shortSizes)
+            {
+                check(wolfcrypt.AesGcmEncrypt(aes, iv, plain, new byte[sz],
+                    new byte[16], null) == wolfcrypt.BUFFER_E,
+                    "Reject encrypt output length " + sz);
+                check(wolfcrypt.AesGcmDecrypt(aes, iv, cipher, new byte[sz],
+                    tag, null) == wolfcrypt.BUFFER_E,
+                    "Reject decrypt output length " + sz);
+            }
+
+            /* Output longer than input: bytes past the data are untouched */
+            big = Enumerable.Repeat((byte)0xA5, 256).ToArray();
+            check(wolfcrypt.AesGcmEncrypt(aes, iv, plain, big, tag, null) == 0 &&
+                big.Take(32).SequenceEqual(cipher) &&
+                big.Skip(32).All(b => b == 0xA5), "Oversized encrypt output");
+            big = Enumerable.Repeat((byte)0xA5, 256).ToArray();
+            check(wolfcrypt.AesGcmDecrypt(aes, iv, cipher, big, tag, null) == 0 &&
+                big.Take(32).SequenceEqual(plain) &&
+                big.Skip(32).All(b => b == 0xA5), "Oversized decrypt output");
+
+            check(wolfcrypt.AesGcmEncrypt(aes, iv, plain, null, tag, null) ==
+                wolfcrypt.BAD_FUNC_ARG, "Reject null encrypt output");
+            check(wolfcrypt.AesGcmDecrypt(aes, iv, null, output, tag, null) ==
+                wolfcrypt.BAD_FUNC_ARG, "Reject null decrypt input");
+        }
+        finally
+        {
+            if (aes != IntPtr.Zero) wolfcrypt.AesGcmFree(aes);
+        }
+        Console.WriteLine("AES-GCM bounds test passed.");
+    } /* END aes_gcm_bounds_test */
+
     public static void standard_log(int lvl, StringBuilder msg)
     {
         Console.WriteLine(msg);
@@ -1410,6 +1612,7 @@ public class wolfCrypt_Test_CSharp
             ecies_test(32); /* ECIES test (32 byte key size) */
             ecies_test(48); /* ECIES test (48 byte key size) */
             ecies_test(66); /* ECIES test (66 byte key size) */
+            ecies_own_salt_test(); /* ECIES own salt ownership test */
 
             Console.WriteLine("\nStarting ECDHE tests");
 
@@ -1426,10 +1629,12 @@ public class wolfCrypt_Test_CSharp
             Console.WriteLine("\nStarting ED25519 test");
 
             ed25519_test(); /* ED25519 test */
+            ed25519_init_test(); /* ED25519 init key test */
 
             Console.WriteLine("\nStarting curve25519 test");
 
             curve25519_test(); /* curve25519 shared secret test */
+            curve25519_raw_test(); /* curve25519 raw/DER import and export test */
 
             Console.WriteLine("\nStarting ML-KEM test");
 
@@ -1446,6 +1651,7 @@ public class wolfCrypt_Test_CSharp
             Console.WriteLine("\nStarting AES-GCM test");
 
             aes_gcm_test(); /* AES_GCM test */
+            aes_gcm_bounds_test(); /* AES_GCM output bounds test */
 
             Console.WriteLine("\nStarting HASH tests");
 
