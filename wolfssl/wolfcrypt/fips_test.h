@@ -173,10 +173,10 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
  * provenance or exposure cause at the service that establishes it,
  * WC_FIPS_KEY_TAINT_CLEAR() retires the mark at re-genesis by an approved
  * method, and WC_FIPS_KEY_TAINT_RESULT() carries the non-approved
- * indication on an SSP-bearing service's success.  Services whose own
- * approval status does not depend on the SSP (verification, public-key
- * export) do not consult the mark, and nothing refuses: the mark is
- * indication, never custody.
+ * indication on the success of every service that uses a marked key,
+ * verification and public-key export included (the v7.x service layer's
+ * census).  The mark is indication, not custody: only the certifiable DER
+ * exports refuse (WC_FIPS_KEY_EXPORT_REFUSED()).
  *
  * All-macro by necessity: fips.h includes this header before it defines
  * WC_FIPS_NOT_APPROVED, so the indication can only be named textually, at
