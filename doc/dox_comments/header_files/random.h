@@ -1280,6 +1280,8 @@ int wc_RNG_HealthTest_CTR_ex(word32 keySz, int predResistance,
     are unaffected; see wc_RNG_SetFlags() for the runtime form).
     WC_RNG_INIT_FLAG_TEST_USER_SEED qualifies caller-supplied seed material
     only (see wc_InitRngNonce_UserSeed()); here, with none, it is refused.
+    WC_RNG_INIT_FLAG_KAT_SEED is reserved for the library's own known-answer
+    tests; every public initializer refuses it with BAD_FUNC_ARG.
 
     Three flags fix the DRBG flavor for this instance:
     WC_RNG_INIT_FLAG_DRBG_SHA512 selects the SHA-512 DRBG
