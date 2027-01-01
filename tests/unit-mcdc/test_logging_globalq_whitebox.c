@@ -354,6 +354,19 @@ int main(void)
 
 #if defined(WOLFSSL_HAVE_ERROR_QUEUE) && !defined(ERROR_QUEUE_PER_THREAD)
     (void)wc_LoggingCleanup();
+
+#ifdef WOLFSSL_MUTEX_INITIALIZER
+    /* With a static mutex initializer the queue is usable before
+     * wc_LoggingInit(), so an error queued before init must survive it:
+     * wc_LoggingInit() must not reset the queue state. */
+    WB_CHECK(wc_AddErrorNode(WC_KEY_SIZE_E, 100, (char*)"pre-init",
+                             (char*)"f1") == 0, "AddErrorNode before init");
+    WB_CHECK(wc_LoggingInit() == 0, "wc_LoggingInit after pre-init node");
+    WB_CHECK(wc_errors_count == 1,
+            "wc_LoggingInit keeps an error queued before init");
+    (void)wc_LoggingCleanup();
+    WB_NOTE("wc_LoggingInit does not drop a pre-init error node");
+#endif
 #endif
 
     printf("done (%s)\n", wb_fail ? "with failures" : "ok");
