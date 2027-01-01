@@ -160,6 +160,9 @@ typedef WOLFSSL_STACK      EXTENDED_KEY_USAGE;
 
 typedef WOLFSSL_BIO            BIO;
 typedef WOLFSSL_BIO_METHOD     BIO_METHOD;
+#ifdef WOLFSSL_HAVE_BIO_ADDR
+typedef union WOLFSSL_BIO_ADDR BIO_ADDR;
+#endif
 typedef WOLFSSL_CIPHER         SSL_CIPHER;
 typedef WOLFSSL_X509_LOOKUP    X509_LOOKUP;
 typedef WOLFSSL_X509_LOOKUP_METHOD X509_LOOKUP_METHOD;
@@ -987,6 +990,13 @@ wolfSSL_X509_STORE_set_verify_cb((WOLFSSL_X509_STORE *)(s), (WOLFSSL_X509_STORE_
 #define BIO_f_ssl                       wolfSSL_BIO_f_ssl
 #define BIO_new_socket                  wolfSSL_BIO_new_socket
 #define BIO_new_dgram                   wolfSSL_BIO_new_dgram
+#if defined(OPENSSL_EXTRA) && defined(WOLFSSL_HAVE_BIO_ADDR) && \
+    !defined(NO_BIO)
+#define BIO_dgram_get_peer              wolfSSL_BIO_dgram_get_peer
+#define BIO_ADDR_new                    wolfSSL_BIO_ADDR_new
+#define BIO_ADDR_free                   wolfSSL_BIO_ADDR_free
+#define BIO_ADDR_clear                  wolfSSL_BIO_ADDR_clear
+#endif
 #define BIO_new_connect                 wolfSSL_BIO_new_connect
 #define BIO_new_accept                  wolfSSL_BIO_new_accept
 #define BIO_set_conn_port               wolfSSL_BIO_set_conn_port

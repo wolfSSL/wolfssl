@@ -28590,6 +28590,9 @@ static int GetInputData_ex(WOLFSSL *ssl, word32 size, word32 readAhead)
     int usedLength;
     int dtlsExtra = 0;
     int extra = 0;
+#if defined(WOLFSSL_DTLS) && defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+    int emptyReads = 0;
+#endif
 #ifndef WOLFSSL_TLS_READ_AHEAD
     (void)readAhead;
 #endif
@@ -28688,6 +28691,19 @@ static int GetInputData_ex(WOLFSSL *ssl, word32 size, word32 readAhead)
         }
 
         if ((word32)in < size) {
+#if defined(WOLFSSL_DTLS) && defined(OPENSSL_EXTRA) && !defined(NO_BIO)
+            /* A BIO callback can answer 0 without reading: stop then. */
+            if ((in == 0) && IsDtlsNotSctpMode(ssl) &&
+                    ((ssl->CBIORecv == SslBioReceive) ||
+                     (ssl->CBIORecv == wolfSSL_BioReceive)) &&
+                    (++emptyReads >= WOLFSSL_MAX_EMPTY_RECORDS)) {
+#ifdef WOLFSSL_DTLS_DROP_STATS
+                if (!RecordsCanSpanReads(ssl))
+                    ssl->replayDropCount++;
+#endif /* WOLFSSL_DTLS_DROP_STATS */
+                return WC_NO_ERR_TRACE(WANT_READ);
+            }
+#endif
             if (!RecordsCanSpanReads(ssl)) {
                 WOLFSSL_MSG("DTLS: Received partial record, ignoring");
 #ifdef WOLFSSL_DTLS_DROP_STATS

@@ -261,6 +261,23 @@ static int wolfSSL_BIO_MD_read(WOLFSSL_BIO* bio, void* buf, int sz)
 #endif /* !WOLFCRYPT_ONLY */
 
 
+#if defined(WOLFSSL_HAVE_BIO_ADDR) && defined(WOLFSSL_DTLS) && \
+    defined(USE_WOLFSSL_IO)
+/* Read a datagram on an unconnected datagram BIO. As in OpenSSL, only a
+ * datagram that arrives makes its sender the peer. */
+static int wolfssl_bio_dgram_recvfrom(WOLFSSL_BIO* bio, char* buf, int len)
+{
+    WOLFSSL_BIO_ADDR from;
+    int ret;
+
+    wolfSSL_BIO_ADDR_clear(&from);
+    ret = wolfIO_RecvFrom(bio->num.fd, &from, buf, len, 0);
+    if (ret >= 0)
+        XMEMCPY(&bio->peer_addr, &from, sizeof(from));
+    return ret;
+}
+#endif
+
 /* Used to read data from a WOLFSSL_BIO structure
  *
  * bio  structure to read data from
@@ -385,9 +402,7 @@ int wolfSSL_BIO_read(WOLFSSL_BIO* bio, void* buf, int len)
                 if (bio->connected)
                     ret = wolfIO_Recv(bio->num.fd, (char*)buf, len, 0);
                 else {
-                    wolfSSL_BIO_ADDR_clear(&bio->peer_addr);
-                    ret = wolfIO_RecvFrom(bio->num.fd, &bio->peer_addr,
-                                          (char*)buf, len, 0);
+                    ret = wolfssl_bio_dgram_recvfrom(bio, (char*)buf, len);
                 }
                 if (ret == WC_NO_ERR_TRACE(WOLFSSL_CBIO_ERR_WANT_READ)) {
                     bio->flags |= WOLFSSL_BIO_FLAG_RETRY;
@@ -888,27 +903,11 @@ exit_chain:
 }
 
 
-/* Wrapper for other BIO type functions, expected to grow as OpenSSL compatibility
- * layer grows.
- *
- * return info. specific to the cmd that is passed in.
- */
 #if defined(OPENSSL_ALL) || defined(OPENSSL_EXTRA)
-long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
+/* Controls that work on every BIO type */
+static long wolfssl_bio_ctrl_common(WOLFSSL_BIO* bio, int cmd, void* parg)
 {
     long ret;
-
-    (void)larg; /* not currently used */
-
-    WOLFSSL_ENTER("wolfSSL_BIO_ctrl");
-
-    if (bio == NULL) {
-        return WOLFSSL_FAILURE;
-    }
-
-    if (bio->method && bio->method->ctrlCb) {
-        return bio->method->ctrlCb(bio, cmd, larg, parg);
-    }
 
     switch(cmd) {
         case WOLFSSL_BIO_CTRL_PENDING:
@@ -924,12 +923,25 @@ long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
         case WOLFSSL_BIO_CTRL_RESET:
             ret = (long)wolfSSL_BIO_reset(bio);
             break;
+        default:
+            WOLFSSL_MSG("CMD not yet implemented");
+            ret = WOLFSSL_FAILURE;
+            break;
+    }
+    return ret;
+}
 
 #ifdef WOLFSSL_HAVE_BIO_ADDR
+/* Controls of a datagram BIO */
+static long wolfssl_bio_ctrl_dgram(WOLFSSL_BIO* bio, int cmd, long larg,
+    void* parg)
+{
+    long ret;
+    socklen_t addr_size;
+
+    switch(cmd) {
         case WOLFSSL_BIO_CTRL_DGRAM_CONNECT:
         case WOLFSSL_BIO_CTRL_DGRAM_SET_PEER:
-        {
-            socklen_t addr_size;
             if (parg == NULL) {
                 ret = WOLFSSL_FAILURE;
                 break;
@@ -942,7 +954,6 @@ long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
             XMEMCPY(&bio->peer_addr, parg, addr_size);
             ret = WOLFSSL_SUCCESS;
             break;
-        }
 
         case WOLFSSL_BIO_CTRL_DGRAM_SET_CONNECTED:
             if (parg == NULL) {
@@ -950,7 +961,7 @@ long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
                 bio->connected = 0;
             }
             else {
-                socklen_t addr_size = wolfSSL_BIO_ADDR_size((WOLFSSL_BIO_ADDR *)parg);
+                addr_size = wolfSSL_BIO_ADDR_size((WOLFSSL_BIO_ADDR *)parg);
                 if (addr_size == 0) {
                     ret = WOLFSSL_FAILURE;
                     break;
@@ -961,16 +972,140 @@ long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
             ret = WOLFSSL_SUCCESS;
             break;
 
+        case WOLFSSL_BIO_CTRL_DGRAM_GET_PEER:
+            /* As in OpenSSL, copy at most larg bytes unless larg is 0, and
+             * return how many. */
+            if ((parg == NULL) || (larg < 0)) {
+                ret = 0;
+                break;
+            }
+            addr_size = wolfSSL_BIO_ADDR_size(&bio->peer_addr);
+            if ((larg > 0) && (larg < (long)addr_size)) {
+                addr_size = (socklen_t)larg;
+            }
+            XMEMCPY(parg, &bio->peer_addr, addr_size);
+            ret = (long)addr_size;
+            break;
+
         case WOLFSSL_BIO_CTRL_DGRAM_QUERY_MTU:
             ret = 0; /* not implemented */
             break;
 
+        default:
+            ret = wolfssl_bio_ctrl_common(bio, cmd, parg);
+            break;
+    }
+    return ret;
+}
 #endif /* WOLFSSL_HAVE_BIO_ADDR */
 
-        default:
-            WOLFSSL_MSG("CMD not yet implemented");
-            ret = WOLFSSL_FAILURE;
+#ifndef WOLFCRYPT_ONLY
+/* Controls of an SSL BIO, answered in ret. As in OpenSSL, what it does not
+ * handle goes to the BIO its SSL reads from, which is returned, not to
+ * bio->next: an application can replace that BIO without updating bio->next. */
+static WOLFSSL_BIO* wolfssl_bio_ctrl_ssl(WOLFSSL_BIO* bio, int cmd, void* parg,
+    long* ret)
+{
+    WOLFSSL* ssl = bio->ptr.ssl;
+    WOLFSSL_BIO* next = NULL;
+
+    switch(cmd) {
+        case WOLFSSL_BIO_CTRL_PENDING:
+        case WOLFSSL_BIO_CTRL_WPENDING:
+        case WOLFSSL_BIO_CTRL_INFO:
+        case WOLFSSL_BIO_CTRL_FLUSH:
+        case WOLFSSL_BIO_CTRL_RESET:
+            *ret = wolfssl_bio_ctrl_common(bio, cmd, parg);
             break;
+
+        case WOLFSSL_BIO_CTRL_POP:
+            /* parg is the BIO being popped. When it is this one, its SSL lets
+             * go of the BIO behind it, which it does not own. */
+            if ((parg == (void*)bio) && (ssl != NULL)) {
+                if (ssl->biord == bio->next)
+                    ssl->biord = NULL;
+                if (ssl->biowr == bio->next)
+                    ssl->biowr = NULL;
+            }
+            *ret = WOLFSSL_SUCCESS;
+            break;
+
+        case WOLFSSL_BIO_CTRL_PUSH:
+            /* As in OpenSSL, a push stops at the SSL BIO. */
+            *ret = WOLFSSL_SUCCESS;
+            break;
+
+        default:
+            if (ssl != NULL)
+                next = ssl->biord;
+            break;
+    }
+    return next;
+}
+#endif /* !WOLFCRYPT_ONLY */
+
+/* Controls of a digest, base64 or buffer BIO, answered in ret. As in OpenSSL,
+ * what it does not handle goes to the next BIO, which is returned. */
+static WOLFSSL_BIO* wolfssl_bio_ctrl_filter(WOLFSSL_BIO* bio, int cmd,
+    void* parg, long* ret)
+{
+    WOLFSSL_BIO* next = NULL;
+
+    switch(cmd) {
+        case WOLFSSL_BIO_CTRL_PENDING:
+        case WOLFSSL_BIO_CTRL_WPENDING:
+        case WOLFSSL_BIO_CTRL_INFO:
+        case WOLFSSL_BIO_CTRL_FLUSH:
+        case WOLFSSL_BIO_CTRL_RESET:
+            *ret = wolfssl_bio_ctrl_common(bio, cmd, parg);
+            break;
+
+        default:
+            next = bio->next;
+            break;
+    }
+    return next;
+}
+
+/* Hand a control to the BIO's own handler: the application's for a custom
+ * method, else that of the BIO's type. A handler that does not answer names
+ * the BIO to ask next.
+ *
+ * return info. specific to the cmd that is passed in.
+ */
+long wolfSSL_BIO_ctrl(WOLFSSL_BIO *bio, int cmd, long larg, void *parg)
+{
+    long ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
+
+    WOLFSSL_ENTER("wolfSSL_BIO_ctrl");
+
+    while (bio != NULL) {
+        if (bio->method && bio->method->ctrlCb) {
+            return bio->method->ctrlCb(bio, cmd, larg, parg);
+        }
+
+        switch(bio->type) {
+        #ifdef WOLFSSL_HAVE_BIO_ADDR
+            case WOLFSSL_BIO_DGRAM:
+                ret = wolfssl_bio_ctrl_dgram(bio, cmd, larg, parg);
+                bio = NULL;
+                break;
+        #endif
+        #ifndef WOLFCRYPT_ONLY
+            case WOLFSSL_BIO_SSL:
+                bio = wolfssl_bio_ctrl_ssl(bio, cmd, parg, &ret);
+                break;
+        #endif
+            case WOLFSSL_BIO_MD:
+            case WOLFSSL_BIO_BASE64:
+            case WOLFSSL_BIO_BUFFER:
+                bio = wolfssl_bio_ctrl_filter(bio, cmd, parg, &ret);
+                break;
+            default:
+                ret = wolfssl_bio_ctrl_common(bio, cmd, parg);
+                bio = NULL;
+                break;
+        }
     }
     return ret;
 }
@@ -2562,6 +2697,34 @@ int wolfSSL_BIO_flush(WOLFSSL_BIO* bio)
     }
 #endif
 
+#ifdef WOLFSSL_HAVE_BIO_ADDR
+    /* Copy where the last datagram read on bio came from, or the address it
+     * is connected or set to, into peer, a WOLFSSL_BIO_ADDR. Returns its
+     * length, 0 if none or if longer than a WOLFSSL_BIO_ADDR. */
+    int wolfSSL_BIO_dgram_get_peer(WOLFSSL_BIO* bio, void* peer)
+    {
+        int ret = 0;
+        long sz;
+        /* Room for a transport's control that copies a whole native address */
+        union {
+            WOLFSSL_BIO_ADDR addr;
+            SOCKADDR_S ss;
+        } from;
+
+        WOLFSSL_ENTER("wolfSSL_BIO_dgram_get_peer");
+        if (peer != NULL) {
+            XMEMSET(&from, 0, sizeof(from));
+            sz = wolfSSL_BIO_ctrl(bio, WOLFSSL_BIO_CTRL_DGRAM_GET_PEER, 0,
+                &from);
+            if ((sz > 0) && (sz <= (long)sizeof(WOLFSSL_BIO_ADDR))) {
+                XMEMCPY(peer, &from, (size_t)sz);
+                ret = (int)sz;
+            }
+        }
+        return ret;
+    }
+#endif
+
 
     /**
      * Parse a decimal port string. Only digits are accepted, no sign or
@@ -3376,6 +3539,9 @@ int wolfSSL_BIO_flush(WOLFSSL_BIO* bio)
         if (tail->type == WOLFSSL_BIO_SSL && tail->ptr.ssl)
             wolfSSL_set_bio(tail->ptr.ssl, append, append);
 
+        /* As in OpenSSL, tell the chain, naming the BIO appended to. */
+        (void)wolfSSL_BIO_ctrl(top, WOLFSSL_BIO_CTRL_PUSH, 0, tail);
+
         return top;
     }
 
@@ -3394,6 +3560,9 @@ WOLFSSL_BIO* wolfSSL_BIO_pop(WOLFSSL_BIO* bio)
         WOLFSSL_MSG("Bad argument passed in");
         return NULL;
     }
+
+    /* As in OpenSSL, tell the BIO while it is still in the chain. */
+    (void)wolfSSL_BIO_ctrl(bio, WOLFSSL_BIO_CTRL_POP, 0, bio);
 
     if (bio->prev != NULL) {
         bio->prev->next = bio->next;
