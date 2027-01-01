@@ -38,8 +38,8 @@
  *     server then keeps state for it and sends its flight to that address
  *     until the handshake times out. See RFC 9147 Section 5.1. A session that
  *     the context's client auth policy refuses still gets the cookie exchange.
- *     So does every session when an SNI callback is set, as it can change the
- *     context. For DTLS 1.3 the PSK binder is only checked once
+ *     So does every session when an SNI or ALPN callback is set, as it can
+ *     change the context. For DTLS 1.3 the PSK binder is only checked once
  *     stateful. A ClientHello with a known identity and a bad binder is a fatal
  *     error for the WOLFSSL object.
  *
@@ -519,16 +519,23 @@ static int FindExtByType(WolfSSL_ConstVector* ret, word16 extType,
 
 #if defined(WOLFSSL_DTLS_NO_HVR_ON_RESUME) || \
     (defined(WOLFSSL_DTLS13) && defined(HAVE_SESSION_TICKET))
-/* Can the SNI callback, not called yet, move to another context? Then whether
- * a session is accepted is not known in the stateless reply. */
-static int SniMayMoveCtx(const WOLFSSL* ssl)
+/* Can the SNI or ALPN callback, not called yet, move to another context? Then
+ * whether a session is accepted is not known in the stateless reply. The
+ * ClientHello good callback is not counted: it is there to be told when the
+ * cookie exchange is skipped, see wolfDTLS_SetChGoodCb(). */
+static int CbMayMoveCtx(const WOLFSSL* ssl)
 {
 #ifdef HAVE_SNI
-    return ssl->ctx->sniRecvCb != NULL;
-#else
+    if (ssl->ctx->sniRecvCb != NULL)
+        return 1;
+#endif
+#if defined(HAVE_ALPN) && (defined(OPENSSL_ALL) || defined(WOLFSSL_NGINX) || \
+    defined(WOLFSSL_HAPROXY) || defined(WOLFSSL_QUIC))
+    if (ssl->alpnSelect != NULL)
+        return 1;
+#endif
     (void)ssl;
     return 0;
-#endif
 }
 #endif
 
@@ -573,7 +580,7 @@ static int TlsTicketIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector exts,
             sessionCtx = it->sessionCtx;
             sessionCtxSz = it->sessionCtxSz;
         #endif
-            *resume = wolfssl_local_ResumeAccepted(ssl, it->suite,
+            *resume = wolfssl_local_ResumeAccepted(ssl, it->isPSK,
                 it->peerAuthOk, it->authOwner, sessionCtx, sessionCtxSz);
         }
     }
@@ -618,8 +625,9 @@ static int TlsSessionIdIsValid(const WOLFSSL* ssl, WolfSSL_ConstVector sessionID
                 *resume = wolfssl_local_SessionAccepted(ssl, extSess);
             if (!copy)
                 wolfSSL_FreeSession(ssl->ctx, extSess);
-            if (*resume)
-                return 0;
+            /* The stateful lookup may stop at this one, so when refused do not
+             * count on one in the internal cache. */
+            return 0;
         }
     }
     if (ssl->ctx->internalCacheLookupOff)
@@ -655,7 +663,7 @@ static int TlsResumptionIsValid(const WOLFSSL* ssl, WolfSSL_CH* ch,
 
     *resume = FALSE;
     /* The context that decides is not known yet, so ask for a cookie. */
-    if (SniMayMoveCtx(ssl))
+    if (CbMayMoveCtx(ssl))
         return 0;
 #ifdef HAVE_SESSION_TICKET
     ret = TlsTicketIsValid(ssl, ch->extension, resume, &skipSessionIdCheck);
@@ -739,9 +747,9 @@ static void FindPskSuiteFromExt(const WOLFSSL* ssl, TLSX* extensions,
                             suites->suites + i) != 0) {
                         continue;
                     }
-                    /* The SNI callback can change what is asked of the
-                     * client, so no ticket is certain before it. */
-                    if (SniMayMoveCtx(ssl))
+                    /* A callback can change what is asked of the client,
+                     * so no ticket is certain before it. */
+                    if (CbMayMoveCtx(ssl))
                         pskInfo->mayDecline = 1;
                     else if (!wolfssl_local_TicketAuthAccepted(ssl,
                             current->it))

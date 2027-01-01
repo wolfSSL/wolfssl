@@ -4746,18 +4746,23 @@ long wolfSSL_CTX_set_session_cache_mode(WOLFSSL_CTX* ctx, long mode);
 /*!
     \ingroup Setup
 
-    \brief This function sets the session ID context that
-    WOLFSSL objects made from a context inherit. A server resumes
-    only sessions made with the same session ID context as its own. Available
-    when wolfSSL is built with OPENSSL_EXTRA or WOLFSSL_SESSION_ID_CTX.
+    \brief This function sets the session ID context that WOLFSSL objects made
+    from a context inherit. A server that has one resumes only sessions made
+    with the same one. An empty session ID context, the default, turns off only
+    this check: a session made with any session ID context can match, and the
+    other resumption checks still apply.
+    Available when wolfSSL is built with OPENSSL_EXTRA or
+    WOLFSSL_SESSION_ID_CTX.
 
     Client authentication: a server that verifies clients normally resumes a
     client-authenticated session only under the WOLFSSL_CTX that verified the
-    client. Contexts given the same session ID context accept each other's
-    client authentication, even when their trusted CAs differ. Use the same
-    value only for contexts that trust the same clients, and different values
-    otherwise. Set it before the client is verified: a ticket sent after it
-    changes does not resume client authentication.
+    client, and not when the connection has its own certificate store, verify
+    callback or verify callback data. Contexts given the same session ID
+    context accept each other's client authentication, even when their trusted
+    CAs differ. Use the same value only for contexts that trust the same
+    clients, and different values otherwise. Set it before the client is
+    verified: a ticket sent after it changes does not resume client
+    authentication.
 
     \return WOLFSSL_SUCCESS on success.
     \return WOLFSSL_FAILURE when a pointer is NULL or the length is over 32.
@@ -4786,18 +4791,23 @@ int wolfSSL_CTX_set_session_id_context(WOLFSSL_CTX* ctx,
 /*!
     \ingroup Setup
 
-    \brief This function sets the session ID context of one
-    connection. A server resumes
-    only sessions made with the same session ID context as its own. Available
-    when wolfSSL is built with OPENSSL_EXTRA or WOLFSSL_SESSION_ID_CTX.
+    \brief This function sets the session ID context of one connection. A
+    server that has one resumes only sessions made with the same one. An empty
+    session ID context, the default, turns off only this check: a session made
+    with any session ID context can match, and the other resumption checks
+    still apply.
+    Available when wolfSSL is built with OPENSSL_EXTRA or
+    WOLFSSL_SESSION_ID_CTX.
 
     Client authentication: a server that verifies clients normally resumes a
     client-authenticated session only under the WOLFSSL_CTX that verified the
-    client. Contexts given the same session ID context accept each other's
-    client authentication, even when their trusted CAs differ. Use the same
-    value only for contexts that trust the same clients, and different values
-    otherwise. Set it before the client is verified: a ticket sent after it
-    changes does not resume client authentication.
+    client, and not when the connection has its own certificate store, verify
+    callback or verify callback data. Contexts given the same session ID
+    context accept each other's client authentication, even when their trusted
+    CAs differ. Use the same value only for contexts that trust the same
+    clients, and different values otherwise. Set it before the client is
+    verified: a ticket sent after it changes does not resume client
+    authentication.
 
     \return WOLFSSL_SUCCESS on success.
     \return WOLFSSL_FAILURE when a pointer is NULL or the length is over 32.

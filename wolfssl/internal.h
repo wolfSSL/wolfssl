@@ -2511,7 +2511,7 @@ WOLFSSL_LOCAL int CheckCookieState(WOLFSSL* ssl);
      ((ssl)->options.resuming && (ssl)->session->peerAuthOk))
 WOLFSSL_LOCAL int ClientAuthRequired(const WOLFSSL* ssl, int usingPsk);
 #ifndef NO_WOLFSSL_SERVER
-WOLFSSL_LOCAL void wolfssl_local_GetVerifyOwner(WOLFSSL* ssl, byte* owner);
+WOLFSSL_LOCAL void wolfssl_local_StartAuthOwner(WOLFSSL* ssl, byte* started);
 WOLFSSL_LOCAL void wolfssl_local_RecordAuthOwner(WOLFSSL* ssl,
     const byte* started);
 WOLFSSL_LOCAL void wolfssl_local_GetSessionAuthOwner(const WOLFSSL* ssl,
@@ -2519,7 +2519,7 @@ WOLFSSL_LOCAL void wolfssl_local_GetSessionAuthOwner(const WOLFSSL* ssl,
 WOLFSSL_LOCAL void wolfssl_local_SetAuthOwner(WOLFSSL* ssl, const byte* owner);
 #ifndef NO_TLS
 WOLFSSL_LOCAL int wolfssl_local_ResumeAccepted(const WOLFSSL* ssl,
-    const byte* suite, int peerAuthOk, const byte* owner,
+    int isPSK, int peerAuthOk, const byte* owner,
     const byte* sessionCtx, byte sessionCtxSz);
 WOLFSSL_LOCAL int wolfssl_local_SessionAccepted(const WOLFSSL* ssl,
     const WOLFSSL_SESSION* session);

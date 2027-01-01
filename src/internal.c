@@ -21641,7 +21641,7 @@ int ProcessPeerCerts(WOLFSSL* ssl, byte* input, word32* inOutIdx,
     #ifndef NO_WOLFSSL_SERVER
         /* Before any callback, which can change the context. */
         if (ssl->options.side == WOLFSSL_SERVER_END)
-            wolfssl_local_GetVerifyOwner(ssl, args->authOwner);
+            wolfssl_local_StartAuthOwner(ssl, args->authOwner);
     #endif
         /* A new certificate list; the previous one's CAs are not signers for
          * it. */
@@ -44219,11 +44219,11 @@ int ClientAuthRequired(const WOLFSSL* ssl, int usingPsk)
 }
 
 #ifndef NO_WOLFSSL_SERVER
-/* Get the ID that names ctx in the sessions of clients it verified. With rng
- * set, a context without an ID is given one.
+/* Read the ID of ctx under its lock. When it has none, it is given made.
  *
- * returns 0 on success, otherwise an error code. */
-static int GetCtxAuthOwner(WOLFSSL_CTX* ctx, WC_RNG* rng, byte* owner)
+ * returns 0 on success, NOT_READY_ERROR when there is none and made is NULL,
+ * otherwise an error code. */
+static int CtxAuthOwnerLocked(WOLFSSL_CTX* ctx, const byte* made, byte* owner)
 {
     int ret;
 
@@ -44233,20 +44233,40 @@ static int GetCtxAuthOwner(WOLFSSL_CTX* ctx, WC_RNG* rng, byte* owner)
         return ret;
     }
     if (!ctx->authOwnerSet) {
-        if (rng == NULL)
+        if (made == NULL) {
             ret = NOT_READY_ERROR;
-        else
-            ret = wc_RNG_GenerateBlock(rng, ctx->authOwner,
-                                       SESSION_AUTH_OWNER_SZ);
-        if (ret == 0)
+        }
+        else {
+            XMEMCPY(ctx->authOwner, made, SESSION_AUTH_OWNER_SZ);
             ctx->authOwnerSet = 1;
+        }
     }
     if (ret == 0)
         XMEMCPY(owner, ctx->authOwner, SESSION_AUTH_OWNER_SZ);
     if (wolfSSL_RefWithMutexUnlock(&ctx->ref) != 0) {
         WOLFSSL_MSG("Failed to unlock CTX mutex after auth owner");
+        ret = BAD_MUTEX_E;
+    }
+
+    return ret;
+}
+
+/* Get the ID that names ctx in the sessions of clients it verified. With rng
+ * set, a context without an ID is given one.
+ *
+ * returns 0 on success, otherwise an error code. */
+static int GetCtxAuthOwner(WOLFSSL_CTX* ctx, WC_RNG* rng, byte* owner)
+{
+    int ret;
+    byte made[SESSION_AUTH_OWNER_SZ];
+
+    ret = CtxAuthOwnerLocked(ctx, NULL, owner);
+    if (ret == WC_NO_ERR_TRACE(NOT_READY_ERROR) && rng != NULL) {
+        /* Not under the lock, as a crypto callback may use the context. */
+        ret = wc_RNG_GenerateBlock(rng, made, SESSION_AUTH_OWNER_SZ);
+        /* Another thread's is used when it was first. */
         if (ret == 0)
-            ret = BAD_MUTEX_E;
+            ret = CtxAuthOwnerLocked(ctx, made, owner);
     }
 
     return ret;
@@ -44263,28 +44283,43 @@ void wolfssl_local_SetAuthOwner(WOLFSSL* ssl, const byte* owner)
 #endif
 }
 
-/* Does the connection verify with a store of its own, whose trust the context
- * does not stand for? Not when a session ID context is set, as that alone says
- * who shares sessions. */
+/* Does the connection verify with a store, callback or callback data of its
+ * own, whose verdict the context does not stand for? They stay when the context
+ * is changed. Not when a session ID context is set, as that alone says who
+ * shares sessions. */
 static int AuthTrustIsLocal(const WOLFSSL* ssl)
 {
-#ifdef WOLFSSL_LOCAL_X509_STORE
-    if (ssl->x509_store_pt != NULL) {
-    #ifdef WOLFSSL_SESSION_ID_CTX
-        return ssl->sessionCtxSz == 0;
-    #else
-        return 1;
-    #endif
-    }
+    int haveCb = ssl->verifyCallback != NULL;
+
+#ifdef WOLFSSL_SESSION_ID_CTX
+    if (ssl->sessionCtxSz > 0)
+        return 0;
 #endif
-    (void)ssl;
+#ifdef WOLFSSL_LOCAL_X509_STORE
+    if (ssl->x509_store_pt != NULL)
+        return 1;
+#endif
+    if (ssl->verifyCallback != ssl->ctx->verifyCallback)
+        return 1;
+#ifdef OPENSSL_ALL
+    if (ssl->ctx->verifyCertCb != NULL)
+        haveCb = 1;
+#endif
+    if (haveCb && ssl->verifyCbCtx != NULL)
+        return 1;
+#ifdef WOLFSSL_CHAIN_VERIFY_CB
+    if (ssl->chainVerifyCb != NULL)
+        return 1;
+    if (ssl->ctx->chainVerifyCb != NULL && ssl->chainVerifyCtx != NULL)
+        return 1;
+#endif
     return 0;
 }
 
-/* Get the ID of the context that a client certificate is about to be checked
- * under. All zeros when there is none to name, and then the sessions do not
- * resume client auth. */
-void wolfssl_local_GetVerifyOwner(WOLFSSL* ssl, byte* owner)
+/* Get the ID of the context that a client certificate is checked under. All
+ * zeros when there is none to name, and then the sessions do not resume client
+ * auth. */
+static void GetVerifyOwner(WOLFSSL* ssl, byte* owner)
 {
     XMEMSET(owner, 0, SESSION_AUTH_OWNER_SZ);
     if (!ssl->options.verifyNone && !AuthTrustIsLocal(ssl)) {
@@ -44294,15 +44329,35 @@ void wolfssl_local_GetVerifyOwner(WOLFSSL* ssl, byte* owner)
     }
 }
 
+/* A client certificate is about to be checked. started gets the ID of the
+ * context, and ssl keeps the session ID context. Until
+ * wolfssl_local_RecordAuthOwner() nothing vouches for the client. */
+void wolfssl_local_StartAuthOwner(WOLFSSL* ssl, byte* started)
+{
+    static const byte none[SESSION_AUTH_OWNER_SZ] = { 0 };
+
+    GetVerifyOwner(ssl, started);
+    wolfssl_local_SetAuthOwner(ssl, none);
+}
+
 /* Record that the client's certificate was checked. started is what
- * wolfssl_local_GetVerifyOwner() gave before. A callback can have changed the
- * context since, and then neither one is the owner. */
+ * wolfssl_local_StartAuthOwner() gave before. A callback can have changed the
+ * context or session ID context since, and then there is no owner. */
 void wolfssl_local_RecordAuthOwner(WOLFSSL* ssl, const byte* started)
 {
     byte owner[SESSION_AUTH_OWNER_SZ];
+    int same;
 
-    wolfssl_local_GetVerifyOwner(ssl, owner);
-    if (XMEMCMP(owner, started, SESSION_AUTH_OWNER_SZ) != 0) {
+    GetVerifyOwner(ssl, owner);
+    same = XMEMCMP(owner, started, SESSION_AUTH_OWNER_SZ) == 0;
+#ifdef WOLFSSL_SESSION_ID_CTX
+    if (ssl->sessionCtxSz != ssl->authSessionCtxSz ||
+            XMEMCMP(ssl->sessionCtx, ssl->authSessionCtx,
+                    ssl->sessionCtxSz) != 0) {
+        same = 0;
+    }
+#endif
+    if (!same) {
         WOLFSSL_MSG("Context changed while verifying, no auth owner");
         XMEMSET(owner, 0, sizeof(owner));
     }
@@ -44420,18 +44475,16 @@ int wolfssl_local_ResumedAuthAccepted(const WOLFSSL* ssl)
 #endif
 
 #ifndef NO_TLS
-
 /* May a TLS 1.2 session or ticket be resumed under this connection's context,
  * given the session ID context and client auth it records? Changes nothing, as
  * the stateless DTLS 1.2 check asks too.
  *
  * returns 1 when it may, 0 when a full handshake is needed. */
-int wolfssl_local_ResumeAccepted(const WOLFSSL* ssl, const byte* suite,
+int wolfssl_local_ResumeAccepted(const WOLFSSL* ssl, int isPSK,
     int peerAuthOk, const byte* owner, const byte* sessionCtx,
     byte sessionCtxSz)
 {
-    int authRequired = ClientAuthRequired(ssl,
-        CipherRequires(suite[0], suite[1], REQUIRES_PSK));
+    int authRequired = ClientAuthRequired(ssl, isPSK);
 
 #ifdef WOLFSSL_SESSION_ID_CTX
     if (ssl->sessionCtxSz > 0 &&
@@ -44458,16 +44511,13 @@ int wolfssl_local_SessionAccepted(const WOLFSSL* ssl,
 {
     const byte* sessionCtx = NULL;
     byte sessionCtxSz = 0;
-    byte suite[SUITE_LEN];
 
-    suite[0] = session->cipherSuite0;
-    suite[1] = session->cipherSuite;
 #ifdef WOLFSSL_SESSION_ID_CTX
     sessionCtx = session->sessionCtx;
     sessionCtxSz = session->sessionCtxSz;
 #endif
-    return wolfssl_local_ResumeAccepted(ssl, suite, session->peerAuthOk,
-        session->authOwner, sessionCtx, sessionCtxSz);
+    return wolfssl_local_ResumeAccepted(ssl, session->isPSK,
+        session->peerAuthOk, session->authOwner, sessionCtx, sessionCtxSz);
 }
 
 #ifndef WOLFSSL_NO_TLS12
