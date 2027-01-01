@@ -158,7 +158,10 @@ int wc_Pkcs11Token_SetKeyGenPersistent(Pkcs11Token* token, int persistent);
     \param token Token to store the key on.
     \param type Key type, one of enum Pkcs11KeyType.
     \param clear 1 to zeroize the private data in the software key after
-    storing it.
+    storing it. An ML-DSA or ML-KEM key then has no private key and is
+    used through the stored object with its id or label. A key with neither
+    uses the object this call created until a private key is loaded into it,
+    and a session object it used before is destroyed.
     \param key Key object of that type.
 
     \sa wc_Pkcs11Token_Open

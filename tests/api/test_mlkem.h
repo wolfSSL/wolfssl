@@ -46,6 +46,7 @@ int test_wc_mlkem_decode_reused_key(void);
 int test_wc_mlkem_decode_alloc_fail(void);
 int test_wc_mlkem_make_key_id_dev(void);
 int test_wc_mlkem_operation_cleanup(void);
+int test_wc_mlkem_seed_export(void);
 
 /* The key-pair test is FIPS v7 (or WOLFSSL_VALIDATE_MLKEM_KEYGEN) only, and
  * allocates its buffer only in small-stack builds. */
@@ -87,7 +88,8 @@ int test_wc_mlkem_pct_alloc_fail(void);
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_decode_reused_key), \
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_decode_alloc_fail), \
     TEST_DECL_GROUP("mlkem", test_wc_mlkem_make_key_id_dev), \
-    TEST_DECL_GROUP("mlkem", test_wc_mlkem_operation_cleanup)           \
+    TEST_DECL_GROUP("mlkem", test_wc_mlkem_operation_cleanup),          \
+    TEST_DECL_GROUP("mlkem", test_wc_mlkem_seed_export)                 \
     TEST_MLKEM_PCT_OOM_DECL
 
 #endif /* WOLFCRYPT_TEST_MLKEM_H */
