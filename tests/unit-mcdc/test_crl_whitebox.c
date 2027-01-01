@@ -59,6 +59,33 @@
     #include "mcdc_fault_alloc.h"
 #endif
 
+#if defined(HAVE_CRL) && !defined(WOLFCRYPT_ONLY) && !defined(NO_CERTS) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_RSA) && !defined(HAVE_FIPS) && \
+    !defined(HAVE_SELFTEST)
+#include <wolfssl/internal.h>
+/* Inject only during the stored entry check in crl.c. The incoming
+ * CRL is verified normally by the separately compiled ASN parser. */
+static int wb_crl_verify_error;
+#define VerifyCRL_Signature \
+    (wb_crl_verify_error ? wb_crl_fail : VerifyCRL_Signature)
+static int wb_crl_fail(SignatureCtx* ctx, const byte* tbs, word32 tbsSz,
+    const byte* sig, word32 sigSz, word32 oid, const byte* params,
+    int paramsSz, Signer* ca, void* heap)
+{
+    (void)ctx;
+    (void)tbs;
+    (void)tbsSz;
+    (void)sig;
+    (void)sigSz;
+    (void)oid;
+    (void)params;
+    (void)paramsSz;
+    (void)ca;
+    (void)heap;
+    return wb_crl_verify_error;
+}
+#endif
+
 #include <src/crl.c>
 
 #include <stdio.h>
@@ -95,13 +122,13 @@ static void wb_check_cert_crl_ex(WOLFSSL_CERT_MANAGER* cm)
     XMEMSET(issuerHash, 0x22, sizeof(issuerHash));
 
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, NULL, (int)sizeof(serial),
-                           hash, NULL, 0, NULL, cm, 1, NULL));
+                           hash, NULL, 0, NULL, cm, 1, NULL, 1));
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, NULL, (int)sizeof(serial),
-                           NULL, NULL, 0, NULL, cm, 1, NULL));
+                           NULL, NULL, 0, NULL, cm, 1, NULL, 1));
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, serial, 0,
-                           NULL, NULL, 0, NULL, cm, 1, NULL));
+                           NULL, NULL, 0, NULL, cm, 1, NULL, 1));
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, serial, (int)sizeof(serial),
-                           NULL, NULL, 0, NULL, cm, 1, NULL));
+                           NULL, NULL, 0, NULL, cm, 1, NULL, 1));
 }
 
 
@@ -159,14 +186,14 @@ static void wb_missing_crl_callbacks(WOLFSSL_CERT_MANAGER* cm)
     /* 1. cm NULL: operand 0 false for both decisions. */
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, serial, (int)sizeof(serial),
                            NULL, (const byte*)url, (int)XSTRLEN(url), NULL,
-                           NULL, 1, NULL));
+                           NULL, 1, NULL, 1));
 
     /* 2. real cm, no callbacks: operand 0 true, operand 1 false. */
     cm->cbMissingCRL = NULL;
     cm->crlCb = NULL;
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, serial, (int)sizeof(serial),
                            NULL, (const byte*)url, (int)XSTRLEN(url), NULL,
-                           cm, 1, NULL));
+                           cm, 1, NULL, 1));
 
     /* 3. both callbacks installed, error cb returns 0: takes :668 TRUE (the
      * partner that gives operands 0 and 1 their pairs) and :686 to its third
@@ -176,14 +203,14 @@ static void wb_missing_crl_callbacks(WOLFSSL_CERT_MANAGER* cm)
     g_crlCbResult = 0;
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, serial, (int)sizeof(serial),
                            NULL, (const byte*)url, (int)XSTRLEN(url), NULL,
-                           cm, 1, NULL));
+                           cm, 1, NULL, 1));
 
     /* 4. error cb returns non-zero: :686 operand 2 true, decision TRUE, which
      * is the override-the-CRL-error path. */
     g_crlCbResult = 1;
     WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, serial, (int)sizeof(serial),
                            NULL, (const byte*)url, (int)XSTRLEN(url), NULL,
-                           cm, 1, NULL));
+                           cm, 1, NULL, 1));
 
     /* 5. a url longer than the 256-byte stack buffer takes the "CRL url too
      * long" arm of the copy guard inside the :668 body, which the short url
@@ -194,7 +221,7 @@ static void wb_missing_crl_callbacks(WOLFSSL_CERT_MANAGER* cm)
         longUrl[sizeof(longUrl) - 1] = '\0';
         WB_NOTE(CheckCertCRLCm(cm->crl, issuerHash, serial,
                                (int)sizeof(serial), NULL, (const byte*)longUrl,
-                               (int)sizeof(longUrl) - 1, NULL, cm, 1, NULL));
+                               (int)sizeof(longUrl) - 1, NULL, cm, 1, NULL, 1));
     }
 
     cm->cbMissingCRL = NULL;
@@ -683,9 +710,9 @@ static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
 
     /* An all-zero key ID hashes to bucket zero. Candidates are permitted to
      * sign CRLs but the entry has no signature, so a selected candidate
-     * reaches ASN_CRL_CONFIRM_E. No selected candidate gives NO_SIGNER. */
+     * reaches ASN_PARSE_E. No selected candidate gives NO_SIGNER. */
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        int expected = cases[i].found ? WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E) :
+        int expected = cases[i].found ? WC_NO_ERR_TRACE(ASN_PARSE_E) :
                                        WC_NO_ERR_TRACE(ASN_CRL_NO_SIGNER_E);
         int ret;
 
@@ -694,6 +721,7 @@ static int wb_select_crl_signer(WOLFSSL_CERT_MANAGER* cm)
         entry.extAuthKeyIdSet = cases[i].hasAkid;
         entry.extAuthKeyId[0] = cases[i].akid;
         cm->caTable[0] = cases[i].useTable ? &tableSigner : NULL;
+        /* cacheResult stays 0. This case checks signer selection. */
         ret = VerifyCRLE(cm->crl, &entry, cm,
             cases[i].useExtra ? &extraSigner : NULL, 0);
         if (ret != expected) {
@@ -758,6 +786,28 @@ static int wb_reject_unverified_crl(void)
         BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1, NO_VERIFY) !=
             WC_NO_ERR_TRACE(DUPE_ENTRY_E)) {
         goto done;
+    }
+    /* An equal-number verified CRL must not evict the pending entry
+     * on an operational failure during stored-entry verification. */
+    if (wolfSSL_CertManagerLoadCA(cm, "certs/ca-cert.pem", NULL) !=
+            WOLFSSL_SUCCESS)
+        goto done;
+    {
+        static const int errors[] = { MP_MEM, BAD_MUTEX_E, MEMORY_E,
+            WC_PENDING_E, BAD_STATE_E };
+        CRL_Entry* pending = cm->crl->crlList;
+        size_t i;
+
+        for (i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {
+            int ret;
+            wb_crl_verify_error = errors[i];
+            ret = BufferLoadCRL(cm->crl, der, derSz, WOLFSSL_FILETYPE_ASN1,
+                VERIFY);
+            wb_crl_verify_error = 0;
+            if (ret != errors[i] || cm->crl->crlList != pending ||
+                    pending->verified != 0)
+                goto done;
+        }
     }
     failed = 0;
 

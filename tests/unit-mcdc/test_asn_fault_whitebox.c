@@ -2724,7 +2724,7 @@ static void wb_confirm_signature_dsa_sigsz(void)
                         ret = ConfirmSignature(&sigCtx, tbs, sizeof(tbs),
                             pubDer, (word32)pubSz, DSAk, sig, sizeof(sig),
                             CTC_SHAwDSA, NULL, 0, NULL);
-                        WB_CHECK(ret == WC_NO_ERR_TRACE(ASN_SIG_CONFIRM_E),
+                        WB_CHECK(ret == WC_NO_ERR_TRACE(WC_KEY_SIZE_E),
                                 "DSA verification rejects an invalid q size");
                         FreeSignatureCtx(&sigCtx);
                     }

@@ -26,6 +26,7 @@
 
 #include <wolfssl/wolfcrypt/types.h>
 #include <wolfssl/ssl.h>
+
 #include <wolfssl/wolfio.h>
 #ifdef HAVE_CRL
     #include <wolfssl/crl.h>
@@ -2907,6 +2908,7 @@ struct CRL_Entry {
     byte    nextDate[MAX_DATE_SIZE]; /* next update date   */
     byte    lastDateFormat;          /* last date format */
     byte    nextDateFormat;          /* next date format */
+    byte    nextDateSz;              /* encoded nextUpdate length */
 #if defined(OPENSSL_EXTRA)
     WOLFSSL_ASN1_TIME lastDateAsn1;  /* last date updated  */
     WOLFSSL_ASN1_TIME nextDateAsn1;  /* next update date   */
@@ -3091,6 +3093,7 @@ WOLFSSL_LOCAL int CM_MemSaveCertCache(WOLFSSL_CERT_MANAGER* cm, void* mem,
 WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
                                          const void* mem, int sz);
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
+WOLFSSL_LOCAL int CM_VerifyErrOverridable(int err);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
                                      int prev_err, int* crlErr, byte caSide);
@@ -3103,6 +3106,15 @@ WOLFSSL_LOCAL void SslWaivedCAsSplit(Signer* tail);
 WOLFSSL_LOCAL void SslWaivedCAsFree(WOLFSSL* ssl);
 
 #if !defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH)
+/* Peer-provided non-CA identities are for diagnostics only. */
+typedef struct PeerNonCa {
+    byte subjectHash[KEYID_SIZE];
+#ifndef NO_SKID
+    byte keyId[KEYID_SIZE];
+    byte keyIdSet;
+#endif
+} PeerNonCa;
+
 typedef struct ProcPeerCertArgs {
     buffer*      certs;
 #ifdef WOLFSSL_TLS13
@@ -3118,6 +3130,9 @@ typedef struct ProcPeerCertArgs {
     int    certIdx;
     int    lastErr;
     int    leafVerifyErr;
+#ifdef HAVE_CRL
+    int    closedCrlErr; /* Non-policy CRL error for the current certificate. */
+#endif
 #ifdef HAVE_CERTIFICATE_STATUS_REQUEST_V2
     int    csr2ReqIdx; /* 1 + certIdx of the last status_request_v2 request */
 #endif
@@ -3150,6 +3165,12 @@ typedef struct ProcPeerCertArgs {
 #endif
 #ifdef OPENSSL_ALL
     word16 peerCertVerified:1; /* cert verify callback accepted peer cert */
+#endif
+    PeerNonCa* nonCa;
+    int nonCaCount;
+#ifdef WOLFSSL_CERT_VERIFY_CALLBACK_EXTRA
+    /* 1 when this verify callback call only reports the failure. */
+    byte   verifyReportOnly;
 #endif
 } ProcPeerCertArgs;
 WOLFSSL_LOCAL int DoVerifyCallback(WOLFSSL_CERT_MANAGER* cm, WOLFSSL* ssl,
@@ -7022,7 +7043,18 @@ typedef struct BuildMsgArgs {
 #endif
 
 #ifdef WOLFSSL_ASYNC_IO
+    /* Words in the resume buffer. Other handlers fit in 24 words.
+     * ProcPeerCertArgs sets the size when it is larger. */
+#if !defined(NO_CERTS) && \
+    (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
+    #define MAX_ASYNC_ARGS \
+        (((sizeof(ProcPeerCertArgs) + sizeof(word32) - 1) / sizeof(word32) \
+            > 24) \
+        ? ((sizeof(ProcPeerCertArgs) + sizeof(word32) - 1) / sizeof(word32)) \
+        : 24)
+#else
     #define MAX_ASYNC_ARGS 24
+#endif
     typedef void (*FreeArgsCb)(struct WOLFSSL* ssl, void* pArgs);
 
     struct WOLFSSL_ASYNC {
@@ -7034,7 +7066,10 @@ typedef struct BuildMsgArgs {
 #endif
         FreeArgsCb    freeArgs; /* function pointer to cleanup args */
 #ifdef WC_NO_PTR_INT_CAST
-        max_align_t args[MAX_ASYNC_ARGS * sizeof(word32) / sizeof(max_align_t)]; /* holder for current args */
+        /* Round up. Integer division drops the tail when max_align_t
+         * is wider than a word32. */
+        max_align_t args[(MAX_ASYNC_ARGS * sizeof(word32) +
+            sizeof(max_align_t) - 1) / sizeof(max_align_t)];
 #else
         word32        args[MAX_ASYNC_ARGS]; /* holder for current args */
 #endif
