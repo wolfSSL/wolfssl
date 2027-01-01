@@ -4199,7 +4199,7 @@ int wc_MlKemKey_PublicKeyToDer(MlKemKey* key, byte* output, word32 len,
     /* a marked key leaves only as a raw public key carrying the indication,
      * never in a certifiable DER form */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        return FIPS_BAD_VALUE_E;
 #endif
 
     if (ret == 0) {
@@ -4271,7 +4271,7 @@ int wc_MlKemKey_PrivateKeyToDer(MlKemKey* key, byte* output, word32 len)
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* a marked key never enters a certifiable DER form */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        return FIPS_BAD_VALUE_E;
 #endif
 
     if (ret == 0) {

@@ -20925,7 +20925,7 @@ int wc_MlDsaKey_PublicKeyToDer(wc_MlDsaKey* key, byte* output, word32 len,
     /* a marked key leaves only as a raw public key carrying the indication,
      * never in a certifiable DER form */
     if ((ret == 0) && WC_FIPS_KEY_EXPORT_REFUSED(key))
-        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        ret = FIPS_BAD_VALUE_E;
 #endif
 
     if (ret == 0) {
@@ -21016,7 +21016,7 @@ int wc_MlDsaKey_KeyToDer(wc_MlDsaKey* key, byte* output, word32 len)
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* a marked key never enters a certifiable DER form */
     if ((ret == 0) && WC_FIPS_KEY_EXPORT_REFUSED(key))
-        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        ret = FIPS_BAD_VALUE_E;
 #endif
     if (ret == 0) {
         /* Create DER for level. */
@@ -21077,7 +21077,7 @@ int wc_MlDsaKey_PrivateKeyToDer(wc_MlDsaKey* key, byte* output, word32 len)
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* a marked key never enters a certifiable DER form */
     if ((key != NULL) && WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        return FIPS_BAD_VALUE_E;
 #endif
 
     /* Validate parameters and check private key set. */

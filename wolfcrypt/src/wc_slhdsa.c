@@ -12702,7 +12702,7 @@ int wc_SlhDsaKey_PublicKeyToDer(SlhDsaKey* key, byte* output, word32 inLen,
     /* a marked key leaves only as a raw public key carrying the indication,
      * never in a certifiable DER form */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        return FIPS_BAD_VALUE_E;
 #endif
 
     ret = wc_SlhDsaKey_ExportPublic(key, pubKey, &pubKeyLen);
@@ -12757,7 +12757,7 @@ int wc_SlhDsaKey_KeyToDer(SlhDsaKey* key, byte* output, word32 inLen)
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* a marked key never enters a certifiable DER form */
     if (WC_FIPS_KEY_EXPORT_REFUSED(key))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        return FIPS_BAD_VALUE_E;
 #endif
 
     keytype = wc_SlhDsaParamToOid(key->params->param);

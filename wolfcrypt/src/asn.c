@@ -13866,7 +13866,7 @@ static int EccPubExportResult(int ret)
     #ifdef WOLFSSL_FIPS_CAVP_TESTING
         ret = 0;
     #else
-        ret = WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        ret = FIPS_BAD_VALUE_E;
     #endif
     }
 #endif
@@ -13879,7 +13879,7 @@ static int EccPubKeyRefused(const ecc_key* key, const byte* output)
 {
 #if defined(ECC_PUB_EXPORT_INDICATION) && !defined(WOLFSSL_FIPS_CAVP_TESTING)
     if ((output != NULL) && (key->fipsNotApproved != 0))
-        return WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E);
+        return FIPS_BAD_VALUE_E;
 #endif
     (void)key;
     (void)output;
