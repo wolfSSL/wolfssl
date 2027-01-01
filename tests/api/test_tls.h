@@ -159,6 +159,14 @@ int test_tls_async_read_pending_write(void);
 int test_tls_async_write_pending_read(void);
 int test_tls12_record_size_limit(void);
 int test_tls12_record_size_limit_renegotiation(void);
+int test_tls_ctx_psk_refresh_suites(void);
+int test_tls_ssl_min_above_max(void);
+int test_tls12_client_hello_psk_suites(void);
+int test_tls_cipher_list_not_psk(void);
+int test_tls_ssl_max_keeps_pinned_version(void);
+int test_tls_ssl_min_above_ctx_max(void);
+int test_tls_ssl_range_capped(void);
+int test_tls12_resume_psk_suite(void);
 
 #define TEST_TLS_DECLS                                                         \
         TEST_DECL_GROUP("tls", test_utils_memio_move_message),                 \
@@ -304,6 +312,14 @@ int test_tls12_record_size_limit_renegotiation(void);
         TEST_DECL_GROUP("tls", test_tls_async_read_pending_write),             \
         TEST_DECL_GROUP("tls", test_tls_async_write_pending_read),             \
         TEST_DECL_GROUP("tls", test_tls12_record_size_limit),                  \
-        TEST_DECL_GROUP("tls", test_tls12_record_size_limit_renegotiation)
+        TEST_DECL_GROUP("tls", test_tls12_record_size_limit_renegotiation),    \
+        TEST_DECL_GROUP("tls", test_tls_ctx_psk_refresh_suites),               \
+        TEST_DECL_GROUP("tls", test_tls_ssl_min_above_max),                    \
+        TEST_DECL_GROUP("tls", test_tls12_client_hello_psk_suites),            \
+        TEST_DECL_GROUP("tls", test_tls_cipher_list_not_psk),                  \
+        TEST_DECL_GROUP("tls", test_tls_ssl_max_keeps_pinned_version),         \
+        TEST_DECL_GROUP("tls", test_tls_ssl_min_above_ctx_max),                \
+        TEST_DECL_GROUP("tls", test_tls_ssl_range_capped),                     \
+        TEST_DECL_GROUP("tls", test_tls12_resume_psk_suite)
 
 #endif /* TESTS_API_TEST_TLS_H */
