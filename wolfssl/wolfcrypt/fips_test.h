@@ -314,14 +314,7 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
             if (WC_FIPS_SERVICE_INDICATED(ret))      \
                 (ret) = 0;                           \
         } while (0)
-#else
-    #define WC_FIPS_KEY_TAINTED(keyp) 0
-    #define WC_FIPS_KEY_TAINT_RESULT(keyp, ret) (ret)
-    #define WC_FIPS_KEY_TAINT_SET(keyp, bits) WC_DO_NOTHING
-    #define WC_FIPS_KEY_TAINT_CLEAR(keyp) WC_DO_NOTHING
-    #define WC_FIPS_SERVICE_RESULT(ret) (ret)
-    #define WC_FIPS_SERVICE_ABSORB(ret) WC_DO_NOTHING
-#endif
+#endif /* WC_FIPS_HAVE_NATIVE_TAINT_TRACKING */
 
 #ifdef __cplusplus
     } /* extern "C" */
