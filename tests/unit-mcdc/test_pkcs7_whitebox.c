@@ -1860,17 +1860,18 @@ static void wb_handle_octet_strings(void)
     WB_NOTE("wc_PKCS7_HandleOctetStrings(): content!=NULL OR [:6640], single"
             " OCTET STRING [:6676,:6678], no-content path [:6813]");
     {
-        /* single, complete OCTET STRING content of 4 bytes, no trailing
-         * EOC/indef markers -> "reached end without trailing zeros" arm. */
+        /* single, complete OCTET STRING content of 4 bytes, nothing after it:
+         * more input is needed to see where the content ends. */
         byte content[6] = { 0x04, 0x04, 0xAA,0xBB,0xCC,0xDD };
         pkcs7.stream->noContent = 0;
+        pkcs7.stream->multi = 1;
         pkcs7.stream->expected = ASN_TAG_SZ + MAX_LENGTH_SZ;
         idx = 0; tmpIdx = 0;
         ret = wc_PKCS7_HandleOctetStrings(&pkcs7, content, sizeof(content),
                 &tmpIdx, &idx, 1);
-        WB_CHECK(ret == 0,
+        WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
                 ":6676/:6678 both true (single OCTET STRING found, length"
-                " parsed); ends via the no-trailing-zeros arm");
+                " parsed); then asks for more input");
         wc_PKCS7_ResetStream(&pkcs7);
     }
     {
@@ -1878,12 +1879,14 @@ static void wb_handle_octet_strings(void)
          * tempBuf!=NULL && contBufSz!=0 branch [:6813] on the 2nd call. */
         byte content[10] = { 0x04, 0x08, 1,2,3,4,5,6,7,8 };
         pkcs7.stream->noContent = 0;
+        pkcs7.stream->multi = 1;
         pkcs7.stream->expected = ASN_TAG_SZ + MAX_LENGTH_SZ;
         idx = 0; tmpIdx = 0;
-        pkcs7.stream->maxLen = 0; /* avoid early "end of content" exit */
+        pkcs7.stream->defEnd = 0; /* avoid early "end of content" exit */
         ret = wc_PKCS7_HandleOctetStrings(&pkcs7, content, sizeof(content),
                 &tmpIdx, &idx, 1);
-        WB_CHECK(ret == 0, ":6813 accumulate-content path exercised");
+        WB_CHECK(ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E),
+                ":6813 accumulate-content path exercised");
         wc_PKCS7_ResetStream(&pkcs7);
     }
     {

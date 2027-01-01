@@ -173,6 +173,11 @@ struct PKCS7State {
     int   cntIdfCnt; /* count of in-definite length in content info */
     int   stage7EndCnt; /* enclosing indefinite wrappers left at stage 7 */
     word32 certSetScan; /* bytes of an indefinite certificate set sized */
+    word32 multiRmnSz; /* octets left for later parts of a definite-length
+                        * constructed eContent */
+    word32 wrapRmnSz; /* octets left after the current part, up to the end of
+                       * the last end-of-contents octets, 0 without a
+                       * definite-length item around the eContent */
 
     /* stack variables to store for when returning */
     word32 varOne;
@@ -312,6 +317,8 @@ static void wc_PKCS7_ResetStream(wc_PKCS7* pkcs7)
         pkcs7->stream->bufferSz = 0;
 
         pkcs7->stream->multi    = 0;
+        pkcs7->stream->multiRmnSz = 0;
+        pkcs7->stream->wrapRmnSz = 0;
         pkcs7->stream->flagOne  = 0;
         pkcs7->stream->detached = 0;
         pkcs7->stream->varOne   = 0;
@@ -7675,6 +7682,7 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
     byte tag;
     byte* msg = NULL;
     byte* tempBuf = NULL;
+    word32 partIdx, partSz;
 
     /* allow 0 for inSz in streaming */
     if (inSz == 0) {
@@ -7722,6 +7730,7 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
         if (pkcs7->stream->currContRmnSz == 0) {
 
             /* processed single OCTET STRING, try to find another one. */
+            partIdx = *idx;
             if ((ret = GetASNTag(msg, idx, &tag, msgSz)) < 0) {
                 break;
             }
@@ -7729,10 +7738,37 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
             /* if another OCTET STRING is found, get its length */
             if (ret == 0 && tag == ASN_OCTET_STRING) {
 
+                /* only a constructed eContent has more than one */
+                if (!pkcs7->stream->multi) {
+                    WOLFSSL_MSG("Extra OCTET STRING after eContent");
+                    ret = ASN_PARSE_E;
+                    break;
+                }
+
                 if (ret == 0 && GetLength_ex(msg, idx, &length, msgSz,
                                                             NO_USER_CHECK) < 0){
                     ret = ASN_PARSE_E;
                     break;
+                }
+
+                partSz = *idx - partIdx + (word32)length;
+                /* the part must fit in a definite-length eContent */
+                if (pkcs7->stream->multiRmnSz > 0) {
+                    if (partSz > pkcs7->stream->multiRmnSz) {
+                        ret = ASN_PARSE_E;
+                        break;
+                    }
+                    pkcs7->stream->multiRmnSz -= partSz;
+                    if (pkcs7->stream->multiRmnSz == 0)
+                        pkcs7->stream->multi = 0;
+                }
+                /* and leave room for end-of-contents octets */
+                if (pkcs7->stream->wrapRmnSz > 0) {
+                    if (partSz >= pkcs7->stream->wrapRmnSz) {
+                        ret = ASN_PARSE_E;
+                        break;
+                    }
+                    pkcs7->stream->wrapRmnSz -= partSz;
                 }
 
                 /* set up for next octet string */
@@ -7756,6 +7792,11 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 /* data available, continue processing */
                 continue;
             }
+            /* parts are missing from a definite-length eContent */
+            else if (pkcs7->stream->multiRmnSz > 0) {
+                ret = ASN_PARSE_E;
+                break;
+            }
             /* reached to the end of contents. trailing zeros may follow. */
             else if (ret == 0 && tag == ASN_EOC) {
 
@@ -7765,6 +7806,13 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                  */
                 pkcs7->stream->expected = (word32)(ASN_TAG_SZ + TRAILING_ZERO) *
                                                (word32)pkcs7->stream->cntIdfCnt;
+
+                /* a definite-length item around them must end with them */
+                if (pkcs7->stream->wrapRmnSz > 0 &&
+                        pkcs7->stream->wrapRmnSz != pkcs7->stream->expected) {
+                    ret = ASN_PARSE_E;
+                    break;
+                }
 
                 /* dec idx by one since already consumed to get ASN_EOC */
                 (*idx)--;
@@ -7776,8 +7824,8 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                 /* check if expected data is available in stream */
                 ret = wc_PKCS7_AddDataToStream(pkcs7, in, inSz,
                             pkcs7->stream->expected, &msg, idx);
-                if (ret == WC_NO_ERR_TRACE(WC_PKCS7_WANT_READ_E)) {
-                    break;  /* ask user more input */
+                if (ret != 0) {
+                    break;  /* error or ask user more input */
                 }
 
                 /* data available, continue processing trailing zeros */
@@ -7787,6 +7835,8 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
                         break;
                     }
                 }
+                if (ret != 0)
+                    break;
                 /* reset indef-length count */
                 pkcs7->stream->cntIdfCnt = 0;
 
@@ -7799,6 +7849,11 @@ static int wc_PKCS7_HandleOctetStrings(wc_PKCS7* pkcs7, byte* in, word32 inSz,
 
                 /* handled OCTET STRINGs successfully */
                 ret = 0;
+                break;
+            }
+            /* end-of-contents octets are missing */
+            else if (pkcs7->stream->cntIdfCnt > 0) {
+                ret = ASN_PARSE_E;
                 break;
             }
             /* reached to the end of contents without trailing zeros */
@@ -8163,6 +8218,8 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
     int multiPart = 0, keepContent;
     int hasFooter, hashedFooter;
     int contentLen = 0;
+    int explicitLen = -1;
+    word32 explicitIdx = 0;
 #ifdef NO_PKCS7_STREAM
     byte certSetIndef = 0;
     byte hashCopy[WC_MAX_DIGEST_SIZE];
@@ -8647,6 +8704,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 if (localIdx >= pkiMsgSz) {
                     ret = BUFFER_E;
                 }
+                explicitLen = length;
+                /* a definite encapContentInfo ends where the [0] ends */
+                if (ret == 0 && encapContentInfoLen > 0 &&
+                        (word32)encapContentInfoLen != contentTypeSz +
+                        (localIdx - idx) + (word32)length) {
+                    ret = ASN_PARSE_E;
+                    break;
+                }
             }
             else if (ret == 0 && pkiMsg[localIdx] == ASN_INDEF_LENGTH) {
         #ifndef NO_PKCS7_STREAM
@@ -8662,6 +8727,7 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
 
             /* Save idx to back up in case of PKCS#7 eContent */
             start = localIdx;
+            explicitIdx = localIdx;
 
             /* get length of content in the case that there is multiple parts */
             if (ret == 0 && GetASNTag(pkiMsg, &localIdx, &tag, pkiMsgSz) < 0)
@@ -8702,7 +8768,8 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                                 NO_USER_CHECK) < 0)
                         ret = ASN_PARSE_E;
                 #ifndef NO_PKCS7_STREAM
-                    if (ret == 0 && pkiMsg[localIdx - 1] == ASN_INDEF_LENGTH) {
+                    if (ret == 0 && contentLen == 0 &&
+                            pkiMsg[localIdx - 1] == ASN_INDEF_LENGTH) {
                         pkcs7->stream->cntIdfCnt++;  /* indef-length count  */
                     }
                 #endif
@@ -8730,6 +8797,24 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                             multiPart = 0;
                             localIdx = start + ASN_TAG_SZ;
                         } else {
+                            /* 0 when indefinite */
+                            if (contentLen > 0 ||
+                                    pkiMsg[start - 1] != ASN_INDEF_LENGTH) {
+                                /* the first part fits, and the [0] holds the
+                                 * constructed OCTET STRING and nothing else */
+                                if (localIdx - start + (word32)length >
+                                        (word32)contentLen ||
+                                        (explicitLen >= 0 &&
+                                        (word32)explicitLen != start -
+                                        explicitIdx + (word32)contentLen)) {
+                                    ret = ASN_PARSE_E;
+                                    break;
+                                }
+                            #ifndef NO_PKCS7_STREAM
+                                pkcs7->stream->multiRmnSz = (word32)contentLen -
+                                    (localIdx - start) - (word32)length;
+                            #endif
+                            }
                         #ifndef NO_PKCS7_STREAM
                             pkcs7->stream->multi         = (multiPart != 0);
                             pkcs7->stream->currContIdx   = localIdx;
@@ -8757,6 +8842,14 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                     if (ret == 0 && GetLength_ex(pkiMsg, &localIdx,
                                 &length, pkiMsgSz, NO_USER_CHECK) < 0)
                         ret = ASN_PARSE_E;
+                    /* the [0] holds this OCTET STRING, or the constructed
+                     * one around it, and nothing else */
+                    if (ret == 0 && explicitLen >= 0 &&
+                            (word32)explicitLen != localIdx - explicitIdx +
+                            (word32)length) {
+                        ret = ASN_PARSE_E;
+                        break;
+                    }
                     /* an empty eContent OCTET STRING counts as omitted */
                     if (ret == 0 && length == 0)
                         hasEContent = 0;
@@ -8770,6 +8863,30 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 #endif
                 }
             }
+
+        #ifndef NO_PKCS7_STREAM
+            /* The end of an indefinite-length item is not known yet. Save what
+             * is left of a definite-length one around it. */
+            if (ret == 0 && pkcs7->stream->cntIdfCnt > 0 &&
+                    (explicitLen >= 0 || encapContentInfoLen > 0)) {
+                word32 wrapEnd;
+                word32 partEnd = pkcs7->stream->currContIdx +
+                                 pkcs7->stream->currContSz;
+
+                if (encapContentInfoLen > 0) {
+                    wrapEnd = idx - contentTypeSz + (word32)encapContentInfoLen;
+                }
+                else {
+                    wrapEnd = explicitIdx + (word32)explicitLen +
+                              ASN_INDEF_END_SZ;
+                }
+                if (partEnd >= wrapEnd) {
+                    ret = ASN_PARSE_E;
+                    break;
+                }
+                pkcs7->stream->wrapRmnSz = wrapEnd - partEnd;
+            }
+        #endif
 
             /* update idx if successful */
             if (ret == 0) {
@@ -8962,7 +9079,12 @@ static int PKCS7_VerifySignedData(wc_PKCS7* pkcs7, const byte* hashBuf,
                 int i = 0;
                 keepContent = !hashedFooter;
 
-                if (keepContent) {
+                if (contentLen <= 0 ||
+                        (word32)contentLen > pkiMsgSz - localIdx) {
+                    ret = ASN_PARSE_E;
+                }
+
+                if (ret == 0 && keepContent) {
                     /* Create a buffer to hold content of OCTET_STRINGs. */
                     pkcs7->contentDynamic = (byte*)XMALLOC(contentLen,
                                             pkcs7->heap, DYNAMIC_TYPE_PKCS7);
