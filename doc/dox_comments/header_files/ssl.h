@@ -13614,9 +13614,10 @@ int wolfSSL_CertManagerSetCRL_Cb(WOLFSSL_CERT_MANAGER* cm,
     With no matching entry, the callback can therefore accept CRL_MISSING.
 
     At use time, accepting a signature or signer error permits use of
-    that CRL. If it has also expired, the callback runs again with
-    CRL_CERT_DATE_ERR. Accepting both errors still leaves a listed
-    certificate revoked.
+    that CRL. If the serial is listed, the result stays
+    CRL_CERT_REVOKED. If the serial is not listed and the CRL has
+    expired, the callback runs again with CRL_CERT_DATE_ERR. Accepting
+    both errors still leaves a listed certificate revoked.
 
     \return SSL_SUCCESS returned upon successful execution of the function.
     \return BAD_FUNC_ARG returned if the WOLFSSL_CERT_MANAGER structure is NULL.

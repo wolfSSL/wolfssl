@@ -857,11 +857,10 @@ static int CheckCertCRLCm(WOLFSSL_CRL* crl, byte* issuerHash, byte* serial,
                     CrlUseCanWaive(cbErr)) {
                 WOLFSSL_MSG("Overriding CRL error");
                 ret = waiver.serialRet;
-                /* A declined expiration must not replace a failed serial
-                 * lookup. The hash path can return MEMORY_E from CalcHashId.
-                 * A completed lookup may still report the expired CRL. */
-                if ((ret == 0 ||
-                        ret == WC_NO_ERR_TRACE(CRL_CERT_REVOKED)) &&
+                /* A declined expiration applies only when the serial lookup
+                 * found no revocation. A listed serial stays revoked. The
+                 * hash path can return MEMORY_E from CalcHashId. */
+                if ((ret == 0) &&
                         waiver.expired && (cm->crlCb == NULL ||
                         !cm->crlCb(CRL_CERT_DATE_ERR, crl, cm,
                             cm->crlCbCtx))) {

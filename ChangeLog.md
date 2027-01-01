@@ -33,6 +33,11 @@
   or expired and continue. A valid date in the past still produces
   `CRL_CERT_DATE_ERR`. by @sameehj (PR 12319)
 
+* After the CRL callback accepts a failed signature or a missing signer,
+  a declined `nextUpdate` keeps `CRL_CERT_REVOKED` when the serial is
+  listed. The check no longer replaces that revocation with
+  `CRL_CERT_DATE_ERR`. by @sameehj (PR 12319)
+
 * **Behavioral change (TLS verify callback)**: a nonzero TLS verify
   callback return no longer accepts signature processing errors such as
   `ASN_SIG_OID_E`, `PSS_SALTLEN_E`, or `ASN_SIGALG_KEY_MISMATCH_E`, or

@@ -9620,6 +9620,47 @@ int test_wolfSSL_CrlLoadWaiver(void)
     cm = NULL;
 #endif
 
+    /* After a signature waiver, a declined expiration keeps a revoked
+     * serial. certs/crl/crl.revoked lists server_cert_der_2048. */
+    ExpectNotNull(cm = wolfSSL_CertManagerNew());
+    if (cm != NULL) {
+        byte* pem = NULL;
+        size_t pemSz = 0;
+        DerBuffer* der = NULL;
+
+        ExpectIntEQ(load_file("./certs/crl/crl.revoked", &pem, &pemSz), 0);
+        ExpectIntEQ(wc_PemToDer(pem, (long)pemSz, CRL_TYPE, &der, NULL,
+            NULL, NULL), 0);
+        if ((der != NULL) && (der->length > 1))
+            der->buffer[der->length - 1] ^= 0x01;
+        ExpectIntEQ(wc_SetTimeCb(NULL), 0);
+        ExpectIntEQ(wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerLoadCA(cm, "./certs/ca-cert.pem", NULL),
+            WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerSetCRL_ErrorCb(cm, crlDetailCb, NULL),
+            WOLFSSL_SUCCESS);
+        XMEMSET(&crlDetail, 0, sizeof(crlDetail));
+        crlDetail.signatureOnly = 1;
+        if (der != NULL) {
+            ExpectIntEQ(wolfSSL_CertManagerLoadCRLBuffer(cm, der->buffer,
+                (int)der->length, WOLFSSL_FILETYPE_ASN1), WOLFSSL_SUCCESS);
+        }
+        ExpectIntEQ(crlDetail.calls, 1);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
+        test_cm_crl_out_of_date_now = (time_t)TEST_CM_CRL_AFTER_NEXTUPDATE;
+        ExpectIntEQ(wc_SetTimeCb(test_cm_crl_out_of_date_time_cb), 0);
+        ExpectIntEQ(wolfSSL_CertManagerCheckCRL(cm, server_cert_der_2048,
+            sizeof_server_cert_der_2048),
+            WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+        ExpectIntEQ(crlDetail.calls, 2);
+        ExpectIntEQ(crlDetail.err, WC_NO_ERR_TRACE(ASN_CRL_CONFIRM_E));
+        wc_FreeDer(&der);
+        XFREE(pem, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    }
+    wolfSSL_CertManagerFree(cm);
+    cm = NULL;
+
     wc_SetTimeCb(NULL);
 
     /* A non-zero return does not keep a malformed CRL. */
