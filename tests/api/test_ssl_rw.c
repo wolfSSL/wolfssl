@@ -1080,6 +1080,16 @@ int test_wolfSSL_clear_write_pending(void)
         (int)sizeof(msg2));
     ExpectBufEQ(reply, msg2, sizeof(msg2));
 
+    /* Clearing after a blocked ClientHello forgets that it blocked. */
+    ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+    test_memio_simulate_want_write(&test_ctx, 1, 1);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_FATAL_ERROR);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->options.sendBlocked, 1);
+        ExpectIntEQ(wolfSSL_clear(ssl_c), WOLFSSL_SUCCESS);
+        ExpectIntEQ(ssl_c->options.sendBlocked, 0);
+    }
+
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
     wolfSSL_CTX_free(ctx_c);
