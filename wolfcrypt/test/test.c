@@ -7613,12 +7613,16 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t blake2s_hmac_test(void)
     !defined(HAVE_SELFTEST)
     #define WC_TEST_HASH_KEEP
 #endif
-#if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA2)
+#if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA2) && \
+    !defined(WOLFSSL_TI_HASH) && !defined(MAX3266X_SHA) && \
+    (!defined(WOLFSSL_HAVE_PSA) || defined(WOLFSSL_PSA_NO_HASH))
     #define SHA224_HASH_KEEP_TEST
 #endif
 #if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA2) && \
     !defined(FREESCALE_MMCAU_SHA) && !defined(FREESCALE_LTC_SHA) && \
-    !defined(WOLFSSL_SILABS_SE_ACCEL) && \
+    !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_TI_HASH) && \
+    !defined(MAX3266X_SHA) && \
+    (!defined(WOLFSSL_HAVE_PSA) || defined(WOLFSSL_PSA_NO_HASH)) && \
     !(defined(WOLFSSL_ESP32_CRYPT) && !defined(NO_WOLFSSL_ESP32_CRYPT_HASH))
     #define SHA256_HASH_KEEP_TEST
 #endif
