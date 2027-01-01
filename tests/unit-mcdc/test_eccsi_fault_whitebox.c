@@ -611,6 +611,61 @@ static void wb_s5_check(EccsiKey* k, WC_RNG* rng, const byte* msg,
     }
 }
 
+/* The hash of identity keeps its PVT only while the KPAK can be checked,
+ * and is only matched against a PVT of the curve's encoded size. */
+static void wb_id_pvt_state(EccsiKey* k, WC_RNG* rng, const byte* msg,
+    word32 msgSz)
+{
+    byte   kpak[MAX_ECCSI_BYTES * 2];
+    word32 kpakSz = (word32)sizeof(kpak);
+    byte   sg[257];
+    word32 z = (word32)sizeof(sg);
+    byte   pvtSz = k->idPvtSz;
+    int    v = 0;
+    int    e;
+
+    e = wc_ExportEccsiPublicKey(k, kpak, &kpakSz, 1);
+    if (e == 0) {
+        eccsi_forget_id_pvt(k, kpak);
+        if (k->idPvtSz != pvtSz) {
+            printf("  [wb] FAIL id PVT: forgotten for the same KPAK\n");
+            wb_error = 1;
+        }
+        mcdc_fm_arm(1);
+        eccsi_forget_id_pvt(k, kpak);
+        mcdc_fm_disarm();
+        if (k->idPvtSz != 0) {
+            printf("  [wb] FAIL id PVT: kept when the KPAK can't be "
+                   "encoded\n");
+            wb_error = 1;
+        }
+        k->idPvtSz = pvtSz;
+        e = wc_SignEccsiHash(k, rng, WC_HASH_TYPE_SHA256, msg, msgSz, sg, &z);
+    }
+    if (e == 0) {
+        k->idPvtSz = (byte)(pvtSz - 1);
+        e = wc_VerifyEccsiHash(k, WC_HASH_TYPE_SHA256, msg, msgSz, sg, z, &v);
+        k->idPvtSz = pvtSz;
+        if ((e != 0) || (v != 0)) {
+            printf("  [wb] FAIL id PVT: other size -> %d, verified %d\n", e,
+                v);
+            wb_error = 1;
+        }
+        e = wc_VerifyEccsiHash(k, WC_HASH_TYPE_SHA256, msg, msgSz, sg, z, &v);
+        if ((e != 0) || (v != 1)) {
+            printf("  [wb] FAIL id PVT: restored -> %d, verified %d\n", e, v);
+            wb_error = 1;
+        }
+        else {
+            WB_NOTE("id PVT: forgotten on KPAK encode fault, size checked");
+        }
+    }
+    else {
+        printf("  [wb] FAIL id PVT fixture -> %d\n", e);
+        wb_error = 1;
+    }
+}
+
 static void wb_sign_step5_faults(WC_RNG* rng)
 {
     EccsiKey   k;
@@ -708,6 +763,8 @@ static void wb_sign_step5_faults(WC_RNG* rng)
                nInvCt);
         wb_error = 1;
     }
+
+    wb_id_pvt_state(&k, rng, msg, msgSz);
 
 done:
     wb_s5_arm(WB_S5_OFF, 0);
