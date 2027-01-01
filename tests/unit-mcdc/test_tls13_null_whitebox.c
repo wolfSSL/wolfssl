@@ -517,7 +517,7 @@ static void wbn_sanity_check_cid_guards(void)
  *       && TLSX_Find(ssl->ctx->extensions, TLSX_STATUS_REQUEST) != NULL)
  *                                                          [tls13.c ~:9769]
  *   if (SSL_CM(ssl) != NULL && SSL_CM(ssl)->ocsp_stapling != NULL
- *                           && SSL_CM(ssl)->ocsp_stapling->statusCb != NULL)
+ *                           && ssl->ctx->ocspStatusCb != NULL)
  *                                                                   [~:9786]
  *
  * SetupOcspResp is file-static and is called from the Certificate send path.
@@ -616,10 +616,9 @@ static void wbn_setup_ocsp_resp_guards(void)
         /* F -- the same assignment wolfSSL_CTX_set_tlsext_status_cb() makes;
          * done directly so this group does not depend on the compat-layer
          * entry point being compiled. */
-        SSL_CM(wbn_ssl)->ocsp_stapling->statusCb = wbn_status_cb;
-        SSL_CM(wbn_ssl)->ocsp_stapling->statusCbArg = NULL;
+        wbn_ctx->ocspStatusCb = wbn_status_cb;
         (void)SetupOcspResp(wbn_ssl);
-        SSL_CM(wbn_ssl)->ocsp_stapling->statusCb = NULL;
+        wbn_ctx->ocspStatusCb = NULL;
     }
     else {
         WB_NOTE("SetupOcspResp: OCSP stapling unavailable; the ocsp_stapling "

@@ -36,6 +36,7 @@
 
 WOLFSSL_LOCAL int  InitCRL(WOLFSSL_CRL* crl, WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL void FreeCRL(WOLFSSL_CRL* crl, int dynamic);
+WOLFSSL_LOCAL WOLFSSL_CRL* wolfSSL_X509_crl_new(WOLFSSL_CERT_MANAGER* cm);
 
 WOLFSSL_LOCAL int  LoadCRL(WOLFSSL_CRL* crl, const char* path, int type,
                            int monitor);

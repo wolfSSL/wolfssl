@@ -1611,7 +1611,7 @@ static void wb_get_ctx_ocsp_lock(WbFix* f)
 
 /* --------------------------------- BuildCertificateStatusWithStatusCB
  *
- * `if (ocsp == NULL || ocsp->statusCb == NULL)` where ocsp is
+ * `if (ocsp == NULL || ssl->ctx->ocspStatusCb == NULL)` where ocsp is
  * SSL_CM(ssl)->ocsp_stapling. The false partner is safe to run because the
  * callback is ours: returning NOACK makes the function return 0 without
  * building a record. */
@@ -1638,15 +1638,16 @@ static void wb_build_cert_status_cb(WbFix* f)
     g_calls++;
 
     /* operand 1: a responder with no status callback registered */
-    ocsp->statusCb = NULL;
+    f->ctx->ocspStatusCb = NULL;
     f->cm->ocsp_stapling = ocsp;
     (void)BuildCertificateStatusWithStatusCB(f->ssl, WOLFSSL_CSR2_OCSP);
     g_calls++;
 
     /* false partner: a callback that declines, so nothing is built */
-    ocsp->statusCb = wb_status_cb;
+    f->ctx->ocspStatusCb = wb_status_cb;
     (void)BuildCertificateStatusWithStatusCB(f->ssl, WOLFSSL_CSR2_OCSP);
     g_calls++;
+    f->ctx->ocspStatusCb = NULL;
 
     f->cm->ocsp_stapling = NULL;
     XFREE(ocsp, NULL, DYNAMIC_TYPE_OCSP);

@@ -52,6 +52,7 @@ int wolfSSL_CTX_LoadCRLBuffer(WOLFSSL_CTX* ctx, const unsigned char* buff,
     }
     else {
         ret = wolfSSL_CertManagerLoadCRLBuffer(ctx->cm, buff, sz, type);
+        wolfssl_ctx_crl_loaded(ctx, ret);
     }
 
     return ret;
@@ -279,6 +280,22 @@ int wolfSSL_CTX_EnableCRL(WOLFSSL_CTX* ctx, int options)
     }
     else {
         ret = wolfSSL_CertManagerEnableCRL(ctx->cm, options);
+        if (ret == WOLFSSL_SUCCESS) {
+            /* With no option given, some builds turn checking off. */
+            ctx->crlOn = ctx->cm->crlEnabled;
+            if (options & WOLFSSL_CRL_CHECKALL) {
+                ctx->crlAllOn = 1;
+            }
+            if (!ctx->crlOn) {
+                ctx->crlAllOn = 0;
+            }
+        #if defined(HAVE_CRL_IO) && defined(USE_WOLFSSL_IO)
+            else {
+                /* Enabling puts the built-in lookup back. */
+                ctx->crlIOCb = EmbedCrlLookup;
+            }
+        #endif
+        }
     }
 
     return ret;
@@ -302,6 +319,8 @@ int wolfSSL_CTX_DisableCRL(WOLFSSL_CTX* ctx)
     }
     else {
         ret = wolfSSL_CertManagerDisableCRL(ctx->cm);
+        ctx->crlOn = 0;
+        ctx->crlAllOn = 0;
     }
 
     return ret;
@@ -330,6 +349,7 @@ int wolfSSL_CTX_LoadCRL(WOLFSSL_CTX* ctx, const char* path,
     }
     else {
         ret = wolfSSL_CertManagerLoadCRL(ctx->cm, path, type, monitor);
+        wolfssl_ctx_crl_loaded(ctx, ret);
     }
 
     return ret;
@@ -355,6 +375,7 @@ int wolfSSL_CTX_LoadCRLFile(WOLFSSL_CTX* ctx, const char* file,
     }
     else {
         ret = wolfSSL_CertManagerLoadCRLFile(ctx->cm, file, type);
+        wolfssl_ctx_crl_loaded(ctx, ret);
     }
 
     return ret;
@@ -428,6 +449,7 @@ int wolfSSL_CTX_SetCRL_IOCb(WOLFSSL_CTX* ctx, CbCrlIO cb)
     }
     else {
         ret = wolfSSL_CertManagerSetCRL_IOCb(ctx->cm, cb);
+        ctx->crlIOCb = cb;
     }
 
     return ret;
@@ -604,6 +626,14 @@ int wolfSSL_CTX_EnableOCSP(WOLFSSL_CTX* ctx, int options)
     }
     else {
         ret = wolfSSL_CertManagerEnableOCSP(ctx->cm, options);
+        if (ret == WOLFSSL_SUCCESS) {
+            ctx->ocspOn = 1;
+            ctx->ocspBuiltIn = 1;
+            /* The nonce is as last asked for; the other options add up. */
+            ctx->ocspOpts &= (byte)~WOLFSSL_OCSP_NO_NONCE;
+            ctx->ocspOpts |= (byte)options;
+            ctx->ocspOptsSet = 1;
+        }
     }
 
     return ret;
@@ -627,6 +657,7 @@ int wolfSSL_CTX_DisableOCSP(WOLFSSL_CTX* ctx)
     }
     else {
         ret = wolfSSL_CertManagerDisableOCSP(ctx->cm);
+        ctx->ocspOn = 0;
     }
 
     return ret;
@@ -642,7 +673,9 @@ int wolfSSL_CTX_DisableOCSP(WOLFSSL_CTX* ctx)
  */
 int wolfSSL_CTX_SetOCSP_OverrideURL(WOLFSSL_CTX* ctx, const char* url)
 {
-    int ret;
+    int ret = WOLFSSL_SUCCESS;
+    char* copy = NULL;
+    size_t sz;
 
     WOLFSSL_ENTER("wolfSSL_CTX_SetOCSP_OverrideURL");
 
@@ -650,7 +683,26 @@ int wolfSSL_CTX_SetOCSP_OverrideURL(WOLFSSL_CTX* ctx, const char* url)
         ret = BAD_FUNC_ARG;
     }
     else {
-        ret = wolfSSL_CertManagerSetOCSPOverrideURL(ctx->cm, url);
+        if (url != NULL) {
+            sz = XSTRLEN(url) + 1;
+            copy = (char*)XMALLOC(sz, ctx->heap, DYNAMIC_TYPE_URL);
+            if (copy == NULL) {
+                ret = MEMORY_E;
+            }
+            else {
+                XMEMCPY(copy, url, sz);
+            }
+        }
+        if (ret == WOLFSSL_SUCCESS) {
+            ret = wolfSSL_CertManagerSetOCSPOverrideURL(ctx->cm, url);
+        }
+        if (ret == WOLFSSL_SUCCESS) {
+            XFREE(ctx->ocspUrl, ctx->heap, DYNAMIC_TYPE_URL);
+            ctx->ocspUrl = copy;
+        }
+        else {
+            XFREE(copy, ctx->heap, DYNAMIC_TYPE_URL);
+        }
     }
 
     return ret;
@@ -680,6 +732,9 @@ int wolfSSL_CTX_SetOCSP_Cb(WOLFSSL_CTX* ctx, CbOCSPIO ioCb,
     else {
         ret = wolfSSL_CertManagerSetOCSP_Cb(ctx->cm, ioCb,
             respFreeCb, ioCbCtx);
+    #ifndef WOLFSSL_USER_IO
+        ctx->ocspBuiltIn = (ioCb == EmbedOcspLookup);
+    #endif
     }
 
     return ret;
@@ -704,6 +759,12 @@ int wolfSSL_CTX_EnableOCSPStapling(WOLFSSL_CTX* ctx)
     }
     else {
         ret = wolfSSL_CertManagerEnableOCSPStapling(ctx->cm);
+        if (ret == WOLFSSL_SUCCESS) {
+            ctx->staplingOn = 1;
+        #ifndef NO_WOLFSSL_SERVER
+            ctx->ocspBuiltIn = 1;
+        #endif
+        }
     }
 
     return ret;
@@ -726,6 +787,7 @@ int wolfSSL_CTX_DisableOCSPStapling(WOLFSSL_CTX* ctx)
     }
     else {
         ret = wolfSSL_CertManagerDisableOCSPStapling(ctx->cm);
+        ctx->staplingOn = 0;
     }
 
     return ret;
@@ -747,6 +809,9 @@ int wolfSSL_CTX_EnableOCSPMustStaple(WOLFSSL_CTX* ctx)
     }
     else {
         ret = wolfSSL_CertManagerEnableOCSPMustStaple(ctx->cm);
+        if (ret == WOLFSSL_SUCCESS) {
+            ctx->mustStapleOn = ctx->cm->ocspMustStaple;
+        }
     }
 
     return ret;
@@ -769,6 +834,7 @@ int wolfSSL_CTX_DisableOCSPMustStaple(WOLFSSL_CTX* ctx)
     }
     else {
         ret = wolfSSL_CertManagerDisableOCSPMustStaple(ctx->cm);
+        ctx->mustStapleOn = 0;
     }
 
     return ret;
@@ -1128,7 +1194,7 @@ int wolfSSL_CTX_get_tlsext_status_cb(WOLFSSL_CTX* ctx, tlsextStatusCb* cb)
             ret = WOLFSSL_FAILURE;
         }
         else {
-            *cb = ctx->cm->ocsp_stapling->statusCb;
+            *cb = ctx->ocspStatusCb;
         }
         #else
         *cb = NULL;
@@ -1163,7 +1229,7 @@ int wolfSSL_CTX_set_tlsext_status_cb(WOLFSSL_CTX* ctx, tlsextStatusCb cb)
             ret = WOLFSSL_FAILURE;
         }
         else {
-            ctx->cm->ocsp_stapling->statusCb = cb;
+            ctx->ocspStatusCb = cb;
         }
         #else
         (void)cb;
@@ -1198,7 +1264,7 @@ long wolfSSL_CTX_set_tlsext_status_arg(WOLFSSL_CTX* ctx, void* arg)
             ret = WOLFSSL_FAILURE;
         }
         else {
-            ctx->cm->ocsp_stapling->statusCbArg = arg;
+            ctx->ocspStatusCbArg = arg;
         }
         #else
         (void)arg;

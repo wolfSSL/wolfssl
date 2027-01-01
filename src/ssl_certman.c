@@ -2017,7 +2017,7 @@ int wolfSSL_CertManagerEnableCRL(WOLFSSL_CERT_MANAGER* cm, int options)
             /* Redundant for an object created above, but the CRL object can
              * also have been published by wolfSSL_X509_STORE_add_crl(), which
              * does not set the lookup callback. */
-            cm->crl->crlIOCb = EmbedCrlLookup;
+            (void)wolfSSL_CertManagerSetCRL_IOCb(cm, EmbedCrlLookup);
         #endif
         #if defined(OPENSSL_COMPATIBLE_DEFAULTS)
             if ((options & WOLFSSL_CRL_CHECKALL) ||
@@ -2281,6 +2281,9 @@ int wolfSSL_CertManagerSetCRL_IOCb(WOLFSSL_CERT_MANAGER* cm, CbCrlIO cb)
     /* Validate parameters. */
     if (cm == NULL) {
         ret = BAD_FUNC_ARG;
+    }
+    else {
+        cm->crlIOCb = cb;
     }
     if ((ret == WOLFSSL_SUCCESS) && (cm->crl != NULL)) {
         /* Store callback. */
@@ -2799,6 +2802,7 @@ int wolfSSL_CertManagerSetOCSPOverrideURL(WOLFSSL_CERT_MANAGER* cm,
     const char* url)
 {
     int ret = WOLFSSL_SUCCESS;
+    char* copy = NULL;
 
     WOLFSSL_ENTER("wolfSSL_CertManagerSetOCSPOverrideURL");
 
@@ -2808,26 +2812,24 @@ int wolfSSL_CertManagerSetOCSPOverrideURL(WOLFSSL_CERT_MANAGER* cm,
     }
 
     if (ret == WOLFSSL_SUCCESS) {
-        /* Dispose of old URL. */
-        XFREE(cm->ocspOverrideURL, cm->heap, DYNAMIC_TYPE_URL);
         if (url != NULL) {
             /* Calculate size of URL string. Include terminator character. */
             int urlSz = (int)XSTRLEN(url) + 1;
             /* Allocate memory for URL to be copied into. */
-            cm->ocspOverrideURL = (char*)XMALLOC((size_t)urlSz, cm->heap,
-                DYNAMIC_TYPE_URL);
-            if (cm->ocspOverrideURL == NULL) {
+            copy = (char*)XMALLOC((size_t)urlSz, cm->heap, DYNAMIC_TYPE_URL);
+            if (copy == NULL) {
                 ret = MEMORY_E;
             }
             if (ret == WOLFSSL_SUCCESS) {
-                /* Copy URL into certificate manager. */
-                XMEMCPY(cm->ocspOverrideURL, url, (size_t)urlSz);
+                XMEMCPY(copy, url, (size_t)urlSz);
             }
         }
-        else {
-            /* No URL to set so make it NULL. */
-            cm->ocspOverrideURL = NULL;
-        }
+    }
+    if (ret == WOLFSSL_SUCCESS) {
+        /* Dispose of old URL. */
+        XFREE(cm->ocspOverrideURL, cm->heap, DYNAMIC_TYPE_URL);
+        /* No URL to set makes it NULL. */
+        cm->ocspOverrideURL = copy;
     }
 
     return ret;
