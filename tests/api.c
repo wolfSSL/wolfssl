@@ -5422,8 +5422,7 @@ static int test_wolfSSL_CTX_load_verify_chain_buffer_format(void)
     return EXPECT_RESULT();
 }
 
-/* PEM buffer holding a CA certificate followed by a CRL. The CRL block fails
- * ProcessBuffer and falls through to ProcessChainBufferCRL. */
+/* PEM buffer holding a CA certificate followed by a CRL. */
 static int test_wolfSSL_CTX_load_verify_buffer_pem_crl(void)
 {
     EXPECT_DECLS;
@@ -5469,6 +5468,220 @@ static int test_wolfSSL_CTX_load_verify_buffer_pem_crl(void)
     XFREE(pemBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(certBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(crlBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(caBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+#endif
+
+    return EXPECT_RESULT();
+}
+
+/* CRLs in PEM CA data are used whatever their position in it. */
+static int test_wolfSSL_CTX_load_verify_buffer_pem_crl_order(void)
+{
+    EXPECT_DECLS;
+#if defined(WOLFSSL_WPAS) && defined(HAVE_CRL) && defined(WOLFSSL_PEM_TO_DER) \
+    && !defined(NO_FILESYSTEM) && !defined(NO_CERTS) && !defined(NO_RSA) && \
+    defined(HAVE_ECC) && defined(HAVE_ECC_VERIFY) && !defined(NO_ECC_SECP) && \
+    !defined(NO_TLS) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(WOLFSSL_CRL_ALLOW_MISSING_CDP) && !defined(NO_SHA256) && \
+    !defined(WOLFSSL_TEST_APPLE_NATIVE_CERT_VALIDATION) && \
+    (WOLFSSL_MIN_RSA_BITS <= 2048) && \
+    (!defined(NO_ECC256) || defined(HAVE_ALL_CURVES)) && ECC_MIN_KEY_SZ <= 256
+    /* R, E: RSA and ECC CA. r, e: CRL from that CA. 0: NUL byte.
+     * X, x: CA and CRL that are not Base64. U, u: CA and CRL with no footer.
+     * d: CRL that is not DER. y: empty CRL. */
+    static const char* const orders[] = {
+        "Rr", "rR", "R0r", "R00r", "r0R", "xrR", "Rxyr", "XRr", "Rur", "urR",
+        "Ru0r", "r00R", "Rr00Ee", "Ur0R", "UrRE", "dRr", "RrE", "rER", "REr",
+        "RrEe", "reRE"
+    };
+    /* A CRL that is not accepted still turns on checking. */
+    static const char* const noUsableCrl[] = { "Rd", "dR" };
+    static const char badCa[] =
+        "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n";
+    static const char openCa[] = "-----BEGIN CERTIFICATE-----\nAAAA\n";
+    static const char badCrl[] =
+        "-----BEGIN X509 CRL-----\n!!!!\n-----END X509 CRL-----\n";
+    static const char openCrl[] = "-----BEGIN X509 CRL-----\nAAAA\n";
+    static const char notDerCrl[] =
+        "-----BEGIN X509 CRL-----\nAAAA\n-----END X509 CRL-----\n";
+    static const char emptyCrl[] =
+        "-----BEGIN X509 CRL-----\n \n-----END X509 CRL-----\n";
+    WOLFSSL_CTX*          ctx = NULL;
+    WOLFSSL_CERT_MANAGER* cm = NULL;
+    const byte* part = NULL;
+    const char* order = NULL;
+    byte*  caBuf = NULL;
+    byte*  eccCaBuf = NULL;
+    byte*  crlBuf = NULL;
+    byte*  eccCrlBuf = NULL;
+    byte*  pemBuf = NULL;
+    size_t caSz = 0;
+    size_t eccCaSz = 0;
+    size_t crlSz = 0;
+    size_t eccCrlSz = 0;
+    size_t partSz = 0;
+    size_t pemSz = 0;
+    size_t i;
+    int    usable;
+    const char* name;
+    int    goodRet;
+    int    revokedRet;
+    int    eccRet;
+#ifdef WOLFSSL_TRUST_PEER_CERT
+    WOLFSSL* ssl = NULL;
+    XFILE    fp = XBADFILE;
+    char     tmpDir[16] = { 0 };
+    char     peerFile[64] = { 0 };
+    char*    madeDir = NULL;
+#endif
+
+    ExpectIntEQ(load_file("./certs/ca-cert.pem", &caBuf, &caSz), 0);
+    ExpectIntEQ(load_file("./certs/ca-ecc-cert.pem", &eccCaBuf, &eccCaSz), 0);
+    ExpectIntEQ(load_file("./certs/crl/crl.pem", &crlBuf, &crlSz), 0);
+    ExpectIntEQ(load_file("./certs/crl/caEccCrl.pem", &eccCrlBuf, &eccCrlSz),
+        0);
+    /* The sizes of the string blocks allow for the NUL byte. */
+    ExpectNotNull(pemBuf = (byte*)XMALLOC(caSz + eccCaSz + crlSz + eccCrlSz +
+        sizeof(badCa) + sizeof(openCa) + sizeof(badCrl) + sizeof(openCrl) +
+        sizeof(notDerCrl) + sizeof(emptyCrl), NULL, DYNAMIC_TYPE_TMP_BUFFER));
+
+    for (i = 0; EXPECT_SUCCESS() &&
+            (i < XELEM_CNT(orders) + XELEM_CNT(noUsableCrl)); i++) {
+        usable = (i < XELEM_CNT(orders));
+        name = usable ? orders[i] : noUsableCrl[i - XELEM_CNT(orders)];
+        pemSz = 0;
+        for (order = name; *order != '\0'; order++) {
+            switch (*order) {
+                case 'R':
+                    part = caBuf;
+                    partSz = caSz;
+                    break;
+                case 'E':
+                    part = eccCaBuf;
+                    partSz = eccCaSz;
+                    break;
+                case 'r':
+                    part = crlBuf;
+                    partSz = crlSz;
+                    break;
+                case 'e':
+                    part = eccCrlBuf;
+                    partSz = eccCrlSz;
+                    break;
+                case '0':
+                    part = (const byte*)"";
+                    partSz = 1;
+                    break;
+                case 'X':
+                    part = (const byte*)badCa;
+                    partSz = sizeof(badCa) - 1;
+                    break;
+                case 'U':
+                    part = (const byte*)openCa;
+                    partSz = sizeof(openCa) - 1;
+                    break;
+                case 'u':
+                    part = (const byte*)openCrl;
+                    partSz = sizeof(openCrl) - 1;
+                    break;
+                case 'd':
+                    part = (const byte*)notDerCrl;
+                    partSz = sizeof(notDerCrl) - 1;
+                    break;
+                case 'y':
+                    part = (const byte*)emptyCrl;
+                    partSz = sizeof(emptyCrl) - 1;
+                    break;
+                default:
+                    part = (const byte*)badCrl;
+                    partSz = sizeof(badCrl) - 1;
+                    break;
+            }
+            XMEMCPY(pemBuf + pemSz, part, partSz);
+            pemSz += partSz;
+        }
+
+        ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+        ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+        goodRet = usable ? WOLFSSL_SUCCESS : WC_NO_ERR_TRACE(CRL_MISSING);
+        revokedRet = usable ? WC_NO_ERR_TRACE(CRL_CERT_REVOKED) :
+            WC_NO_ERR_TRACE(CRL_MISSING);
+        eccRet = WC_NO_ERR_TRACE(CRL_MISSING);
+        if (XSTRSTR(name, "E") == NULL) {
+            eccRet = WC_NO_ERR_TRACE(ASN_NO_SIGNER_E);
+        }
+        else if (XSTRSTR(name, "e") != NULL) {
+            eccRet = WOLFSSL_SUCCESS;
+        }
+
+        ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx, pemBuf, (long)pemSz,
+            WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-cert.pem",
+            WOLFSSL_FILETYPE_PEM), goodRet);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm,
+            "./certs/server-revoked-cert.pem", WOLFSSL_FILETYPE_PEM),
+            revokedRet);
+        ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-ecc.pem",
+            WOLFSSL_FILETYPE_PEM), eccRet);
+        if (EXPECT_FAIL()) {
+            fprintf(stderr, "    block order: %s\n", name);
+        }
+        wolfSSL_CTX_free(ctx);
+        ctx = NULL;
+    }
+
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(NULL, pemBuf, (long)pemSz,
+        WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(BAD_FUNC_ARG));
+
+    /* A CRL on its own is not a CA. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx, crlBuf, (long)crlSz,
+        WOLFSSL_FILETYPE_PEM), 0);
+    wolfSSL_CTX_free(ctx);
+    ctx = NULL;
+
+    /* Loading a CA without a CRL leaves no error and no CRL checking. */
+    ExpectNotNull(ctx = wolfSSL_CTX_new(wolfSSLv23_client_method()));
+#ifdef OPENSSL_EXTRA
+    wolfSSL_ERR_clear_error();
+#endif
+    ExpectIntEQ(wolfSSL_CTX_load_verify_buffer(ctx, caBuf, (long)caSz,
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+#ifdef OPENSSL_EXTRA
+    ExpectIntEQ((int)wolfSSL_ERR_peek_error(), 0);
+#endif
+    ExpectNotNull(cm = wolfSSL_CTX_GetCertManager(ctx));
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-cert.pem",
+        WOLFSSL_FILETYPE_PEM), WOLFSSL_SUCCESS);
+
+#ifdef WOLFSSL_TRUST_PEER_CERT
+    /* A CRL after a trusted peer certificate loaded for one SSL object. */
+    ExpectNotNull(madeDir = create_tmp_dir(tmpDir, (int)sizeof(tmpDir) - 1));
+    ExpectIntGT(XSNPRINTF(peerFile, sizeof(peerFile), "%s/peer.pem", tmpDir),
+        0);
+    ExpectTrue((fp = XFOPEN(peerFile, "wb")) != XBADFILE);
+    if (fp != XBADFILE) {
+        ExpectIntEQ(XFWRITE(eccCaBuf, 1, eccCaSz, fp), eccCaSz);
+        ExpectIntEQ(XFWRITE(crlBuf, 1, crlSz, fp), crlSz);
+        XFCLOSE(fp);
+    }
+    ExpectNotNull(ssl = wolfSSL_new(ctx));
+    ExpectIntEQ(wolfSSL_trust_peer_cert(ssl, peerFile, WOLFSSL_FILETYPE_PEM),
+        WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_CertManagerVerify(cm, "./certs/server-revoked-cert.pem",
+        WOLFSSL_FILETYPE_PEM), WC_NO_ERR_TRACE(CRL_CERT_REVOKED));
+    wolfSSL_free(ssl);
+    if (madeDir != NULL) {
+        (void)rem_file(peerFile);
+        (void)rem_dir(tmpDir);
+    }
+#endif
+    wolfSSL_CTX_free(ctx);
+
+    XFREE(pemBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(eccCrlBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(crlBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
+    XFREE(eccCaBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
     XFREE(caBuf, NULL, DYNAMIC_TYPE_TMP_BUFFER);
 #endif
 
@@ -50554,6 +50767,8 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_load_verify_buffer_ex),
     TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_load_verify_chain_buffer_format),
     TEST_DECL_GROUP("ssl_cert", test_wolfSSL_CTX_load_verify_buffer_pem_crl),
+    TEST_DECL_GROUP("ssl_cert",
+                    test_wolfSSL_CTX_load_verify_buffer_pem_crl_order),
     TEST_DECL(test_wolfSSL_CTX_add1_chain_cert),
     TEST_DECL(test_wolfSSL_add0_add1_chain_cert_increments_count),
     TEST_DECL(test_wolfSSL_CTX_add0_add1_chain_cert_increments_count),

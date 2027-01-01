@@ -2064,6 +2064,14 @@ int wolfSSL_CTX_use_PrivateKey_file(WOLFSSL_CTX* ctx, const char* file, int form
     checked only on the peer's leaf certificate, never on a loaded CA. See
     wolfSSL_CTX_set_verify().
 
+    When built with WOLFSSL_WPAS and HAVE_CRL, PEM data may also hold CRLs, in
+    any order with the certificates. The first CRL loaded into a context turns
+    on CRL checking and later ones leave the setting as it is. A CRL that is
+    not accepted, such as when it has expired or its issuer is not loaded, also
+    turns on checking and does not by itself fail the call. By default,
+    while checking is on, verifying a certificate from a loaded CA that has no
+    accepted CRL fails with CRL_MISSING.
+
     \return SSL_SUCCESS up success.
     \return SSL_FAILURE will be returned if ctx is NULL, or if both file and
     path are NULL.
