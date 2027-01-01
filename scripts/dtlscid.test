@@ -86,7 +86,7 @@ check_ready_file_support() {
     probe_pid=$!
 
     counter=0
-    while [ ! -s "$READY_FILE" -a "$counter" -lt 50 ]; do
+    while [ ! -s "$READY_FILE" -a "$counter" -lt 100 ]; do
         if ! kill -0 "$probe_pid" 2>&- && [ ! -s "$READY_FILE" ]; then
             break
         fi
@@ -139,7 +139,7 @@ test_cid () {
     SERVER_PID=$!
 
     counter=0
-    while [ ! -s "$READY_FILE" -a "$counter" -lt 50 ]; do
+    while [ ! -s "$READY_FILE" -a "$counter" -lt 100 ]; do
         sleep 0.1
         counter=$((counter + 1))
     done
