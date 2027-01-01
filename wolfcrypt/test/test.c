@@ -7614,11 +7614,14 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t blake2s_hmac_test(void)
     #define WC_TEST_HASH_KEEP
 #endif
 #if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA2) && \
-    !defined(WOLFSSL_TI_HASH) && !defined(MAX3266X_SHA) && \
+    !defined(PSOC6_HASH_SHA2) && !defined(WOLFSSL_TI_HASH) && \
+    !defined(MAX3266X_SHA) && \
     (!defined(WOLFSSL_HAVE_PSA) || defined(WOLFSSL_PSA_NO_HASH))
     #define SHA224_HASH_KEEP_TEST
 #endif
 #if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA2) && \
+    !defined(PSOC6_HASH_SHA2) && !defined(WOLFSSL_IMXRT_DCP) && \
+    !defined(WOLFSSL_NXP_HASHCRYPT_SHA) && \
     !defined(FREESCALE_MMCAU_SHA) && !defined(FREESCALE_LTC_SHA) && \
     !defined(WOLFSSL_SILABS_SE_ACCEL) && !defined(WOLFSSL_TI_HASH) && \
     !defined(MAX3266X_SHA) && \
@@ -7627,11 +7630,11 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t blake2s_hmac_test(void)
     #define SHA256_HASH_KEEP_TEST
 #endif
 #if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA384) && \
-    !defined(WOLFSSL_SILABS_SHA384)
+    !defined(WOLFSSL_SILABS_SHA384) && !defined(PSOC6_HASH_SHA2)
     #define SHA384_HASH_KEEP_TEST
 #endif
 #if defined(WC_TEST_HASH_KEEP) && !defined(STM32_HASH_SHA512) && \
-    !defined(WOLFSSL_SILABS_SHA512)
+    !defined(WOLFSSL_SILABS_SHA512) && !defined(PSOC6_HASH_SHA2)
     #define SHA512_HASH_KEEP_TEST
 #endif
 
