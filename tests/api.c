@@ -50958,6 +50958,7 @@ TEST_CASE testCases[] = {
     TEST_DECL_GROUP("ocsp", test_http_fetch_slow_progress),
     TEST_DECL_GROUP("ocsp", test_http_fetch_signal_interrupt),
     TEST_DECL_GROUP("ocsp", test_ocsp_certid_enc_dec),
+    TEST_DECL_GROUP("ocsp", test_ocsp_request_i2d),
     TEST_DECL_GROUP("ocsp", test_ocsp_check_validity),
     TEST_DECL_GROUP("ocsp", test_ocsp_certid_dup),
     TEST_DECL_GROUP("ocsp", test_ocsp_resp_find_status_serial_prefix),

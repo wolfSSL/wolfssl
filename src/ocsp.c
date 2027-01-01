@@ -1437,6 +1437,8 @@ void wolfSSL_OCSP_REQUEST_free(OcspRequest* request)
 int wolfSSL_i2d_OCSP_REQUEST(OcspRequest* request, unsigned char** data)
 {
     int size;
+    unsigned char* out;
+    int alloced = 0;
 
     if (request == NULL)
         return BAD_FUNC_ARG;
@@ -1445,8 +1447,28 @@ int wolfSSL_i2d_OCSP_REQUEST(OcspRequest* request, unsigned char** data)
     if (size <= 0 || data == NULL)
         return size;
 
-    size = EncodeOcspRequest(request, *data, (word32) size);
-    if (size > 0)
+    /* i2d contract: allocate when *data is NULL, else write at *data. */
+    if (*data == NULL) {
+        out = (unsigned char*)XMALLOC((size_t)size, NULL,
+            DYNAMIC_TYPE_OPENSSL);
+        if (out == NULL)
+            return MEMORY_E;
+        alloced = 1;
+    }
+    else {
+        out = *data;
+    }
+
+    size = EncodeOcspRequest(request, out, (word32)size);
+    if (size <= 0) {
+        if (alloced)
+            XFREE(out, NULL, DYNAMIC_TYPE_OPENSSL);
+        return size;
+    }
+
+    if (alloced)
+        *data = out;
+    else
         *data += size;
 
     return size;

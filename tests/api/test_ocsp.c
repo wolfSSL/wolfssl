@@ -1918,6 +1918,58 @@ int test_ocsp_certid_enc_dec(void)
     wolfSSL_X509_free(issuer);
     return EXPECT_SUCCESS();
 }
+
+/* wolfSSL_i2d_OCSP_REQUEST() follows the i2d contract: with *data NULL it
+ * allocates the output and leaves *data at its start, and with a caller buffer
+ * it writes there and advances *data past the encoding. */
+int test_ocsp_request_i2d(void)
+{
+    EXPECT_DECLS;
+    WOLFSSL_OCSP_REQUEST* req = NULL;
+    WOLFSSL_OCSP_CERTID* certId = NULL;
+    WOLFSSL_X509* subject = NULL;
+    WOLFSSL_X509* issuer = NULL;
+    unsigned char* der = NULL;
+    unsigned char* buf = NULL;
+    unsigned char* p = NULL;
+    int derSz = 0;
+
+    ExpectNotNull(subject = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/intermediate1-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(issuer = wolfSSL_X509_load_certificate_file(
+        "./certs/ocsp/root-ca-cert.pem", WOLFSSL_FILETYPE_PEM));
+    ExpectNotNull(certId = wolfSSL_OCSP_cert_to_id(NULL, subject, issuer));
+    ExpectNotNull(req = wolfSSL_OCSP_REQUEST_new());
+    ExpectNotNull(wolfSSL_OCSP_request_add0_id(req, certId));
+    if (EXPECT_FAIL()) {
+        wolfSSL_OCSP_CERTID_free(certId);
+    }
+
+    /* get len */
+    ExpectIntGT(derSz = wolfSSL_i2d_OCSP_REQUEST(req, NULL), 0);
+
+    /* encode it, letting the function allocate */
+    ExpectIntEQ(wolfSSL_i2d_OCSP_REQUEST(req, &der), derSz);
+    ExpectNotNull(der);
+
+    /* encode into a caller buffer */
+    if (EXPECT_SUCCESS())
+        p = buf = (unsigned char*)XMALLOC((size_t)derSz, NULL,
+            DYNAMIC_TYPE_OPENSSL);
+    ExpectNotNull(buf);
+    ExpectIntEQ(wolfSSL_i2d_OCSP_REQUEST(req, &p), derSz);
+    ExpectPtrEq(p, buf + derSz);
+    if (EXPECT_SUCCESS())
+        ExpectBufEQ(der, buf, derSz);
+
+    XFREE(buf, NULL, DYNAMIC_TYPE_OPENSSL);
+    XFREE(der, NULL, DYNAMIC_TYPE_OPENSSL);
+    wolfSSL_OCSP_REQUEST_free(req);
+    wolfSSL_X509_free(subject);
+    wolfSSL_X509_free(issuer);
+    return EXPECT_SUCCESS();
+}
+
 int test_ocsp_certid_dup(void)
 {
     EXPECT_DECLS;
@@ -1956,6 +2008,10 @@ int test_ocsp_certid_dup(void)
 
 #else /* !NO_SHA && OPENSSL_ALL && HAVE_OCSP && !WOLFSSL_SM3 && !WOLFSSL_SM2 */
 int test_ocsp_certid_enc_dec(void)
+{
+    return TEST_SKIPPED;
+}
+int test_ocsp_request_i2d(void)
 {
     return TEST_SKIPPED;
 }
