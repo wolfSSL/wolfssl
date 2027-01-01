@@ -885,6 +885,7 @@ struct Aes;
      * serve (non-12-byte IV, or a partial block on CRYP) return CRYPTOCB_UNAVAILABLE
      * so aes.c falls back to SW GHASH + HW ECB. See the wc_Stm32_Aes_* block below
      * for the authoritative description. */
+#endif /* !NO_AES */
 
     #if defined(WOLFSSL_STM32WB) || defined(WOLFSSL_STM32WL) || \
         defined(WOLFSSL_STM32WBA)
@@ -928,6 +929,14 @@ struct Aes;
          defined(WOLFSSL_STM32G0) || defined(WOLFSSL_STM32G4))
         #define STM32_HAL_V2
     #endif
+    /* The reworked F2/F4 CubeMX CRYP HAL has only the HAL_CRYP_Encrypt API
+     * and is the first to define CRYP_DES_ECB. Most F2/F4 parts have no GCM,
+     * so CRYP_AES_GCM cannot detect it. */
+    #if !defined(STM32_HAL_V2) && defined(WOLFSSL_STM32_CUBEMX) && \
+        defined(CRYP_DES_ECB) && \
+        (defined(WOLFSSL_STM32F2) || defined(WOLFSSL_STM32F4))
+        #define STM32_HAL_V2
+    #endif
 
     /* The datatype for STM32 CubeMX HAL Crypt calls */
     #ifdef STM32_HAL_V2
@@ -935,6 +944,8 @@ struct Aes;
     #else
         #define STM_CRYPT_TYPE uint8_t
     #endif
+
+#ifndef NO_AES
 
     /* Determine minimum AES GCM alignment supported */
     #ifndef STM_CRYPT_HEADER_WIDTH

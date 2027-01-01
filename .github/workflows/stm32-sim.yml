@@ -34,6 +34,10 @@ permissions:
 # covers the F4 CRYP AES without hardware GCM and the F4 HASH register
 # layout (SHA-1, MD5).
 #
+# The F417-NO_AES entry builds the same firmware with NO_AES and without
+# the manual STM32_HAL_V2, so the DES/TDES CubeMX path must build with AES
+# compiled out and detect the F4 HAL V2 API by itself.
+#
 # The F417-RNG-fault entry runs the STM32F4 RNG fault test: the StdPeriph
 # and WOLFSSL_STM32_RNG_NOLIB arms of wc_GenerateSeed() on an emulated
 # STM32F417 whose RNG raises recoverable and persistent seed and clock
@@ -72,6 +76,8 @@ jobs:
             script: run-wolfcrypt-mp135.sh
           - chip_label: F417
             script: run-wolfcrypt-f417.sh
+          - chip_label: F417-NO_AES
+            script: run-wolfcrypt-f417.sh
           - chip_label: F417-RNG-fault
             script: run-rng-fault-f417.sh
     steps:
@@ -102,6 +108,18 @@ jobs:
           # building with SHAKE off and "passing" without exercising it.
           grep -q '^#define WOLFSSL_SHAKE128$' user_settings.h
           grep -q '^#define WOLFSSL_SHAKE256$' user_settings.h
+
+      - name: Patch F417 firmware for NO_AES and HAL V2 autodetect
+        if: matrix.chip_label == 'F417-NO_AES'
+        working-directory: simulators/STM32Sim/firmware/wolfcrypt-test-f417
+        run: |
+          sed -i -e '/^#define STM32_HAL_V2$/d' \
+              -e '/^#define WOLFSSL_AES_COUNTER$/d' \
+              -e '/^#define WOLFSSL_AES_DIRECT$/d' \
+              -e '/^#define HAVE_AES_ECB$/d' \
+              -e 's|^#define HAVE_AESGCM$|#define NO_AES|' user_settings.h
+          grep -q '^#define NO_AES$' user_settings.h
+          ! grep -q '^#define STM32_HAL_V2$' user_settings.h
 
       - uses: docker/setup-buildx-action@v4
 
