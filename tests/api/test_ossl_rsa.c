@@ -1899,6 +1899,21 @@ int test_wolfSSL_RSA_threads_set0(void)
     return EXPECT_RESULT();
 }
 
+#if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK)
+/* helgrind reports every failed sem_trywait(), EAGAIN included, and a fork()
+ * while another thread holds a lock is meant to see one. */
+static int test_RSA_under_helgrind(void)
+{
+#ifdef XGETENV
+    const char* preload = XGETENV("LD_PRELOAD");
+    return (preload != NULL) &&
+        (XSTRSTR(preload, "vgpreload_helgrind") != NULL);
+#else
+    return 0;
+#endif
+}
+#endif
+
 #ifndef TEST_RSA_FORK_RESULT
     #define TEST_RSA_FORK_RESULT() EXPECT_RESULT()
 #endif
@@ -1924,6 +1939,8 @@ int test_wolfSSL_RSA_threads_fork(void)
     int joinRet;
     int i;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(data, 0, sizeof(data));
     ExpectNotNull(bio = BIO_new_file(cliKeyFile, "rb"));
@@ -2002,6 +2019,8 @@ int test_wolfSSL_RSA_fork_seed_cb(void)
     int started = 0;
     int joinRet;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&data, 0, sizeof(data));
     XMEMSET(&test_RSA_seedRng, 0, sizeof(test_RSA_seedRng));
@@ -2222,6 +2241,8 @@ int test_wolfSSL_RSA_fork_gate_cb(void)
 {
     EXPECT_DECLS;
 #if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     ExpectIntEQ(test_RSA_fork_gate(0), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
@@ -2231,6 +2252,8 @@ int test_wolfSSL_RSA_fork_gate_rsa_cb(void)
 {
     EXPECT_DECLS;
 #if defined(TEST_RSA_THREADS) && defined(TEST_RSA_THREADS_FORK_GATE)
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     ExpectIntEQ(test_RSA_fork_gate(1), TEST_SUCCESS);
 #endif
     return EXPECT_RESULT();
@@ -2257,6 +2280,8 @@ int test_wolfSSL_RSA_fork_contended(void)
     int joinRet;
     int i;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(data, 0, sizeof(data));
     WOLFSSL_ATOMIC_STORE(test_RSA_slowHeld, 0);
@@ -2342,6 +2367,8 @@ int test_wolfSSL_RSA_fork_cancel(void)
     int joinRet;
     int i;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&signData, 0, sizeof(signData));
     XMEMSET(&forkData, 0, sizeof(forkData));
@@ -2439,6 +2466,8 @@ int test_wolfSSL_RSA_fork_busy_key(void)
     int joinRet;
     byte ok = 0;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&signData, 0, sizeof(signData));
     WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);
@@ -2520,6 +2549,8 @@ int test_wolfSSL_RSA_fork_new_in_cb(void)
     int joinRet;
     byte ok = 0;
 
+    if (test_RSA_under_helgrind())
+        return TEST_SKIPPED;
     XMEMSET(hash, 0x5a, sizeof(hash));
     XMEMSET(&data, 0, sizeof(data));
     WOLFSSL_ATOMIC_STORE(test_RSA_gateStage, 0);

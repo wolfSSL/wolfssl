@@ -35952,6 +35952,19 @@ static THREAD_RETURN WOLFSSL_THREAD rng_fork_test_holder(void* arg)
 }
 
 #ifdef WC_TEST_RNG_AUTOFORK
+/* helgrind reports every failed sem_trywait(), EAGAIN included, and a fork()
+ * while another thread holds a lock is meant to see one. */
+static int rng_test_under_helgrind(void)
+{
+#ifdef XGETENV
+    const char* preload = XGETENV("LD_PRELOAD");
+    return (preload != NULL) &&
+        (XSTRSTR(preload, "vgpreload_helgrind") != NULL);
+#else
+    return 0;
+#endif
+}
+
 /* fork() while another thread holds the lock: the child must finish with a
  * different next block.  The hold is best effort; the checks hold anyway. */
 static wc_test_ret_t rng_fork_test(WC_RNG* rng)
@@ -36465,7 +36478,7 @@ WOLFSSL_TEST_SUBROUTINE wc_test_ret_t random_thread_test(void)
 #endif /* WC_TEST_RNG_HOLD */
 
 #ifdef WC_TEST_RNG_AUTOFORK
-    {
+    if (! rng_test_under_helgrind()) {
         /* Three registered, the middle one freed, then a fork for each
          * survivor. */
         WC_RNG* mid = NULL;
