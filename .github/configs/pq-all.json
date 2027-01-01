@@ -190,7 +190,7 @@
   "CPPFLAGS=-pedantic -Wdeclaration-after-statement -Wnull-dereference -DWOLFCRYPT_TEST_LINT -DNO_WOLFSSL_CIPHER_SUITE_TEST -DTEST_LIBWOLFSSL_SOURCES_INCLUSION_SEQUENCE"]},
 {"name": "lms-slhdsa-no-hash-raw", "minutes": 3,
  "comment": "No raw hash access, as on hardware SHA-256 ports: catches callers of the unbuilt wc_Sha256HashBlock()",
- "configure": ["--enable-lms", "--enable-xmss",
+ "configure": ["--enable-lms=yes,sha256-192", "--enable-xmss",
   "--enable-slhdsa=yes,sha2",
   "CPPFLAGS=-DWOLFSSL_NO_HASH_RAW"]},
 {"name": "lms-shake256-no-sha256-192", "minutes": 2,

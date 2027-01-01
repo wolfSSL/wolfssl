@@ -4429,6 +4429,9 @@ static int wc_hss_derive_seed_i(LmsState* state, const byte* id,
     if ((state->params->lmOtsType & LMS_HASH_MASK) == LMS_SHA256_192) {
         ret = wc_lms_hash_sha256_192(LMS_STATE_HASH(state), buffer,
             LMS_HASH_BUFFER_LEN(WC_SHA256_192_DIGEST_SIZE), seed_i);
+        if (ret == 0) {
+            seed_i += WC_SHA256_192_DIGEST_SIZE;
+        }
     }
     else
 #endif
@@ -4436,6 +4439,9 @@ static int wc_hss_derive_seed_i(LmsState* state, const byte* id,
     #ifndef WOLFSSL_NO_LMS_SHA256_256
         ret = wc_lms_hash(LMS_STATE_HASH(state), buffer,
             LMS_HASH_BUFFER_LEN(WC_SHA256_DIGEST_SIZE), seed_i);
+        if (ret == 0) {
+            seed_i += WC_SHA256_DIGEST_SIZE;
+        }
     #else
         ret = NOT_COMPILED_IN;
     #endif
