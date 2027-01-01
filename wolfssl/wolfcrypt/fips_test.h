@@ -183,11 +183,18 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
  * expansion in a function body.  WC_FIPS_KEY_TAINT_RESULT() evaluates ret
  * twice: pass a plain variable, never a call. */
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* WC_FIPS_KEY_TAINT_INDICATION originates the indication, and is traced
+     * where it is an error code; test for it with
+     * WC_FIPS_KEY_TAINT_INDICATED(), which is not. */
     #ifdef WOLFSSL_FIPS_DEV_NO_POST
         /* No fips.c service layer: FIPS_UNAPPROVED_E (error-crypt.h). */
         #define WC_FIPS_KEY_TAINT_INDICATION FIPS_UNAPPROVED_E
+        #define WC_FIPS_KEY_TAINT_INDICATED(ret) \
+            ((ret) == WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E))
     #else
         #define WC_FIPS_KEY_TAINT_INDICATION WC_FIPS_NOT_APPROVED
+        #define WC_FIPS_KEY_TAINT_INDICATED(ret) \
+            ((ret) == WC_FIPS_NOT_APPROVED)
     #endif
     #define WC_FIPS_KEY_TAINTED(keyp) \
         (((keyp) != NULL) && ((keyp)->fipsNotApproved != WC_FIPS_TAINT_NONE))
@@ -220,7 +227,7 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
             if ((keyp) != NULL) {                                 \
                 if ((ret) == 0)                                   \
                     (keyp)->fipsNotApproved = WC_FIPS_TAINT_NONE; \
-                else if ((ret) == WC_FIPS_KEY_TAINT_INDICATION)   \
+                else if (WC_FIPS_KEY_TAINT_INDICATED(ret))        \
                     (keyp)->fipsNotApproved = (bits);             \
             }                                                     \
         } while (0)
@@ -230,7 +237,7 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
     #define WC_FIPS_KEY_TAINT_USED(keyp, ret, bits)               \
         do {                                                      \
             (ret) = WC_FIPS_KEY_TAINT_RESULT(keyp, ret);          \
-            if ((ret) == WC_FIPS_KEY_TAINT_INDICATION)            \
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret))                 \
                 WC_FIPS_KEY_TAINT_SET(keyp, bits);                \
         } while (0)
 
@@ -239,7 +246,7 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
      * own treatment governs. */
     #define WC_FIPS_KEY_TAINT_ABSORB(ret)                     \
         do {                                                  \
-            if ((ret) == WC_FIPS_KEY_TAINT_INDICATION)        \
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret))             \
                 (ret) = 0;                                    \
         } while (0)
 
@@ -295,6 +302,7 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
      * checks (fips.c NotApprovedResult()).  WC_FIPS_SERVICE_RESULT()
      * evaluates ret twice: pass a plain variable, never a call. */
     #define WC_FIPS_SERVICE_INDICATION WC_FIPS_KEY_TAINT_INDICATION
+    #define WC_FIPS_SERVICE_INDICATED(ret) WC_FIPS_KEY_TAINT_INDICATED(ret)
     #define WC_FIPS_SERVICE_RESULT(ret) \
         (((ret) == 0) ? WC_FIPS_SERVICE_INDICATION : (ret))
 
@@ -303,7 +311,7 @@ WOLFSSL_API int wc_RunAllCast_fips(void);
      * governs. */
     #define WC_FIPS_SERVICE_ABSORB(ret)              \
         do {                                         \
-            if ((ret) == WC_FIPS_SERVICE_INDICATION) \
+            if (WC_FIPS_SERVICE_INDICATED(ret))      \
                 (ret) = 0;                           \
         } while (0)
 #else

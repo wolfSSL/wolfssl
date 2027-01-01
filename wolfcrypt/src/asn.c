@@ -13854,15 +13854,15 @@ enum {
  * key-mark arm is wolfssl-1ad113d7e9's; the taint-tracking arm is its in-tree
  * homolog. */
 #if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
-    #define ECC_PUB_EXPORT_INDICATION WC_FIPS_KEY_TAINT_INDICATION
+    #define ECC_PUB_EXPORT_INDICATED(ret) WC_FIPS_KEY_TAINT_INDICATED(ret)
 #elif defined(WC_HAVE_FIPS_KEY_MARK) && !defined(FIPS_NO_WRAPPERS)
-    #define ECC_PUB_EXPORT_INDICATION WC_FIPS_NOT_APPROVED
+    #define ECC_PUB_EXPORT_INDICATED(ret) ((ret) == WC_FIPS_NOT_APPROVED)
 #endif
 
 static int EccPubExportResult(int ret)
 {
-#ifdef ECC_PUB_EXPORT_INDICATION
-    if (ret == ECC_PUB_EXPORT_INDICATION) {
+#ifdef ECC_PUB_EXPORT_INDICATED
+    if (ECC_PUB_EXPORT_INDICATED(ret)) {
     #ifdef WOLFSSL_FIPS_CAVP_TESTING
         ret = 0;
     #else
@@ -13877,7 +13877,7 @@ static int EccPubExportResult(int ret)
  * test build still exports it. */
 static int EccPubKeyRefused(const ecc_key* key, const byte* output)
 {
-#if defined(ECC_PUB_EXPORT_INDICATION) && !defined(WOLFSSL_FIPS_CAVP_TESTING)
+#if defined(ECC_PUB_EXPORT_INDICATED) && !defined(WOLFSSL_FIPS_CAVP_TESTING)
     if ((output != NULL) && (key->fipsNotApproved != 0))
         return FIPS_BAD_VALUE_E;
 #endif

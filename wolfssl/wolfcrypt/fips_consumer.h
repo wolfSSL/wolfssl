@@ -45,9 +45,11 @@
  * compliant deployments. */
 #if defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #define WC_FIPS_CONSUMER_INDICATION WC_FIPS_SERVICE_INDICATION
+    #define WC_FIPS_CONSUMER_INDICATED(ret) WC_FIPS_SERVICE_INDICATED(ret)
 #elif defined(HAVE_FIPS) && FIPS_VERSION3_GE(7,0,0) && \
     defined(WC_HAVE_FIPS_INDICATOR) && !defined(FIPS_NO_WRAPPERS)
     #define WC_FIPS_CONSUMER_INDICATION WC_FIPS_NOT_APPROVED
+    #define WC_FIPS_CONSUMER_INDICATED(ret) ((ret) == WC_FIPS_NOT_APPROVED)
 #endif
 
 #ifndef WC_FIPS_CONSUMER_INDICATION
@@ -57,7 +59,7 @@
 #elif defined(WC_FIPS_CONSUMER_INDICATION_FATAL)
     #define WC_FIPS_CONSUMER_FOLD(ret)                  \
         do {                                            \
-            if ((ret) == WC_FIPS_CONSUMER_INDICATION) { \
+            if (WC_FIPS_CONSUMER_INDICATED(ret)) {      \
                 (ret) = FIPS_UNAPPROVED_E;              \
                 WOLFSSL_ERROR_VERBOSE(ret);             \
             }                                           \
@@ -66,12 +68,12 @@
 #else
     #define WC_FIPS_CONSUMER_FOLD(ret)                  \
         do {                                            \
-            if ((ret) == WC_FIPS_CONSUMER_INDICATION)   \
+            if (WC_FIPS_CONSUMER_INDICATED(ret))        \
                 (ret) = 0;                              \
         } while (0)
     #define WC_FIPS_CONSUMER_FOLD_WHEN(ret, cond)       \
         do {                                            \
-            if ((ret) == WC_FIPS_CONSUMER_INDICATION) { \
+            if (WC_FIPS_CONSUMER_INDICATED(ret)) {      \
                 if (cond)                               \
                     (ret) = 0;                          \
                 else {                                  \

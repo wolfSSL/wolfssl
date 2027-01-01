@@ -2225,7 +2225,7 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
              * extract keying is internal, so the admission is neither
              * marked nor indicated here (SP 800-56C governs the KDF's own
              * approval accounting). */
-            if (ret == WC_FIPS_KEY_TAINT_INDICATION) {
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret)) {
                 WC_FIPS_KEY_TAINT_CLEAR(myHmac);
                 ret = 0;
             }
@@ -2351,7 +2351,7 @@ int wc_HmacVerify(int type, const byte* check, word32 checkSz,
              * the keying is internal, so fold the admission and retire its
              * mark, and deliver the indication once, at the tail, with the
              * completed OKM. */
-            if (ret == WC_FIPS_KEY_TAINT_INDICATION) {
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret)) {
                 WC_FIPS_KEY_TAINT_CLEAR(myHmac);
                 shortPrk = 1;
                 ret = 0;

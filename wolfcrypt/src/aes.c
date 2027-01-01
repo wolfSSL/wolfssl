@@ -14404,7 +14404,7 @@ int wc_AesGcmDecrypt(Aes* aes, byte* out, const byte* in, word32 sz,
     if ((ret == 0) && (ivSz < GCM_NONCE_MID_SZ))
         ret = WC_FIPS_KEY_TAINT_INDICATION;
     ret = WC_FIPS_KEY_TAINT_RESULT(aes, ret);
-    if (ret == WC_FIPS_KEY_TAINT_INDICATION)
+    if (WC_FIPS_KEY_TAINT_INDICATED(ret))
         WC_FIPS_KEY_TAINT_SET(aes, WC_FIPS_TAINT_EXPOSURE);
 #endif
 
@@ -16579,7 +16579,7 @@ int wc_AesGcmEncryptInit(Aes* aes, const byte* key, word32 len, const byte* iv,
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     {
         int taint_ret = wc_AesGcmInit(aes, key, len, iv, ivSz);
-        if (taint_ret == WC_FIPS_KEY_TAINT_INDICATION) {
+        if (WC_FIPS_KEY_TAINT_INDICATED(taint_ret)) {
             /* Encrypt-side short-IV admission: see wc_AesGcmSetExtIV(). */
             WC_FIPS_KEY_TAINT_SET(aes, WC_FIPS_TAINT_EXPOSURE);
         }
@@ -17284,7 +17284,7 @@ int wc_AesGcmEncrypt_ex(Aes* aes, byte* out, const byte* in, word32 sz,
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* Fold the encrypt's non-approved indication so the nonce handling
          * below sees the success it rides on; re-raised at return. */
-        if (ret == WC_FIPS_KEY_TAINT_INDICATION)
+        if (WC_FIPS_KEY_TAINT_INDICATED(ret))
             ret = 0;
 #endif
         /* Put the nonce back unconditionally - a backend may have left scratch
@@ -17348,7 +17348,7 @@ int wc_Gmac(const byte* key, word32 keySz, byte* iv, word32 ivSz,
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
     /* Fold the short-IV admission's indication so the tag still gets
      * computed; the mark on the key re-raises it from the encrypt. */
-    if (ret == WC_FIPS_KEY_TAINT_INDICATION)
+    if (WC_FIPS_KEY_TAINT_INDICATED(ret))
         ret = 0;
 #endif
     if (ret == 0)
@@ -17437,7 +17437,7 @@ int wc_GmacUpdate(Gmac* gmac, const byte* iv, word32 ivSz,
     {
         int taint_ret = wc_AesGcmEncrypt(&gmac->aes, NULL, NULL, 0, iv, ivSz,
                                          authTag, authTagSz, authIn, authInSz);
-        if (((taint_ret == 0) || (taint_ret == WC_FIPS_KEY_TAINT_INDICATION)) &&
+        if (((taint_ret == 0) || WC_FIPS_KEY_TAINT_INDICATED(taint_ret)) &&
                 (ivSz < GCM_NONCE_MID_SZ)) {
             /* Short-IV admission: see wc_AesGcmSetExtIV(). */
             WC_FIPS_KEY_TAINT_SET(&gmac->aes, WC_FIPS_TAINT_EXPOSURE);
@@ -18271,7 +18271,7 @@ int wc_AesCcmEncrypt_ex(Aes* aes, byte* out, const byte* in, word32 sz,
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
         /* Fold the encrypt's non-approved indication so the nonce handling
          * below sees the success it rides on; re-raised at return. */
-        if (ret == WC_FIPS_KEY_TAINT_INDICATION)
+        if (WC_FIPS_KEY_TAINT_INDICATED(ret))
             ret = 0;
 #endif
         /* Put the nonce back unconditionally - see wc_AesGcmEncrypt_ex(). */

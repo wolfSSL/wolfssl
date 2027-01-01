@@ -249,7 +249,7 @@ int wc_BufferKeyDecrypt(EncryptedInfo* info, byte* der, word32 derSz,
     /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only): the
      * key is derived with the indication, and this never-approved public
      * service re-delivers it at return. */
-    if (ret == WC_FIPS_SERVICE_INDICATION) {
+    if (WC_FIPS_SERVICE_INDICATED(ret)) {
         svcIndication = ret;
         ret = 0;
     }
@@ -348,7 +348,7 @@ int wc_BufferKeyEncrypt(EncryptedInfo* info, byte* der, word32 derSz,
     /* PBKDF1 is not an approved KDF (SP 800-132 approves PBKDF2 only): the
      * key is derived with the indication, and this never-approved public
      * service re-delivers it at return. */
-    if (ret == WC_FIPS_SERVICE_INDICATION) {
+    if (WC_FIPS_SERVICE_INDICATED(ret)) {
         svcIndication = ret;
         ret = 0;
     }

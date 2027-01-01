@@ -1452,7 +1452,7 @@ static wc_test_ret_t keyid_test(void);
  * one (fips=dev-no-post) it is FIPS_UNAPPROVED_E. */
 #if defined(HAVE_FIPS) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
     #ifdef WOLFSSL_FIPS_DEV_NO_POST
-        #define WC_FIPS_TAINTED_BUT_OK  FIPS_UNAPPROVED_E
+        #define WC_FIPS_TAINTED_BUT_OK  WC_NO_ERR_TRACE(FIPS_UNAPPROVED_E)
     #else
         #define WC_FIPS_TAINTED_BUT_OK  WC_FIPS_NOT_APPROVED
     #endif

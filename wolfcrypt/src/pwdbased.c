@@ -331,7 +331,7 @@ int wc_PBKDF2_ex(byte* output, const byte* passwd, int pLen, const byte* salt,
              * SSP: the PRF keying is internal, so the admission is neither
              * marked nor indicated here (SP 800-132 governs the KDF's own
              * approval accounting). */
-            if (ret == WC_FIPS_KEY_TAINT_INDICATION) {
+            if (WC_FIPS_KEY_TAINT_INDICATED(ret)) {
                 WC_FIPS_KEY_TAINT_CLEAR(hmac);
                 ret = 0;
             }
