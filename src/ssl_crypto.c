@@ -97,6 +97,13 @@ void wolfSSL_MD4_Init(WOLFSSL_MD4_CTX* md4)
     wc_InitMd4((wc_Md4*)md4);
 }
 
+/* wc_Md4Update() returns nothing; give WOLFSSL_CRYPTO_UPDATE() a result. */
+static int wolfssl_md4_update(wc_Md4* md4, const byte* data, word32 len)
+{
+    wc_Md4Update(md4, data, len);
+    return 0;
+}
+
 /* Update MD4 hash with data.
  *
  * @param [in, out] md4   MD4 context object.
@@ -106,15 +113,12 @@ void wolfSSL_MD4_Init(WOLFSSL_MD4_CTX* md4)
 void wolfSSL_MD4_Update(WOLFSSL_MD4_CTX* md4, const void* data,
     unsigned long len)
 {
+    int ret;
     WOLFSSL_ENTER("MD4_Update");
 
-    /* wolfCrypt takes a word32 length - fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("MD4_Update: length too large");
-        return;
-    }
     /* Update wolfCrypt MD4 object with data. */
-    wc_Md4Update((wc_Md4*)md4, (const byte*)data, (word32)len);
+    WOLFSSL_CRYPTO_UPDATE(wolfssl_md4_update, (wc_Md4*)md4, data, len, ret);
+    (void)ret;
 }
 
 /* Finalize MD4 hash and return output.
@@ -234,6 +238,8 @@ unsigned char* wolfSSL_MD5(const unsigned char* data, size_t len,
 {
     /* Buffer to use when hash is NULL. */
     static unsigned char dgst[WC_MD5_DIGEST_SIZE];
+    WC_DECLARE_VAR(md5, wc_Md5, 1, 0);
+    int ret = 0;
 
     WOLFSSL_ENTER("wolfSSL_MD5");
 
@@ -241,17 +247,30 @@ unsigned char* wolfSSL_MD5(const unsigned char* data, size_t len,
     if (hash == NULL) {
         hash = dgst;
     }
-    /* wolfCrypt takes a word32 length - fail rather than truncate. */
-    if (!WOLFSSL_CRYPTO_LEN_FITS_WORD32(len)) {
-        WOLFSSL_MSG("wolfSSL_MD5: length too large");
-        hash = NULL;
+
+    WC_ALLOC_VAR_EX(md5, wc_Md5, 1, NULL, DYNAMIC_TYPE_DIGEST,
+        { ret = MEMORY_E; hash = NULL; });
+
+    if (ret == 0) {
+        ret = wc_InitMd5_ex(md5, NULL, INVALID_DEVID);
+        if (ret != 0) {
+            WOLFSSL_MSG("MD5 Init failed");
+            hash = NULL;
+        }
     }
-    /* One shot MD5 hash with wolfCrypt. */
-    else if (wc_Md5Hash(data, (word32)len, hash) != 0) {
-        WOLFSSL_MSG("wc_Md5Hash error");
-        hash = NULL;
+    if (ret == 0) {
+        WOLFSSL_CRYPTO_UPDATE(wc_Md5Update, md5, data, len, ret);
+        if (ret == 0) {
+            ret = wc_Md5Final(md5, hash);
+        }
+        if (ret != 0) {
+            WOLFSSL_MSG("MD5 hash failed");
+            hash = NULL;
+        }
+        wc_Md5Free(md5);
     }
 
+    WC_FREE_VAR_EX(md5, NULL, DYNAMIC_TYPE_DIGEST);
     return hash;
 }
 #endif /* !NO_MD5 */
