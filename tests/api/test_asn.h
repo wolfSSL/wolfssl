@@ -78,6 +78,7 @@ int test_ToTraditional_ex_handcrafted(void);
 int test_ToTraditional_ex_roundtrip(void);
 int test_ToTraditional_ex_negative(void);
 int test_ToTraditional_ex_mldsa_bad_params(void);
+int test_ToTraditional_ex_rsapss_params(void);
 int test_wc_SignCert_buffer_bounds(void);
 int test_wc_MakeCert_generalizedTimeValidity(void);
 int test_wc_MakeCert_validityDays(void);
@@ -161,6 +162,7 @@ int test_wc_MakeCRL_ex2(void);
     TEST_DECL_GROUP("asn", test_ToTraditional_ex_roundtrip),        \
     TEST_DECL_GROUP("asn", test_ToTraditional_ex_negative),         \
     TEST_DECL_GROUP("asn", test_ToTraditional_ex_mldsa_bad_params), \
+    TEST_DECL_GROUP("asn", test_ToTraditional_ex_rsapss_params),    \
     TEST_DECL_GROUP("asn", test_wc_SignCert_buffer_bounds),         \
     TEST_DECL_GROUP("asn", test_wc_MakeCert_generalizedTimeValidity), \
     TEST_DECL_GROUP("asn", test_wc_MakeCert_validityDays), \
