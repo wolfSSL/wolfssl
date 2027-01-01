@@ -7514,6 +7514,37 @@ static word32 ecc_order_size(const ecc_set_type* dp)
 }
 #endif
 
+#if FIPS_VERSION3_GE(7,0,0) && \
+    (defined(HAVE_ECC_SIGN) || defined(HAVE_ECC_VERIFY))
+/* SP 800-131A Rev. 2 Table 2 disallows ECDSA signature generation with
+ * len(n) < 224, and FIPS v7+ admits no curve below 224 bits for signature
+ * verification either (no legacy-use carve-out).  Every signing and
+ * verifying entry point calls this ahead of any crypto-callback or hardware
+ * dispatch, so no backend signs or verifies on a too-small curve.  The curve
+ * is resolved from key->dp, never from ecc_sets[key->idx], so a custom-curve
+ * key (idx == ECC_CUSTOM_IDX) cannot index out of range.  A key with no
+ * curve set is left to the caller's own argument checks; wc_ecc_sign_hash()
+ * and wc_ecc_verify_hash() check again after a crypto callback has had the
+ * chance to resolve it. */
+static int ecc_fips_sig_curve_allowed(const ecc_key* key)
+{
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    /* The native regime refuses any curve off the roster, mirroring the
+     * v7.x wrappers, which consult EccCurveAllowed() ahead of the in-tree
+     * size floor below. */
+    if (key->dp != NULL) {
+        int rosterRet = ecc_fips_curve_allowed(key);
+        if (rosterRet != 0)
+            return rosterRet;
+    }
+#endif
+    if ((key->dp != NULL) && (key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
+        return SIG_TYPE_E;
+    }
+    return 0;
+}
+#endif /* FIPS_VERSION3_GE(7,0,0) && (HAVE_ECC_SIGN || HAVE_ECC_VERIFY) */
+
 #ifdef HAVE_ECC_SIGN
 
 #if defined(WOLFSSL_ATECC508A) || defined(WOLFSSL_ATECC608A) ||  \
@@ -7815,35 +7846,6 @@ static int wc_ecc_sign_hash_async(const byte* in, word32 inlen, byte* out,
 }
 #endif /* WOLFSSL_ASYNC_CRYPT && WC_ASYNC_ENABLE_ECC */
 
-#if FIPS_VERSION3_GE(7,0,0)
-/* SP 800-131A Rev. 2 Table 2: ECDSA digital signature generation with
- * len(n) < 224 is disallowed, while signature verification with those
- * curves remains legacy use, so only the signing paths are gated.  Every
- * signing entry point calls this ahead of any crypto-callback or hardware
- * dispatch, so no backend signs on a too-small curve.  The curve is resolved
- * from key->dp, never from ecc_sets[key->idx], so a custom-curve key
- * (idx == ECC_CUSTOM_IDX) cannot index out of range.  A key with no curve
- * set is left to the caller's own argument checks; wc_ecc_sign_hash()
- * checks again after a crypto callback has had the chance to resolve it. */
-static int ecc_fips_sign_curve_allowed(const ecc_key* key)
-{
-#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
-    /* The native regime refuses signing on any curve off the roster,
-     * mirroring the v7.x wrappers' sign paths, which consult
-     * EccCurveAllowed() ahead of the in-tree size floor below. */
-    if (key->dp != NULL) {
-        int rosterRet = ecc_fips_curve_allowed(key);
-        if (rosterRet != 0)
-            return rosterRet;
-    }
-#endif
-    if ((key->dp != NULL) && (key->dp->size < WC_ECC_FIPS_GEN_MIN)) {
-        return SIG_TYPE_E;
-    }
-    return 0;
-}
-#endif /* FIPS_VERSION3_GE(7,0,0) */
-
 /**
  Sign a message digest
  in        The message digest to sign
@@ -7880,7 +7882,7 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
     }
 
 #if FIPS_VERSION3_GE(7,0,0)
-    err = ecc_fips_sign_curve_allowed(key);
+    err = ecc_fips_sig_curve_allowed(key);
     if (err != 0) {
         return err;
     }
@@ -7904,7 +7906,7 @@ int wc_ecc_sign_hash(const byte* in, word32 inlen, byte* out, word32 *outlen,
              * again and do not release a signature made on a too-small
              * curve. */
             if (err == 0) {
-                int sigCurveRet = ecc_fips_sign_curve_allowed(key);
+                int sigCurveRet = ecc_fips_sig_curve_allowed(key);
                 if (sigCurveRet != 0) {
                     ForceZero(out, *outlen);
                     *outlen = 0;
@@ -8148,7 +8150,7 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
 
 #if FIPS_VERSION3_GE(7,0,0)
     {
-        int sigCurveRet = ecc_fips_sign_curve_allowed(key);
+        int sigCurveRet = ecc_fips_sig_curve_allowed(key);
         if (sigCurveRet != 0) {
             return sigCurveRet;
         }
@@ -8615,7 +8617,7 @@ int wc_ecc_sign_hash_ex(const byte* in, word32 inlen, WC_RNG* rng,
    /* wc_ecc_sign_hash_ex() is public, so it is gated as well as
     * wc_ecc_sign_hash(). */
    {
-      int sigCurveRet = ecc_fips_sign_curve_allowed(key);
+      int sigCurveRet = ecc_fips_sig_curve_allowed(key);
       if (sigCurveRet != 0) {
          return sigCurveRet;
       }
@@ -10354,14 +10356,14 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
         return BAD_LENGTH_E;
     }
 
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+#if FIPS_VERSION3_GE(7,0,0)
     /* The native regime admits only the roster curves for verify, mirroring
-     * fips.c wc_ecc_verify_hash_fips(); the v7.x pairings leave verify to
-     * the wrapper's own gate. */
-    if (key->dp != NULL) {
-        int rosterRet = ecc_fips_curve_allowed(key);
-        if (rosterRet != 0)
-            return rosterRet;
+     * fips.c wc_ecc_verify_hash_fips(); under the wrappers the in-tree size
+     * floor applies here as it does for signing. */
+    {
+        int sigCurveRet = ecc_fips_sig_curve_allowed(key);
+        if (sigCurveRet != 0)
+            return sigCurveRet;
     }
 #endif
 
@@ -10372,16 +10374,20 @@ int wc_ecc_verify_hash(const byte* sig, word32 siglen, const byte* hash,
     {
         err = wc_CryptoCb_EccVerify(sig, siglen, hash, hashlen, res, key);
         if (err != WC_NO_ERR_TRACE(CRYPTOCB_UNAVAILABLE)) {
-#if FIPS_VERSION3_GE(7,0,0) && defined(WC_FIPS_HAVE_NATIVE_TAINT_TRACKING)
+#if FIPS_VERSION3_GE(7,0,0)
             /* A key referenced by id or label has no curve until the
              * callback resolves it, so it passed the check above.  Check
-             * again and do not release a verdict made on an off-roster
+             * again and do not release a verdict made on a refused
              * curve. */
             if (err == 0) {
-                int rosterRet = ecc_fips_curve_allowed(key);
-                if (rosterRet != 0) {
+            #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+                int curveRet = ecc_fips_curve_allowed(key);
+            #else
+                int curveRet = ecc_fips_sig_curve_allowed(key);
+            #endif
+                if (curveRet != 0) {
                     *res = 0;
-                    err = rosterRet;
+                    err = curveRet;
                 }
             }
 #endif
@@ -11154,6 +11160,12 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
         if (rosterRet != 0)
             return rosterRet;
     }
+#elif FIPS_VERSION3_GE(7,0,0)
+    {
+        int sigCurveRet = ecc_fips_sig_curve_allowed(key);
+        if (sigCurveRet != 0)
+            return sigCurveRet;
+    }
 #endif
 
 #if defined(PSOC6_CRYPTO_ECC)
@@ -11210,6 +11222,11 @@ int wc_ecc_verify_hash_ex(mp_int *r, mp_int *s, const byte* hash,
 #ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
    /* mirrors fips.c wc_ecc_verify_hash_ex_fips() (EccCurveAllowed()) */
    err = ecc_fips_curve_allowed(key);
+   if (err != 0) {
+      return err;
+   }
+#elif FIPS_VERSION3_GE(7,0,0)
+   err = ecc_fips_sig_curve_allowed(key);
    if (err != 0) {
       return err;
    }

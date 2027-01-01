@@ -1147,6 +1147,17 @@ int test_wc_ecc_signVerify_hash(void)
     ExpectIntEQ(wc_ecc_sign_hash(digest, digestlen, sig, &siglen, &rng, &key),
         WC_NO_ERR_TRACE(SIG_TYPE_E));
 #endif
+#ifdef HAVE_ECC_VERIFY
+    /* v7 refuses to verify there as well, ahead of any signature parsing. */
+    XMEMSET(sig, 0, sizeof(sig));
+#ifdef WC_FIPS_HAVE_NATIVE_TAINT_TRACKING
+    ExpectIntEQ(wc_ecc_verify_hash(sig, ECC_BUFSIZE, digest, digestlen,
+        &verify, &key), WC_NO_ERR_TRACE(FIPS_BAD_VALUE_E));
+#else
+    ExpectIntEQ(wc_ecc_verify_hash(sig, ECC_BUFSIZE, digest, digestlen,
+        &verify, &key), WC_NO_ERR_TRACE(SIG_TYPE_E));
+#endif
+#endif
 #endif
 
     DoExpectIntEQ(wc_FreeRng(&rng), 0);
