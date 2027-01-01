@@ -878,6 +878,7 @@ static void wb_permitted_excluded_lists(void) { WB_NOTE("IGNORE_NAME_CONSTRAINTS
 static void wb_confirm_name_constraints(void)
 {
     Signer signer;
+    DecodedCert ca;
     DecodedCert cert;
     DNS_entry* altName;
 
@@ -886,6 +887,20 @@ static void wb_confirm_name_constraints(void)
     WB_CHECK(ConfirmNameConstraints(NULL, &cert) == 0, "signer==NULL");
     XMEMSET(&signer, 0, sizeof(signer));
     WB_CHECK(ConfirmNameConstraints(&signer, NULL) == 0, "cert==NULL");
+
+    WB_NOTE("wc_local_ConfirmNameConstraints(): NULL args and verdicts");
+    XMEMSET(&ca, 0, sizeof(ca));
+    WB_CHECK(wc_local_ConfirmNameConstraints(&ca, &cert) == 0,
+             "ca without constraints");
+    WB_CHECK(wc_local_ConfirmNameConstraints(NULL, &cert) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "ca==NULL");
+    WB_CHECK(wc_local_ConfirmNameConstraints(&ca, NULL) ==
+             WC_NO_ERR_TRACE(BAD_FUNC_ARG), "cert==NULL");
+    ca.extNameConstraintCrit = 1;
+    ca.extNameConstraintHasUnsupported = 1;
+    WB_CHECK(wc_local_ConfirmNameConstraints(&ca, &cert) ==
+             WC_NO_ERR_TRACE(ASN_NAME_INVALID_E),
+             "critical + unsupported (fail closed)");
 
     WB_NOTE("ConfirmNameConstraints(): no restrictions early accept [:19267,:19268]");
     XMEMSET(&signer, 0, sizeof(signer));
@@ -1155,7 +1170,8 @@ static int wb_subject_emails(Signer* signer, const byte* raw, word32 rawSz)
     XMEMSET(&cert, 0, sizeof(cert));
     cert.subjectRaw = raw;
     cert.subjectRawLen = (int)rawSz;
-    return ConfirmSubjectEmails(signer, &cert);
+    return ConfirmSubjectEmails(signer->permittedNames, signer->excludedNames,
+        &cert);
 }
 
 static void wb_confirm_subject_emails(void)
