@@ -2518,6 +2518,13 @@ int test_wolfSSL_hs_send_buffered_advance(void)
     /* Nothing reached the peer. */
     ExpectIntEQ(test_ctx.s_msg_count, 0);
 
+    /* Blocking again leaves the advance to the next call. */
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WOLFSSL_ERROR_WANT_WRITE);
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->options.connectState, CONNECT_BEGIN);
+    }
+
     /* With the transport working again the flush sends what was buffered and
      * steps the state past the send. */
     test_memio_simulate_want_write(&test_ctx, 1, 0);
@@ -2579,6 +2586,29 @@ int test_wolfSSL_hs_send_buffered_advance(void)
      * already sent, leaving the client with a duplicate - which is what
      * completing the handshake here rules out. */
     ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+
+    wolfSSL_free(ssl_c);
+    ssl_c = NULL;
+    wolfSSL_free(ssl_s);
+    ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c);
+    ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s);
+    ctx_s = NULL;
+
+    /* A ClientHello that failed to send is also sent once and advanced past. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_2_client_method, wolfTLSv1_2_server_method), 0);
+    wolfSSL_SSLSetIOSend(ssl_c, test_ssl_hs_send_fail);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, 0), WC_NO_ERR_TRACE(SOCKET_ERROR_E));
+    wolfSSL_SSLSetIOSend(ssl_c, test_memio_write_cb);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WC_NO_ERR_TRACE(WOLFSSL_FATAL_ERROR));
+    if (ssl_c != NULL) {
+        ExpectIntEQ(ssl_c->options.connectState, CLIENT_HELLO_SENT);
+    }
+    ExpectIntEQ(test_ctx.s_msg_count, 1);
 
     wolfSSL_free(ssl_c);
     wolfSSL_free(ssl_s);
