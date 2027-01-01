@@ -7022,6 +7022,7 @@ size_t wolfSSL_get_client_random(const WOLFSSL* ssl, unsigned char* out,
         #endif
         #endif
         ssl->options.rejectTicket = 0;
+        ssl->options.resumeFromTicket = 0;
         ssl->options.useTicket = 0;
         ssl->options.createTicket = 0;
     #endif
