@@ -9005,6 +9005,9 @@ WOLFSSL_TEST_VIS struct Dtls13Epoch* Dtls13GetEpoch(WOLFSSL* ssl,
     w64wrapper epochNumber);
 WOLFSSL_LOCAL void Dtls13SetOlderEpochSide(WOLFSSL* ssl, w64wrapper epochNumber,
     int side);
+#ifdef WOLFSSL_EARLY_DATA
+WOLFSSL_LOCAL void wolfssl_local_Dtls13DropEarlyDataEpoch(WOLFSSL* ssl);
+#endif
 WOLFSSL_TEST_VIS int wolfssl_local_Dtls13NewEpoch(WOLFSSL* ssl,
     w64wrapper epochNumber, int side);
 WOLFSSL_LOCAL int Dtls13SetEpochKeys(WOLFSSL* ssl, w64wrapper epochNumber,

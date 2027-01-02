@@ -14766,6 +14766,688 @@ int test_tls13_hrr_reject_early_data(void)
     return EXPECT_RESULT();
 }
 
+#if defined(HAVE_MANUAL_MEMIO_TESTS_DEPENDENCIES) && \
+    defined(WOLFSSL_TLS13) && defined(WOLFSSL_EARLY_DATA) && \
+    defined(HAVE_SESSION_TICKET) && defined(HAVE_SUPPORTED_CURVES) && \
+    !defined(WOLFSSL_NO_DEF_TICKET_ENC_CB) && !defined(NO_CERTS) && \
+    !defined(NO_RSA) && !defined(NO_WOLFSSL_CLIENT) && \
+    !defined(NO_WOLFSSL_SERVER) && !defined(NO_FILESYSTEM)
+#define TEST_HRR_EARLY_DATA_LIMIT
+#define TEST_HRR_EARLY_DATA_SZ  64
+#define TEST_HRR_READ_EARLY_LOOP 2
+/* How the server gets the first ClientHello and the early data. */
+#define TEST_HRR_SEPARATE   0   /* A read for each record. */
+#define TEST_HRR_INJECT     1   /* Together with wolfSSL_inject(). */
+#define TEST_HRR_READ_AHEAD 2   /* Together in one read. */
+
+/* Give the server everything the client has sent so far at the same time. */
+static int test_tls13_hrr_buffer_records(struct test_memio_ctx* test_ctx,
+    WOLFSSL* ssl_s, int delivery)
+{
+    EXPECT_DECLS;
+    char msgs[4096];
+    int len = 0;
+    int sz = 0;
+
+    while (EXPECT_SUCCESS() && test_ctx->s_msg_count > 0) {
+        sz = (int)sizeof(msgs) - len;
+        ExpectIntEQ(test_memio_copy_message(test_ctx, 0, msgs + len, &sz, 0),
+            0);
+        ExpectIntEQ(test_memio_drop_message(test_ctx, 0, 0), 0);
+        len += sz;
+    }
+    if (delivery == TEST_HRR_INJECT) {
+        ExpectIntEQ(wolfSSL_inject(ssl_s, msgs, len), WOLFSSL_SUCCESS);
+    }
+    else {
+#ifdef WOLFSSL_TLS_READ_AHEAD
+        ExpectIntEQ(wolfSSL_set_read_ahead(ssl_s, 1), WOLFSSL_SUCCESS);
+#endif
+        ExpectIntEQ(test_memio_inject_message(test_ctx, 0, msgs, len), 0);
+    }
+
+    return EXPECT_RESULT();
+}
+
+/* Resume with 0-RTT data against a server that sends a HelloRetryRequest.
+ * The client sends 'records' writes of TEST_HRR_EARLY_DATA_SZ bytes and then
+ * 'tiny' application data records too short to hold any data.
+ *
+ * With 'sameCtx' the server can decrypt the ticket and takes the limit from it,
+ * 'ticketMax', instead of using its own, 'serverMax'.
+ * With 'readEarly' the server asks for the early data, and so accepts it before
+ * finding that it has to send a HelloRetryRequest. When it is
+ * TEST_HRR_READ_EARLY_LOOP the server keeps asking until the handshake is
+ * done.
+ * 'delivery' is one of TEST_HRR_SEPARATE, _INJECT and _READ_AHEAD. */
+static int test_tls13_hrr_early_data_limit_run(method_provider client,
+    method_provider server, const char* suite, int sameCtx, int readEarly,
+    word32 ticketMax, word32 serverMax, int records, int tiny, int delivery,
+    int expectOk)
+{
+    EXPECT_DECLS;
+    /* Application data record with a body of just a tag and content type. */
+    byte tinyRec[RECORD_HEADER_SZ + 17];
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    WOLFSSL_ALERT_HISTORY h;
+    char early[TEST_HRR_EARLY_DATA_SZ];
+    char buf[64];
+    int written = 0;
+    int earlyRead = 0;
+    int ret = 0;
+    int i;
+
+    XMEMSET(early, 'E', sizeof(early));
+    XMEMSET(&h, 0, sizeof(h));
+    XMEMSET(tinyRec, 0, sizeof(tinyRec));
+    tinyRec[0] = application_data;
+    tinyRec[1] = SSLv3_MAJOR;
+    tinyRec[2] = TLSv1_2_MINOR;
+    tinyRec[4] = 17;
+
+    /* First connection: get a ticket allowing early data. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client, server), 0);
+    /* The return convention is build dependent, so assert the effect. */
+    (void)wolfSSL_set_max_early_data(ssl_s, ticketMax);
+    ExpectIntEQ(wolfSSL_get_max_early_data(ssl_s), (int)ticketMax);
+    if (suite != NULL) {
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectIntEQ(wolfSSL_get_error(ssl_c, -1), WOLFSSL_ERROR_WANT_READ);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+    if (!sameCtx) {
+        wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+    }
+
+    /* Resume without key shares to get a HelloRetryRequest. */
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        client, server), 0);
+    (void)wolfSSL_set_max_early_data(ssl_s, serverMax);
+    ExpectIntEQ(wolfSSL_get_max_early_data(ssl_s), (int)serverMax);
+    if (suite != NULL) {
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    /* Let the client send more than the ticket allows. */
+    if (ssl_c != NULL) {
+        ssl_c->session->maxEarlyDataSz = 4096;
+    }
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
+    /* Without a cookie the server keeps state from the first ClientHello. */
+    if (ssl_s != NULL && ssl_s->options.dtls) {
+        ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+    }
+#endif
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    for (i = 0; i < records; i++) {
+        ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+            &written), (int)sizeof(early));
+    }
+    for (i = 0; i < tiny; i++) {
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0,
+            (const char*)tinyRec, (int)sizeof(tinyRec)), 0);
+    }
+    if (delivery != TEST_HRR_SEPARATE) {
+        ExpectIntEQ(test_tls13_hrr_buffer_records(&test_ctx, ssl_s, delivery),
+            TEST_SUCCESS);
+    }
+
+    if (readEarly) {
+        ExpectIntEQ(wolfSSL_read_early_data(ssl_s, buf, sizeof(buf),
+            &earlyRead), WOLFSSL_FATAL_ERROR);
+        ExpectIntEQ(earlyRead, 0);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_accept(ssl_s), WOLFSSL_FATAL_ERROR);
+    }
+    if (ssl_s != NULL) {
+        ExpectIntEQ(ssl_s->options.serverState,
+            SERVER_HELLO_RETRY_REQUEST_COMPLETE);
+    }
+    if (expectOk) {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WOLFSSL_ERROR_WANT_READ);
+        if (readEarly == TEST_HRR_READ_EARLY_LOOP) {
+            for (i = 0; EXPECT_SUCCESS() && !wolfSSL_is_init_finished(ssl_s) &&
+                    i < 10; i++) {
+                (void)wolfSSL_connect(ssl_c);
+                ret = wolfSSL_read_early_data(ssl_s, buf, sizeof(buf),
+                    &earlyRead);
+                ExpectIntEQ(earlyRead, 0);
+                if (ret < 0) {
+                    ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+                        WOLFSSL_ERROR_WANT_READ);
+                }
+            }
+            ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+        }
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+            WOLFSSL_EARLY_DATA_REJECTED);
+        ExpectIntEQ(wolfSSL_session_reused(ssl_s), sameCtx);
+        ExpectIntEQ(wolfSSL_write(ssl_c, "test", 4), 4);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 4);
+        if (readEarly) {
+            ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
+                WOLFSSL_EARLY_DATA_REJECTED);
+        }
+    }
+    else {
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, WOLFSSL_FATAL_ERROR),
+            WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA));
+        ExpectIntEQ(wolfSSL_get_alert_history(ssl_s, &h), WOLFSSL_SUCCESS);
+        ExpectIntEQ(h.last_tx.code, unexpected_message);
+        ExpectIntEQ(h.last_tx.level, alert_fatal);
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+
+static int test_tls13_hrr_early_data_limit_once(const char* suite, int sameCtx,
+    int readEarly, word32 serverMax, int records, int tiny, int expectOk)
+{
+    return test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, suite, sameCtx, readEarly,
+        sameCtx ? serverMax : 4096, serverMax, records, tiny, TEST_HRR_SEPARATE,
+        expectOk);
+}
+
+/* Records buffered with the ClientHello, sending 'records' times
+ * TEST_HRR_EARLY_DATA_SZ bytes at a limit of 'max'. */
+static int test_tls13_hrr_early_data_limit_buffered(int sameCtx, int readEarly,
+    word32 max, int records, int expectOk)
+{
+    EXPECT_DECLS;
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, sameCtx, readEarly,
+        sameCtx ? max : 4096, max, records, 0, TEST_HRR_INJECT, expectOk),
+        TEST_SUCCESS);
+#ifdef WOLFSSL_TLS_READ_AHEAD
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, sameCtx, readEarly,
+        sameCtx ? max : 4096, max, records, 0, TEST_HRR_READ_AHEAD, expectOk),
+        TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Early data skipped after a HelloRetryRequest is held to the server's
+ * max_early_data_size. */
+int test_tls13_hrr_early_data_limit(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_HRR_EARLY_DATA_LIMIT
+    const word32 sz = TEST_HRR_EARLY_DATA_SZ;
+    int i;
+
+    /* Exactly the limit, in one record and accumulated over several. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, sz, 1, 0, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, sz * 3, 3, 0,
+        1), TEST_SUCCESS);
+    /* One byte over. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, sz - 1, 1, 0,
+        0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, sz * 3 - 1, 3,
+        0, 0), TEST_SUCCESS);
+    /* Early data not allowed at all. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, 0, 1, 0, 0),
+        TEST_SUCCESS);
+    /* Records without data are bounded too. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, sz + 2, 1, 2,
+        1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 0, 0, sz + 2, 1, 3,
+        0), TEST_SUCCESS);
+    /* Ticket accepted, with and without the server asking for early data. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 1, 0, sz * 3, 3, 0,
+        1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 1, 0, sz * 3, 3, 1,
+        0), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 1, 1, sz * 3, 3, 0,
+        1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 1, 1, sz * 3, 3, 1,
+        0), TEST_SUCCESS);
+    /* The server keeps asking for early data after the HelloRetryRequest. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(NULL, 1,
+        TEST_HRR_READ_EARLY_LOOP, sz * 3, 3, 0, 1), TEST_SUCCESS);
+    /* The limit in an accepted ticket applies when the server's is lower. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, 1, 0, sz, 0, 1, 0, 0, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfTLSv1_3_client_method,
+        wolfTLSv1_3_server_method, NULL, 1, 0, sz, 0, 1, 1, 0, 0),
+        TEST_SUCCESS);
+    /* Records buffered with the ClientHello, when the ticket is rejected, when
+     * it is accepted, and when the early data was accepted too. */
+    for (i = 0; i < 4; i++) {
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2, sz,
+            1, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2,
+            sz - 1, 1, 0), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2,
+            sz * 3, 3, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_hrr_early_data_limit_buffered(i / 2, i % 2,
+            sz * 3 - 1, 3, 0), TEST_SUCCESS);
+    }
+#ifdef BUILD_TLS_SHA256_SHA256
+    /* Longer tag than the other cipher suites. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once("TLS13-SHA256-SHA256", 1,
+        0, sz * 3, 3, 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once("TLS13-SHA256-SHA256", 1,
+        0, sz * 3, 3, 1, 0), TEST_SUCCESS);
+#endif
+#ifdef BUILD_TLS_AES_128_CCM_8_SHA256
+    /* Shorter tag than the other cipher suites. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(
+        "TLS13-AES128-CCM-8-SHA256", 0, 0, sz, 1, 0, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_once(
+        "TLS13-AES128-CCM-8-SHA256", 0, 0, sz - 1, 1, 0, 0), TEST_SUCCESS);
+#endif
+#if defined(WOLFSSL_DTLS13) && defined(WOLFSSL_SEND_HRR_COOKIE)
+    /* DTLS drops the early data but the handshake must still complete. */
+    ExpectIntEQ(test_tls13_hrr_early_data_limit_run(wolfDTLSv1_3_client_method,
+        wolfDTLSv1_3_server_method, NULL, 1, 1, sz * 3, sz * 3, 1, 0, 0, 1),
+        TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_HRR_EARLY_DATA_LIMIT
+/* Send exactly TEST_HRR_EARLY_DATA_SZ bytes of 0-RTT data to a server that
+ * can't decrypt the ticket and doesn't need a HelloRetryRequest. */
+static int test_tls13_early_data_skip_limit_once(const char* suite,
+    word32 serverMax, int expectOk)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    char early[TEST_HRR_EARLY_DATA_SZ];
+    char buf[64];
+    int written = 0;
+
+    XMEMSET(early, 'E', sizeof(early));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    (void)wolfSSL_set_max_early_data(ssl_s, 4096);
+    if (suite != NULL) {
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+    wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+    wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    (void)wolfSSL_set_max_early_data(ssl_s, serverMax);
+    if (suite != NULL) {
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_c, suite), WOLFSSL_SUCCESS);
+        ExpectIntEQ(wolfSSL_set_cipher_list(ssl_s, suite), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+        &written), (int)sizeof(early));
+    /* The server returns after its Finished, the read skips the records. */
+    (void)wolfSSL_accept(ssl_s);
+    ExpectIntEQ(wolfSSL_connect(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "test", 4), 4);
+    if (expectOk) {
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 4);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), -1);
+        ExpectIntEQ(wolfSSL_get_error(ssl_s, -1),
+            WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA));
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* Early data skipped without a HelloRetryRequest has the same limit. */
+int test_tls13_early_data_skip_limit(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_HRR_EARLY_DATA_LIMIT
+    const word32 sz = TEST_HRR_EARLY_DATA_SZ;
+
+    ExpectIntEQ(test_tls13_early_data_skip_limit_once(NULL, sz, 1),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_skip_limit_once(NULL, sz - 1, 0),
+        TEST_SUCCESS);
+#ifdef BUILD_TLS_AES_128_CCM_8_SHA256
+    /* Shorter tag than the other cipher suites. */
+    ExpectIntEQ(test_tls13_early_data_skip_limit_once(
+        "TLS13-AES128-CCM-8-SHA256", sz, 1), TEST_SUCCESS);
+    ExpectIntEQ(test_tls13_early_data_skip_limit_once(
+        "TLS13-AES128-CCM-8-SHA256", sz - 1, 0), TEST_SUCCESS);
+#endif
+#endif
+    return EXPECT_RESULT();
+}
+
+#ifdef TEST_HRR_EARLY_DATA_LIMIT
+/* Give the server the ClientHello and a 0-RTT record at the same time, either
+ * with wolfSSL_inject() or, with 'readAhead', in a single read.
+ *
+ * With 'sameCtx' the server can decrypt the ticket and accepts early data.
+ * With 'plain' the 0-RTT record is replaced by one that was never encrypted.
+ * With 'readEarly' the server asks for the early data. */
+static int test_tls13_early_data_buffered_once(int readAhead, int sameCtx,
+    int hrr, int plain, int readEarly, word32 serverMax, int expectOk)
+{
+    EXPECT_DECLS;
+    static const char plainRec[] = "\x17\x03\x03\x00\x10" "never encrypted!";
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    char early[TEST_HRR_EARLY_DATA_SZ];
+    char msgs[4096];
+    char buf[128];
+    int len = 0;
+    int sz = 0;
+    int rec = 0;
+    int written = 0;
+    int earlyRead = 0;
+    int total = 0;
+    int ret = 0;
+    int err = 0;
+    int i;
+
+    XMEMSET(early, 'E', sizeof(early));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    (void)wolfSSL_set_max_early_data(ssl_s, 4096);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+    if (!sameCtx) {
+        wolfSSL_CTX_free(ctx_c); ctx_c = NULL;
+        wolfSSL_CTX_free(ctx_s); ctx_s = NULL;
+    }
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfTLSv1_3_client_method, wolfTLSv1_3_server_method), 0);
+    (void)wolfSSL_set_max_early_data(ssl_s, serverMax);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    if (hrr) {
+        ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    }
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+        &written), (int)sizeof(early));
+
+    /* Put everything sent together. The 0-RTT record comes last and may follow
+     * a ChangeCipherSpec or be in the same message as the ClientHello. */
+    while (EXPECT_SUCCESS() && test_ctx.s_msg_count > 0) {
+        sz = (int)sizeof(msgs) - len;
+        ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, msgs + len, &sz, 0),
+            0);
+        ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, 0), 0);
+        len += sz;
+    }
+    while (EXPECT_SUCCESS() && rec + RECORD_HEADER_SZ < len &&
+            msgs[rec] != application_data) {
+        rec += RECORD_HEADER_SZ + (((byte)msgs[rec + 3] << 8) |
+                                    (byte)msgs[rec + 4]);
+    }
+    ExpectIntLT(rec + RECORD_HEADER_SZ, len);
+    if (EXPECT_SUCCESS() && plain) {
+        XMEMCPY(msgs + rec, plainRec, sizeof(plainRec) - 1);
+        len = rec + (int)sizeof(plainRec) - 1;
+    }
+    if (readAhead) {
+#ifdef WOLFSSL_TLS_READ_AHEAD
+        ExpectIntEQ(wolfSSL_set_read_ahead(ssl_s, 1), WOLFSSL_SUCCESS);
+#endif
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, msgs, len), 0);
+    }
+    else {
+        ExpectIntEQ(wolfSSL_inject(ssl_s, msgs, len), WOLFSSL_SUCCESS);
+    }
+
+    for (i = 0; EXPECT_SUCCESS() && !wolfSSL_is_init_finished(ssl_s) &&
+            i < 10; i++) {
+        if (readEarly) {
+            earlyRead = 0;
+            ret = wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &earlyRead);
+            total += earlyRead;
+        }
+        else {
+            ret = wolfSSL_accept(ssl_s);
+        }
+        if (ret < 0) {
+            err = wolfSSL_get_error(ssl_s, ret);
+            if (err != WOLFSSL_ERROR_WANT_READ)
+                break;
+        }
+        (void)wolfSSL_connect(ssl_c);
+    }
+
+    if (expectOk) {
+        ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+        ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+        ExpectIntEQ(wolfSSL_write(ssl_c, "test", 4), 4);
+        ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 4);
+        /* Only early data that was accepted is given to the application. */
+        ExpectIntEQ(total, (sameCtx && !hrr && readEarly) ?
+            (int)sizeof(early) : 0);
+    }
+    else {
+        ExpectIntEQ(err, WC_NO_ERR_TRACE(TOO_MUCH_EARLY_DATA));
+        ExpectIntEQ(total, 0);
+    }
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+/* A 0-RTT record buffered with the ClientHello is only given to the application
+ * when early data was accepted, and is counted when it is skipped. */
+int test_tls13_early_data_buffered(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_HRR_EARLY_DATA_LIMIT
+    const word32 sz = TEST_HRR_EARLY_DATA_SZ;
+#ifdef WOLFSSL_TLS_READ_AHEAD
+    const int modes = 2;
+#else
+    const int modes = 1;
+#endif
+    int readAhead;
+
+    for (readAhead = 0; readAhead < modes; readAhead++) {
+        /* Ticket not accepted: a record that was never encrypted. */
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 0, 0, 1, 1,
+            sz, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 0, 0, 1, 0,
+            sz, 1), TEST_SUCCESS);
+        /* Ticket not accepted: the client's own early data. */
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 0, 0, 0, 1,
+            sz, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 0, 0, 0, 0,
+            sz, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 0, 0, 0, 0,
+            sz - 1, 0), TEST_SUCCESS);
+        /* Same limit when a HelloRetryRequest is needed. */
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 0, 1, 0, 0,
+            sz, 1), TEST_SUCCESS);
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 0, 1, 0, 0,
+            sz - 1, 0), TEST_SUCCESS);
+        /* Early data accepted and then rejected by a HelloRetryRequest. */
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 1, 1, 0, 1,
+            sz, 1), TEST_SUCCESS);
+        /* Early data accepted. */
+        ExpectIntEQ(test_tls13_early_data_buffered_once(readAhead, 1, 0, 0, 1,
+            sz, 1), TEST_SUCCESS);
+    }
+#endif
+    return EXPECT_RESULT();
+}
+
+#if defined(TEST_HRR_EARLY_DATA_LIMIT) && defined(WOLFSSL_DTLS13) && \
+    defined(WOLFSSL_SEND_HRR_COOKIE)
+#define TEST_DTLS13_HRR_EARLY_DATA
+/* The server accepts the ticket of the first ClientHello and then sends a
+ * HelloRetryRequest. The 0-RTT record arrives in the same datagram as the first
+ * ClientHello or, when 'late', after the second one. Either way it is rejected
+ * and must not be given to the application, nor count against the limit in the
+ * ticket, 'ticketMax'. */
+static int test_dtls13_hrr_early_data_rejected_once(int late, word32 ticketMax)
+{
+    EXPECT_DECLS;
+    struct test_memio_ctx test_ctx;
+    WOLFSSL_CTX *ctx_c = NULL, *ctx_s = NULL;
+    WOLFSSL *ssl_c = NULL, *ssl_s = NULL;
+    WOLFSSL_SESSION *sess = NULL;
+    char early[TEST_HRR_EARLY_DATA_SZ];
+    char dgram[4096];
+    char buf[64];
+    int chSz = (int)sizeof(dgram);
+    int earlySz = 0;
+    int written = 0;
+    int earlyRead = 0;
+    int ret = 0;
+    int i;
+
+    XMEMSET(early, 'E', sizeof(early));
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    (void)wolfSSL_set_max_early_data(ssl_s, ticketMax);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_read(ssl_c, buf, sizeof(buf)), -1);
+    ExpectNotNull(sess = wolfSSL_get1_session(ssl_c));
+    wolfSSL_free(ssl_c); ssl_c = NULL;
+    wolfSSL_free(ssl_s); ssl_s = NULL;
+
+    XMEMSET(&test_ctx, 0, sizeof(test_ctx));
+    ExpectIntEQ(test_memio_setup(&test_ctx, &ctx_c, &ctx_s, &ssl_c, &ssl_s,
+        wolfDTLSv1_3_client_method, wolfDTLSv1_3_server_method), 0);
+    (void)wolfSSL_set_max_early_data(ssl_s, 4096);
+    /* Without a cookie the server keeps state from the first ClientHello. */
+    ExpectIntEQ(wolfSSL_disable_hrr_cookie(ssl_s), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_set_session(ssl_c, sess), WOLFSSL_SUCCESS);
+    /* Let the client send more than the ticket allows. */
+    if (ssl_c != NULL) {
+        ssl_c->session->maxEarlyDataSz = 4096;
+    }
+    ExpectIntEQ(wolfSSL_NoKeyShares(ssl_c), WOLFSSL_SUCCESS);
+    ExpectIntEQ(wolfSSL_write_early_data(ssl_c, early, (int)sizeof(early),
+        &written), (int)sizeof(early));
+
+    /* Take the ClientHello and the 0-RTT record off the wire. */
+    ExpectIntEQ(test_ctx.s_msg_count, 2);
+    ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, dgram, &chSz, 0), 0);
+    if (EXPECT_SUCCESS()) {
+        earlySz = (int)sizeof(dgram) - chSz;
+        ExpectIntEQ(test_memio_copy_message(&test_ctx, 0, dgram + chSz,
+            &earlySz, 1), 0);
+    }
+    ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, 1), 0);
+    if (!late) {
+        ExpectIntEQ(test_memio_drop_message(&test_ctx, 0, 0), 0);
+        ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, dgram,
+            chSz + earlySz), 0);
+    }
+
+    for (i = 0; EXPECT_SUCCESS() && !wolfSSL_is_init_finished(ssl_s) && i < 10;
+            i++) {
+        ret = wolfSSL_read_early_data(ssl_s, buf, sizeof(buf), &earlyRead);
+        ExpectIntEQ(earlyRead, 0);
+        if (ret < 0) {
+            ExpectIntEQ(wolfSSL_get_error(ssl_s, ret),
+                WOLFSSL_ERROR_WANT_READ);
+        }
+        ExpectIntEQ(wolfSSL_get_early_data_status(ssl_s),
+            WOLFSSL_EARLY_DATA_REJECTED);
+        /* The second call read the second ClientHello. */
+        if (late && i == 1) {
+            ExpectIntEQ(test_memio_inject_message(&test_ctx, 0, dgram + chSz,
+                earlySz), 0);
+        }
+        else {
+            (void)wolfSSL_connect(ssl_c);
+        }
+    }
+    ExpectIntEQ(wolfSSL_is_init_finished(ssl_s), 1);
+    ExpectIntEQ(test_memio_do_handshake(ssl_c, ssl_s, 10, NULL), 0);
+    ExpectIntEQ(wolfSSL_get_early_data_status(ssl_c),
+        WOLFSSL_EARLY_DATA_REJECTED);
+    ExpectIntEQ(wolfSSL_write(ssl_c, "test", 4), 4);
+    ExpectIntEQ(wolfSSL_read(ssl_s, buf, sizeof(buf)), 4);
+
+    wolfSSL_SESSION_free(sess);
+    wolfSSL_free(ssl_c);
+    wolfSSL_free(ssl_s);
+    wolfSSL_CTX_free(ctx_c);
+    wolfSSL_CTX_free(ctx_s);
+    return EXPECT_RESULT();
+}
+#endif
+
+int test_dtls13_hrr_early_data_rejected(void)
+{
+    EXPECT_DECLS;
+#ifdef TEST_DTLS13_HRR_EARLY_DATA
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(0, 4096),
+        TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(1, 4096),
+        TEST_SUCCESS);
+    /* More early data than the ticket allows is dropped too. */
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(0,
+        TEST_HRR_EARLY_DATA_SZ - 1), TEST_SUCCESS);
+    ExpectIntEQ(test_dtls13_hrr_early_data_rejected_once(1,
+        TEST_HRR_EARLY_DATA_SZ - 1), TEST_SUCCESS);
+#endif
+    return EXPECT_RESULT();
+}
+
 /* Test that a client stores a cookie received in a HelloRetryRequest and
  * writes it back out in the second ClientHello. Required of every TLS 1.3
  * client by RFC 8446 4.2.2, so it must hold without WOLFSSL_SEND_HRR_COOKIE,

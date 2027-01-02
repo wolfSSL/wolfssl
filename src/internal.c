@@ -27944,6 +27944,49 @@ int TimingPadVerify(WOLFSSL* ssl, const byte* input, int padLen, int macSz,
 #endif /* WOLFSSL_OLD_TIMINGPADVERIFY */
 #endif /* WOLFSSL_AEAD_ONLY */
 
+#ifdef WOLFSSL_EARLY_DATA
+/* Count a rejected 0-RTT record that is being skipped against
+ * max_early_data_size (RFC 8446 Section 4.2.10).
+ *
+ * The overhead is taken off a record that was not decrypted to not refuse a
+ * client that sent exactly the limit. Every record counts for at least one
+ * byte so that the number of records is bounded too.
+ */
+static int CountSkippedEarlyData(WOLFSSL* ssl, word32 recordSz, int decrypted,
+    int sniff)
+{
+    word32 dataSz = 1;
+    word32 remaining = 0;
+    word32 overhead = AES_GCM_AUTH_SZ;
+
+    /* Tags are 8 bytes with CCM-8 and longer than 16 with integrity-only. */
+    if (ssl->specs.aead_mac_size > 0)
+        overhead = ssl->specs.aead_mac_size;
+    /* Content type byte. */
+    overhead++;
+    if (decrypted)
+        overhead = 0;
+
+    if (recordSz > overhead)
+        dataSz = recordSz - overhead;
+    /* The limit can be lowered by the application at any time. */
+    if (ssl->options.maxEarlyDataSz > ssl->earlyDataSz)
+        remaining = ssl->options.maxEarlyDataSz - ssl->earlyDataSz;
+
+    if (dataSz > remaining) {
+        WOLFSSL_MSG("Too much EarlyData!");
+        if (sniff == NO_SNIFF) {
+            SendAlert(ssl, alert_fatal, unexpected_message);
+        }
+        WOLFSSL_ERROR(TOO_MUCH_EARLY_DATA);
+        return TOO_MUCH_EARLY_DATA;
+    }
+    ssl->earlyDataSz += dataSz;
+
+    return 0;
+}
+#endif /* WOLFSSL_EARLY_DATA */
+
 int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
 {
     word32 msgSz   = ssl->curSize;
@@ -27957,7 +28000,8 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     int    isEarlyData = ssl->options.tls1_3 &&
                          ssl->options.handShakeDone == 0 &&
                          ssl->options.side == WOLFSSL_SERVER_END;
-    int    acceptEarlyData = ssl->earlyData != no_early_data &&
+    /* Offered early data is only decrypted once it has been accepted. */
+    int    acceptEarlyData = ssl->earlyData == process_early_data &&
                          ssl->options.clientState == CLIENT_HELLO_COMPLETE;
 #endif
 
@@ -27965,6 +28009,12 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
     if (ssl->options.tls1_3 && ssl->options.dtls)
         isEarlyData = isEarlyData && w64Equal(ssl->keys.curEpoch64,
                 w64From32(0x0, DTLS13_EPOCH_EARLYDATA));
+#endif
+#ifdef WOLFSSL_EARLY_DATA
+    /* HRR rejects early data. A record buffered with the ClientHello gets here
+     * before the HRR is sent. */
+    if (ssl->options.serverState == SERVER_HELLO_RETRY_REQUEST_COMPLETE)
+        acceptEarlyData = 0;
 #endif
 #ifdef WOLFSSL_DTLS13
     /* Application data should never appear in epoch 0 or 2 */
@@ -27982,6 +28032,13 @@ int DoApplicationData(WOLFSSL* ssl, byte* input, word32* inOutIdx, int sniff)
         WOLFSSL_MSG("Processing EarlyData");
     }
     else if (isEarlyData && !acceptEarlyData) {
+        /* DTLS drops rejected early data without counting it. */
+        if (!ssl->options.dtls) {
+            int ret = CountSkippedEarlyData(ssl, msgSz, IsEncryptionOn(ssl, 0),
+                                            sniff);
+            if (ret != 0)
+                return ret;
+        }
         WOLFSSL_MSG("Ignoring EarlyData!");
         *inOutIdx += ssl->curSize;
         if (*inOutIdx > ssl->buffers.inputBuffer.length)
@@ -30020,9 +30077,9 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
                                   ssl->earlyData == expecting_early_data) &&
                                  ssl->options.clientState <
                                                      CLIENT_FINISHED_COMPLETE) {
-                            ssl->earlyDataSz += ssl->curSize;
-                            if (ssl->earlyDataSz <=
-                                                  ssl->options.maxEarlyDataSz) {
+                            ret = CountSkippedEarlyData(ssl, ssl->curSize, 0,
+                                                        NO_SNIFF);
+                            if (ret == 0) {
                                 WOLFSSL_MSG("Ignoring EarlyData!");
                                 if (ssl->keys.peer_sequence_number_lo-- == 0)
                                     ssl->keys.peer_sequence_number_hi--;
@@ -30036,10 +30093,7 @@ static int DoProcessReplyEx(WOLFSSL* ssl, int allowSocketErr)
 
                                 return 0;
                             }
-                            WOLFSSL_MSG("Too much EarlyData!");
-                            SendAlert(ssl, alert_fatal, unexpected_message);
-                            WOLFSSL_ERROR(TOO_MUCH_EARLY_DATA);
-                            return TOO_MUCH_EARLY_DATA;
+                            return ret;
                         }
                     }
                 #endif
