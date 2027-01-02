@@ -1012,8 +1012,7 @@ int test_TLSX_SessionTicket_parse(void)
         ExpectNotNull(ssl = wolfSSL_new(ctx));
     if (ssl != NULL) {
         Suites* suites = (Suites*)WOLFSSL_SUITES(ssl);
-        /* Too short to be a real ticket: DoClientTicket() rejects it
-         * without attempting decryption. */
+        /* Too short to be a ticket: rejected before decryption */
         const byte tooShort[] = { 0x01, 0x02, 0x03, 0x04 };
 
         extLen = test_tls_parse_build_ext(ext, sizeof(ext), TLSXT_SESSION_TICKET,
