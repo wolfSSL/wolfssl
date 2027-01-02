@@ -13,6 +13,8 @@ else
     TIMEOUT_KILL_2M=""
 fi
 
+SCRIPT_DIR="$(dirname "$0")"
+
 server=www.google.com
 
 [ ! -x ./examples/client/client ] && echo -e "\n\nClient doesn't exist" && exit 1
@@ -39,9 +41,9 @@ if ./examples/client/client -S check | grep -q 'SNI is: ON'; then
 fi
 
 # is our desired server there?
-./scripts/ping.test $server 2
+"${SCRIPT_DIR}"/ping.test $server 2 443
 RESULT=$?
-[ $RESULT -ne 0 ] && exit 0
+[ $RESULT -ne 0 ] && exit 77
 
 # Run the client against the server. The server may answer ping but still drop
 # or throttle TCP connections from this host (Google does this to busy CI

@@ -37,7 +37,7 @@ abort_if_timed_out() {
 # OPENSSL            (openssl app to use)
 # OPENSSL_ENGINE_ID  (engine id if any i.e. "wolfengine")
 
-CERT_DIR="$PWD/$(dirname "$0")/../certs"
+CERT_DIR="$(cd "$(dirname "$0")/../certs" && pwd)"
 
 if ! test -n "$WOLFSSL_OPENSSL_TEST"; then
     echo "WOLFSSL_OPENSSL_TEST NOT set, won't run"
