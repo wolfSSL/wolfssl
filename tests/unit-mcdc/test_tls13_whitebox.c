@@ -1129,6 +1129,42 @@ static void wb_sanity_check_hello_verify_request(void)
 static void wb_sanity_check_hello_verify_request(void) { }
 #endif
 
+#if defined(WOLFSSL_POST_HANDSHAKE_AUTH) && !defined(NO_WOLFSSL_SERVER)
+/* KeyUpdate needs the peer's Finished, or a post-handshake request that the
+ * client has not started to answer. */
+static void wb_sanity_check_key_update(void)
+{
+    static const struct {
+        byte gotFinished, handShakeDone, gotCertificate;
+        int result;
+    } cases[] = {
+        { 0, 0, 0, OUT_OF_ORDER_E },
+        { 0, 1, 0, 0 },
+        { 0, 1, 1, OUT_OF_ORDER_E },
+        { 1, 0, 0, 0 }
+    };
+    WOLFSSL* ssl = wb_ssl_c;
+    size_t i;
+
+    for (i = 0; i < XELEM_CNT(cases); i++) {
+        int ret;
+
+        wb_sc_reset();
+        ssl->options.side = WOLFSSL_SERVER_END;
+        ssl->options.handShakeDone = cases[i].handShakeDone;
+        ssl->msgsReceived.got_finished = cases[i].gotFinished;
+        ssl->msgsReceived.got_certificate = cases[i].gotCertificate;
+        ret = SanityCheckTls13MsgReceived(ssl, key_update);
+        if (ret != cases[i].result) {
+            printf("  [wb] KeyUpdate row %u: %d\n", (unsigned)i, ret);
+            wb_fail = 1;
+        }
+    }
+}
+#else
+static void wb_sanity_check_key_update(void) { }
+#endif
+
 #if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA) && \
     !defined(NO_WOLFSSL_SERVER)
 static void wb_quic_finished_and_key_update(void)
@@ -1180,6 +1216,7 @@ static void wb_sanity_check_msgs(void)
     wb_sanity_check_certificate();
     wb_sanity_check_certificate_request();
     wb_sanity_check_finished();
+    wb_sanity_check_key_update();
 #if defined(WOLFSSL_QUIC) && defined(WOLFSSL_EARLY_DATA) && \
     !defined(NO_WOLFSSL_SERVER)
     wb_quic_finished_and_key_update();
