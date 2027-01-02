@@ -3517,8 +3517,9 @@ int wc_EncryptPKCS8Key(byte* key, word32 keySz, byte* out,
     \param salt Salt buffer
     \param saltSz Salt size
     \param itt Iteration count
-    \param hmacOid PBKDF2 PRF HMAC OID (e.g. HMAC_SHA256_OID), or 0 for
-    HMAC-SHA1
+    \param hmacOid PRF to derive the key with when pbeOid is ENC_PKCS8_PBES2:
+    HMAC_SHA1_OID, HMAC_SHA224_OID, HMAC_SHA256_OID, HMAC_SHA384_OID or
+    HMAC_SHA512_OID. 0 for the default, HMAC-SHA1. Ignored by other schemes.
     \param rng Random number generator
     \param heap Heap hint for memory allocation
 
