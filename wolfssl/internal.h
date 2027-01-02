@@ -3046,6 +3046,7 @@ struct WOLFSSL_CERT_MANAGER {
     WC_BITFIELD     tpLockInit:1;          /* tpLock has been initialized */
 #endif
     WC_BITFIELD     refInit:1;             /* ref has been initialized */
+    WC_BITFIELD     crlNeverEnabled:1;     /* crl made without enabling it */
 
 #ifndef NO_RSA
     short           minRsaKeySz;         /* minimum allowed RSA key size */
@@ -3093,7 +3094,8 @@ WOLFSSL_LOCAL int CM_MemRestoreCertCache(WOLFSSL_CERT_MANAGER* cm,
 WOLFSSL_LOCAL int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm);
 WOLFSSL_LOCAL int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const byte* buff,
                                      Signer* extraCa, long sz, int format,
-                                     int prev_err, int* crlErr, byte caSide);
+                                     int prev_err, int* crlErr, byte caSide,
+                                     int checkCrl);
 
 
 #ifndef NO_CERTS
@@ -8935,6 +8937,11 @@ WOLFSSL_LOCAL void FreeKey(WOLFSSL* ssl, int type, void** pKey);
     !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR)
 WOLFSSL_LOCAL int LoadCertByIssuer(WOLFSSL_X509_STORE* store,
                                            X509_NAME* issuer, int Type);
+#endif
+#if defined(OPENSSL_EXTRA) && defined(HAVE_CRL) && \
+    !defined(NO_FILESYSTEM) && !defined(NO_STDIO_FILESYSTEM)
+WOLFSSL_LOCAL int X509LoadCrlFile(WOLFSSL_X509_LOOKUP* ctx, const char* file,
+                                  int type, int enable);
 #endif
 #if defined(OPENSSL_ALL) && !defined(NO_FILESYSTEM) && !defined(NO_WOLFSSL_DIR)
 WOLFSSL_LOCAL WOLFSSL_BY_DIR_HASH* wolfSSL_BY_DIR_HASH_new(void);

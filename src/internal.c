@@ -19836,8 +19836,9 @@ int LoadCertByIssuer(WOLFSSL_X509_STORE* store, X509_NAME* issuer, int type)
                 }
                 else if (type == X509_LU_CRL) {
 #if defined(HAVE_CRL)
-                    ret = wolfSSL_X509_load_crl_file(&store->lookup, filename,
-                                                     entry->dir_type);
+                    /* A lookup must not turn on CRL checks */
+                    ret = X509LoadCrlFile(&store->lookup, filename,
+                                          entry->dir_type, 0);
                     if (ret != WOLFSSL_SUCCESS) {
                         WOLFSSL_MSG("failed to load CRL");
                         break;

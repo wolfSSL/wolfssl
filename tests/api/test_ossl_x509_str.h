@@ -59,6 +59,11 @@ int test_wolfSSL_X509_STORE_CTX_trusted_stack_revoked(void);
 int test_wolfSSL_X509_STORE_CTX_trusted_stack_reinit(void);
 int test_wolfSSL_X509_STORE_CTX_get_issuer(void);
 int test_wolfSSL_X509_STORE_set_flags(void);
+int test_wolfSSL_X509_STORE_set_flags_crl(void);
+int test_wolfSSL_X509_STORE_CTX_set_flags(void);
+int test_wolfSSL_X509_STORE_CTX_set_flags_no_crl(void);
+int test_wolfSSL_X509_STORE_CTX_set_flags_crl_load(void);
+int test_wolfSSL_X509_STORE_CTX_set_flags_no_check_time(void);
 int test_wolfSSL_X509_STORE(void);
 int test_wolfSSL_X509_STORE_load_locations(void);
 int test_X509_STORE_get0_objects(void);
@@ -146,6 +151,16 @@ int test_X509_STORE_load_locations_oom(void);
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                       test_wolfSSL_X509_STORE_CTX_get_issuer), \
     TEST_DECL_GROUP("ossl_x509_store", test_wolfSSL_X509_STORE_set_flags),     \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                                       test_wolfSSL_X509_STORE_set_flags_crl), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                                       test_wolfSSL_X509_STORE_CTX_set_flags), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                                test_wolfSSL_X509_STORE_CTX_set_flags_no_crl), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                              test_wolfSSL_X509_STORE_CTX_set_flags_crl_load), \
+    TEST_DECL_GROUP("ossl_x509_store",                                         \
+                         test_wolfSSL_X509_STORE_CTX_set_flags_no_check_time), \
     TEST_DECL_GROUP("ossl_x509_store", test_wolfSSL_X509_STORE),               \
     TEST_DECL_GROUP("ossl_x509_store",                                         \
                                       test_wolfSSL_X509_STORE_load_locations), \

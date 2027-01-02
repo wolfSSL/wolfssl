@@ -901,6 +901,7 @@ static int cm_verify_err_overridable(int err)
  * @param [in] extraCa   Signers to search besides the manager's. May be NULL.
  * @param [out] crlErr   CRL result, not merged into the return value. May be
  *                       NULL.
+ * @param [in] checkCrl  Check CRLs even if not enabled in the manager.
  * @return  WOLFSSL_SUCCESS on success.
  * @return  MEMORY_E when dynamic memory allocation fails.
  * @return  NOT_COMPILED_IN when converting from PEM to DER is not a feature of
@@ -908,7 +909,7 @@ static int cm_verify_err_overridable(int err)
  */
 int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
     Signer* extraCa, long sz, int format, int prev_err, int* crlErr,
-    byte caSide)
+    byte caSide, int checkCrl)
 {
     int ret = 0;
     int crlRet = 0;
@@ -968,7 +969,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
      }
 
 #ifdef HAVE_CRL
-    if (cm->crlEnabled && ((ret == 0) ||
+    if ((cm->crlEnabled || checkCrl) && ((ret == 0) ||
             (ret == WC_NO_ERR_TRACE(ASN_BEFORE_DATE_E)) ||
             (ret == WC_NO_ERR_TRACE(ASN_AFTER_DATE_E)))) {
         crlRet = CheckCertCRLFromCm(cm, cm->crl, cert, extraCa);
@@ -979,6 +980,7 @@ int CM_VerifyBuffer_ex(WOLFSSL_CERT_MANAGER* cm, const unsigned char* buff,
 #endif
 
     (void)fatal;
+    (void)checkCrl;
 
 #if !defined(NO_WOLFSSL_CM_VERIFY) && \
     (!defined(NO_WOLFSSL_CLIENT) || !defined(WOLFSSL_NO_CLIENT_AUTH))
@@ -1107,7 +1109,7 @@ int wolfSSL_CertManagerVerifyBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
     else {
         /* No previous error. */
-        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, 0);
+        ret = CM_VerifyBuffer_ex(cm, buff, NULL, sz, format, 0, NULL, 0, 0);
     }
 
     return ret;
@@ -1923,6 +1925,85 @@ int CM_GetCertCacheMemSize(WOLFSSL_CERT_MANAGER* cm)
  * CRL handling
  ******************************************************************************/
 
+#ifdef HAVE_CRL
+/* Create the CRL object of the certificate manager if not present. Does not
+ * enable CRL checking.
+ *
+ * @param [in] cm  Certificate manager.
+ * @return  WOLFSSL_SUCCESS on success.
+ * @return  WOLFSSL_FAILURE when initializing the CRL object fails.
+ * @return  BAD_MUTEX_E when locking the certificate manager fails.
+ * @return  MEMORY_E when dynamic memory allocation fails.
+ */
+static int CertManagerCreateCRL(WOLFSSL_CERT_MANAGER* cm)
+{
+    int ret = WOLFSSL_SUCCESS;
+
+    if (cm->crl == NULL) {
+        WOLFSSL_CRL* crl;
+
+        /* Serialize creation so that concurrent callers cannot both
+         * allocate a CRL object. */
+        if (wc_LockMutex(&cm->caLock) != 0) {
+            WOLFSSL_MSG("wc_LockMutex on caLock failed");
+            ret = BAD_MUTEX_E;
+        }
+        else {
+            /* Another thread may have created the object already. */
+            if (cm->crl == NULL) {
+                /* Allocate memory for CRL object. */
+                crl = (WOLFSSL_CRL*)XMALLOC(sizeof(WOLFSSL_CRL), cm->heap,
+                                            DYNAMIC_TYPE_CRL);
+                if (crl == NULL) {
+                    ret = MEMORY_E;
+                }
+                else {
+                    /* Reset fields of CRL object. */
+                    XMEMSET(crl, 0, sizeof(WOLFSSL_CRL));
+                    /* Initialize CRL object. */
+                    if (InitCRL(crl, cm) != 0) {
+                        WOLFSSL_MSG("Init CRL failed");
+                        /* A failed InitCRL() has already released whatever
+                         * it managed to take, so only the memory is left
+                         * to dispose of. FreeCRL() would free the lock and
+                         * the condition variable a second time. */
+                        XFREE(crl, cm->heap, DYNAMIC_TYPE_CRL);
+                        ret = WOLFSSL_FAILURE;
+                    }
+                    else {
+                    #if defined(HAVE_CRL_IO) && defined(USE_WOLFSSL_IO)
+                        /* Set before publishing: a thread that picks the
+                         * object up must not find it without a lookup
+                         * callback and fall back to CRL_MISSING. */
+                        crl->crlIOCb = EmbedCrlLookup;
+                    #endif
+                        /* Publish only once fully initialized so that
+                         * other threads never see a half-built object. */
+                        cm->crlNeverEnabled = 1;
+                        cm->crl = crl;
+                    }
+                }
+            }
+            wc_UnLockMutex(&cm->caLock);
+        }
+    }
+
+    return ret;
+}
+
+/* Loading a CRL enables CRL checks, unless they were enabled before. */
+static int CertManagerEnableCRLForLoad(WOLFSSL_CERT_MANAGER* cm)
+{
+    int ret = WOLFSSL_SUCCESS;
+
+    if ((cm->crl == NULL) || cm->crlNeverEnabled) {
+        ret = wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK);
+    }
+
+    return ret;
+}
+#endif /* HAVE_CRL */
+
 /* Enables/disables the use of CRLs when validating certificates.
  *
  * @param [in] cm       Certificate manager.
@@ -1963,58 +2044,12 @@ int wolfSSL_CertManagerEnableCRL(WOLFSSL_CERT_MANAGER* cm, int options)
         /* CRL feature not enabled. */
         ret = NOT_COMPILED_IN;
 #else
-        /* Create CRL object if not present. */
-        if (cm->crl == NULL) {
-            WOLFSSL_CRL* crl;
-
-            /* Serialize creation so that concurrent callers cannot both
-             * allocate a CRL object. */
-            if (wc_LockMutex(&cm->caLock) != 0) {
-                WOLFSSL_MSG("wc_LockMutex on caLock failed");
-                ret = BAD_MUTEX_E;
-            }
-            else {
-                /* Another thread may have created the object already. */
-                if (cm->crl == NULL) {
-                    /* Allocate memory for CRL object. */
-                    crl = (WOLFSSL_CRL*)XMALLOC(sizeof(WOLFSSL_CRL), cm->heap,
-                                                DYNAMIC_TYPE_CRL);
-                    if (crl == NULL) {
-                        ret = MEMORY_E;
-                    }
-                    else {
-                        /* Reset fields of CRL object. */
-                        XMEMSET(crl, 0, sizeof(WOLFSSL_CRL));
-                        /* Initialize CRL object. */
-                        if (InitCRL(crl, cm) != 0) {
-                            WOLFSSL_MSG("Init CRL failed");
-                            /* A failed InitCRL() has already released whatever
-                             * it managed to take, so only the memory is left
-                             * to dispose of. FreeCRL() would free the lock and
-                             * the condition variable a second time. */
-                            XFREE(crl, cm->heap, DYNAMIC_TYPE_CRL);
-                            ret = WOLFSSL_FAILURE;
-                        }
-                        else {
-                        #if defined(HAVE_CRL_IO) && defined(USE_WOLFSSL_IO)
-                            /* Set before publishing: a thread that picks the
-                             * object up must not find it without a lookup
-                             * callback and fall back to CRL_MISSING. */
-                            crl->crlIOCb = EmbedCrlLookup;
-                        #endif
-                            /* Publish only once fully initialized so that
-                             * other threads never see a half-built object. */
-                            cm->crl = crl;
-                        }
-                    }
-                }
-                wc_UnLockMutex(&cm->caLock);
-            }
-        }
+        ret = CertManagerCreateCRL(cm);
 
         if (ret == WOLFSSL_SUCCESS) {
+            cm->crlNeverEnabled = 0;
         #if defined(HAVE_CRL_IO) && defined(USE_WOLFSSL_IO)
-            /* Redundant for an object created above, but the CRL object can
+            /* Redundant for a newly created object, but the CRL object can
              * also have been published by wolfSSL_X509_STORE_add_crl(), which
              * does not set the lookup callback. */
             cm->crl->crlIOCb = EmbedCrlLookup;
@@ -2091,9 +2126,8 @@ int wolfSSL_CertManagerLoadCRLBuffer(WOLFSSL_CERT_MANAGER* cm,
     }
 
     /* Create a CRL object if not available and enable CRL checking. */
-    if ((ret == WOLFSSL_SUCCESS) && (cm->crl == NULL) &&
-            (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) !=
-             WOLFSSL_SUCCESS)) {
+    if ((ret == WOLFSSL_SUCCESS) &&
+            (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS)) {
         WOLFSSL_MSG("Enable CRL failed");
         ret = WOLFSSL_FATAL_ERROR;
     }
@@ -2316,9 +2350,8 @@ int wolfSSL_CertManagerLoadCRL(WOLFSSL_CERT_MANAGER* cm, const char* path,
     }
 
     /* Create a CRL object if not available. */
-    if ((ret == WOLFSSL_SUCCESS) && (cm->crl == NULL) &&
-            (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) !=
-             WOLFSSL_SUCCESS)) {
+    if ((ret == WOLFSSL_SUCCESS) &&
+            (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS)) {
         WOLFSSL_MSG("Enable CRL failed");
         ret = WOLFSSL_FATAL_ERROR;
     }
@@ -2354,9 +2387,8 @@ int wolfSSL_CertManagerLoadCRLFile(WOLFSSL_CERT_MANAGER* cm, const char* file,
     }
 
     /* Create a CRL object if not available. */
-    if ((ret == WOLFSSL_SUCCESS) && (cm->crl == NULL) &&
-            (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK) !=
-             WOLFSSL_SUCCESS)) {
+    if ((ret == WOLFSSL_SUCCESS) &&
+            (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS)) {
         WOLFSSL_MSG("Enable CRL failed");
         ret = WOLFSSL_FATAL_ERROR;
     }

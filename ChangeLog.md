@@ -47,6 +47,19 @@
   `--disable-recordsizelimit` (CMake `-DWOLFSSL_RECORDSIZELIMIT=no`).
   by @SparkiDev (PR 12258)
 
+* **Behavioral change (CRL flags on an `X509_STORE_CTX`)**:
+  `X509_verify_cert()` now applies `X509_V_FLAG_CRL_CHECK` and
+  `X509_V_FLAG_CRL_CHECK_ALL` when set with `X509_STORE_CTX_set_flags()` or in
+  the verify parameters of the context or its store. These flags had no effect
+  there before. Verification now fails for a revoked certificate, and with
+  `X509_V_ERR_UNABLE_TO_GET_CRL` when no CRL is found for the issuer. It also
+  fails with that error in a build without CRL support, such as
+  `--enable-opensslextra` alone: build with `--enable-crl`, or do not set the
+  flags. Unlike in OpenSSL, `X509_V_FLAG_CRL_CHECK_ALL` enables CRL checks even
+  without `X509_V_FLAG_CRL_CHECK`. `X509_STORE_CTX_set_flags()` now also applies
+  the other verify flags, such as `X509_V_FLAG_NO_CHECK_TIME`, which covers
+  certificate dates but not CRL dates. by @padelsbach (PR 11574)
+
 # wolfSSL Release 5.9.6 (December 18, 2026)
 
 Release 5.9.6 has been developed according to wolfSSL's development and QA

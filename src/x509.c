@@ -9568,12 +9568,9 @@ int wolfSSL_X509_LOOKUP_load_file(WOLFSSL_X509_LOOKUP* lookup,
 #ifdef HAVE_CRL
             WOLFSSL_CERT_MANAGER* cm = lookup->store->cm;
 
-            if (cm->crl == NULL) {
-                if (wolfSSL_CertManagerEnableCRL(cm, WOLFSSL_CRL_CHECK)
-                    != WOLFSSL_SUCCESS) {
-                    WOLFSSL_MSG("Enable CRL failed");
-                    goto end;
-                }
+            if (CertManagerEnableCRLForLoad(cm) != WOLFSSL_SUCCESS) {
+                WOLFSSL_MSG("Enable CRL failed");
+                goto end;
             }
 
             ret = BufferLoadCRL(cm->crl, curr, sz, WOLFSSL_FILETYPE_PEM,
@@ -10528,9 +10525,10 @@ WOLFSSL_X509_CRL *wolfSSL_d2i_X509_CRL_fp(XFILE fp, WOLFSSL_X509_CRL **crl)
 /* @param ctx   a pointer of X509_LOOKUP back to the X509_STORE          */
 /* @param file  a file to read                                           */
 /* @param type  WOLFSSL_FILETYPE_PEM or WOLFSSL_FILETYPE_ASN1            */
+/* @param enable  turn on CRL checking in the store's cert manager       */
 /* @return WOLFSSL_SUCCESS(1) on successful, otherwise WOLFSSL_FAILURE(0)*/
-int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
-                                             const char *file, int type)
+int X509LoadCrlFile(WOLFSSL_X509_LOOKUP *ctx, const char *file, int type,
+    int enable)
 {
 #ifndef NO_BIO
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
@@ -10538,7 +10536,7 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
     WOLFSSL_BIO *bio = NULL;
     WOLFSSL_X509_CRL *crl = NULL;
 
-    WOLFSSL_ENTER("wolfSSL_X509_load_crl_file");
+    WOLFSSL_ENTER("X509LoadCrlFile");
 
     if (ctx == NULL || file == NULL)
         return ret;
@@ -10561,7 +10559,7 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
                 break;
             }
 
-            ret = wolfSSL_X509_STORE_add_crl(ctx->store, crl);
+            ret = X509StoreAddCrl(ctx->store, crl, enable);
             if (ret == WC_NO_ERR_TRACE(WOLFSSL_FAILURE)) {
                 WOLFSSL_MSG("Adding crl failed");
                 break;
@@ -10579,7 +10577,7 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
             WOLFSSL_MSG("Load crl failed");
         }
         else {
-            ret = wolfSSL_X509_STORE_add_crl(ctx->store, crl);
+            ret = X509StoreAddCrl(ctx->store, crl, enable);
             if (ret == WC_NO_ERR_TRACE(WOLFSSL_FAILURE)) {
                 WOLFSSL_MSG("Adding crl failed");
             }
@@ -10595,7 +10593,7 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
     wolfSSL_X509_CRL_free(crl);
     wolfSSL_BIO_free(bio);
 
-    WOLFSSL_LEAVE("wolfSSL_X509_load_crl_file", ret);
+    WOLFSSL_LEAVE("X509LoadCrlFile", ret);
     return ret;
 #else
     int ret = WC_NO_ERR_TRACE(WOLFSSL_FAILURE);
@@ -10603,7 +10601,7 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
     XFILE fp;
     WOLFSSL_X509_CRL *crl = NULL;
 
-    WOLFSSL_ENTER("wolfSSL_X509_load_crl_file");
+    WOLFSSL_ENTER("X509LoadCrlFile");
 
     if (ctx == NULL || file == NULL)
         return ret;
@@ -10621,7 +10619,7 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
                 break;
             }
 
-            ret = wolfSSL_X509_STORE_add_crl(ctx->store, crl);
+            ret = X509StoreAddCrl(ctx->store, crl, enable);
             if (ret == WC_NO_ERR_TRACE(WOLFSSL_FAILURE)) {
                 WOLFSSL_MSG("Adding crl failed");
                 break;
@@ -10640,7 +10638,7 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
             WOLFSSL_MSG("Load crl failed");
         }
         else {
-            ret = wolfSSL_X509_STORE_add_crl(ctx->store, crl);
+            ret = X509StoreAddCrl(ctx->store, crl, enable);
             if (ret == WC_NO_ERR_TRACE(WOLFSSL_FAILURE)) {
                 WOLFSSL_MSG("Adding crl failed");
             }
@@ -10656,9 +10654,16 @@ int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
     wolfSSL_X509_CRL_free(crl);
     XFCLOSE(fp);
 
-    WOLFSSL_LEAVE("wolfSSL_X509_load_crl_file", ret);
+    WOLFSSL_LEAVE("X509LoadCrlFile", ret);
     return ret;
 #endif /* !NO_BIO */
+}
+
+int wolfSSL_X509_load_crl_file(WOLFSSL_X509_LOOKUP *ctx,
+                                             const char *file, int type)
+{
+    WOLFSSL_ENTER("wolfSSL_X509_load_crl_file");
+    return X509LoadCrlFile(ctx, file, type, 1);
 }
 #endif /* !NO_FILESYSTEM */
 
