@@ -10882,6 +10882,7 @@ static int TLSX_KeyShare_ProcessDh(WOLFSSL* ssl, KeyShareEntry* keyShareEntry)
     keyShareEntry->pubKey = NULL;
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     keyShareEntry->ke = NULL;
+    keyShareEntry->keLen = 0;
 #else
     (void)ssl;
     (void)keyShareEntry;
@@ -11033,6 +11034,7 @@ static int TLSX_KeyShare_ProcessX25519_ex(WOLFSSL* ssl,
     }
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     keyShareEntry->ke = NULL;
+    keyShareEntry->keLen = 0;
 #else
     (void)ssl;
     (void)keyShareEntry;
@@ -11144,6 +11146,7 @@ static int TLSX_KeyShare_ProcessX448_ex(WOLFSSL* ssl,
     keyShareEntry->key = NULL;
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     keyShareEntry->ke = NULL;
+    keyShareEntry->keLen = 0;
 #else
     (void)ssl;
     (void)keyShareEntry;
@@ -11335,6 +11338,7 @@ static int TLSX_KeyShare_ProcessEcc_ex(WOLFSSL* ssl,
     }
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     keyShareEntry->ke = NULL;
+    keyShareEntry->keLen = 0;
 #else
     (void)ssl;
     (void)keyShareEntry;
@@ -11505,6 +11509,7 @@ static int TLSX_KeyShare_ProcessPqcClient_ex(WOLFSSL* ssl,
 
     XFREE(keyShareEntry->ke, ssl->heap, DYNAMIC_TYPE_PUBLIC_KEY);
     keyShareEntry->ke = NULL;
+    keyShareEntry->keLen = 0;
 
     return ret;
 }
